@@ -335,10 +335,10 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	if pictures {
 		start = `<p class="pictures" style="` + attrText(style) + `">`
 	}
-	para, open := c.para, c.open
-	c.para, c.open = start, nil
+	para, open, breakAt := c.para, c.open, c.breakAt
+	c.para, c.open, c.breakAt = start, nil, -1
 	c.paraSeq++
-	defer func() { c.para, c.open = para, open }()
+	defer func() { c.para, c.open, c.breakAt = para, open, breakAt }()
 	c.w.WriteString(start)
 	mark0 := c.w.Len()
 	if lvl != nil && marker != "" {
@@ -1276,6 +1276,9 @@ func (c *converter) pageBreak(kind string) {
 	if c.para == "" || c.nested > 0 {
 		c.w.WriteString("<br/>")
 		return
+	}
+	if c.breakAt < 0 {
+		c.breakAt = c.w.Len()
 	}
 	for i := len(c.open) - 1; i >= 0; i-- {
 		c.w.WriteString("</" + c.open[i].name + ">")

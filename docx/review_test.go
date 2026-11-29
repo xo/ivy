@@ -519,8 +519,8 @@ func TestEffectExtent(t *testing.T) {
 }
 
 // TestTallTableHead checks that header rows that fill more than the page
-// area do not repeat, and show once at the top of the table, and that header
-// rows that fit repeat on each page.
+// area do not repeat, and show once at the top of the table in a group that
+// does not break, and that header rows that fit repeat on each page.
 func TestTallTableHead(t *testing.T) {
 	table := func(height int) string {
 		row := `<w:tr><w:trPr><w:trHeight w:val="` + strconv.Itoa(height) + `"/><w:tblHeader/></w:trPr>` +
@@ -533,6 +533,10 @@ func TestTallTableHead(t *testing.T) {
 	html, _ := convertHTML(t, fixture.DOCX(body))
 	if strings.Contains(html, "<thead>") {
 		t.Errorf("expected no table head for header rows of 700 points, got:\n%s", html)
+	}
+	// the rows stay together, as Word keeps them
+	if !strings.Contains(html, `<tbody style="break-inside: avoid">`) || strings.Count(html, "<tbody") != 2 {
+		t.Errorf("expected the header rows in a group of their own that does not break, got:\n%s", html)
 	}
 	html, _ = convertHTML(t, fixture.DOCX(strings.Replace(body, table(7000), table(400), 1)))
 	if !strings.Contains(html, "<thead>") {
@@ -599,5 +603,32 @@ func TestDarkCellText(t *testing.T) {
 		if j := strings.LastIndex(html[:i], "color: "); j < 0 || !strings.HasPrefix(html[j:], "color: "+want) {
 			t.Errorf("%s: expected the color %s in the xhtml:\n%s", word, want, html)
 		}
+	}
+}
+
+// TestAnchorAfterBreak checks that a floating drawing after a page break of
+// its paragraph goes into the part of the paragraph before the break, as
+// Word anchors it to the first line of its paragraph, and that a drawing
+// wider than its column ends at the edge of the page at the most.
+func TestAnchorAfterBreak(t *testing.T) {
+	anchor := `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300">` +
+		`<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+		`<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+		`<wp:extent cx="7620000" cy="635000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture 1"/>` +
+		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
+		`</wp:anchor></w:drawing></w:r>`
+	body := `<w:p><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/></w:r>` + anchor + `</w:p>` +
+		`<w:p><w:r><w:t>Two</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
+		`<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	i, j := strings.Index(html, "float: "), strings.Index(html, "break-before: page")
+	if i < 0 || j < 0 || i > j {
+		t.Errorf("expected the drawing before the page break, got:\n%s", html)
+	}
+	// 600 points wide in a column of 468 points, from the left of the
+	// column: it moves left to end at the edge of the page, 72 points to
+	// the right of the column
+	if !strings.Contains(html, "float: right; margin-right: -72pt") {
+		t.Errorf("expected the drawing to end at the edge of the page, got:\n%s", html)
 	}
 }

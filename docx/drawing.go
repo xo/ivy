@@ -52,7 +52,22 @@ func (c *converter) drawing(d roxmltree.Node) {
 				c.nowrap = false
 			}
 		case "anchor":
+			if c.breakAt < 0 {
+				c.anchorDrawing(e)
+				continue
+			}
+			// Word places a floating drawing after a page break of its
+			// paragraph from the first line of the paragraph, before the
+			// break (tdf153613-anchored-after-pg-break.docx of LibreOffice)
+			w := c.w
+			var b strings.Builder
+			c.w = &b
 			c.anchorDrawing(e)
+			c.w = w
+			out := w.String()
+			w.Reset()
+			w.WriteString(out[:c.breakAt] + b.String() + out[c.breakAt:])
+			c.breakAt += b.Len()
 		}
 	}
 }
@@ -579,7 +594,10 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 		// box that the text wraps around, and the box stays in the column.
 		if x+w/2 > colWidth/2 && !crossesColumn(sec, x, w) {
 			s.set("float", "right")
-			s.set("margin-right", pt(max(colWidth-x-w-effR, 0)+effR))
+			// Word moves a drawing that goes out of the page at the right
+			// to the left until it ends at the edge of the page, and the
+			// layout cuts it at the edge of the page
+			s.set("margin-right", pt(max(colWidth-x-w-effR, rightRoom(sec))+effR))
 			s.set("margin-left", pt(distL+effL))
 		} else {
 			s.set("float", "left")
@@ -725,6 +743,17 @@ func polygonPercent(xy []float64) string {
 		parts = append(parts, num(x)+"% "+num(y)+"%")
 	}
 	return "polygon(" + strings.Join(parts, ", ") + ")"
+}
+
+// rightRoom returns the smallest right margin of a drawing that floats at
+// the right of its column: minus the margin of the page at the right, so
+// that the drawing ends at most at the edge of the page, in a section of
+// one column. A section with columns keeps the drawing in its column.
+func rightRoom(sec *section) float64 {
+	if sec.cols > 1 {
+		return 0
+	}
+	return -max(sec.right, 0)
 }
 
 // crossesColumn reports whether a drawing of the width w at x points from

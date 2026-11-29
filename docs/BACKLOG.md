@@ -297,18 +297,20 @@ found these faults. Each item names a file of the corpus.
     page 2 also wraps beside the part of such a table that goes on to that
     page. Source: `docx`, 2026-11-29.
 
-48. Compare three cases with the export of Microsoft Office, where
-    LibreOffice and ivy differ and the reference of Office is not in the
-    review yet:
-    1. The radial gradient of the background of
-       `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`. LibreOffice
-       ends the gradient closer to its focus than ivy does.
-    2. The heights of the rows of `poi/xls/42464-exp-ptg-ok.xls` and of
-       `libreoffice/xls/user-defined-function.xls`. ivy takes the heights
-       of the file, and LibreOffice fits the rows to their text.
-    3. The bottom border of a table at the end of a page, as in
-       `libreoffice/docx/floattable-leftover-para-portion.docx`. LibreOffice
-       draws it, and ivy does not.
+48. Follow three cases where the export of Microsoft Office shows how
+    Office draws what ivy draws in another way:
+    1. PowerPoint centers the radial gradient of the background of
+       `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx` on the
+       middle of the slide, and ends it at the corners, although its
+       `a:fillToRect` puts the focus at the top right. Find the rule from
+       more files with a gradient of the path circle.
+    2. Excel fits the rows of `poi/xls/42464-exp-ptg-ok.xls` to their text,
+       as LibreOffice does. ivy now measures the text of Arial with the
+       widths of Arial, and some rows are still one line lower than in
+       Excel. Measure the other fonts with their own widths too.
+    3. Word draws the bottom border of a table at the end of page 1 of
+       `libreoffice/docx/floattable-leftover-para-portion.docx`, which
+       floats in Word. Measure a table in the flow.
 
     Source: the review, 2026-11-29.
 
@@ -324,6 +326,12 @@ found these faults. Each item names a file of the corpus.
        draws the same strokes of the written file black.
 
     Source: the test module, 2026-11-29.
+
+50. Break a page float across pages. The layout lays out a float of
+    `-ivy-float-position` without a page break, so a floating table that is
+    taller than its page, as in `libreoffice/docx/tdf172156.docx`, does
+    not go on to the next page as in Word, and goes to the wrong place.
+    Source: the layout, 2026-11-29.
 
 ## Left by the package icc
 

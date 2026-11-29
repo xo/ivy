@@ -142,18 +142,26 @@ func (c *converter) table(t roxmltree.Node) {
 		c.w.WriteString("</colgroup>")
 	}
 	inHead := rows[0].header && c.headFits(rows)
-	if inHead {
+	// Header rows that do not fit on a page do not repeat, but Word keeps
+	// them together: it starts them on the next page when they do not fit
+	// below the text before the table, and breaks them only on a page that
+	// cannot hold them (tdf88496.docx of LibreOffice)
+	inGroup := rows[0].header && !inHead
+	switch {
+	case inHead:
 		c.w.WriteString("<thead>")
-	} else {
+	case inGroup:
+		c.w.WriteString(`<tbody style="break-inside: avoid">`)
+	default:
 		c.w.WriteString("<tbody>")
 	}
 	for r, row := range rows {
 		if c.check() != nil {
 			return
 		}
-		if inHead && !row.header {
-			c.w.WriteString("</thead><tbody>")
-			inHead = false
+		if (inHead || inGroup) && !row.header {
+			c.w.WriteString(pick(inHead, "</thead><tbody>", "</tbody><tbody>"))
+			inHead, inGroup = false, false
 		}
 		c.row(st, tp, rows, r, cols)
 	}

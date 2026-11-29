@@ -2,6 +2,7 @@ package sheet
 
 import (
 	"math"
+	"strings"
 
 	"github.com/xo/okage/svg"
 
@@ -81,6 +82,18 @@ func TextWidth(s string, size float64) float64 {
 // columns, measures text with it.
 func ArialTextWidth(s string, size float64) float64 {
 	return textWidth(&arialWidths, s, size)
+}
+
+// widthFunc returns the function that measures a text in the font family
+// family: ArialTextWidth for Arial, Helvetica and the fonts of the same
+// metrics, and TextWidth for the other fonts. Arial is about a tenth wider
+// than Calibri, so a text of Arial wraps into more lines.
+func widthFunc(family string) func(string, float64) float64 {
+	switch strings.ToLower(strings.TrimSpace(family)) {
+	case "arial", "helvetica", "liberation sans", "arimo":
+		return ArialTextWidth
+	}
+	return TextWidth
 }
 
 // textWidth returns the width in points of the text s of the size size,

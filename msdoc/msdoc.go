@@ -231,6 +231,11 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	}
 	sl := d.parser.sections()
 	nameSections(secs, sl)
+	used := make([]bool, len(secs))
+	for _, para := range paras {
+		used[sectionOf(secs, para.cp)] = true
+	}
+	firstPages(secs, sl, func(i int) bool { return used[i] })
 	cur := -1
 	written := map[string]bool{}
 	// section starts the element of the section of each paragraph, with

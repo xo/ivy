@@ -290,3 +290,19 @@ func TestWordArt(t *testing.T) {
 		t.Errorf("expected the outlines of the glyphs, got %d points", n)
 	}
 }
+
+// TestPlaceholderNoFill checks that a placeholder whose master has no
+// placeholder for it has no fill, as PowerPoint draws it, and that another
+// shape without a fill property has the fill of MS-ODRAW.
+func TestPlaceholderNoFill(t *testing.T) {
+	b := &builder{}
+	filled := func(sh *shape) bool {
+		return b.chain(sh).Flag(odraw.PropFillBools, odraw.FillFilled, odraw.FillUseFilled, true)
+	}
+	if filled(&shape{Shape: &odraw.Shape{}, placeholder: 0x0E}) {
+		t.Error("expected a placeholder of the body without a master to have no fill")
+	}
+	if !filled(&shape{Shape: &odraw.Shape{}}) {
+		t.Error("expected a shape to have the fill of MS-ODRAW")
+	}
+}

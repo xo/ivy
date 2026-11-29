@@ -239,7 +239,7 @@ func (e *ExcelRows) cellPixels(sh *Sheet, c *Cell, st *Style) float64 {
 		return math.Abs(sin)*w + math.Abs(cos)*line
 	case wraps(st):
 		width := sh.colWidth(c.Col) - 2*cellPadding - st.Indent
-		return line * float64(wrappedLines(text, f.Size, width))
+		return line * float64(wrappedLines(text, f.Size, width, widthFunc(f.Family)))
 	}
 	return line
 }
@@ -259,9 +259,9 @@ func longestLine(s string) string {
 // spaces in a width of width points, in Calibri of the size size
 // (TextWidth). A word that is wider than the width breaks between its
 // characters.
-func wrappedLines(s string, size, width float64) int {
+func wrappedLines(s string, size, width float64, measure func(string, float64) float64) int {
 	n := 0
-	space := TextWidth(" ", size)
+	space := measure(" ", size)
 	for para := range strings.SplitSeq(s, "\n") {
 		n++
 		if width <= 0 {
@@ -269,7 +269,7 @@ func wrappedLines(s string, size, width float64) int {
 		}
 		x := 0.0
 		for i, word := range strings.Split(para, " ") {
-			w := TextWidth(word, size)
+			w := measure(word, size)
 			if i > 0 {
 				if x+space+w <= width {
 					x += space + w

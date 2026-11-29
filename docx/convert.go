@@ -157,6 +157,11 @@ type converter struct {
 	open []tag
 	// para is the start tag of the current paragraph, or "".
 	para string
+	// breakAt is the place in w where the first page break of the current
+	// paragraph ends its first part, or -1. Word anchors a floating drawing
+	// to the first line of its paragraph, so a drawing after the break goes
+	// there.
+	breakAt int
 	// paraSeq counts the paragraphs.
 	paraSeq int
 	// compatMode is the compatibility mode of the settings: 15 for Word
@@ -197,6 +202,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		generic:    map[string]string{},
 		fontCache:  fontCache{fonts: map[string]bool{}},
 		defaultTab: 36,
+		breakAt:    -1,
 		rels:       map[string]map[string]ooxml.Relationship{},
 		files:      map[string]string{},
 		recolored:  map[recolorKey]string{},

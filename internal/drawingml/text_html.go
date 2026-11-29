@@ -567,10 +567,22 @@ func bulletChar(char, font string) (string, bool) {
 	if !symbol {
 		return string(r), false
 	}
+	if strings.EqualFold(font, "wingdings 3") {
+		if s, ok := wingdings3Bullets[r]; ok {
+			return s, true
+		}
+	}
 	if s, ok := symbolBullets[r]; ok {
 		return s, true
 	}
 	return "•", true
+}
+
+// wingdings3Bullets maps the characters of Wingdings 3 that bullets use,
+// whose codes mean other characters in Wingdings, to Unicode: the
+// triangle that points to the right of the themes of Office.
+var wingdings3Bullets = map[rune]string{
+	0x7d: "►",
 }
 
 // numberText returns the text of the number n of an automatic bullet with

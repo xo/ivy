@@ -312,11 +312,23 @@ func (b *builder) masterObjects(m *master, depth int) {
 // wide, as MS-ODRAW gives the defaults of the properties.
 func (b *builder) chain(sh *shape) odraw.Chain {
 	c := odraw.Chain{&sh.Props}
-	if ms := b.masterShape(sh); ms != nil {
+	switch ms := b.masterShape(sh); {
+	case ms != nil:
 		c = append(c, &ms.Props)
+	case sh.placeholder != 0:
+		// a placeholder whose master has no placeholder for it has no
+		// fill, as PowerPoint draws it (poi/ppt/44296.ppt)
+		c = append(c, &noFill)
 	}
 	return c
 }
+
+// noFill holds the property of a shape without a fill.
+var noFill = func() odraw.Props {
+	var p odraw.Props
+	p.Set(odraw.PropFillBools, odraw.FillUseFilled)
+	return p
+}()
 
 // addShape adds the shape sh, with the transform t of its group, to the
 // scene.

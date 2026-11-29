@@ -3,6 +3,7 @@ package drawingml
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/xo/okage"
 	"github.com/xo/okage/roxmltree"
@@ -370,12 +371,42 @@ func (sp *shapeProps) find(name string, pics Pictures) (roxmltree.Node, Pictures
 	return roxmltree.Node{}, nil, false
 }
 
+// findFirst returns the first child with one of the names of the p:spPr of
+// the shape and of the shapes that it inherits from, the nearest first, and
+// the pictures of its part. A geometry of a layout, prstGeom or custGeom,
+// wins over a geometry of its master.
+func (sp *shapeProps) findFirst(pics Pictures, names ...string) (roxmltree.Node, Pictures, bool) {
+	look := func(pr roxmltree.Node) (roxmltree.Node, bool) {
+		for e := range pr.Children() {
+			if e.IsElement() && slices.Contains(names, e.TagName().Name()) {
+				return e, true
+			}
+		}
+		return roxmltree.Node{}, false
+	}
+	if sp.hasPr {
+		if e, ok := look(sp.own); ok {
+			return e, pics, true
+		}
+	}
+	for _, in := range sp.chain {
+		if pr, ok := child(in.Node, "spPr"); ok {
+			if e, ok := look(pr); ok {
+				return e, in.Pictures, true
+			}
+		}
+	}
+	return roxmltree.Node{}, nil, false
+}
+
 // geometry returns the paths of the geometry of the shape for its box, in
 // points, and its text rectangle.
 func (t *Tree) geometry(sp *shapeProps, w, h float64, pics Pictures) ([]Path, okage.Rect) {
 	g, _ := Preset("rect")
 	var adjust []Guide
-	if e, _, ok := sp.find("prstGeom", pics); ok {
+	e, _, ok := sp.findFirst(pics, "prstGeom", "custGeom")
+	switch {
+	case ok && e.TagName().Name() == "prstGeom":
 		if p, ok := Preset(attr(e, "prst", "rect")); ok {
 			g = p
 		} else {
@@ -384,7 +415,7 @@ func (t *Tree) geometry(sp *shapeProps, w, h float64, pics Pictures) ([]Path, ok
 		if av, ok := child(e, "avLst"); ok {
 			adjust, _ = ParseAdjust(av)
 		}
-	} else if e, _, ok := sp.find("custGeom", pics); ok {
+	case ok:
 		c, err := ParseCustom(e)
 		if err != nil {
 			t.log().Debug("drawingml: custom geometry left out", "err", err)
@@ -398,7 +429,7 @@ func (t *Tree) geometry(sp *shapeProps, w, h float64, pics Pictures) ([]Path, ok
 // preset returns the name of the preset geometry of the shape, or "" for a
 // custom geometry.
 func (t *Tree) preset(sp *shapeProps, pics Pictures) string {
-	if e, _, ok := sp.find("prstGeom", pics); ok {
+	if e, _, ok := sp.findFirst(pics, "prstGeom", "custGeom"); ok && e.TagName().Name() == "prstGeom" {
 		return attr(e, "prst", "rect")
 	}
 	return ""

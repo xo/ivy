@@ -107,6 +107,13 @@ After that stop, ivy-win11 was restored to its snapshot `base`: the copy of
 `office-installed` holds the install of the Office Deployment Tool from
 before.
 
+The exports of Office run in the desktop of the user `user`, which Windows
+logs on by itself when it starts. The password of `user` does not expire.
+On 2026-11-25 it expired after 42 days, and the logon failed with result
+1327 in the log Microsoft-Windows-Winlogon/Operational. If the logon fails
+again, read that log, and run `net user user` in the VM. The command
+`Set-LocalUser -Name user -PasswordNeverExpires $true` keeps the password.
+
 Apple allows macOS in a VM only on Apple hardware. The maintainers decide
 whether to run `ivy-macos` on another host.
 

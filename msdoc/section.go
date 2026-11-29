@@ -36,6 +36,10 @@ type docSection struct {
 	name    string
 	page    sectionPage
 	running [storyCount]string
+	// first is 1 plus the index of the section whose page the first page
+	// of the section takes, or 0: a continuous section after a section that
+	// holds no paragraph goes on with the page of that section.
+	first int
 }
 
 // docSections reads the sections of the document, with their pages and
@@ -136,17 +140,7 @@ func (p *parser) sectionCSS(secs []docSection) string {
 			continue
 		}
 		pg := s.page
-		box := func(k int) string {
-			if s.running[k] == "" {
-				return "none"
-			}
-			return "element(" + s.running[k] + ")"
-		}
-		rules := func(header, footer int) string {
-			return fmt.Sprintf("@top-center { content: %s; padding-top: %s; vertical-align: top; width: 100%%; text-align: left } "+
-				"@bottom-center { content: %s; padding-bottom: %s; vertical-align: bottom; width: 100%%; text-align: left }",
-				box(header), pt(min(s.page.header, pg.top)), box(footer), pt(min(s.page.footer, pg.bottom)))
-		}
+		rules := s.boxRules
 		// Word puts the text of a page below its header, and above its
 		// footer: the top of the text is the larger of the top margin and
 		// the distance of the header from the top of the paper plus the
@@ -161,6 +155,18 @@ func (p *parser) sectionCSS(secs []docSection) string {
 		if s.page.titlePage {
 			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { %s }\n", s.name, s.name, rules(storyFirstHeader, storyFirstFooter))
 		}
+		if s.first > 0 && s.first <= len(secs) {
+			// the first page has the margins, the header and the footer of
+			// the section that starts it
+			f := secs[s.first-1]
+			header, footer := storyOddHeader, storyOddFooter
+			if f.page.titlePage {
+				header, footer = storyFirstHeader, storyFirstFooter
+			}
+			fp := f.page
+			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { margin: %s %s %s %s; %s }\n", s.name, s.name,
+				pt(fp.top), pt(fp.right), pt(fp.bottom), pt(fp.left), f.boxRules(header, footer))
+		}
 		if s.page.pageRestart {
 			// the first page of the section takes the number, and the
 			// pages after it count on
@@ -168,6 +174,37 @@ func (p *parser) sectionCSS(secs []docSection) string {
 		}
 	}
 	return b.String()
+}
+
+// boxRules returns the rules of the margin boxes of a page of the section:
+// the header story header at the top and the footer story footer at the
+// bottom.
+func (s docSection) boxRules(header, footer int) string {
+	box := func(k int) string {
+		if s.running[k] == "" {
+			return "none"
+		}
+		return "element(" + s.running[k] + ")"
+	}
+	return fmt.Sprintf("@top-center { content: %s; padding-top: %s; vertical-align: top; width: 100%%; text-align: left } "+
+		"@bottom-center { content: %s; padding-bottom: %s; vertical-align: bottom; width: 100%%; text-align: left }",
+		box(header), pt(min(s.page.header, s.page.top)), box(footer), pt(min(s.page.footer, s.page.bottom)))
+}
+
+// firstPages sets the field first of each continuous section after
+// sections that hold no paragraph: Word goes on with the page that the
+// first of them starts, with its margins and its header. used reports
+// whether a section holds a paragraph.
+func firstPages(secs []docSection, sl sectionList, used func(int) bool) {
+	for i := 1; i < len(secs); i++ {
+		if used(i-1) || !sl.continuous(secs[i].cp) || secs[i].name == secs[i-1].name {
+			continue
+		}
+		secs[i].first = i
+		if f := secs[i-1].first; f > 0 {
+			secs[i].first = f
+		}
+	}
 }
 
 // nameSections gives a continuous section of the same page as the section

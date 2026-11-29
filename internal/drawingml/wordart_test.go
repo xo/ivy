@@ -163,3 +163,21 @@ func TestTableBackground(t *testing.T) {
 		t.Errorf("expected the color 4472C4, got %v", c)
 	}
 }
+
+// TestNearestGeometry checks that the custom geometry of a layout wins over
+// the preset geometry of its master, so that a placeholder of the slide
+// takes the paths of the layout (custgeom-nofill-path.pptx of LibreOffice).
+func TestNearestGeometry(t *testing.T) {
+	layout := parse(t, `<a:sp><a:spPr><a:custGeom><a:pathLst><a:path w="2" h="1"><a:moveTo><a:pt x="0" y="0"/></a:moveTo>`+
+		`<a:lnTo><a:pt x="1" y="0"/></a:lnTo><a:lnTo><a:pt x="1" y="1"/></a:lnTo><a:close/></a:path></a:pathLst></a:custGeom></a:spPr></a:sp>`)
+	master := parse(t, `<a:sp><a:spPr><a:prstGeom prst="ellipse"/></a:spPr></a:sp>`)
+	sp := &shapeProps{chain: []Inherited{{Node: layout}, {Node: master}}}
+	e, _, ok := sp.findFirst(nil, "prstGeom", "custGeom")
+	if !ok || e.TagName().Name() != "custGeom" {
+		t.Fatalf("expected the custom geometry of the layout, got %v", e.TagName().Name())
+	}
+	tr := &Tree{}
+	if p := tr.preset(sp, nil); p != "" {
+		t.Errorf("expected no preset for a custom geometry, got %q", p)
+	}
+}

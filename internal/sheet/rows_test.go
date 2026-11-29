@@ -142,7 +142,7 @@ func TestWrappedLines(t *testing.T) {
 		// a word of 47.18 points in lines of 20 points
 		{"wwwwww", 20, 3},
 	} {
-		if got := wrappedLines(test.text, 11, test.width); got != test.want {
+		if got := wrappedLines(test.text, 11, test.width, TextWidth); got != test.want {
 			t.Errorf("%q in %v points: expected %d lines, got: %d", test.text, test.width, test.want, got)
 		}
 	}

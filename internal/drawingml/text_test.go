@@ -120,6 +120,7 @@ func TestBulletChar(t *testing.T) {
 		{"Ø", "Wingdings", "➢", true},
 		{"\uf0b7", "Symbol", "•", true},
 		{"\uf0ff", "", "•", true},
+		{"\uf07d", "Wingdings 3", "►", true},
 	} {
 		got, mapped := bulletChar(tc.char, tc.font)
 		if got != tc.want || mapped != tc.mapped {

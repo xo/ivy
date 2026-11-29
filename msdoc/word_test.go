@@ -586,6 +586,35 @@ func TestFrame(t *testing.T) {
 	}
 }
 
+// TestFirstPages checks that a continuous section after a section without
+// paragraphs takes the margins and the header of that section for its
+// first page, as Word goes on with the page (poi/doc/bug47958.doc).
+func TestFirstPages(t *testing.T) {
+	p := testParser(nil, nil)
+	narrow := page{width: 12240, height: 15840, top: 567, right: 567, bottom: 567, left: 567}
+	secs := []docSection{
+		{cp: 0, name: "s1", page: sectionPage{page: letter, header: 720, footer: 720}},
+		{cp: 1, name: "s2", page: sectionPage{page: narrow, header: 510, footer: 510}},
+	}
+	secs[0].running[storyOddHeader] = "h1"
+	secs[1].running[storyOddHeader] = "h1"
+	sl := sectionList{{cp: 0, bkc: bkcNewPage}, {cp: 1, bkc: bkcContinuous}}
+	firstPages(secs, sl, func(i int) bool { return i == 1 })
+	if secs[1].first != 1 {
+		t.Fatalf("expected the second section to start on the page of the first, got %d", secs[1].first)
+	}
+	css := p.sectionCSS(secs)
+	if want := "@page s2:nth(1 of s2) { margin: 72pt 90pt 72pt 90pt; @top-center { content: element(h1); padding-top: 36pt"; !strings.Contains(css, want) {
+		t.Errorf("expected %q in the rules of the pages:\n%s", want, css)
+	}
+	// a section with paragraphs keeps its own page
+	secs[1].first = 0
+	firstPages(secs, sl, func(int) bool { return true })
+	if secs[1].first != 0 {
+		t.Errorf("expected no change after a section with paragraphs, got %d", secs[1].first)
+	}
+}
+
 // TestHeaderFit checks that the pages of a section grow their margins to
 // hold their headers and their footers.
 func TestHeaderFit(t *testing.T) {
