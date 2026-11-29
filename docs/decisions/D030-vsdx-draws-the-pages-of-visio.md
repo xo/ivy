@@ -1,6 +1,6 @@
 # D30. vsdx draws the pages of Visio
 
-Status: Decided.
+Status: Decided. Amended by D83.
 
 The package `vsdx` gives only the thumbnail and the properties of a Visio
 file. A file without a thumbnail gives nothing to see, and the visual

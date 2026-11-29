@@ -375,15 +375,14 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 55. Lay out Word 97 to 2003 and RTF as Word does in these cases:
-    - Word does not draw the paragraph borders of the 5 files of the corpus
-      that have them, such as `poi/doc/n325936.doc` and
-      `poi/doc/20-force-on-a-current-s00.doc`. Either the export of Word
-      is wrong or a rule is missing. The code of the borders waits in
+    - Draw the paragraph borders of msdoc (D85). The export of Word draws
+      none in the 5 files of the corpus that have them, such as
+      `poi/doc/n325936.doc`. Add a file with paragraph borders and a
+      reference of Word. The code of the borders waits in
       `/home/ken/.cache/ivy-ci/c22/paragraph-borders.patch` of the machine
       of the review.
-    - Center a page vertically (`sprmSVjc`, `\vertalc` and `w:vAlign`), as
-      `poi/doc/57843.doc` does (12.25). The layout needs a property for
-      it, so it is a decision first.
+    - Align a page vertically (`sprmSVjc`, `\vertalc` and `w:vAlign`), as
+      `poi/doc/57843.doc` does (12.25), with the property of D82.
     - The header of `poi/doc/bug47958.doc` (23.58) with text of 5 points
       is about 7 pixels off, Word places the page of `poi/doc/64132.doc`
       (15.00) about 16 points left of its `dxaLeft`, and
@@ -402,9 +401,8 @@ found these faults. Each item names a file of the corpus.
       PowerPoint for a spacing in percent.
     - PowerPoint draws Wingdings 0x2D, a mailbox, for a bullet of U+272D.
       ivy has no font for it.
-    - A run with a line (`a:ln`) gets a fill and a stroke in PowerPoint
-      (`libreoffice/pptx/tdf114848.pptx`). A stroke in its own color needs
-      a property of the layout, so it is a decision first.
+    - Draw a run with a line (`a:ln`) with its fill and a stroke, with the
+      property of D82 (`libreoffice/pptx/tdf114848.pptx`).
     - The warps `textArch*` with an `adj` value differ from PowerPoint
       (`libreoffice/pptx/tdf116350.pptx`, 9.58).
     - A 3D bar chart with `barDir="bar"`, `crossBetween="midCat"` and one
@@ -417,13 +415,8 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 57. Settle these points of the review of D80:
-    - The two references of Microsoft Office draw the same PDF, so they
-      always agree, and LibreOffice is the outlier on 460 pages. Must the
-      outlier rule count one vote for each conversion, not for each
-      program that draws it?
-    - Most pages of the class mixed hold an element that moved by more than
-      6 pixels. A class "moved" that pairs a missing and an extra element
-      of the same shape needs a decision.
+    - Count one vote for each conversion in the outlier rule, and add the
+      class "moved" (D81).
     - A metafile compared by GDI+ and Inkscape has no PDF for a third vote,
       so 105 documents have a low confidence.
     - Look at the 396 documents under 3 whose new class is a fault with a
@@ -461,11 +454,9 @@ found these faults. Each item names a file of the corpus.
 
 59. Set the documents of text as calibre and Chrome do in these cases:
     - calibre joins indented lines too, such as a table of contents or a
-      poem. D34 rule 2 keeps them, which leaves the text of
-      `gutenberg/txt/pg11.txt` [A4 landscape] about 8 lines below calibre
-      (21.71). A change needs a decision that amends D34.
-    - ivy joins the English lines of a text file of Chinese or Japanese, as
-      it reads D68. A maintainer must confirm it.
+      poem. D34 rule 2 keeps them, and D84 keeps D34, so the text of
+      `gutenberg/txt/pg11.txt` [A4 landscape] stays about 8 lines below
+      calibre (21.71).
     - Markdown wraps code lines where Chrome lets them run past the page,
       and keeps a heading with the next block. Both move the pages.
     - Thai needs line breaks with a dictionary of words. calibre breaks
@@ -518,10 +509,10 @@ found these faults. Each item names a file of the corpus.
 
 62. Draw the drawings and the pictures as their programs do in these
     cases:
-    - A binary Visio file (`vsd`) and a Publisher file give a thumbnail
-      only (D30), such as `poi/vsd/visio-with-embedded.vsd` (52.80) and
-      `poi/pub/sample-newsletter.pub` (54.14). Their pages need an engine
-      of pages that the plan does not hold.
+    - Draw the pages of binary Visio files (`vsd`) and of Publisher files,
+      such as `poi/vsd/visio-with-embedded.vsd` (52.80) and
+      `poi/pub/sample-newsletter.pub` (54.14), as phase 10 (D83). The
+      phase needs its estimate first.
     - The formulas of vsdx need THEMEVAL, LUM and LUMDIFF for colors, in
       `vsdx/eval.go`. The frame of `poi/vsdx/test.vsdx` stays gray where
       Visio draws it blue.
@@ -555,7 +546,7 @@ found these faults. Each item names a file of the corpus.
     - The corpus has no other document with an art border. Add one with
       apples or stars and a reference of Word.
 
-    The field is `ivy.Config.ArtBorders`. Source: chain 27 of the review,
+    Source: chain 27 of the review,
     2026-11-29.
 
 64. Finish phase 9, the layout of SmartArt (D76):

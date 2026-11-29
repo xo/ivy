@@ -400,6 +400,14 @@ layout definition of the file, with the algorithms of ECMA-376 Part 1, 21.4
 | 9b. The algorithms | `lin`, `snake`, `pyra`, `cycle`, `hierChild`, `hierRoot`, `tx`, `sp`, `conn` and `composite`, with the constraints, as a package under `internal/` | 3 to 4 weeks |
 | 9c. The drawing | the shapes of the layout as the shapes of a drawing of `internal/drawingml`, with the fills, the lines and the text of the style and the colors, for pptx, docx and xlsx, and the corpus with its tests | 1 to 2 weeks |
 
+### Phase 10. The pages of binary Visio and Publisher files (D83, not estimated)
+
+ivy draws the pages of binary Visio files (vsd) with the model and the
+drawing of `vsdx`, and the pages of Publisher files (pub) on the display
+list (D83). On 2026-11-30 the review scored vsd at a mean of 13.4 and pub at
+24.1, from their thumbnails. The phase needs its estimate, and the
+documentation of each format that ivy follows, before any code is written.
+
 ### The text of a page (D64, 4 to 7 weeks)
 
 D64 gives a program the text of each page, and keeps the text of DjVu, PDF

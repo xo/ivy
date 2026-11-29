@@ -49,7 +49,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D27 | [ivy draws the charts of Office itself](D027-ivy-draws-the-charts-of-office-itself.md) | Decided. Amends D24 |
 | D28 | [ivy reads fonts with the typesetting of okage, and fills small glyphs finely](D028-ivy-reads-fonts-with-the-typesetting-of-okage-and-fills-small-glyphs-finely.md) | Decided. Amended by D46 |
 | D29 | [ivy interprets PostScript](D029-ivy-interprets-postscript.md) | Decided |
-| D30 | [vsdx draws the pages of Visio](D030-vsdx-draws-the-pages-of-visio.md) | Decided |
+| D30 | [vsdx draws the pages of Visio](D030-vsdx-draws-the-pages-of-visio.md) | Decided. Amended by D83 |
 | D31 | [pdf can render another page box](D031-pdf-can-render-another-page-box.md) | Decided |
 | D32 | [A program chooses the paper of a document without one](D032-a-program-chooses-the-paper-of-a-document-without-one.md) | Decided. Amended by D33 |
 | D33 | [An ebook takes the paper of the configuration](D033-an-ebook-takes-the-paper-of-the-configuration.md) | Decided. Amends D32 |
@@ -87,7 +87,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D65 | [A program gives LaTeX its TeX files and its folder](D065-a-program-gives-latex-its-tex-files-and-its-folder.md) | Decided |
 | D66 | [A program gives LaTeX the job name of a document](D066-a-program-gives-latex-the-job-name-of-a-document.md) | Decided |
 | D67 | [A rule line of a text file stands alone](D067-a-rule-line-of-a-text-file-stands-alone.md) | Decided. Amends D34 |
-| D68 | [Chinese and Japanese text keeps its lines](D068-chinese-and-japanese-text-keeps-its-lines.md) | Decided. Amends D34 |
+| D68 | [Chinese and Japanese text keeps its lines](D068-chinese-and-japanese-text-keeps-its-lines.md) | Decided. Amends D34. Amended by D84 |
 | D69 | [The review shows one or two oracles for each kind](D069-the-review-shows-one-or-two-oracles-for-each-kind.md) | Decided. Amends D13. Amended by D70. Amended by D80 |
 | D70 | [markdown-it in Chrome is the reference of Markdown](D070-markdown-it-in-chrome-is-the-reference-of-markdown.md) | Decided. Amends D69 |
 | D71 | [The layout puts the baseline of a slide where PowerPoint does](D071-the-layout-puts-the-baseline-of-a-slide-where-powerpoint-does.md) | Decided |
@@ -99,4 +99,9 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D77 | [The layout takes four rules of Word](D077-the-layout-takes-four-rules-of-word.md) | Decided |
 | D78 | [A fix that PDFium and pdf.js agree on can differ from hayro](D078-a-fix-that-pdfium-and-pdfjs-agree-on-can-differ-from-hayro.md) | Decided. Amends D14 |
 | D79 | [The art borders of Word are a module of their own](D079-the-art-borders-of-word-are-a-module-of-their-own.md) | Decided |
-| D80 | [The review compares pages by their content and the agreement of the references](D080-the-review-compares-pages-by-their-content-and-the-agreement-of-the-references.md) | Decided. Amends D69 |
+| D80 | [The review compares pages by their content and the agreement of the references](D080-the-review-compares-pages-by-their-content-and-the-agreement-of-the-references.md) | Decided. Amends D69. Amended by D81 |
+| D81 | [The review counts one vote for each conversion](D081-the-review-counts-one-vote-for-each-conversion.md) | Decided. Amends D80 |
+| D82 | [The layout aligns a page vertically and strokes the outline of text](D082-the-layout-aligns-a-page-vertically-and-strokes-the-outline-of-text.md) | Decided |
+| D83 | [ivy draws the pages of binary Visio and Publisher files](D083-ivy-draws-the-pages-of-binary-visio-and-publisher-files.md) | Decided. Amends D30 |
+| D84 | [Ebooks take the media screen, and a CJK text file joins its English lines](D084-ebooks-take-the-media-screen-and-a-cjk-text-file-joins-its-english-lines.md) | Decided. Amends D68 |
+| D85 | [msdoc draws the borders of paragraphs](D085-msdoc-draws-the-borders-of-paragraphs.md) | Decided |

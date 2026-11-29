@@ -1,6 +1,6 @@
 # D68. Chinese and Japanese text keeps its lines
 
-Status: Decided. Amends D34.
+Status: Decided. Amends D34. Amended by D84.
 
 D34 makes `text` join the lines of a paragraph of a text file, and start a
 new paragraph at a line that starts with white space. On 2026-11-25 a
