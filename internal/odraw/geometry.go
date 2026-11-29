@@ -95,11 +95,11 @@ var presets = map[int]string{
 
 // Geometry returns the paths of the shape sh with the properties c in its
 // box of w by h points, and whether its fill draws. A line and a connector
-// are not filled.
+// are not filled, and an arc only when its properties fill it.
 func (s *Style) Geometry(sh *Shape, c Chain, w, h float64) ([]drawingml.Path, bool) {
 	box, _ := okage.RectFromXYWH(0, 0, float32(max(w, 1e-3)), float32(max(h, 1e-3)))
 	rectPath := []drawingml.Path{{Path: okage.PathFromRect(box), Stroke: true}}
-	if c.Complex(PropVertices) != nil {
+	if customGeometry(sh, c) {
 		if paths, ok := custom(c, w, h); ok {
 			return paths, true
 		}
@@ -138,8 +138,29 @@ func (s *Style) Geometry(sh *Shape, c Chain, w, h float64) ([]drawingml.Path, bo
 			}
 		}
 	}
-	open := name == "arc" || strings.HasPrefix(name, "bentConnector") || strings.HasPrefix(name, "curvedConnector")
+	if name == "arc" {
+		// an arc fills its pie only when its properties fill it, as
+		// PowerPoint draws it
+		// (libreoffice/ppt/tdf122899-arc-90-to-91-clockwise.ppt)
+		return paths, c.Flag(PropFillBools, FillFilled, FillUseFilled, false)
+	}
+	open := strings.HasPrefix(name, "bentConnector") || strings.HasPrefix(name, "curvedConnector")
 	return paths, !open
+}
+
+// customGeometry reports whether the shape sh with the properties c draws
+// its custom geometry. A shape of a preset type, such as an arc, whose
+// vertices have no segments draws its preset, as PowerPoint draws it:
+// LibreOffice writes the parameters of the arc in the vertices
+// (libreoffice/ppt/tdf122899-arc-90-to-91-clockwise.ppt).
+func customGeometry(sh *Shape, c Chain) bool {
+	if c.Complex(PropVertices) == nil {
+		return false
+	}
+	if _, ok := presets[sh.Type]; ok && c.Complex(PropSegmentInfo) == nil {
+		return false
+	}
+	return true
 }
 
 // TextRect returns the box of the text of a shape of the type of sh with
@@ -148,7 +169,7 @@ func (s *Style) Geometry(sh *Shape, c Chain, w, h float64) ([]drawingml.Path, bo
 // box. A shape of custom geometry and a text box have the whole box.
 func (s *Style) TextRect(sh *Shape, c Chain, w, h float64) okage.Rect {
 	box, _ := okage.RectFromXYWH(0, 0, float32(max(w, 1e-3)), float32(max(h, 1e-3)))
-	if c.Complex(PropVertices) != nil {
+	if customGeometry(sh, c) {
 		return box
 	}
 	name, ok := presets[sh.Type]

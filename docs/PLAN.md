@@ -418,4 +418,19 @@ answers question 21, D57 answers question 22, D58 answers question 23, and
 D60 answers question 24, D62 answers question 25, D63 answers question 26,
 D64 answers question 27, D65 answers question 28, D67 answers question 29,
 D71 answers question 30, D74 answers question 31, and D75 answers question
-32. No question is open. The next question is question 33.
+32. Question 33 is open. The next question is question 34.
+
+33. Must ivy lay out SmartArt that has no drawing? A file of PowerPoint,
+    Word or Excel keeps a drawing of each SmartArt (`dsp:drawing`), and ivy
+    draws it. A file that another program writes can hold only the data
+    model, the layout definition, the style and the colors of the
+    diagram. ivy then leaves the diagram out, and its log says "diagram
+    without a drawing left out". Five pptx files of the review are such
+    files. Four of them are among the ten worst pptx files, such as
+    `libreoffice/pptx/smartart-font-size.pptx` at 55.8 against
+    PowerPoint. A layout needs the algorithms of
+    ECMA-376 Part 1, 21.4 (lin, snake, pyra, cycle, hierChild, hierRoot,
+    tx, sp, conn and composite), the rules and the constraints of the
+    layout definitions, and the built-in layouts that a file names by
+    their URN without a copy. It is a new engine, and the plan does not
+    hold it.

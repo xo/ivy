@@ -18,6 +18,10 @@ type shape struct {
 	// index of a text of the slide list, or -1.
 	text    *text
 	textRef int
+	// ruler is the TextRulerAtom of the client text box that goes with
+	// the text of the slide list that textRef names, or nil. It holds the
+	// margins of the levels of the text in this shape.
+	ruler *[masterLevels]rulerLevel
 	// props9 are the picture bullets and the automatic numbers of the
 	// paragraphs of the text, from the extension of PowerPoint 2000.
 	props9 []pf9
@@ -80,6 +84,16 @@ func newShape(sh *odraw.Shape, maxObjects int) *shape {
 				if len(tb) >= 4 {
 					s.textRef = int(int32(le.Uint32(tb)))
 				}
+			case rtTextRulerAtom:
+				if len(texts) == 0 {
+					// a ruler after an OutlineTextRefAtom gives the margins
+					// of the text of the slide list, as PowerPoint 97 writes
+					// them (poi/ppt/bug58718-349008.ppt)
+					r := readRuler(tb)
+					s.ruler = &r
+					continue
+				}
+				texts = addText(texts, th, tb)
 			default:
 				texts = addText(texts, th, tb)
 			}

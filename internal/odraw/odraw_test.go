@@ -425,6 +425,47 @@ func TestAdjust(t *testing.T) {
 	}
 }
 
+// TestArcVertices checks that an arc whose vertices have no segments
+// draws its preset, a pie that it fills only when its properties fill it,
+// as PowerPoint draws libreoffice/ppt/tdf122899-arc-90-to-91-clockwise.ppt.
+func TestArcVertices(t *testing.T) {
+	// three vertices on the top edge of the box
+	verts := []byte{3, 0, 3, 0, 0xF0, 0xFF, 0, 0, 0, 0, 0x60, 0x54, 0, 0, 0x30, 0x2A, 0, 0}
+	end := int32(-91 * 65536)
+	for _, filled := range []bool{false, true} {
+		var fopt []byte
+		fopt = le.AppendUint16(fopt, PropVertices|0x8000)
+		fopt = le.AppendUint32(fopt, uint32(len(verts)))
+		fopt = le.AppendUint16(fopt, PropAdjust1+1)
+		fopt = le.AppendUint32(fopt, uint32(end))
+		bools := uint32(FillUseFilled)
+		if filled {
+			bools |= FillFilled
+		}
+		fopt = le.AppendUint16(fopt, PropFillBools)
+		fopt = le.AppendUint32(fopt, bools)
+		var p Props
+		p.Read(append(fopt, verts...), 3)
+		sh := &Shape{Type: SptArc, Props: p}
+		paths, fill := (&Style{}).Geometry(sh, Chain{&sh.Props}, 200, 100)
+		if len(paths) == 0 {
+			t.Fatal("expected the arc")
+		}
+		// the arc of 359 degrees reaches the bottom of its box, and the
+		// vertices do not
+		bottom := 0.0
+		for _, pt := range paths[len(paths)-1].Path.Points() {
+			bottom = max(bottom, float64(pt.Y))
+		}
+		if bottom < 90 {
+			t.Errorf("expected the arc to reach the bottom of its box, got %g", bottom)
+		}
+		if fill != filled {
+			t.Errorf("filled %v: expected the fill %v, got %v", filled, filled, fill)
+		}
+	}
+}
+
 // TestPictureRecolor checks the picture effects of the properties that
 // Word 97 writes for the pictures of pages 4 and 5 of
 // floating-pictures.doc: the washout, the brightness of 75 percent, the

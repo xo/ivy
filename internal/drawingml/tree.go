@@ -62,10 +62,9 @@ type Tree struct {
 	// Chart draws the chart of a graphic frame, and returns false if it
 	// drew nothing. It is nil when the format draws no chart.
 	Chart func(frame roxmltree.Node, m okage.Transform, w, h float64) bool
-	// Diagram returns the shape tree of the drawing of a diagram of
-	// SmartArt in a graphic frame, and the pictures of its part. It is nil
-	// when the format draws no diagram.
-	Diagram func(frame roxmltree.Node) (roxmltree.Node, Pictures, bool)
+	// Diagram returns the drawing of a diagram of SmartArt in a graphic
+	// frame. It is nil when the format draws no diagram.
+	Diagram func(frame roxmltree.Node) (DiagramDrawing, bool)
 	// Object returns the picture that stands for the embedded object obj,
 	// such as p:oleObj, or nil. PowerPoint 2007 gives this picture in the
 	// legacy VML drawing of the slide, and not in the frame. Object is nil
@@ -780,13 +779,14 @@ func (t *Tree) frame(n roxmltree.Node, gs space, pics Pictures) {
 			t.log().Debug("drawingml: diagram left out")
 			return
 		}
-		tree, dpics, ok := t.Diagram(n)
+		dd, ok := t.Diagram(n)
 		if !ok {
 			t.log().Debug("drawingml: diagram without a drawing left out")
 			return
 		}
+		t.diagramBackground(dd.Data, fm, x.W, x.H)
 		// the shapes of the drawing are in the space of the frame
-		t.group(tree, rootSpace(m.PreTranslate(float32(x.X), float32(x.Y))), Paint{Kind: PaintNone}, 1, dpics)
+		t.group(dd.Tree, rootSpace(m.PreTranslate(float32(x.X), float32(x.Y))), Paint{Kind: PaintNone}, 1, dd.Pictures)
 	default:
 		// an object, such as OLE, can hold a picture of its content
 		found := false
@@ -804,6 +804,41 @@ func (t *Tree) frame(n roxmltree.Node, gs space, pics Pictures) {
 			t.log().Debug("drawingml: graphic frame left out", "uri", uri)
 		}
 	}
+}
+
+// DiagramDrawing is the drawing of a diagram of SmartArt.
+type DiagramDrawing struct {
+	// Tree is the shape tree of the drawing, dsp:spTree.
+	Tree roxmltree.Node
+	// Data is the data model of the diagram, dgm:dataModel.
+	Data roxmltree.Node
+	// Pictures are the pictures of the part of the drawing.
+	Pictures Pictures
+}
+
+// diagramBackground fills the box of the frame of a diagram, w by h points
+// and placed by m, with dgm:bg of its data model data, and outlines it with
+// the line of dgm:whole, as PowerPoint draws them under the shapes of the
+// drawing (libreoffice/pptx/bar-list.pptx).
+func (t *Tree) diagramBackground(data roxmltree.Node, m okage.Transform, w, h float64) {
+	fill := Paint{Kind: PaintNone}
+	if bg, ok := child(data, "bg"); ok {
+		if pt, ok := t.Colors.PaintIn(bg, nil); ok {
+			fill = pt
+		}
+	}
+	line := Line{Paint: Paint{Kind: PaintNone}}
+	if whole, ok := child(data, "whole"); ok {
+		if ln, ok := child(whole, "ln"); ok {
+			line = t.Colors.ParseLine(ln, DefaultLine(), nil)
+		}
+	}
+	if fill.Kind == PaintNone && line.Paint.Kind == PaintNone {
+		return
+	}
+	g, _ := Preset("rect")
+	paths, _ := Evaluated(g, nil, w, h, t.log())
+	t.Scene.AddFigure(&Figure{Transform: m, W: w, H: h, Paths: paths, Fill: fill, Line: line})
 }
 
 // object draws the picture that Object gives for the first p:oleObj of the

@@ -308,6 +308,10 @@ type TextBody struct {
 	// from the Windows ascent and descent of its font, and not where CSS
 	// puts it (D71).
 	WinBaseline bool
+	// TightBullets puts the text of a paragraph without a hanging indent
+	// right after its bullet, as PowerPoint draws the slides of a .ppt
+	// file. Else a space keeps the text from the bullet.
+	TightBullets bool
 }
 
 // Number counts the numbers of the paragraphs with automatic bullets, for

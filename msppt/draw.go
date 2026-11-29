@@ -377,13 +377,22 @@ func (b *builder) masterShape(sh *shape) *shape {
 }
 
 // textOf returns the text of the shape: its own, or a text of the slide
-// list.
+// list with the margins of the ruler of the shape.
 func (b *builder) textOf(sh *shape) *text {
 	if sh.text != nil {
 		return sh.text
 	}
 	if sh.textRef >= 0 && sh.textRef < len(b.texts) {
-		return &b.texts[sh.textRef]
+		t := &b.texts[sh.textRef]
+		if sh.ruler != nil {
+			c := *t
+			for i, l := range sh.ruler {
+				c.ruler[i].margin.over(l.margin)
+				c.ruler[i].indent.over(l.indent)
+			}
+			t = &c
+		}
+		return t
 	}
 	return nil
 }

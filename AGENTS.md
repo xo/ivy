@@ -81,7 +81,7 @@ A bare number, such as D3, names a decision of this repository, in
 such as dbmeta D110 or okage D16. An open question has a number, and it is at
 the end of `docs/PLAN.md` until the maintainers answer it. The numbers do not
 repeat. The next decision has the number 76, and the next question is
-question 33.
+question 34.
 
 ## Hard rules
 

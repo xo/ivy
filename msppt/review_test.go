@@ -113,6 +113,35 @@ func TestRuler(t *testing.T) {
 	}
 }
 
+// TestRefRuler checks that a TextRulerAtom after the OutlineTextRefAtom of
+// a client text box gives the margins of the text of the slide list, as
+// PowerPoint 97 writes them for the body of poi/ppt/bug58718-349008.ppt,
+// and that the text of the slide list keeps its own margins.
+func TestRefRuler(t *testing.T) {
+	le := binary.LittleEndian
+	record := func(b []byte, typ uint16, body []byte) []byte {
+		b = le.AppendUint16(b, 0)
+		b = le.AppendUint16(b, typ)
+		b = le.AppendUint32(b, uint32(len(body)))
+		return append(b, body...)
+	}
+	ruler := le.AppendUint32(nil, rulerMargin1)
+	ruler = le.AppendUint16(ruler, 286)
+	var box []byte
+	box = record(box, rtOutlineTextRefAtom, le.AppendUint32(nil, 0))
+	box = record(box, rtTextRulerAtom, ruler)
+	sh := newShape(&odraw.Shape{ClientTextbox: box}, 100)
+	b := testBuilder(nil, nil)
+	b.texts = []text{{kind: txCenterBody, units: []uint16{'A'}}}
+	tx := b.textOf(sh)
+	if tx == nil || !tx.ruler[0].margin.ok || tx.ruler[0].margin.v != 286 {
+		t.Fatalf("expected the margin 286 of the ruler of the shape, got %+v", tx)
+	}
+	if b.texts[0].ruler[0].margin.ok {
+		t.Error("expected the text of the slide list to keep its margins")
+	}
+}
+
 // TestLevelInherits checks that a level of a master style takes the style
 // of the levels above it, as the second level of the body of page 21 of
 // defense-final.ppt shows its bullet.

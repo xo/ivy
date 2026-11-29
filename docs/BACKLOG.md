@@ -387,6 +387,27 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review, 2026-11-29.
 
+56. Draw PowerPoint as PowerPoint does in these cases:
+    - The text of `poi/ppt/npe.ppt`, with a line spacing of 110%, is 3 to 4
+      pixels lower than in PowerPoint. Without the extra space above the
+      first line, npe.ppt matches, but the files with 116%, 120% and 174%
+      get worse, such as `poi/ppt/42474-2.ppt`. Find the rule of
+      PowerPoint for a spacing in percent.
+    - Read the tab stops of `a:tabLst`, `defTabSz` and the ruler of a
+      `.ppt` file. ivy takes only the default stops of one inch.
+      PowerPoint also wraps a tab that overflows the line, and the layout
+      lets it hang at the end (page 28 of `poi/ppt/bug61881.ppt`).
+    - Office seems to ignore the stored `fontScale="85000"` of
+      `normAutofit` in `poi/pptx/pptx2svg.pptx`, and a bullet of Wingdings
+      U+272D seems to take its low byte, 0x2D. Confirm both first.
+    - The shading of `fillShadeScale` on page 1 of `poi/ppt/41246-2.ppt`
+      differs from LibreOffice, which shades in a line. The file has no
+      Office reference.
+
+    `poi/pptx/stress022.pptx` (37.19) holds 24 drawings of SmartArt with
+    an empty `spTree`, so it waits for question 33 of `docs/PLAN.md`.
+    Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

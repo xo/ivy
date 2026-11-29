@@ -138,7 +138,7 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 		sb.WriteString("<div>")
 	}
 	for i := range tb.Paragraphs {
-		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1)
+		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1, tb.TightBullets)
 	}
 	sb.WriteString("</div></td></tr></table></body></html>")
 	return sb.String()
@@ -176,8 +176,8 @@ func winBaseline(on bool) string {
 // writeParagraph writes a paragraph as an element p. The space before the
 // first paragraph of a body and the space after its last one are left
 // out, as PowerPoint does: they do not move the text of a box that centers
-// it.
-func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, reduction float64, first, last bool) {
+// it. tight is TextBody.TightBullets.
+func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, reduction float64, first, last, tight bool) {
 	s := &p.Style
 	run := p.End
 	for _, r := range p.Runs {
@@ -188,7 +188,7 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	}
 	size := scaledSize(run.Size.Or(defaultSize), scale)
 	sb.WriteString(`<p style="`)
-	fmt.Fprintf(sb, "font-size:%spt;font-family:%s;", num(size), fontFamily(run.Latin.Or(""), theme))
+	fmt.Fprintf(sb, "font-size:%spt;font-family:%s;", num(strutSize(p, size, scale)), fontFamily(run.Latin.Or(""), theme))
 	if v := s.MarL.Or(0); v != 0 {
 		fmt.Fprintf(sb, "padding-left:%spt;", num(max(v, 0)))
 	}
@@ -198,6 +198,7 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	if v := s.Indent.Or(0); v != 0 {
 		fmt.Fprintf(sb, "text-indent:%spt;", num(v))
 	}
+	writeTabs(sb)
 	// a:pPr algn names the side of the box, and not the start or the end
 	// of the direction of the paragraph
 	switch s.Align.Or("l") {
@@ -237,15 +238,25 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 		sb.WriteString("<br></p>")
 		return
 	}
-	writeBullet(sb, p, &run, theme, scale)
+	writeBullet(sb, p, &run, theme, scale, tight)
+	// text reports whether the line of the run has text before it. A
+	// break makes its own line as high as its size only when the line has
+	// no text, as PowerPoint does.
+	text := false
 	for _, r := range p.Runs {
 		if r.Break {
-			sb.WriteString("<br>")
+			if text {
+				sb.WriteString("<br>")
+			} else {
+				writeBreak(sb, &r.Style, theme, scale)
+			}
+			text = false
 			continue
 		}
 		if r.Text == "" {
 			continue
 		}
+		text = true
 		sb.WriteString(`<span`)
 		if lang := r.Style.Lang.Or(""); lang != "" && strings.ContainsFunc(r.Text, fontdb.IsCJK) {
 			// The language selects the font of the East Asian text. The
@@ -261,9 +272,53 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	if n := len(p.Runs); n > 0 && p.Runs[n-1].Break {
 		// a break at the end of a paragraph starts an empty line, which a
 		// last element br of HTML does not make
-		sb.WriteString("<br>")
+		end := p.End
+		if !end.Size.OK {
+			end = p.Runs[n-1].Style
+		}
+		writeBreak(sb, &end, theme, scale)
 	}
 	sb.WriteString("</p>")
+}
+
+// strutSize returns the font size of the element p of a paragraph whose
+// first run has the size size: the smallest size of its runs and of its
+// breaks. The layout makes each line at least as high as the line of the
+// font size of the element. PowerPoint makes a line as high as the largest
+// run on it, or as high as its break when it has no text. So a line of 24
+// points after a run of 44 points is not 44 points high (page 1 of
+// poi/ppt/bug61881.ppt).
+func strutSize(p *Paragraph, size, scale float64) float64 {
+	if paragraphEmpty(p) {
+		return size
+	}
+	for _, r := range p.Runs {
+		if r.Break || r.Text != "" {
+			size = min(size, scaledSize(r.Style.Size.Or(defaultSize), scale))
+		}
+	}
+	return size
+}
+
+// defaultTab is the distance between two default tab stops, one inch, the
+// default of a:pPr defTabSz (ECMA-376 Part 1, 21.1.2.2.7) and of the
+// defaultTabSize of a .ppt file.
+const defaultTab = 72.0
+
+// writeTabs writes the tab stops of a paragraph: the default stops every
+// inch from the left of the box, as PowerPoint places them. Each tab is a
+// box of its own, so a tab at the end of a line does not take the word
+// before it to the next line (page 28 of poi/ppt/bug61881.ppt).
+func writeTabs(sb *strings.Builder) {
+	fmt.Fprintf(sb, "tab-size:%spt;-ivy-tab-stops:auto;", num(defaultTab))
+}
+
+// writeBreak writes a break with the style s that ends an empty line, in
+// an element span, so that the line is as high as its size.
+func writeBreak(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64) {
+	sb.WriteString(`<span style="`)
+	writeRunStyle(sb, s, theme, scale)
+	sb.WriteString(`"><br></span>`)
 }
 
 // lineHeights returns the height of the lines of the text body in points,
@@ -322,8 +377,8 @@ func spacing(o Opt[Spacing], size float64) (float64, bool) {
 }
 
 // writeBullet writes the bullet of a paragraph, in a box as wide as the
-// hanging indent.
-func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Theme, scale float64) {
+// hanging indent. tight is TextBody.TightBullets.
+func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Theme, scale float64, tight bool) {
 	s := &p.Style
 	if !s.Bullet.OK {
 		return
@@ -365,9 +420,12 @@ func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Them
 	width := max(-s.Indent.Or(0), 0)
 	// the text starts at the hanging indent, or right after a bullet that
 	// is wider, as PowerPoint draws "10." on page 22 of custom-geometry.ppt.
-	// Without a hanging indent, a space keeps the text from the bullet.
+	// Without a hanging indent, a space keeps the text from the bullet,
+	// except in the slides of a .ppt file, where PowerPoint puts the text
+	// right after the bullet ("•Latency" on page 27 of
+	// poi/ppt/bug61881.ppt).
 	space := ""
-	if width == 0 {
+	if width == 0 && !tight {
 		space = " "
 	}
 	if b.Kind == BulletPicture && len(b.Picture) > 0 {
@@ -572,10 +630,60 @@ func bulletChar(char, font string) (string, bool) {
 			return s, true
 		}
 	}
+	if f := strings.ToLower(font); f == "monotype sorts" || f == "zapfdingbats" {
+		if d, ok := dingbat(r); ok {
+			return string(d), true
+		}
+	}
 	if s, ok := symbolBullets[r]; ok {
 		return s, true
 	}
 	return "•", true
+}
+
+// dingbatsLow holds the characters of Unicode of the codes 0x6C to 0x7E of
+// the font ZapfDingbats, and of Monotype Sorts, which has the same
+// characters. The other codes from 0x21 are U+2700 plus the code less
+// 0x20, except those of dingbatsOther.
+var dingbatsLow = [...]rune{
+	'●', '❍', '■', '❏', '❐', '❑', '❒', '▲', '▼', '◆', '❖', '◗', '❘', '❙', '❚', '❛', '❜', '❝', '❞',
+}
+
+// dingbatsOther holds the codes from 0x21 to 0x6B of ZapfDingbats whose
+// characters are not in the block Dingbats of Unicode.
+var dingbatsOther = map[rune]rune{0x25: '☎', 0x2A: '☛', 0x2B: '☞', 0x48: '★'}
+
+// dingbat returns the character of Unicode of the code r of the font
+// ZapfDingbats or Monotype Sorts, as the Dingbats block of Unicode orders
+// them: 0xE4 is "➤" (page 3 of
+// poi/ppt/6afff8111a22b118d1ed4eba5007c153de0b0ad7.ppt).
+func dingbat(r rune) (rune, bool) {
+	switch {
+	case r >= 0x21 && r < 0x6C:
+		if d, ok := dingbatsOther[r]; ok {
+			return d, true
+		}
+		return 0x2700 + r - 0x20, true
+	case r >= 0x6C && r <= 0x7E:
+		return dingbatsLow[r-0x6C], true
+	case r >= 0xA1 && r <= 0xA7:
+		return 0x2761 + r - 0xA1, true
+	case r >= 0xA8 && r <= 0xAB:
+		return []rune{'♣', '♦', '♥', '♠'}[r-0xA8], true
+	case r >= 0xAC && r <= 0xB5:
+		return 0x2460 + r - 0xAC, true
+	case r >= 0xB6 && r <= 0xD4:
+		return 0x2776 + r - 0xB6, true
+	case r == 0xD5:
+		return '→', true
+	case r == 0xD6:
+		return '↔', true
+	case r == 0xD7:
+		return '↕', true
+	case r >= 0xD8 && r <= 0xEF, r >= 0xF1 && r <= 0xFE:
+		return 0x2798 + r - 0xD8, true
+	}
+	return 0, false
 }
 
 // wingdings3Bullets maps the characters of Wingdings 3 that bullets use,

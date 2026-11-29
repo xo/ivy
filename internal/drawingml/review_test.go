@@ -151,7 +151,8 @@ func encodePNG(t *testing.T, img image.Image) []byte {
 // text body, as PowerPoint draws backgrounds.pptx: a line of single
 // spacing is 1.2 times the size of the text, and a space before of 20
 // percent is 20 percent of that line. A break at the end of a paragraph
-// starts an empty line, as in the titles of custom-geometry.ppt.
+// starts an empty line, as in the titles of custom-geometry.ppt, as high
+// as the size of the break.
 func TestTextSpacing(t *testing.T) {
 	c := &Colors{Theme: testTheme}
 	body := parse(t, `<a:txBody><a:bodyPr/>`+
@@ -167,7 +168,8 @@ func TestTextSpacing(t *testing.T) {
 	for _, want := range []string{
 		`line-height:1.2;`,
 		`margin-top:7.68pt;`,
-		`two</span><br><br></p>`,
+		`two</span><br><span style="font-size:18pt;`,
+		`<br></span></p>`,
 	} {
 		if !strings.Contains(box.HTML, want) {
 			t.Errorf("expected the document to hold %q:\n%s", want, box.HTML)
@@ -569,5 +571,119 @@ func TestTwoStops(t *testing.T) {
 	q := stops[sigmaSteps/4]
 	if lin := math.Pow(q.Color.R, 2.2); q.Pos != 0.25 || lin < 0.13 || lin > 0.15 {
 		t.Errorf("expected 14 percent of white at 0.25, got %g at %g", lin, q.Pos)
+	}
+}
+
+// TestTightBullets checks that the text of a paragraph of a .ppt file
+// without a hanging indent starts right after its bullet ("•Latency" on page
+// 27 of poi/ppt/bug61881.ppt), and that other bodies keep a space.
+func TestTightBullets(t *testing.T) {
+	run := RunStyle{}
+	run.Size.Set(18)
+	p := Paragraph{Runs: []Run{{Text: "Latency", Style: run}}}
+	p.Style.Bullet.Set(Bullet{Kind: BulletChar, Char: "•"})
+	for _, tc := range []struct {
+		tight bool
+		want  string
+	}{
+		{true, ">•</span>"},
+		{false, ">• </span>"},
+	} {
+		var sb strings.Builder
+		writeBullet(&sb, &p, &run, nil, 1, tc.tight)
+		if !strings.Contains(sb.String(), tc.want) {
+			t.Errorf("tight %v: expected %q, got %s", tc.tight, tc.want, sb.String())
+		}
+	}
+}
+
+// TestLineSizes checks that the element p of a paragraph takes the
+// smallest size of its runs, so that a line of 24 points after a run of 44
+// points is not 44 points high, and that a break makes an empty line as
+// high as its size, as on page 1 of poi/ppt/bug61881.ppt. A break that
+// ends a line with text does not make the line higher
+// (libreoffice/ppt/tdf169705.ppt).
+func TestLineSizes(t *testing.T) {
+	size := func(v float64) RunStyle {
+		var s RunStyle
+		s.Size.Set(v)
+		return s
+	}
+	p := Paragraph{Runs: []Run{
+		{Text: "Causality", Style: size(44)},
+		{Break: true, Style: size(40)},
+		{Break: true, Style: size(40)},
+		{Text: "FDA", Style: size(24)},
+	}}
+	var sb strings.Builder
+	writeParagraph(&sb, &p, nil, 1, 0, true, true, false)
+	s := sb.String()
+	if !strings.HasPrefix(s, `<p style="font-size:24pt;`) {
+		t.Errorf("expected the element p of 24 points, got %s", s)
+	}
+	if !strings.Contains(s, `Causality</span><br><span style="font-size:40pt;`) {
+		t.Errorf("expected a plain break after the text, then a break of 40 points, got %s", s)
+	}
+}
+
+// TestTabStops checks that the tabs of a paragraph go to the default stops
+// of PowerPoint, every inch, each in a box of its own, so that a tab at the
+// end of a line does not take the word before it to the next line (page 28
+// of poi/ppt/bug61881.ppt).
+func TestTabStops(t *testing.T) {
+	var sb strings.Builder
+	writeParagraph(&sb, &Paragraph{Runs: []Run{{Text: "7% valproate \t\t"}}}, nil, 1, 0, true, true, false)
+	if s := sb.String(); !strings.Contains(s, "tab-size:72pt;-ivy-tab-stops:auto;") {
+		t.Errorf("expected tab stops of 72 points, got %s", s)
+	}
+}
+
+// TestDingbats checks the bullets of Monotype Sorts, which have the codes
+// of ZapfDingbats (page 3 of
+// poi/ppt/6afff8111a22b118d1ed4eba5007c153de0b0ad7.ppt).
+func TestDingbats(t *testing.T) {
+	for _, tc := range []struct{ char, want string }{
+		{"ä", "➤"}, {"l", "●"}, {"n", "■"}, {"u", "◆"}, {"H", "★"}, {"3", "✓"}, {"¨", "♣"}, {"¬", "①"},
+	} {
+		if got, _ := bulletChar(tc.char, "Monotype Sorts"); got != tc.want {
+			t.Errorf("%q: expected %q, got %q", tc.char, tc.want, got)
+		}
+	}
+}
+
+// TestDiagramBackground checks that dgm:bg of the data model of a diagram
+// fills the box of its frame, under the shapes of its drawing, and that
+// dgm:whole outlines it (libreoffice/pptx/bar-list.pptx).
+func TestDiagramBackground(t *testing.T) {
+	for _, tc := range []struct {
+		data string
+		n    int
+	}{
+		{`<dgm:bg><a:solidFill><a:srgbClr val="D0D0D0"/></a:solidFill></dgm:bg><dgm:whole/>`, 1},
+		{`<dgm:bg/><dgm:whole><a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></dgm:whole>`, 1},
+		{`<dgm:bg/><dgm:whole/>`, 0},
+	} {
+		data := parse(t, `<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram">`+tc.data+`</dgm:dataModel>`)
+		s := NewScene(ivy.Config{})
+		tr := &Tree{Ctx: t.Context(), Scene: s, Colors: &Colors{Theme: testTheme}}
+		tr.diagramBackground(data, okage.IdentityTransform(), 100, 50)
+		if s.Len() != tc.n {
+			t.Errorf("%s: expected %d figures, got %d", tc.data, tc.n, s.Len())
+		}
+	}
+}
+
+// TestTableRTL checks that a table of a:tblPr rtl puts its first column on
+// the right, and that its cells keep the direction of their paragraphs
+// (page 41 of poi/pptx/stress021.pptx).
+func TestTableRTL(t *testing.T) {
+	tab := &Table{Cols: []float64{50, 50}, RTL: true, Rows: []TableRow{{Height: 20, Cells: []TableCell{{}, {}}}}}
+	doc, _, _ := tab.html(100, 20, nil)
+	if !strings.Contains(doc, ";direction:rtl") || !strings.Contains(doc, "direction: ltr") {
+		t.Errorf("expected a table from right to left with cells from left to right, got %s", doc)
+	}
+	tab.RTL = false
+	if doc, _, _ := tab.html(100, 20, nil); strings.Contains(doc, "direction:rtl") {
+		t.Errorf("expected a table from left to right, got %s", doc)
 	}
 }

@@ -54,7 +54,9 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 	var flags tableFlags
 	var parts map[string]*tablePart
 	var tableFill Opt[Paint]
+	var rtl bool
 	if pr, ok := child(tbl, "tblPr"); ok {
+		rtl, _ = boolAttr(pr, "rtl")
 		flags.firstRow, _ = boolAttr(pr, "firstRow")
 		flags.lastRow, _ = boolAttr(pr, "lastRow")
 		flags.firstCol, _ = boolAttr(pr, "firstCol")
@@ -94,7 +96,7 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 			list = *s
 		}
 	}
-	tab := &Table{Cols: cols}
+	tab := &Table{Cols: cols, RTL: rtl}
 	switch bg := parts["tblBg"]; {
 	case tableFill.OK:
 		tab.Fill = tableFill.V
@@ -387,6 +389,8 @@ type Table struct {
 	Rows []TableRow
 	// Fill is the fill behind the cells.
 	Fill Paint
+	// RTL puts the first column on the right, as a:tblPr rtl does.
+	RTL bool
 }
 
 // TableRow is a row of a table.
@@ -447,7 +451,7 @@ func (tab *Table) html(w, h float64, theme *Theme) (string, float64, float64) {
 @page { size: %spt %spt; margin: 0 }
 html, body { margin: 0; padding: 0 }
 table { border-collapse: collapse; border-spacing: 0; table-layout: fixed }
-td { overflow-wrap: break-word; padding: 0 }
+td { overflow-wrap: break-word; padding: 0; direction: ltr }
 p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; hyphens: none%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
 </style></head><body><table style="width:%spt`, num(pageW), num(page), kerning(noKerning), winBaseline(win), num(tableW))
@@ -458,6 +462,12 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 	}
 	if c := tab.Fill.Mean(); tab.Fill.Visible() && c.A > 0 {
 		sb.WriteString(";background-color:" + c.CSS())
+	}
+	if tab.RTL {
+		// the columns go from right to left, and the text of each cell
+		// keeps the direction of its paragraphs (page 41 of
+		// poi/pptx/stress021.pptx)
+		sb.WriteString(";direction:rtl")
 	}
 	sb.WriteString(`"><colgroup>`)
 	for _, c := range tab.Cols {
@@ -623,7 +633,7 @@ func writeCell(sb *strings.Builder, c *TableCell, w, h, least float64, theme *Th
 	if c.Text != nil {
 		if !writeVertical(sb, c, w, h, theme) {
 			for i := range c.Text.Paragraphs {
-				writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1)
+				writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1, c.Text.TightBullets)
 			}
 		}
 	}
@@ -667,7 +677,7 @@ func writeVertical(sb *strings.Builder, c *TableCell, w, h float64, theme *Theme
 	fmt.Fprintf(sb, `<table style="position:absolute;left:0;top:0;width:%spt;transform-origin:0 0;transform:%s"><tr style="height:%spt"><td style="vertical-align:%s">`,
 		num(length), turn, num(across), align)
 	for i := range c.Text.Paragraphs {
-		writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1)
+		writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1, c.Text.TightBullets)
 	}
 	sb.WriteString("</td></tr></table></div>")
 	return true

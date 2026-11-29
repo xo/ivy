@@ -138,13 +138,13 @@ func TestPictureBullet(t *testing.T) {
 	p.Style.Indent.Set(-18)
 	p.Style.Bullet.Set(Bullet{Kind: BulletPicture, Picture: []byte("pic")})
 	var sb strings.Builder
-	writeBullet(&sb, &p, &run, nil, 1)
+	writeBullet(&sb, &p, &run, nil, 1, false)
 	if got := sb.String(); !strings.Contains(got, `<img src="data:application/octet-stream;base64,cGlj" style="height:16pt">`) {
 		t.Errorf("expected an image of 16 points, got %s", got)
 	}
 	p.Style.Bullet.Set(Bullet{Kind: BulletPicture})
 	sb.Reset()
-	writeBullet(&sb, &p, &run, nil, 1)
+	writeBullet(&sb, &p, &run, nil, 1, false)
 	if got := sb.String(); !strings.Contains(got, "•</span>") {
 		t.Errorf("expected a round bullet, got %s", got)
 	}
@@ -331,7 +331,7 @@ func TestRTLAlign(t *testing.T) {
 			p.Style.Align.Set(tt.align)
 		}
 		var sb strings.Builder
-		writeParagraph(&sb, p, testTheme, 1, 0, true, true)
+		writeParagraph(&sb, p, testTheme, 1, 0, true, true, false)
 		if s := sb.String(); !strings.Contains(s, tt.exp) || !strings.Contains(s, "direction:rtl;") {
 			t.Errorf("algn %q: expected %s with direction:rtl, got %s", tt.align, tt.exp, s)
 		}

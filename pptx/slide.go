@@ -184,7 +184,7 @@ func (s *slide) tree(pics *partPictures, master bool) *drawingml.Tree {
 	}
 	if pics != nil {
 		t.Pictures = pics
-		t.Diagram = func(frame roxmltree.Node) (roxmltree.Node, drawingml.Pictures, bool) {
+		t.Diagram = func(frame roxmltree.Node) (drawingml.DiagramDrawing, bool) {
 			return s.diagram(frame, pics)
 		}
 		t.Object = func(obj roxmltree.Node) *drawingml.Picture {
@@ -463,10 +463,10 @@ func (s *slide) drawChart(frame roxmltree.Node, pics *partPictures, m okage.Tran
 	return true
 }
 
-// diagram returns the shape tree of the drawing of a diagram of SmartArt:
-// the part dsp:drawing that the extension dsp:dataModelExt of its data part
-// names.
-func (s *slide) diagram(frame roxmltree.Node, pics *partPictures) (roxmltree.Node, drawingml.Pictures, bool) {
+// diagram returns the drawing of a diagram of SmartArt: the part
+// dsp:drawing that the extension dsp:dataModelExt of its data part names,
+// with that data part.
+func (s *slide) diagram(frame roxmltree.Node, pics *partPictures) (drawingml.DiagramDrawing, bool) {
 	var dm string
 	for e := range frame.Descendants() {
 		if e.IsElement() && e.TagName().Name() == "relIds" {
@@ -480,11 +480,11 @@ func (s *slide) diagram(frame roxmltree.Node, pics *partPictures) (roxmltree.Nod
 	}
 	r, ok := pics.rels[dm]
 	if dm == "" || !ok || r.External {
-		return roxmltree.Node{}, nil, false
+		return drawingml.DiagramDrawing{}, false
 	}
 	data, err := s.p.part(r.Target)
 	if err != nil {
-		return roxmltree.Node{}, nil, false
+		return drawingml.DiagramDrawing{}, false
 	}
 	var drawingID string
 	for e := range data.RootElement().Descendants() {
@@ -495,18 +495,18 @@ func (s *slide) diagram(frame roxmltree.Node, pics *partPictures) (roxmltree.Nod
 	}
 	d, ok := pics.rels[drawingID]
 	if drawingID == "" || !ok || d.External {
-		return roxmltree.Node{}, nil, false
+		return drawingml.DiagramDrawing{}, false
 	}
 	drawing, err := s.p.part(d.Target)
 	if err != nil {
-		return roxmltree.Node{}, nil, false
+		return drawingml.DiagramDrawing{}, false
 	}
 	for e := range drawing.RootElement().Children() {
 		if e.IsElement() && e.TagName().Name() == "spTree" {
-			return e, s.p.picturesOf(d.Target), true
+			return drawingml.DiagramDrawing{Tree: e, Data: data.RootElement(), Pictures: s.p.picturesOf(d.Target)}, true
 		}
 	}
-	return roxmltree.Node{}, nil, false
+	return drawingml.DiagramDrawing{}, false
 }
 
 // page is a slide on a page.
