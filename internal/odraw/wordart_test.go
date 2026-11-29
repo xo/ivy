@@ -6,6 +6,7 @@ import (
 
 	"github.com/xo/okage"
 
+	"github.com/xo/ivy/internal/drawingml"
 	"github.com/xo/ivy/internal/fontdb"
 )
 
@@ -232,7 +233,7 @@ func TestWarpPath(t *testing.T) {
 	pb.MoveTo(0, 0)
 	pb.LineTo(200, 0)
 	p, _ := pb.Finish()
-	q, ok := warpPath(p, warpOf(sptTextTriangle, Chain{&Props{}}, 0, 200, 100), 200, 100)
+	q, ok := drawingml.WarpPath(p, warpOf(sptTextTriangle, Chain{&Props{}}, 0, 200, 100), 200, 100)
 	if !ok {
 		t.Fatal("expected the bent line")
 	}

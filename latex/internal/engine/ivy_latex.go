@@ -6,6 +6,7 @@
 package engine
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -19,11 +20,7 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 \def\gotex@ivyfinalstrut{\unskip\ifhmode\nobreak\fi\vrule width\z@ height\z@ depth\dp\strutbox\relax}
 \def\gotex@ivyheadings{\@clubpenalty\clubpenalty
   \def\@nobreakfalse{\global\let\if@nobreak\iffalse}%
-  \def\@nobreaktrue{\global\let\if@nobreak\iftrue}%
-  \let\gotex@ivyafterheading\@afterheading
-  \def\@afterheading{\gotex@ivyafterheading\@nobreaktrue
-    \everypar{\if@nobreak\@nobreakfalse\clubpenalty\@M
-      \else\clubpenalty\@clubpenalty\everypar{}\fi}}}
+  \def\@nobreaktrue{\global\let\if@nobreak\iftrue}}
 \def\TeX{T\kern-.1667em\lower.5ex\hbox{E}\kern-.125emX}
 `
 
@@ -48,10 +45,9 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 // and no \parsep to the paragraphs of an item. A \\ of verse ends the line
 // as \@centercr does, with no \parskip.
 //
-// \@afterheading sets \@nobreaktrue, and the first paragraph after a heading
-// has \clubpenalty 10000, as in latex.ltx. A heading right after a heading
-// then adds no space of its own. \@nobreaktrue and \@nobreakfalse are
-// global, as in latex.ltx.
+// \@nobreaktrue and \@nobreakfalse are global, as in latex.ltx. The
+// \@afterheading of upstream sets \@nobreaktrue, and a heading right after a
+// heading then adds no space of its own.
 //
 // \newpage and \clearpage end the page with \vfil, as in latex.ltx. The
 // page builder keeps it (ivy_pagebreak.go), so the footnotes of the page
@@ -96,15 +92,15 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 // not have, such as ltxguide, the engine set the mark on a line of its own
 // above the note.
 //
+// \mbox starts a paragraph in vertical mode, as \mbox of latex.ltx does with
+// \leavevmode. The \item of a \list waits in vertical mode for the
+// paragraph, and the engine set the \mbox of \bysame on a line of its own
+// above the label of the item.
+//
 // \section[short]{title}, \subsection[short]{title} and
 // \caption[short]{title} write the short title to the contents and to the
 // lists of figures and tables, as LaTeX does. The engine took "[" for the
 // title, or wrote the long title.
-//
-// \setcounter{page} and \pagenumbering put the number and the style of the
-// page on the vertical list, where the page builder finds them. The engine
-// numbered the pages in their order, so the page after a title page was 2
-// where LaTeX gives 1, and the front matter of a book was not in roman.
 //
 // \ps@fancy sets the marks as fancyhdr does: \leftmark is the chapter, or
 // the section in a class without chapters. The engine draws the fields of
@@ -113,28 +109,7 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 // The end of a proof is the open box of amsthm, \openbox, set by \qed as
 // amsthm sets it: a \quad at least from the text, at the right margin. The
 // engine drew a black square of 6pt.
-//
-// LaTeX does not indent the paragraph that follows a list or a trivlist,
-// such as itemize, quote or center, unless a blank line comes first. The
-// \endtrivlist of the kernel sets \@endpetrue, and \end runs \@doendpe
-// after the group of the environment: the next \everypar takes the box of
-// \parindent away with \lastbox, and a \par before it cancels that. The
-// engine had the flag and \lastbox, and no \@doendpe. A theorem of amsthm
-// still sets \@endpefalse after its \endtrivlist, as in LaTeX.
 const ivyLaTeX = `\catcode64=11
-\def\gotex@ivydoendpe{\ifx\par\gotex@ivyendpepar\else\let\gotex@ivysavedpar\par\fi
-  \let\par\gotex@ivyendpepar
-  \everypar{{\setbox\z@\lastbox}\everypar{}\let\par\gotex@ivysavedpar}}
-\def\gotex@ivyendpepar{\let\par\gotex@ivysavedpar\everypar{}\par}
-\def\end#1{\csname end#1\endcsname\if@endpe\aftergroup\gotex@ivydoendpe\fi\gotex@endenv{#1}}
-\let\gotex@ivyendtrivlist\endtrivlist
-\def\endtrivlist{\gotex@ivyendtrivlist\@endpetrue}
-\let\gotex@ivyenditemize\enditemize
-\def\enditemize{\gotex@ivyenditemize\@endpetrue}
-\let\gotex@ivyendenumerate\endenumerate
-\def\endenumerate{\gotex@ivyendenumerate\@endpetrue}
-\let\gotex@ivyenddescription\enddescription
-\def\enddescription{\gotex@ivyenddescription\@endpetrue}
 \newcount\@listdepth
 \newskip\gotex@ivyouterparskip
 \def\gotex@ivylist#1{\ifnum\@listdepth>5 \else\global\advance\@listdepth\@ne\fi
@@ -170,13 +145,13 @@ const ivyLaTeX = `\catcode64=11
 \def\gotex@ivybullet#1{\def\item{\par\gotex@ivyitemspace
   \@ifnextbracket{\@itemopt}{\@bulletitem#1}}}
 \def\gotex@ivyenumerate{\gotex@ivylist{}\advance\c@enumdepth\@ne
-  \ifcase\c@enumdepth\or\gotex@ivynumber\c@enumi\theenumi\labelenumi
-  \or\gotex@ivynumber\c@enumii\theenumii\labelenumii
-  \or\gotex@ivynumber\c@enumiii\theenumiii\labelenumiii
-  \else\gotex@ivynumber\c@enumiv\theenumiv\labelenumiv\fi
+  \ifcase\c@enumdepth\or\gotex@ivynumber{enumi}\labelenumi
+  \or\gotex@ivynumber{enumii}\labelenumii
+  \or\gotex@ivynumber{enumiii}\labelenumiii
+  \else\gotex@ivynumber{enumiv}\labelenumiv\fi
   \@enumitemopt{enumerate}}
-\def\gotex@ivynumber#1#2#3{#1=0\relax\def\item{\par\gotex@ivyitemspace
-  \@ifnextbracket{\@itemopt}{\@listitem#1#2#3}}}
+\def\gotex@ivynumber#1#2{\csname c@#1\endcsname=0\relax\def\item{\par\gotex@ivyitemspace
+  \@ifnextbracket{\@itemopt}{\@listitem{#1}#2}}}
 \def\gotex@ivyendenumerate{\gotex@ivyclose\@enumitemrec}
 \def\gotex@ivyquote{\gotex@ivylist{\rightmargin\leftmargin}\gotex@ivyitemspace}
 \def\gotex@ivyquotation{\gotex@ivylist{\listparindent1.5em\itemindent\listparindent
@@ -194,6 +169,7 @@ const ivyLaTeX = `\catcode64=11
   \let\quote\gotex@ivyquote \let\endquote\gotex@ivyendlist
   \let\quotation\gotex@ivyquotation \let\endquotation\gotex@ivyendlist
   \let\verse\gotex@ivyverse \let\endverse\gotex@ivyendlist}
+\long\def\mbox#1{\leavevmode\hbox{#1}}
 \protected\def\TeX{T\kern-.1667em\lower.5ex\hbox{E}\kern-.125emX\spacefactor1000 }
 \protected\def\LaTeX{L\kern-.36em{\setbox\z@\hbox{T}\setbox\tw@\hbox{\gotex@ivysfsize A}%
   \dimen@\ht\z@\advance\dimen@-\ht\tw@\raise\dimen@\box\tw@}\kern-.15em\TeX}
@@ -215,12 +191,6 @@ const ivyLaTeX = `\catcode64=11
   \expandafter\def\csname gotex@ivy#1opt\endcsname[##1]##2{\gdef\gotex@ivyshort{##1}%
     \csname gotex@ivy#1\endcsname{##2}\global\let\gotex@ivyshort\relax}}
 \gotex@ivyopt{@nsection}\gotex@ivyopt{@nsubsection}\gotex@ivyopt{gotex@caption@plain}
-\let\gotex@ivysetcounter\setcounter
-\def\setcounter#1#2{\gotex@ivysetcounter{#1}{#2}\gotex@ivypagecounter{#1}{#2}}
-\let\gotex@ivypagenumbering\pagenumbering
-\def\pagenumbering#1{\gotex@ivypagenumbering{#1}\gotex@ivypagecounter{page}{1}}
-\let\gotex@ivydocument\document
-\def\document{\gotex@ivybegindocument\gotex@ivydocument}
 \let\gotex@ivyenddocument\enddocument
 \def\enddocument{\gotex@ivysavetextwidth\gotex@ivyenddocument}
 \def\ps@fancy{\let\@mkboth\markboth
@@ -302,74 +272,46 @@ func (e *Engine) ruleWidth(name string) (int, bool) {
 	return max(e.evalDimenTokens(m.body), 0), true
 }
 
-// pageCounterNode is a \setcounter{page} or a \pagenumbering on the
-// vertical list: the page that holds it takes the number value, in the
-// style of \pagenumbering, such as 'r' for roman.
-type pageCounterNode struct {
-	value int
-	style byte
-}
-
-func (pageCounterNode) isNode() {}
-
-// pageCounter returns the number and the style of the page that holds
-// page, which follows a page of the number prev in the style style. A page
-// without a pageCounterNode takes prev+1.
-func pageCounter(page []node, prev int, style byte) (int, byte) {
-	n := prev + 1
-	for _, nd := range page {
-		if c, ok := nd.(pageCounterNode); ok {
-			n, style = c.value, c.style
-		}
-	}
-	return n, style
-}
-
-// pageNumber returns the number of the page page, whose place in the
-// document is ordinal, and sets the style of its number. The pages are
-// assembled in their order, from the first.
-func (e *Engine) pageNumber(page []node, ordinal int) int {
-	if !e.ivy.numbered {
-		return ordinal
-	}
-	if ordinal == 1 || ordinal != e.ivy.lastOrdinal+1 {
-		e.ivy.lastNum, e.ivy.numStyle = ordinal-1, e.startStyle()
-	}
-	n, style := pageCounter(page, e.ivy.lastNum, e.ivy.numStyle)
-	e.ivy.lastOrdinal, e.ivy.lastNum, e.ivy.numStyle = ordinal, n, style
-	e.pageNumStyle = style
-	return n
-}
-
-// startStyle returns the style of the number of the first page.
-func (e *Engine) startStyle() byte {
-	if e.ivy.startStyle == 0 {
-		return 'a'
-	}
-	return e.ivy.startStyle
-}
-
 // logicalPageRefs gives the contents, the index and \pageref the numbers of
-// the pages, in place of their places in the document.
+// the pages, in place of their places in the document. A page takes the
+// number that \setcounter{page} or \pagenumbering gives it, as folioFor of
+// upstream numbers the page when the page builder assembles it, and the
+// contents print it in its style, such as roman. The blank pages of
+// \cleardoublepage count (ivy_cleardouble.go). The engine writes the
+// contents and the labels before it breaks the pages, with the place of
+// each page.
 func (e *Engine) logicalPageRefs() {
-	if !e.ivy.numbered {
+	e.ivy.places = nil
+	if !slices.ContainsFunc(e.mvl, isPageCounterSet) && !slices.ContainsFunc(e.mvl, isClearDouble) {
 		return
 	}
-	var nums []int
-	var carry []node
+	var nums, places []int
+	var styles []byte
+	var pending []pageCounterSetNode
 	list := e.mvl
-	num, style := 0, e.startStyle()
+	ordinal, delta, style := 0, 0, byte('a')
 	for start := pageTop(list, 0); start < len(list); {
 		end := e.findPageBreak(list, start)
-		// a page that ships nothing gives its nodes to the next page, as in
+		// a page that ships nothing gives its writes to the next page, as in
 		// paginateSingleList
-		switch page := trimTrailingGlue(list[start:end]); {
+		switch page := trimPageEnd(list[start:end]); {
 		case pageIsUnshippable(page):
-			carry = append(carry, page...)
+			sets, _ := takePageCounterSets(page)
+			pending = append(pending, sets...)
 		case len(page) > 0:
-			num, style = pageCounter(append(carry, page...), num, style)
-			carry = carry[:0]
-			nums = append(nums, num)
+			if e.blankBefore(hasClearDouble(page), ordinal+1+delta) {
+				ordinal++
+			}
+			ordinal++
+			sets, _ := takePageCounterSets(page)
+			for _, s := range append(pending, sets...) {
+				delta = s.value - ordinal
+				if s.style != 0 {
+					style = s.style
+				}
+			}
+			pending = pending[:0]
+			nums, places, styles = append(nums, ordinal+delta), append(places, ordinal), append(styles, style)
 		}
 		next := pageTop(list, end)
 		if end > next-1 {
@@ -380,6 +322,7 @@ func (e *Engine) logicalPageRefs() {
 			break
 		}
 	}
+	e.ivy.places = places
 	number := func(ordinal int) int {
 		if ordinal >= 1 && ordinal <= len(nums) {
 			return nums[ordinal-1]
@@ -387,6 +330,9 @@ func (e *Engine) logicalPageRefs() {
 		return ordinal
 	}
 	for i := range e.tocEntries {
+		if p := e.tocEntries[i].page; p >= 1 && p <= len(styles) {
+			e.tocEntries[i].pageStyle = styles[p-1]
+		}
 		e.tocEntries[i].page = number(e.tocEntries[i].page)
 	}
 	for i := range e.indexEntries {
@@ -397,46 +343,21 @@ func (e *Engine) logicalPageRefs() {
 	}
 }
 
-// carried reports whether the page builder keeps n for the next page when
-// the page of n ships nothing: a \special, a mark or a \thispagestyle. TeX
-// ships no page for them, and keeps them on the list. A \thispagestyle
-// after the \newpage of a title page gave a blank page before the contents.
-func carried(n node) bool {
-	switch n.(type) {
-	case specialNode, markNode, pageStyleNode, pageCounterNode:
-		return true
-	}
-	return false
+// isClearDouble reports whether n is the request of \cleardoublepage.
+func isClearDouble(n node) bool {
+	_, ok := n.(clearDoubleNode)
+	return ok
 }
 
-// unbracedInt reports whether t, the token after the name of a counter,
-// is a number without braces: a digit, or a register or a \chardef such as
-// \@ne. LaTeX takes the one token as the argument. The \end{titlepage} of
-// the standard classes says \setcounter{page}\@ne, and the engine set the
-// \@ne as a character, which started a paragraph and a blank page.
-func (e *Engine) unbracedInt(t tok) bool {
-	if !t.cs_ {
-		return t.ch >= '0' && t.ch <= '9'
-	}
-	m := e.eq[t.cs]
-	return m != nil && (m.kind == mCharDef || m.kind == mCountRef)
+// isPageCounterSet reports whether n is a write to \c@page.
+func isPageCounterSet(n node) bool {
+	_, ok := n.(pageCounterSetNode)
+	return ok
 }
 
 // loadIvyPrims installs the primitives of ivy.
 func (e *Engine) loadIvyPrims() {
-	// \gotex@ivypagecounter{name}{value} puts the value of the page counter
-	// on the vertical list when name is page. The engine has no \c@page.
-	e.prim("gotex@ivypagecounter", func(e *Engine) {
-		name := e.readBraceName()
-		v := e.readBraceInt()
-		// a class says \pagenumbering{arabic} in the preamble, where the
-		// style of the first page is set without a node
-		if name != "page" || e.inPar || !e.ivy.inDocument {
-			return
-		}
-		e.ivy.numbered = true
-		e.contribute(pageCounterNode{value: v, style: e.pageNumStyle})
-	})
+	e.initClearDouble()
 	// \babelprovide[options]{language} of babel loads a language from its
 	// .ini file. With the option main, the language is the main language of
 	// the document, as \usepackage[language]{babel} makes it: French takes
@@ -451,11 +372,6 @@ func (e *Engine) loadIvyPrims() {
 				return
 			}
 		}
-	})
-	// \gotex@ivybegindocument marks the start of the document, and keeps
-	// the style of the page numbers of the preamble.
-	e.prim("gotex@ivybegindocument", func(e *Engine) {
-		e.ivy.inDocument, e.ivy.startStyle = true, e.pageNumStyle
 	})
 	// \gotex@ivysavetextwidth keeps \hsize at the end of the document.
 	e.prim("gotex@ivysavetextwidth", func(e *Engine) {
@@ -513,13 +429,15 @@ func (e *Engine) ivyFootnoteMark(mark string) bool {
 	return true
 }
 
-// slanted reports whether f is a face of the italic or the slanted shape:
-// the face of \it or \sl, at any size.
+// slanted reports whether f, the current face, is a face of the italic or
+// the slanted shape: the shape of NFSS is italic or slanted, or f is the
+// face of \it or \sl, at any size.
 func (e *Engine) slanted(f fontFace) bool {
 	if f == nil {
 		return false
 	}
-	if e.ivy.faces != nil && e.axesOf(f).italic {
+	switch e.nfssShape() {
+	case "it", "sl", "scit", "scsl":
 		return true
 	}
 	for _, name := range []string{"it", "sl"} {

@@ -2,13 +2,17 @@ package xps
 
 import (
 	"cmp"
+	"context"
 	"fmt"
+	"image"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/icc"
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/raster"
 	"github.com/xo/okage"
@@ -68,7 +72,8 @@ func parseColor(s string) (okage.Color, error) {
 	case strings.HasPrefix(s, "ContextColor"):
 		// the values follow the URI of the profile: the alpha, then the
 		// channels. ivy reads them as gray, RGB or CMYK, and ignores the
-		// profile (D5)
+		// profile (D5). CMYK takes the default CMYK profile of ivy, a
+		// profile of print as the profiles of XPS files are (D61)
 		fields := strings.Fields(s)
 		if len(fields) < 3 {
 			return okage.Color{}, fmt.Errorf("color %q: %w", s, ivy.ErrFormat)
@@ -85,12 +90,36 @@ func parseColor(s string) (okage.Color, error) {
 		case 3:
 			c, _ = okage.ColorFromRGBA(clamp(ch[0]), clamp(ch[1]), clamp(ch[2]), a)
 		default:
-			k := clamp(ch[3])
-			c, _ = okage.ColorFromRGBA((1-clamp(ch[0]))*(1-k), (1-clamp(ch[1]))*(1-k), (1-clamp(ch[2]))*(1-k), a)
+			c = cmykColor(clamp(ch[0]), clamp(ch[1]), clamp(ch[2]), clamp(ch[3]), a)
 		}
 		return c, nil
 	}
 	return okage.Color{}, fmt.Errorf("color %q: %w", s, ivy.ErrFormat)
+}
+
+// cmykColors holds the colors of CMYK that cmykColor converted.
+var cmykColors sync.Map
+
+// cmykColor returns the color of CMYK c, m, y and k, each from 0 to 1, with
+// the alpha a, through the default CMYK profile of icc, as Windows draws a
+// CMYK ContextColor of mb02.xps through its profile of US web print. It
+// converts the color naively when the profile fails.
+func cmykColor(c, m, y, k, a float32) okage.Color {
+	px := [4]uint8{uint8(c*255 + 0.5), uint8(m*255 + 0.5), uint8(y*255 + 0.5), uint8(k*255 + 0.5)}
+	rgb, ok := cmykColors.Load(px)
+	if !ok {
+		img := image.NewCMYK(image.Rect(0, 0, 1, 1))
+		copy(img.Pix, px[:])
+		v := [3]uint8{uint8((1 - c) * (1 - k) * 255), uint8((1 - m) * (1 - k) * 255), uint8((1 - y) * (1 - k) * 255)}
+		if out, err := icc.ToSRGB(context.Background(), img, nil, icc.Perceptual); err == nil {
+			r, g, b, _ := out.At(0, 0).RGBA()
+			v = [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
+		}
+		rgb, _ = cmykColors.LoadOrStore(px, v)
+	}
+	v := rgb.([3]uint8)
+	col, _ := okage.ColorFromRGBA(float32(v[0])/255, float32(v[1])/255, float32(v[2])/255, a)
+	return col
 }
 
 // srgb converts a channel of scRGB, which is linear, to sRGB.

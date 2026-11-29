@@ -43,8 +43,9 @@ func decodeHalftoneRegionInto(header *halftoneRegionHeader, patternDict *pattern
 		}
 	}
 
-	// The number of bits of the largest gray-scale value, and at least 1.
-	bitsPerPixel := uint32(1)
+	// The number of bits of the largest gray-scale value. A dictionary of
+	// one pattern has no bitplanes.
+	bitsPerPixel := uint32(0)
 	if n := uint32(len(patternDict.patterns)); n > 1 {
 		bitsPerPixel = uint32(bits.Len32(n - 1))
 	}

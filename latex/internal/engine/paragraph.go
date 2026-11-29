@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file paragraph.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file paragraph.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -49,6 +49,11 @@ func (e *Engine) endParagraph() {
 	// Attach any footnotes referenced in this paragraph to the vertical list,
 	// just after it, so they land on (and reserve room in) the same page.
 	e.flushFootnotes()
+	// \c@page writes made inside the paragraph ride the list just after it.
+	for _, s := range e.parSets {
+		e.mvl = append(e.mvl, s)
+	}
+	e.parSets = nil
 }
 
 // layoutSegment hyphenates, line-breaks (Knuth–Plass with an emergency pass) and
@@ -223,13 +228,14 @@ func (e *Engine) normalParagraph() {
 	}
 	// :20760, `if par_shape_ptr<>null then eq_define(par_shape_loc,shape_ref,null)`.
 	//
-	// ⚠ This one is NOT grouped the way the three above are: parShape is a plain
-	// field, not a register, so it is not on the save stack and a \parshape set
-	// inside a group is not restored when the group ends. TeX's eq_define does
-	// restore it. For a shape that lasts one paragraph the difference is only
-	// visible to a group that opens and closes WITHIN a paragraph without a \par,
-	// which is narrow — but it is a real divergence and better said than hidden.
-	e.parShape = nil
+	// eq_define, so it is grouped like the three above (see setParShape): a list's
+	// `{\@@par}` resets the shape inside its own group, and the group puts it back.
+	// This comment used to record the opposite — a plain field, not restored — as a
+	// known divergence; it was the one that kept a quotation's later paragraphs from
+	// being indented.
+	if e.parShape != nil {
+		e.setParShape(nil)
+	}
 }
 
 // extractAdjusts takes the \vadjust material out of a line and returns the line
@@ -335,6 +341,11 @@ func (e *Engine) breakSegment(hlist []node, lineWidth float64, shape Measure) ([
 		DoubleHyph:  float64(e.namedInt("doublehyphendemerits")),
 		FinalHyph:   float64(e.namedInt("finalhyphendemerits")),
 		Background:  e.skipBackground(),
+		// Widths reach the breaker in points (sp/65536, exact in binary). Badness
+		// is tex.web §108's integer one, not the float 100·r³: the two decide
+		// differently on a band of shortfalls around 12, 99 and \tolerance
+		// (go-typeset/linebreak v1.13.0, badness108_test.go).
+		ScaledPointsPerUnit: unity,
 		// \looseness: how many lines longer (or shorter) the paragraph should come
 		// out than the breaking would otherwise make it (tex.web:17197-17237). It
 		// was declared in texparams.go and read by nothing — go-tex/engine#754 item

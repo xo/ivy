@@ -102,10 +102,9 @@ func decodeJpx(data []byte, params *ImageDecodeParams, env *decodeEnv) (FilterRe
 	width, height := image.Width, image.Height
 	bpc := uint8(8)
 	if params.IsIndexed {
+		// The bit depth of the codestream wins over BitsPerComponent of the
+		// image dictionary.
 		bpc = image.OriginalBitDepth
-		if params.Bpc != 0 {
-			bpc = params.Bpc
-		}
 	}
 	var cs ImageColorSpace
 	switch image.ColorSpace {

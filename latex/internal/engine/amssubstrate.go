@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file amssubstrate.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file amssubstrate.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -118,36 +118,52 @@ func (e *Engine) loadAMSPrims() {
 			e.setFontDimen(e.curFont, n, v)
 		}
 	})
-	// \insert<n>{material}: add to an insert class (footnotes, amsart's \copyins).
-	// The engine has its own footnote model; accept the register number and the
-	// braced material and drop it here.
+	// \insert<n>{material} (tex.web §1097-1100): the material is set as a vertical
+	// list and attached to the insert class. The footnote class (\footins, which a
+	// document's own \@footnotetext fills — amsart.cls:1304-1314, so \@adminfootnotes
+	// puts the date, subject classes, keywords and \thanks there) reaches the engine's
+	// footnote model, so the note is placed at the foot of the page. Another class
+	// (amsart's \copyins) is accepted and dropped.
 	e.prim("insert", func(e *Engine) {
-		e.scanInt()
+		n := e.scanInt()
 		e.skipOptSpace()
-		if t, ok := e.getNext(); ok {
-			if t.cat == catBegin && !t.cs_ {
-				e.grabGroup()
-			} else {
-				e.back(t)
-			}
+		// At the end of the input getNext returns the zero token, which is not a
+		// brace: it is put back and the \insert ends.
+		t, _ := e.getNext()
+		if t.cat != catBegin || t.cs_ {
+			e.back(t)
+			return
+		}
+		body := e.grabGroup()
+		m := e.eq["footins"]
+		if m == nil || m.kind != mCountRef || n != e.getCount(m.code) || e.buildingFootnote {
+			return
+		}
+		toks := append([]tok{chTok('{', catBegin)}, body...)
+		toks = append(toks, chTok('}', catEnd))
+		e.pendingFootnotes = append(e.pendingFootnotes, e.typesetGroupToVbox(toks))
+		if !e.inPar {
+			e.flushFootnotes()
 		}
 	})
 	// \unhbox / \unvbox / \unhcopy / \unvcopy live in boxcmds.go.
 	e.installUnbox()
-	// aux-file writers: \newwrite\cs allocates a stream (a count is enough), and
-	// \openout / \write / \closeout are accepted and dropped (the engine's two-pass
-	// TOC/label machinery does not use TeX write streams).
+	// \newwrite\cs allocates an output stream, and LaTeX allocates it with \chardef
+	// from 0 to 15, as \newread below (latex.ltx:358, \e@alloc\write
+	// \chardef{\count17}\m@ne\sixt@@n): the handle IS the stream number. It used to
+	// be a count register, whose VALUE \openout and \write read — zero — so every
+	// stream a document opened was stream 0. beamer opens \tf@nav, \tf@toc and
+	// \tf@snm while \@auxout is still open (beamerbasemisc.sty:176-181): each \openout
+	// replaced the one before, the .aux was lost, and the .nav was never written
+	// (go-tex/engine#926). Past 16, TeX stops with "No room for a new \write"; here
+	// the name is left undefined, as \newread does.
 	e.prim("newwrite", func(e *Engine) {
 		name := e.scanCSName()
-		if name == "" {
+		if name == "" || e.allocWrite >= maxWriteStreams {
 			return
 		}
-		if e.allocCnt >= registerPoolSize {
-			e.noteRegisterExhausted(`\count`)
-			return
-		}
-		e.define(name, &meaning{kind: mCountRef, code: e.allocCnt}, false)
-		e.allocCnt++
+		e.define(name, &meaning{kind: mCharDef, code: e.allocWrite}, false)
+		e.allocWrite++
 	})
 	// \newread\cs allocates an input stream the same way; the engine reads no
 	// TeX streams, but a package that allocates one (pgf's \r@pgf@reada) must not
@@ -197,7 +213,14 @@ func (e *Engine) loadAMSPrims() {
 	// engine is never in math mode; \ifhmode/\ifvmode track whether a paragraph is
 	// open, \ifinner is always outer, and \ifvoid/\ifhbox/\ifvbox query a box
 	// register (every unused register is void).
-	e.prim("ifmmode", func(e *Engine) { e.doIf(false) })
+	//
+	// \ifmmode is true while flattenMathBody expands a macro body for the maths
+	// layer: that body is maths-mode material, and a macro that branches on the mode
+	// must take its maths branch there. \ensuremath{X} is \ifmmode X\else $X$\fi, so
+	// with false here every \newcommand{\Data}{\ensuremath{\boldsymbol{D}}} used
+	// inside a formula put "$D$" in the formula's text layer: no dollar is drawn,
+	// but two are copied, searched and extracted.
+	e.prim("ifmmode", func(e *Engine) { e.doIf(e.mathFlatten) })
 	e.prim("ifhmode", func(e *Engine) { e.doIf(e.inPar) })
 	e.prim("ifvmode", func(e *Engine) { e.doIf(!e.inPar) })
 	e.prim("ifinner", func(e *Engine) { e.doIf(false) })
@@ -386,19 +409,21 @@ const AMSClassSubstrate = `
 % to go. It is a real primitive now (lastbox.go, tex.web:20965-20991), and
 % \@doendpe's {\setbox\z@\lastbox} can at last take the \parindent box away.
 \def\vrulefil{}
-% ── NFSS font selection: no real series/shape machinery, accept and drop ────
-% \selectfont installs the font the current family/series/shape calls for. This
-% engine has one text face per family rather than NFSS's tables, so it
-% re-selects the roman face — which is what matters in practice: a package
-% switches to \nullfont around material it wants measured but not set, and
-% brings the real font back with \selectfont. Without that, everything typeset
-% afterwards is set in a font with no characters (pgf does this for every
-% picture, which left every node's text empty).
-\def\selectfont{\gotex@selectbasefont}
+% ── NFSS font selection: series and shape, with the kernel's merge rules ────
+% \selectfont installs the face \f@series/\f@shape call for, at the size in
+% force (nfss.go). A package that switches to \nullfont around material it wants
+% measured but not set gets the roman face back with it, as before (pgf does
+% this for every picture).
+% \fontsize RECORDS a size and a leading, and \selectfont applies them
+% (latex.ltx \set@fontsize: \edef\f@size, \edef\f@baselineskip, then
+% \size@update from \selectfont), so {\fontsize{12}{14}x} alone changes nothing,
+% as in LaTeX. The pending pair is a macro, so a group drops it.
+\def\selectfont{\gotex@pendingsize\gotex@selectfont}
+\let\gotex@pendingsize\relax
 \def\f@shape{n}
 \def\f@series{m}
 \def\f@family{}
-\def\fontsize#1#2{}
+\def\fontsize#1#2{\edef\f@size{#1}\def\gotex@pendingsize{\gotex@fontsizeat{#1}\gotex@notefontsize{#2}\gotex@setstrutbox\let\gotex@pendingsize\relax}}
 % \@setfontsize keeps the exact shape it always had — a macro with three
 % undelimited arguments — so nothing about how a class's tokens are consumed
 % changes. It puts the font at the size the class states (\gotex@fontsizeat) AND
@@ -423,12 +448,26 @@ const AMSClassSubstrate = `
 % \f@baselineskip is deliberately NOT set here: its argument comes in several
 % shapes (12, 11\p@, {12pt}) and nothing in the corpus asks for it.
 \def\@setfontsize#1#2#3{\ifx#1\normalsize\gotex@classnormalsize{#2}\fi\edef\f@size{#2}\gotex@fontsizeat{#2}\gotex@notefontsize{#3}\gotex@setstrutbox}
-\def\fontencoding#1{}
-\def\fontfamily#1{}
-\def\fontseries#1{}
-\def\fontshape#1{}
+% \fontencoding and \fontfamily RECORD their argument, because amsart.cls:380
+% asks \try@load@fontshape for the family they named and then tests
+% \@ifundefined{U/msa/m/n}: latex.ltx:8190 defines that name only when the font
+% shape loads. The AMS symbol fonts (msam, msbm) are the ones this engine can
+% stand in for, so the two families whose shape is U/msa/m/n and U/msb/m/n
+% are defined; any other family stays undefined, as when its .fd is missing.
+% Both were no-ops, so every amsart paper stopped with "Package amsfonts not
+% installed, or version too old?".
+\def\fontencoding#1{\def\gotex@fenc{#1}}
+\def\fontfamily#1{\def\gotex@ffam{#1}}
+\def\fontseries#1{\gotex@fontseries{#1}}
+\def\fontshape#1{\gotex@fontshape{#1}}
 \def\usefont#1#2#3#4{}
-\def\try@load@fontshape{}
+\def\gotex@fenc{OT1}
+\def\gotex@ffam{cmr}
+\def\try@load@fontshape{\ifx\gotex@fenc\gotex@ufenc\ifx\gotex@ffam\gotex@msa\global\@xp\let\csname U/msa/m/n\endcsname\gotex@fontloaded\fi\ifx\gotex@ffam\gotex@msb\global\@xp\let\csname U/msb/m/n\endcsname\gotex@fontloaded\fi\fi}
+\def\gotex@ufenc{U}
+\def\gotex@msa{msa}
+\def\gotex@msb{msb}
+\def\gotex@fontloaded{}
 \def\check@mathfonts{}
 % amsgen.sty's two shorthands (amsgen.sty:39-40), which every AMS-derived class
 % uses everywhere:
@@ -512,13 +551,10 @@ const AMSClassSubstrate = `
 % keeps the two names independent, exactly as textcase and the kernel are.
 \def\MakeTextUppercase#1{\protected@edef\@gotexuctmp{#1}%
   \expandafter\uppercase\expandafter{\@gotexuctmp}}
-% \textup: upright text — no series/shape machinery, so identity. Defining it (rather
-% than leaving it undefined and gobbled) is what lets amsart's \@seccntformat
-% (\textup{…the section number…}) actually emit the number in a heading.
-\def\textup#1{#1}
-\def\textsc#1{#1}
-\def\textmd#1{#1}
-\def\textnormal#1{#1}
+% \textup, \textmd, \textnormal: the class kernel's \DeclareTextFontCommand
+% (classkernel.go), with the shape switch and the italic correction. They were
+% identities here, so \textup{…} inside italic text stayed italic. amsart's
+% \@seccntformat (\textup{…the section number…}) emits the number through it.
 % ⛔⛔ \mark IS A PRIMITIVE AGAIN. A one-line stub here used to define it away,
 % for the reason it stated: page marks feed running heads the engine does not
 % build. That was true when it was written; the engine builds them now
@@ -530,8 +566,6 @@ const AMSClassSubstrate = `
 % separate fixes to the chain above it — the band (#726), the dispatch, and the
 % pair's name (#728) — because each of those was right and this one line still
 % threw the mark away.
-% \/ : italic correction — a zero-width adjustment the engine does not need.
-\def\/{}
 % \hyphenation{…} is NOT stubbed here any more: there is now somewhere to record
 % it (hyphexception.go), and the primitive must be the one that runs.
 %
@@ -551,17 +585,8 @@ const AMSClassSubstrate = `
 % silence fell precisely on the cases it was asked about: 170 of the 2935 corpus
 % papers (5.8%).
 % Sectioning support for classes that define their OWN \@startsection→\@sect (amsart)
-% rather than using the engine's built-in \@startsection (article/report/book). Real
-% LaTeX's \@hangfrom sets a hanging indent with the label #1 followed by body #2; the
-% engine has no hanging-indent primitive, so typeset label then body on one paragraph.
-% \@xsect finishes the heading (its argument is the after-skip, already applied), so a
-% \par is enough to let the following text start its own paragraph.
-% Display headings call \@hangfrom{label}{body}; the engine has no hanging indent,
-% so typeset label then body on one line and clear \@svsechd so \@xsect does not
-% re-emit it. Run-in headings instead defer the whole heading to \@svsechd, which
-% \@sect \def's and real LaTeX fires from the next \everypar; the engine has no live
-% everypar, so \@xsect runs \@svsechd itself (then clears it). This makes amsart
-% headings visible whether \@sect chose the display or the run-in path.
+% rather than using the engine's built-in \@startsection (article/report/book): the
+% kernel's \@hangfrom and \@xsect, which such an \@sect ends in.
 \let\@svsechd\relax
 % ⚠ \long. Real LaTeX's \@hangfrom takes ONE argument — the label — and the heading
 % body that follows is ordinary material, not an argument (latex.ltx:12865):
@@ -578,8 +603,58 @@ const AMSClassSubstrate = `
 % with it — and an argument is exactly where a \par may not appear: tex.web §392
 % abandons the call, dropping THE WHOLE HEADING, number and title both. Measured,
 % this one macro is 179 of the corpus's 199 abandoned calls, 44 on a single paper.
-\long\def\@hangfrom#1#2{\global\let\@svsechd\relax\par\noindent#1#2}
-\def\@xsect#1{\ifx\@svsechd\relax\else\@svsechd\global\let\@svsechd\relax\fi\par}
+% ⛔ NOW REAL LaTeX'S, one argument (latex.ltx:12865), since \hangindent works:
+% the engine had "no hanging-indent primitive" when the two-argument stand-in above
+% was written, and it has one now (tex.web §847-850, README). amsart's second brace
+% group is then ordinary material, typeset as a group, so no \par passes through an
+% argument at all — the reason the stand-in was \long.
+%
+% ⛔ AND THE STAND-IN LEAKED A HEADING INTO THE NEXT ONE. Its body held
+% \global\let\@svsechd\relax, and \MakeTextUppercase (acmart's \@secfont) \edef's
+% its argument — \@ssect's \@hangfrom{…}\interlinepenalty\@M #5\@@par — so the
+% \@svsechd inside that \let EXPANDED: the previous run-in \paragraph's heading,
+% which acmart never clears, was pasted into the next \section* and uppercased
+% ("POPULAR SOLUTION APPROACHES" above "ACKNOWLEDGMENTS", go-tex/engine#859).
+% LaTeX's body is \setbox, \hbox, \hangindent, \wd, \noindent and \box: nothing an
+% \edef can expand.
+\def\@hangfrom#1{\setbox\@tempboxa\hbox{{#1}}%
+  \hangindent \wd\@tempboxa\noindent\box\@tempboxa}
+% ⛔ \@xsect IS THE KERNEL'S, ltsect.dtx:481-517 (v1.1h), verbatim. It was a stand-in
+% written when the engine had "no live everypar":
+%
+%	\def\@xsect#1{\ifx\@svsechd\relax\else\@svsechd\global\let\@svsechd\relax\fi\par}
+%
+% which dropped #1, the afterskip, in BOTH branches. Measured against tectonic on an
+% amsart witness: every display heading sat .5\linespacing (5.98pt) too close to its
+% text, and every run-in \subsection and \subsubsection was set as a paragraph of its
+% own with the text on the next line. \everypar and \lastbox are live now (#848,
+% #861), so the run-in branch is LaTeX's: the heading waits in \@svsechd for the
+% next paragraph's \everypar, which takes the indent box back and sets the heading
+% in its place, followed by -#1 of space.
+\def\@xsect#1{%
+  \@tempskipa #1\relax
+  \ifdim \@tempskipa>\z@
+    \par \nobreak
+    \vskip \@tempskipa
+    \@afterheading
+  \else
+    \@nobreakfalse
+    \global\@noskipsectrue
+    \everypar{%
+      \if@noskipsec
+        \global\@noskipsecfalse
+       {\setbox\z@\lastbox}%
+        \clubpenalty\@M
+        \begingroup \@svsechd \endgroup
+        \unskip
+        \@tempskipa #1\relax
+        \hskip -\@tempskipa
+      \else
+        \clubpenalty \@clubpenalty
+        \everypar{}%
+      \fi}%
+  \fi
+  \ignorespaces}
 % (\@afterheading is classprims.go's: it used to be stubbed empty HERE, which loads
 % later and silently undid it — the first paragraph after a heading kept its indent.)
 % \@ifclasswith{class}{opt}{then}{else}: the class-file analogue of

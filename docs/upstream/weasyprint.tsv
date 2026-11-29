@@ -1,1 +1,9 @@
 commit	date	subject	status
+dddd02493a0c	2026-11-13	Clean and fix text-anchor	skipped: weasyprint/svg, which okage draws (D8, D15)
+de2a8719d8ca	2026-11-13	Don’t crash with empty tspans	skipped: weasyprint/svg, which okage draws (D8, D15)
+10331ca36425	2026-11-13	Don’t render a tags as text content element in SVG	skipped: weasyprint/svg, which okage draws (D8, D15)
+51bf83f3c4bd	2026-11-13	Handle text-anchor in SVG markers	skipped: weasyprint/svg, which okage draws (D8, D15)
+0dffae41ffd1	2026-11-19	Fix error message about URL fetchers	skipped: the message of urls.py, which the port does not have, because its fetcher is a Go type
+4ac693588280	2026-11-28	Create text chunks for real	skipped: weasyprint/svg, which okage draws (D8, D15)
+7ea02869dc7c	2026-11-28	Simplify bounding boxes	skipped: weasyprint/svg, which okage draws (D8, D15)
+153bd32a6bd5	2026-11-28	Merge pull request #3011 from Kozea/text-anchor	skipped: a merge

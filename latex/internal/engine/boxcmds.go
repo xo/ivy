@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file boxcmds.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file boxcmds.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -381,6 +381,18 @@ func (e *Engine) installUnbox() {
 func (e *Engine) unbox(want boxKind, keep bool) {
 	i := e.boxRegIndex()
 	b := e.getBox(i)
+	// ⛔ \unhbox and \unhcopy in vertical mode START A PARAGRAPH, indented, before
+	// anything is unpacked: vmode+un_hbox is in tex.web:21104-21109's list, which
+	// does back_input; new_graf(true). Void box included, which is why \leavevmode
+	// can be \unhbox\voidb@x. Without it, LaTeX's \strut
+	// (\unhcopy\strutbox) opening a paragraph contributed its pieces to the
+	// VERTICAL list, and the text after it began a second line, about 10pt lower
+	// than the reference. beamer's frame title opens with \strut
+	// (beamerouterthemedefault.sty:172), so every frame title and body sat 13pt low
+	// (go-tex/engine#924).
+	if want == hbox {
+		e.leaveVMode()
+	}
 	if b == nil || b.kind != want {
 		return
 	}
@@ -412,6 +424,23 @@ func (e *Engine) unbox(want boxKind, keep bool) {
 		list = cloneBox(b).list
 	} else {
 		e.setBox(i, nil)
+	}
+	if want == vbox {
+		// ⛔ The list ALREADY HOLDS its interline glue: it was computed when the
+		// lines went into the box. tex.web §1110 (unpackage) links the list onto the
+		// tail as it stands — no interline glue, no \leftskip wrapping, and
+		// prev_depth untouched. Replaying it through place() sent every box through
+		// appendToPage, which added a SECOND \baselineskip gap before each one: a
+		// beamer frame, built as \vbox to\textheight{\unvbox\beamer@framebox}
+		// (beamerbaseframesize.sty:242), spread its itemize to 29.8pt per line
+		// against 16.54pt in the reference (go-tex/engine#884).
+		for _, n := range list {
+			if b, ok := n.(*boxNode); ok && b == nil {
+				continue
+			}
+			e.mvl = append(e.mvl, n)
+		}
+		return
 	}
 	for _, n := range list {
 		e.place(n)

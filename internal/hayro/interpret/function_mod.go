@@ -279,7 +279,7 @@ func (t *TransferFunction) samples() *[256]uint8 {
 	t.once.Do(func() {
 		output := make([]float32, t.function.NumOutputs())
 		for sample := range t.table {
-			if t.function.Eval([]float32{float32(sample) * (1.0 / 255.0)}, output) {
+			if t.function.Eval([]float32{float32(sample) / 255}, output) {
 				t.table[sample] = asU8(output[0]*255 + 0.5)
 			} else {
 				t.table[sample] = uint8(sample)

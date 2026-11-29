@@ -133,7 +133,7 @@ func (r *renderer) setPaint(paint interpret.Paint, transform kurbo.Affine, pathB
 		}
 		return okage.NewPattern(pix.AsRef(), okage.SpreadModePad, okage.FilterQualityBilinear, 1, toTransform(inverse.Mul(t))), clips
 	case *interpret.TilingPattern:
-		pix, spread, t, ok := r.tilingPaint(p, bbox, isStroke)
+		pix, spread, t, ok := r.tilingPaint(p, bbox)
 		if !ok {
 			return nil, paintClips{}
 		}

@@ -260,6 +260,21 @@ found these faults. Each item names a file of the corpus.
 42. Let `wordCollector` of `test/pdfenc_text_test.go` implement
     `display.GlyphStroker`, so that the text test of the corpus checks the
     words of outlined text. Source: `test`, 2026-11-27.
+43. Bend the WordArt of a `wps` shape of `docx` with its preset text warp
+    (`a:prstTxWarp` of `wps:bodyPr`). `docx` draws the text box of a shape
+    through HTML, and only the shapes of `internal/drawingml` bend their
+    text (`internal/drawingml/wordart.go`). No file of the corpus has one.
+    Source: `docx`, 2026-11-29.
+44. Measure the preset text warps of `internal/drawingml/warp.go` with
+    `presetTextWarpDefinitions.xml` of ECMA-376, which is in the same ZIP as
+    `presetShapeDefinitions.xml`. The arches follow PowerPoint, as page 1 of
+    `libreoffice/pptx/slides-3x2.pptx` shows, and the waves are the edges of
+    the shapes wave and doubleWave. The other warps have the shapes of
+    LibreOffice, and an adjust value of a file scales the default of
+    LibreOffice by its share of a default of the file that is not measured.
+    PowerPoint also keeps each glyph of an arch rigid, where ivy bends it,
+    so the glyphs at the ends of a tight arch are narrower than in
+    PowerPoint. Source: `internal/drawingml`, 2026-11-29.
 
 ## Left by the package icc
 

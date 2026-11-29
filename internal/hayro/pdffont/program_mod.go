@@ -230,6 +230,16 @@ func (p *fontProgram) cmapGlyph(c rune) (GlyphID, bool) {
 	return p.sfnt.unicodeGlyph(c)
 }
 
+// cmapVariantGlyph is FontProgram::cmap_variant_glyph in hayro-font
+// src/program/mod.rs. It returns the glyph of the character c with the
+// variation selector selector.
+func (p *fontProgram) cmapVariantGlyph(c, selector rune) (GlyphID, bool) {
+	if p.kind != programSfnt {
+		return 0, false
+	}
+	return p.sfnt.variantGlyph(c, selector)
+}
+
 // cmapSubtables is FontProgram::cmap_subtables in hayro-font
 // src/program/mod.rs.
 func (p *fontProgram) cmapSubtables() []cmapSubtable {

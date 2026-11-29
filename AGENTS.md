@@ -81,7 +81,7 @@ A bare number, such as D3, names a decision of this repository, in
 such as dbmeta D110 or okage D16. An open question has a number, and it is at
 the end of `docs/PLAN.md` until the maintainers answer it. The numbers do not
 repeat. The next decision has the number 75, and the next question is
-question 32.
+question 33.
 
 ## Hard rules
 
@@ -230,7 +230,7 @@ Before you stage a change to a document, make sure of these facts:
 3. A new decision has a row in `docs/decisions/README.md`.
 4. A link to another document of this repository goes to a file that exists.
 
-On 2026-11-28 the `go.mod` of ivy requires okage v0.24.1 and magic v0.9.1.
+On 2026-11-29 the `go.mod` of ivy requires okage v0.24.2 and magic v0.9.2.
 If a change needs a commit of okage or magic that is pushed and not tagged,
 require it as a pseudo-version. When okage and magic tag that commit,
 require the tag. A change that needs a commit of okage or magic that is not

@@ -118,6 +118,52 @@ func TestTransformRgb8PixelIndependence(t *testing.T) {
 	}
 }
 
+// rgbProfileWithGammas returns a profile with the primaries of sRGB, no
+// CICP and a curv tag of one gamma for each channel.
+func rgbProfileWithGammas(gammas [3]float32) *ColorProfile {
+	p := NewSrgb()
+	p.Cicp = nil
+	trcs := make([]*ToneReprCurve, 3)
+	for i, g := range gammas {
+		trcs[i] = &ToneReprCurve{Kind: CurveLut, Lut: []uint16{uint16(g*256 + 0.5)}}
+	}
+	p.RedTrc, p.GreenTrc, p.BlueTrc = trcs[0], trcs[1], trcs[2]
+	return p
+}
+
+// Port: moxcms 7d908d89 added the tests of trc::tests for this fix, and
+// 7f3d9327 removed them. The port keeps this short form of them.
+func TestTransformUsesTheCurveOfEachChannelWhenTwoAreEqual(t *testing.T) {
+	linear := rgbProfileWithGammas([3]float32{1, 1, 1})
+	for _, tt := range []struct {
+		gammas [3]float32
+		want   [3]uint8
+	}{
+		{[3]float32{2.2, 2.2, 1}, [3]uint8{56, 56, 128}},
+		{[3]float32{1, 2.2, 2.2}, [3]uint8{128, 56, 56}},
+		{[3]float32{2.2, 1, 2.2}, [3]uint8{56, 128, 56}},
+	} {
+		p := rgbProfileWithGammas(tt.gammas)
+		if p.areAllTrcTheSame() {
+			t.Errorf("%v: areAllTrcTheSame is true", tt.gammas)
+		}
+		tr := mustTransform(t, p, LayoutRgb, linear, LayoutRgb, DefaultTransformOptions())
+		dst := make([]uint8, 3)
+		if err := tr.Transform([]uint8{128, 128, 128}, dst); err != nil {
+			t.Fatal(err)
+		}
+		for i, v := range dst {
+			if d := int(v) - int(tt.want[i]); d > 1 || d < -1 {
+				t.Errorf("%v: got %v, want %v", tt.gammas, dst, tt.want)
+				break
+			}
+		}
+	}
+	if !rgbProfileWithGammas([3]float32{2.2, 2.2, 2.2}).areAllTrcTheSame() {
+		t.Error("areAllTrcTheSame is false for three equal curves")
+	}
+}
+
 func TestLut16LabTablesUseTheV2EncodingInV4ProfilesToo(t *testing.T) {
 	// Port: upstream uses us_swop_coated.icc. The port uses the CMYK profile
 	// of hayro, which also has a lut16Type A2B0 to Lab.

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
@@ -34,27 +33,11 @@ func TestIvyPageTop(t *testing.T) {
 	}
 }
 
-// TestIvyWithLastFil makes sure that the \vfil of \newpage stays at the end
-// of a page, and that other glue does not.
-func TestIvyWithLastFil(t *testing.T) {
-	t.Parallel()
-	box := &boxNode{}
-	fil := glueNode{spec: glueSpec{stretch: unity, stretchOrder: 1}}
-	got := withLastFil([]node{box, fil}, []node{box})
-	if !slices.Equal(got, []node{box, fil}) {
-		t.Errorf("expected the box and the fil, got: %v", got)
-	}
-	skip := glueNode{spec: glueSpec{width: unity}}
-	if got := withLastFil([]node{box, skip}, []node{box}); len(got) != 1 {
-		t.Errorf("expected the box alone, got: %v", got)
-	}
-}
-
 // TestIvyLastVisible makes sure that \lastskip finds the glue before the
 // style of a page.
 func TestIvyLastVisible(t *testing.T) {
 	t.Parallel()
-	list := []node{glueNode{spec: glueSpec{width: unity}}, pageStyleNode{style: "plain"}, pageCounterNode{value: 1}}
+	list := []node{glueNode{spec: glueSpec{width: unity}}, pageStyleNode{style: "plain"}, pageCounterSetNode{value: 1}}
 	if n := lastVisible(list); n != 1 {
 		t.Errorf("expected 1, got: %d", n)
 	}

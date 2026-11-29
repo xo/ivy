@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file kernelhelpers.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file kernelhelpers.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -515,8 +515,16 @@ const LaTeX2eKernelHelpers = `
 % ⚠ Not the same thing as #500, which is about a DOCUMENT's own \makeatletter
 % surviving \begin{document} and is what \gotexatasked below records. This is the
 % kernel's own read, which needs @ to be a letter whatever the document asked.
+%
+% The body starts at \normalsize, whatever size the preamble left (ltfiles.dtx:302).
+% beamer's sidebar outer theme selects the \Large frame-title font in the preamble
+% to measure its head band (beamerouterthemesidebar.sty:18-21), and only its font,
+% not its size, is reset there; without this, every frame of a Rochester talk was
+% set at 14.4pt on 18pt lines. \normalsize also installs \@listI as \@listi
+% (size10.clo:47-53), over a style's preamble \def\@listi like tmlr.sty's.
 \def\document{\gotex@bodybegins\gotex@wrapappendix\gotex@applybaselinestretch\gotex@setmeasure
   \catcode64=11 \@input{\jobname.aux}\if1\gotexatasked\else\catcode64=12 \fi\immediate\openout\@auxout=\jobname.aux
+  \ifx\normalsize\@undefined\else\normalsize\fi
   \UseHook{begindocument/before}\@begindocumenthook
   \UseHook{begindocument}\UseHook{begindocument/end}\UseHook{env/document/begin}}
 % \enddocument also plants the LastPage label the lastpage package is loaded for,
@@ -538,7 +546,48 @@ const LaTeX2eKernelHelpers = `
   % The stream becomes a readable file only at \closeout, and the NEXT pass is what
   % reads it — it is carried across by carryCrossRefs, beside the label tables.
   \immediate\closeout\@auxout
-  \par\label{LastPage}\vfill\penalty-10000 }
+  \gotex@rereadaux
+  \par\gotex@shipbands\gotex@begindvi\label{LastPage}\vfill\penalty-10000 }
+% ── the .aux read a second time, at the end ─────────────────────────────────
+% latex.ltx:10879-10886 closes the .aux and reads it straight back, in a group,
+% with \@newl@bel bound to \@testdef (which only notes that a label changed). That
+% second reading is when the \@writefile lines take effect: \@writefile{ext}{…}
+% writes its text to \tf@ext if a package opened that stream, and is silent
+% otherwise (latex.ltx:10941-10949). beamer opens \tf@nav in its \AtEndDocument
+% (beamerbasemisc.sty:176-177), and every \section, \subsection and frame has put
+% an \@writefile{nav}{\headcommand{…}} line in the .aux; the .nav they make is what
+% the next run reads at \begin{document} to size and fill the navigation bars
+% (beamerbasemisc.sty:87-103, beamerouterthemesplit.sty:45-59). With the
+% \@writefile of the reading at \begin{document} (above, a no-op) used here as
+% well, no talk ever had a .nav, and a split headline measured 0 sections.
+%
+% The reading is put in a box that is thrown away: the engine paginates after the
+% document is read, so anything a line of the file typesets would otherwise reach
+% the last page, where LaTeX has already shipped every page out.
+\def\@testdef#1#2#3{\def\reserved@a{#3}\expandafter\ifx\csname #1@#2\endcsname
+  \reserved@a\else\@tempswatrue\fi}
+\long\def\gotex@writefile#1#2{\@ifundefined{tf@#1}\relax
+  {\@temptokena{#2}\immediate\write\csname tf@#1\endcsname{\the\@temptokena}}}
+\def\gotex@rereadaux{\begingroup\let\@setckpt\@gobbletwo\let\@newl@bel\@testdef
+  \let\@writefile\gotex@writefile\catcode64=11
+  \setbox\z@\vbox{\@input{\jobname.aux}}\endgroup}
+% ── \AtBeginDvi ─────────────────────────────────────────────────────────────
+% latex.ltx:15427 runs \@begindvi INSIDE the first page's shipout box, once
+% (\unvbox\@begindvibox, then \global\let\@begindvi\@empty); \AtBeginDvi{code} adds
+% to it (latex.ltx:14935, via \__shipout_add_firstpage_material:Nn). IEEEtran, for
+% one, uses it for \special{papersize=…} (IEEEtran.cls:546,554). The material of a
+% first page is typeset with \baselineskip, \lineskip and \lineskiplimit all zero
+% (latex.ltx:15400), which is what a \special or a \message asks of it.
+%
+% This engine paginates after the document has been read and has no shipout to hang
+% the hook on, so the code runs ONCE, at \end{document}, in a box that is thrown
+% away: its side effects (\message, \special, \write) happen exactly once, as on
+% the first shipout, and it puts nothing on any page. A real document whose
+% \AtBeginDvi typeset visible material would differ; none in the corpora does.
+\def\@begindvi{}
+\def\AtBeginDvi#1{\g@addto@macro\@begindvi{#1}}
+\def\gotex@begindvi{\begingroup\baselineskip\z@skip\lineskip\z@skip\lineskiplimit\z@
+  \setbox\z@\vbox{\@begindvi}\endgroup\global\let\@begindvi\@empty}
 % ── loaded-package / loaded-class registry (see CONTRACT above) ─────────────
 \def\@ifl@aded#1#2{\@ifundefined{ver@#2.#1}\@secondoftwo\@firstoftwo}
 % \@ptionlist{<file>} expands to the options that <file> was loaded with (the Go

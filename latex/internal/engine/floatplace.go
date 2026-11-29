@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file floatplace.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file floatplace.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -72,7 +72,7 @@ const FloatPlacementSubstrate = `
 %
 % Measured against tectonic, ink to ink from a figure[h]'s caption to the next line of
 % text: reference 17.28pt, ours 9.60 with the \medskip \end@float carried.
-\long\def\gotex@inlinefloat#1{\par\addvspace\intextsep\begingroup\def\end@float{\par\endgroup\addvspace\intextsep}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
+\long\def\gotex@inlinefloat#1{\par\addvspace\intextsep\begingroup\gotex@singlespace\def\end@float{\par\endgroup\addvspace\intextsep}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
 \def\@float#1{\gotex@floatbegin{#1}}
 `
 
@@ -132,6 +132,7 @@ func (e *Engine) doFloatBegin() {
 	// at 0pt for the remaining 230 pages, which then set ONE WORD PER LINE and ran to
 	// 1439 pages against a reference of 333.
 	e.beginGroup()
+	e.singleSpaceUnderSetspace() // setspace.sty:425-430, \@xfloat
 	box := e.typesetGroupToVbox(append([]tok{csTok("centering")}, body...))
 	e.endGroup()
 	box.width = e.hsize
@@ -637,7 +638,7 @@ func (e *Engine) pagesWithFloats() []*boxNode {
 			}
 			deferred = append(deferred, af)
 		}
-		pageText := withLastFil(text[start:end], trimTrailingGlue(text[start:end])) // ivy: see ivy_pagebreak.go
+		pageText := trimPageEnd(text[start:end])
 
 		// Emit only a non-empty page (as paginateSingleList does): an empty text break with
 		// no floats to show would otherwise leave a blank leading/interior page.

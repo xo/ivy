@@ -301,12 +301,13 @@ func TestArc(t *testing.T) {
 
 func TestParseColor(t *testing.T) {
 	tests := map[string][4]uint8{
-		"#FF0000":                       {255, 0, 0, 255},
-		"#80FF0000":                     {255, 0, 0, 128},
-		"sc#1,0,0":                      {255, 0, 0, 255},
-		"sc#0.5,0,0,1":                  {0, 0, 255, 128},
-		"ContextColor /p.icc 1,0,1,0":   {0, 255, 0, 255},
-		"ContextColor /p.icc 1,0,0,0,1": {0, 0, 0, 255},
+		"#FF0000":                     {255, 0, 0, 255},
+		"#80FF0000":                   {255, 0, 0, 128},
+		"sc#1,0,0":                    {255, 0, 0, 255},
+		"sc#0.5,0,0,1":                {0, 0, 255, 128},
+		"ContextColor /p.icc 1,0,1,0": {0, 255, 0, 255},
+		// black through the default CMYK profile, a profile of print
+		"ContextColor /p.icc 1,0,0,0,1": {35, 31, 32, 255},
 		"ContextColor /p.icc 1,0,0,0,0": {255, 255, 255, 255},
 		"ContextColor /p.icc 0.5,0.5":   {128, 128, 128, 128},
 	}

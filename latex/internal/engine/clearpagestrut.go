@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file clearpagestrut.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file clearpagestrut.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -79,7 +79,9 @@ package engine
 // reading. The two-sided test is what holds that distinction, and it is the
 // test, not this comment, that will catch a future change that loses it.
 func (e *Engine) doClearpageStrut() {
-	if len(e.mvl) != 0 {
+	// A \c@page write is no material: article.cls runs \pagenumbering{arabic} just
+	// before \onecolumn, and the list is still empty as far as a page is concerned.
+	if e.mvlHasNodesBesidesPageCounter() {
 		return
 	}
 	e.prevDepth = 0

@@ -85,7 +85,7 @@ func lastVisible(list []node) int {
 	n := len(list)
 	for n > 0 {
 		switch list[n-1].(type) {
-		case pageStyleNode, pageCounterNode:
+		case pageStyleNode, pageCounterSetNode, clearDoubleNode:
 			n--
 		default:
 			return n
@@ -127,7 +127,7 @@ func pageTop(list []node, i int) int {
 // for TeX: a mark, a whatsit, or the style and the number of the page.
 func pageInert(n node) bool {
 	switch n.(type) {
-	case markNode, specialNode, pageStyleNode, pageCounterNode:
+	case markNode, specialNode, pageStyleNode, pageCounterSetNode, clearDoubleNode:
 		return true
 	}
 	return false
@@ -202,25 +202,4 @@ func (e *Engine) withHeadBand(out *boxNode) *boxNode {
 		glueNode{spec: glueSpec{width: e.classDimen("headsep", 25*unity)}},
 		out,
 	}, packNatural, 0)
-}
-
-// withLastFil returns page, the material of a page without the glue at its
-// end, with the last node of material put back when it is glue of infinite
-// stretch, such as the \vfil of \newpage. LaTeX takes that glue off the
-// column and puts it back before the footnotes (\@outputbox@removebskip of
-// ltoutput.dtx), so the footnotes of a page that \newpage ends stand at the
-// bottom, and the \vfil of \newpage shares the space of a title page with
-// the two \vfil of titlepage. The engine dropped it with the rest of the
-// glue.
-func withLastFil(material, page []node) []node {
-	if len(material) == 0 || len(page) == len(material) {
-		return page
-	}
-	g, ok := material[len(material)-1].(glueNode)
-	if !ok || g.spec.stretchOrder == 0 || g.spec.stretch == 0 {
-		return page
-	}
-	out := make([]node, len(page), len(page)+1)
-	copy(out, page)
-	return append(out, g)
 }

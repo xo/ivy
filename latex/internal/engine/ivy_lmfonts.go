@@ -10,11 +10,20 @@ package engine
 // names its faces and its math renderer, so api.go and math.go never take
 // them.
 var (
-	lmRomanRegular []byte
-	lmRomanBold    []byte
-	lmRomanItalic  []byte
-	lmMonoRegular  []byte
-	lmMath         []byte
+	lmRomanRegular     []byte
+	lmRomanBold        []byte
+	lmRomanItalic      []byte
+	lmRomanCaps        []byte
+	lmRomanSlant       []byte
+	lmRomanBoldItalic  []byte
+	lmRomanBoldSlant   []byte
+	lmRomanCapsOblique []byte
+	lmMonoRegular      []byte
+	lmSansRegular      []byte
+	lmSansBold         []byte
+	lmSansOblique      []byte
+	lmSansBoldOblique  []byte
+	lmMath             []byte
 )
 
 // hostTeXFile resolves one exact file name with the resolver of the

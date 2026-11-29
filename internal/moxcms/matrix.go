@@ -102,6 +102,15 @@ func (m Matrix3f) TestEquality(o Matrix3f) bool {
 	return true
 }
 
+// mulVector is Matrix3f::mul_vector in moxcms src/matrix.rs. It returns the
+// product of m and the column vector o.
+func (m Matrix3f) mulVector(o Vector3f) Vector3f {
+	x := float32(m.V[0][1]*o.V[1]) + float32(m.V[0][2]*o.V[2]) + float32(m.V[0][0]*o.V[0])
+	y := float32(m.V[1][0]*o.V[0]) + float32(m.V[1][1]*o.V[1]) + float32(m.V[1][2]*o.V[2])
+	z := float32(m.V[2][0]*o.V[0]) + float32(m.V[2][1]*o.V[1]) + float32(m.V[2][2]*o.V[2])
+	return Vector3f{V: [3]float32{x, y, z}}
+}
+
 // TestEquality is Matrix3d::test_equality in moxcms src/matrix.rs. It reports
 // whether no element of m differs from the one of o by more than 0.001.
 func (m Matrix3d) TestEquality(o Matrix3d) bool {

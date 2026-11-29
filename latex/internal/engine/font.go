@@ -1,12 +1,17 @@
-// Copied from github.com/go-tex/engine, the file font.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file font.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
 
 package engine
 
-// ivy: the API of go-opentype on the fonts of okage, in latex/internal/opentype (D62).
-import "github.com/xo/ivy/latex/internal/opentype"
+import (
+	"math"
+	"strings"
+
+	// ivy: the API of go-opentype on the fonts of okage, in latex/internal/opentype (D62).
+	"github.com/xo/ivy/latex/internal/opentype"
+)
 
 // OpenTypeFont adapts a go-opentype face for the engine: it measures glyphs (in
 // points via CharDims and in scaled points via charDimsSP), supplies the interword
@@ -48,6 +53,8 @@ type OpenTypeFont struct {
 	// (rawAppendChar → charDimsSP → CharDims), which dominates run time on
 	// glyph-heavy math papers.
 	dimCache map[rune][3]float64
+	// icCache memoises italCorrSP per rune, on dimCache's argument.
+	icCache map[rune]int
 	// pathCache memoises the SVG outline per rune, for the same reason and with the
 	// same safety argument as dimCache: the face is a fixed size, so a glyph's path
 	// never changes. Without it every OCCURRENCE of a character re-ran the CFF
@@ -211,6 +218,35 @@ func (o *OpenTypeFont) CharDims(r rune) (float64, float64, float64) {
 	}
 	o.dimCache[r] = [3]float64{w, -minY, maxY}
 	return w, -minY, maxY
+}
+
+// italCorrSP is r's italic correction in scaled points: how far the glyph's ink
+// reaches past its advance, never negative. It is XeTeX's for an OpenType face —
+// XeTeXFontInst::getGlyphItalCorr sets rval = bbox.xMax - width when the
+// unscaled glyph box (FT_Glyph_Get_CBox) reaches past the advance, and 0
+// otherwise — because an OpenType font carries no per-glyph italic correction
+// outside its MATH table, which is a different quantity.
+//
+// FreeType's box is the CONTROL box — every on- and off-curve point — which
+// GlyphControlBox answers. The flattened outline's maximum is not it: a slanted
+// f's control points reach past its curve (\textsl{f} 4.64pt against tectonic's
+// 4.69 when this read the outline).
+func (o *OpenTypeFont) italCorrSP(r rune) int {
+	if ic, ok := o.icCache[r]; ok {
+		return ic
+	}
+	ic := 0
+	if gid, ok := o.glyphFor(r); ok {
+		_, _, xMax, _, seen := o.fc.GlyphControlBox(gid)
+		if adv := o.fc.AdvanceIndexUnits(gid); seen && xMax > adv {
+			ic = ptToSP((xMax - adv) * o.fc.Scale())
+		}
+	}
+	if o.icCache == nil {
+		o.icCache = map[rune]int{}
+	}
+	o.icCache[r] = ic
+	return ic
 }
 
 // glyphPath returns the SVG path ("d") for a rune's glyph at the face's size,
@@ -437,6 +473,34 @@ func (e *Engine) doFontSize() {
 	e.selectFont(sf.atSize(pt))
 }
 
+// mathScriptSizes is fontmath.ltx:75-86, the \DeclareMathSizes table that gives \sf@size
+// for each text size (text size -> script size, in points).
+var mathScriptSizes = [...][2]float64{
+	{5, 5}, {6, 5}, {7, 5}, {8, 6}, {9, 6}, {10, 7}, {10.95, 8}, {12, 8},
+	{14.4, 10}, {17.28, 12}, {20.74, 14.4}, {24.88, 17.28},
+}
+
+// scriptSizeOf is \sf@size for a text size of pt points: the declared entry, else
+// latex.ltx:7782-7786 (\calculate@math@sizes) with \defaultscriptratio = .7.
+func scriptSizeOf(pt float64) float64 {
+	for _, r := range mathScriptSizes {
+		if d := r[0] - pt; d < 0.05 && d > -0.05 {
+			return r[1]
+		}
+	}
+	return 0.7 * pt
+}
+
+// doSupSize implements \gotexsupsize: the current font at \sf@size, the size
+// \@textsuperscript sets its argument in (latex.ltx:13172, \fontsize\sf@size\sf@size).
+func (e *Engine) doSupSize() {
+	sf, ok := e.curFont.(scalableFont)
+	if !ok {
+		return
+	}
+	e.selectFont(sf.atSize(scriptSizeOf(e.curFont.sizePt())))
+}
+
 // scaleClassFontsToBase re-faces every bound TEXT face — the \normalsize base
 // (which \selectfont/\normalfont/\rmfamily reselect and the drivers render from)
 // and the roman/bold/italic/typewriter/sans bindings — to the class's base point
@@ -451,7 +515,12 @@ func (e *Engine) scaleClassFontsToBase(permille int) {
 	if permille == 0 || permille == 1000 || e.baseFontPt == 0 {
 		return
 	}
-	pt := e.baseFontPt * float64(permille) / 1000
+	e.setClassBasePt(e.baseFontPt * float64(permille) / 1000)
+}
+
+// setClassBasePt is the re-facing scaleClassFontsToBase describes, for a base size
+// given directly in the engine's size unit (TeX points: an 11pt class is 10.95).
+func (e *Engine) setClassBasePt(pt float64) {
 	if pt < 1 {
 		pt = 1
 	}
@@ -594,6 +663,15 @@ func (e *Engine) doFontSizeAt() {
 func (e *Engine) doClassNormalsize() {
 	if v, ok := e.scanPtArg(); ok && v > 0 {
 		e.classNormalsizePt = v
+		// The class's \normalsize IS the body size (latex.ltx \set@fontsize: \fontsize
+		// then \selectfont). The size option only chose which table the class loaded;
+		// a class that restates \normalsize — sn-jnl's \@setfontsize\normalsize
+		// {10bp}{12bp} over \LoadClass[11pt]{article} (arxiv.cls:57,160) — overrides
+		// it, and the rest of its table is stated against that body. Both sizes are
+		// TeX points (the PDF writer scales them by 72/72.27).
+		if e.baseFontPt > 0 && math.Abs(v-e.baseFontPt) > 0.02 {
+			e.setClassBasePt(v)
+		}
 	}
 }
 
@@ -601,5 +679,42 @@ func (e *Engine) doClassNormalsize() {
 // The class tables state a size as one of the kernel's number macros (\@xivpt →
 // 14.4), so the argument has to be expanded before it can be read.
 func (e *Engine) scanPtArg() (float64, bool) {
-	return parseFloatArg(e.toksToString(e.expandList(e.grabUndelimited())))
+	return parsePtArg(e.toksToString(e.expandList(e.grabUndelimited())))
+}
+
+// parsePtArg reads a size as \set@fontsize does (latex.ltx: \@defaultunits
+// \@tempdimb#2pt\relax\nnil): a bare number is points, and an explicit "pt" is
+// accepted, so \fontsize{12pt}{14pt} and \fontsize{12}{14} are one size.
+//
+// \@defaultunits reads a full <dimen>, so any TeX unit is read as that unit and the
+// trailing "pt" is discarded: springer's sn-jnl states \@setfontsize\normalsize
+// {10bp}{12bp} and \fontsize{17bp}{22.5bp} (arxiv.cls:160,465), which tex.web
+// §458 reads as 10.0375pt and 17.06pt. A unit not in tex.web §458's list (and em/ex,
+// which depend on a font) is refused rather than misread as points.
+func parsePtArg(s string) (float64, bool) {
+	s = trimSpaces(s)
+	for _, u := range sizeUnits {
+		if strings.HasSuffix(s, u.name) {
+			v, ok := parseFloatArg(strings.TrimSuffix(s, u.name))
+			return v * u.pt, ok
+		}
+	}
+	return parseFloatArg(s)
+}
+
+// sizeUnits are the physical units of tex.web §458, as points (§458: 1in = 72.27pt,
+// 1bp = 1/72in, 1dd = 1238/1157pt, 1cc = 12dd, 1pc = 12pt, 1sp = 1/65536pt).
+var sizeUnits = []struct {
+	name string
+	pt   float64
+}{
+	{"pt", 1},
+	{"bp", 72.27 / 72},
+	{"mm", 72.27 / 25.4},
+	{"cm", 72.27 / 2.54},
+	{"in", 72.27},
+	{"pc", 12},
+	{"dd", 1238.0 / 1157},
+	{"cc", 12 * 1238.0 / 1157},
+	{"sp", 1.0 / 65536},
 }

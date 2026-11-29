@@ -53,8 +53,9 @@ func TestEquations(t *testing.T) {
 		t.Fatalf("expected the ink of Let")
 	}
 	inline := redIn(img, image.Rect(let.Max.X, let.Min.Y-8, b.Max.X, let.Max.Y+3))
-	// The x sits on the baseline of "Let": the bottoms of their ink match.
-	if inline.Empty() || abs(let.Max.Y-inline.Max.Y) > 1 || inline.Min.Y >= let.Min.Y {
+	// The x sits on the baseline of "Let": the bottoms of their ink match,
+	// and the 2 reaches the top of the capital L.
+	if inline.Empty() || abs(let.Max.Y-inline.Max.Y) > 1 || inline.Min.Y > let.Min.Y {
 		t.Errorf("expected x squared on the baseline after Let at %v, got %v", let, inline)
 	}
 	// The display fraction is on the next line, in the middle of the text

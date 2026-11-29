@@ -5,9 +5,11 @@ The package `syntax` is a port of the crate `hayro-syntax` of
 a low level: the xref tables, the objects, the streams and their filters, the
 encryption, the pages, and the operators of content streams.
 
-The port starts from the commit `61f50b42a7f7b15764780b9ba534cba91488bb28`
-of hayro. The crate is under Apache-2.0 or MIT. `LICENSE-APACHE` and
-`LICENSE-MIT` in this folder are the license files of hayro.
+The port starts from the commit `61f50b42a7f7b15764780b9ba534cba91488bb28` of
+hayro. It also has the changes of the later commits of hayro up to
+`188635417e4b`, as `docs/upstream/hayro.tsv` lists them. The crate is under
+Apache-2.0 or MIT. `LICENSE-APACHE` and `LICENSE-MIT` in this folder are the
+license files of hayro.
 
 ## The files
 
@@ -69,9 +71,10 @@ Each Rust file `src/a/b.rs` becomes the Go file `a_b.go`.
 The tests of each Rust file are in the Go test file of the same name. The
 tests of `object/bool.rs` and `object/null.rs` share `object_bool_test.go`.
 The tests of the filters share `filter_test.go`. `port_test.go` holds the
-tests of the port that upstream does not have, and the fuzz test
-`FuzzNewPdf`. `testdata/` holds four small files of `tests/pdfs` of hayro,
-byte for byte.
+tests of the port that upstream does not have, and the fuzz test `FuzzNewPdf`.
+`testdata/` holds four small files of `tests/pdfs` of hayro, byte for byte.
+`testdata/crypto/` holds 16 encrypted files of `tests/pdfs/custom` of hayro,
+byte for byte, which `crypto_mod_test.go` opens.
 
 ## The shape of the Go code
 

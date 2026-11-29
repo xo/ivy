@@ -82,10 +82,15 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 			if !ok || r.External {
 				return false
 			}
-			if src, ok = c.file(r.Target); !ok {
+			var done bool
+			if src, done = c.imageFile(r.Target, vmlRecolor(e)); src == "" {
 				return false
 			}
-			opacity = washout(e)
+			if !done {
+				// a picture whose colors cannot change, such as a
+				// metafile, washes out with an opacity
+				opacity = washout(e)
+			}
 		case "textbox":
 			if t, ok := child(e, "txbxContent"); ok {
 				txbx, hasText = t, true

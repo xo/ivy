@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,10 @@ func latinModern(t *testing.T) Faces {
 	files := map[string][]byte{}
 	for _, name := range LatinModernFiles() {
 		data, err := os.ReadFile(filepath.Join("..", "..", "..", "fonts", "lm", name+".otf"))
+		if errors.Is(err, fs.ErrNotExist) {
+			// the module fonts holds no slanted shape and no small capitals
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

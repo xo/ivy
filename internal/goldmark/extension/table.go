@@ -1,4 +1,4 @@
-// Copied from github.com/yuin/goldmark, file extension/table.go, at commit d473f9516b6b
+// Copied from github.com/yuin/goldmark, file extension/table.go, at commit 48a280dc98e3
 // (D7, docs/UPSTREAM.md). Its MIT license is in internal/goldmark/LICENSE.
 // ivy: the imports name the copy, github.com/xo/ivy/internal/goldmark.
 
@@ -128,7 +128,6 @@ func newTableParagraphTransformer() parser.ParagraphTransformer {
 }
 
 func (b *tableParagraphTransformer) Transform(node *gast.Paragraph, reader text.Reader, pc parser.Context) {
-	ppos := node.Pos()
 	lines := node.Source()
 	if len(lines) < 2 {
 		return
@@ -151,7 +150,7 @@ func (b *tableParagraphTransformer) Transform(node *gast.Paragraph, reader text.
 			return
 		}
 		table := ast.NewTable()
-		table.SetPos(ppos)
+		table.SetPos(header.Pos())
 		tableHeader := ast.NewTableHeader()
 		tableHeader.SetPos(header.Pos())
 		for c := header.FirstChild(); c != nil; {

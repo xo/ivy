@@ -1,4 +1,4 @@
-// Copied from github.com/yuin/goldmark, file extension/ast_test.go, at commit d473f9516b6b
+// Copied from github.com/yuin/goldmark, file extension/ast_test.go, at commit 48a280dc98e3
 // (D7, docs/UPSTREAM.md). Its MIT license is in internal/goldmark/LICENSE.
 // ivy: the imports name the copy, github.com/xo/ivy/internal/goldmark.
 
@@ -103,5 +103,17 @@ text [^fn] end
 	}
 	if defList.LastChild().Pos() != 65 {
 		t.Error("unexpected position for definition description")
+	}
+}
+
+func TestTablePosInterruptingParagraph(t *testing.T) {
+	source := []byte("Paragraph\n| a | b |\n| - | - |\n| 1 | 2 |\n")
+	n := newExtensionParser().Parse(source)
+	table := n.LastChild()
+	if table.Pos() != 10 {
+		t.Errorf("unexpected position for table: got %d, want 10", table.Pos())
+	}
+	if table.FirstChild().Pos() != 10 {
+		t.Errorf("unexpected position for table header: got %d, want 10", table.FirstChild().Pos())
 	}
 }

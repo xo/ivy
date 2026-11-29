@@ -186,7 +186,7 @@ func parseAdaptiveTemplatePixel(r *reader) (adaptiveTemplatePixel, error) {
 	if !ok1 || !ok2 {
 		return adaptiveTemplatePixel{}, ErrUnexpectedEOF
 	}
-	p := adaptiveTemplatePixel{x: int8(x), y: int8(y)}
+	p := adaptiveTemplatePixel{x: int16(int8(x)), y: int8(y)}
 
 	if p.y > 0 || (p.y == 0 && p.x >= 0) {
 		return adaptiveTemplatePixel{}, ErrInvalidATPixel

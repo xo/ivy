@@ -8,6 +8,7 @@
 package syntax
 
 import (
+	"slices"
 	"sync"
 )
 
@@ -246,7 +247,7 @@ func (p *Page) PageStream() ([]byte, bool) {
 	p.streamsOnce.Do(func() {
 		if stream, ok := p.inner.Get[Stream](KeyContents); ok {
 			if data, err := stream.DecodedData(); err == nil {
-				p.streams, p.hasStreams = data, true
+				p.streams, p.hasStreams = fitBytes(data), true
 			}
 			return
 		}
@@ -281,9 +282,22 @@ func (p *Page) PageStream() ([]byte, bool) {
 			// Streams must have at least one white space between them.
 			collected = append(collected, ' ')
 		}
-		p.streams, p.hasStreams = collected, true
+		p.streams, p.hasStreams = fitBytes(collected), true
 	})
 	return p.streams, p.hasStreams
+}
+
+// fitBytes returns b with no spare capacity, so that the page does not keep
+// the spare memory of a decoder or of the joined streams.
+//
+// Port: upstream keeps the page streams as a Box<[u8]>, which
+// Vec::into_boxed_slice fits to their length. The port copies b into a
+// slice of its length when b has spare capacity.
+func fitBytes(b []byte) []byte {
+	if cap(b) == len(b) {
+		return b
+	}
+	return slices.Clone(b)
 }
 
 // Resources is Page::resources in hayro-syntax src/page.rs.

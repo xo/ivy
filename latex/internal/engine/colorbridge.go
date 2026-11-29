@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file colorbridge.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file colorbridge.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -37,19 +37,20 @@ import (
 // has to be visible too, not just what \definecolor added.
 func (e *Engine) publishNamedColors() {
 	for name, c := range namedColors {
-		e.publishColor(name, c)
+		e.publishColor(name, c, true)
 	}
 }
 
 // publishColor stores a colour under the name a colour-reading package expects,
-// alongside the engine's own table. It is called wherever a colour gets a name.
-func (e *Engine) publishColor(name string, c uint32) {
+// alongside the engine's own table. It is called wherever a colour gets a name,
+// with the same scope as that name (setNamedColor).
+func (e *Engine) publishColor(name string, c uint32, global bool) {
 	if name == "" {
 		return
 	}
 	// \string\color@<name> is the control sequence's *characters*, which is the
 	// name xcolor builds with \csname: a literal backslash, then "color@<name>".
-	e.define(`\color@`+name, &meaning{kind: mMacro, body: xcolorValue(c)}, true)
+	e.define(`\color@`+name, &meaning{kind: mMacro, body: xcolorValue(c)}, global)
 }
 
 // xcolorValue renders 0xRRGGBB as xcolor's stored five arguments.

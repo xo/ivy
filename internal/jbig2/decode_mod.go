@@ -119,7 +119,7 @@ func parseRegionSegmentInfo(r *reader) (regionSegmentInfo, error) {
 // src/decode/mod.rs. It is the offset of an adaptive template pixel from the
 // current pixel.
 type adaptiveTemplatePixel struct {
-	x int8
+	x int16
 	y int8
 }
 
@@ -136,8 +136,8 @@ func parseRefinementATPixels(r *reader) ([]adaptiveTemplatePixel, error) {
 	}
 
 	return []adaptiveTemplatePixel{
-		{x: int8(b[0]), y: int8(b[1])},
-		{x: int8(b[2]), y: int8(b[3])},
+		{x: int16(int8(b[0])), y: int8(b[1])},
+		{x: int16(int8(b[2])), y: int8(b[3])},
 	}, nil
 }
 

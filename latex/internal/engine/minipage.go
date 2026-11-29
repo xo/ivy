@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file minipage.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file minipage.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -54,13 +54,22 @@ func (e *Engine) doMinipage() {
 	// full measure — three times too wide, and its proportional height three times
 	// too tall (#406). oneColHsize goes with it: inside the box there is no
 	// two-column split for \textwidth to span.
+	vbox := e.typesetMinipageVbox(content, width)
+
+	vbox.width = width
+	e.place(alignParbox(vbox, pos, e.axisHeight()))
+}
+
+// typesetMinipageVbox typesets content as the body of a minipage of the given width:
+// \hsize, \textwidth and \columnwidth all become width, the two-column split is off, and
+// all three are restored afterwards. The subfigure environment is a minipage too
+// (subcaption.sty and subfig build it on \minipage) and shares this one definition.
+func (e *Engine) typesetMinipageVbox(content []tok, width int) *boxNode {
 	savedHsize, savedTW, savedOne := e.hsize, e.textWidth, e.oneColHsize
 	e.hsize, e.textWidth, e.oneColHsize = width, width, 0
 	vbox := e.typesetGroupToVbox(content) // breaks the paragraphs to e.hsize == width
 	e.hsize, e.textWidth, e.oneColHsize = savedHsize, savedTW, savedOne
-
-	vbox.width = width
-	e.place(alignParbox(vbox, pos, e.axisHeight()))
+	return vbox
 }
 
 // honourColClose takes the \end{minipage} off the front of \beamer@colclose and
@@ -178,6 +187,30 @@ func (e *Engine) collectEnvBody(name string) []tok {
 			lastEnd = -1
 			continue
 		}
+		if ok && len(e.levels) < level && lastEnd >= 0 {
+			// The scan has left the file it began in, it stored an \end{other} there,
+			// and the rewind above cannot follow that \end to ours. Stop at the
+			// boundary all the same: nothing past it belongs to this body.
+			//
+			// This is #115's shape read from a file. beamer's rounded block opens
+			// \begin{minipage} in beamerboxesrounded and closes it from
+			// \endbeamerboxesrounded, so the \end{block} stored here IS what will
+			// produce our \end{minipage}, too many macros deep for the rewind to see.
+			// A [fragile] frame reads its body back from a file, and the scan used to
+			// carry on past that file's end into the document, to EOF: the next frames
+			// were gathered raw and handed back with three groups unbalanced, the next
+			// frame's body collection never found its \end{frame}, and it was lost with
+			// everything after it (go-tex/engine#866).
+			//
+			// The gathered tokens go back, never having run. The environment's group
+			// stays OPEN, unlike the exit above with no stored \end: here an \end is
+			// still coming, and #816 measured what closing its group early costs.
+			e.back(t)
+			if len(body) > 0 {
+				e.push(append([]tok(nil), body...))
+			}
+			return nil
+		}
 		if !ok {
 			// The \end never came. Put back everything the scan read, so the material
 			// flows as ordinary text — a locally wrong box, not a lost document.
@@ -207,10 +240,20 @@ func (e *Engine) collectEnvBody(name string) []tok {
 			// GATHERED, never run, so nothing is executed twice. The minipage comes out
 			// empty — a locally wrong box, not a lost document, which is the rule the
 			// other two exits of this scan already follow.
+			//
+			// ⛔ AND THE ENVIRONMENT'S GROUP STAYS OPEN (go-tex/engine#816). pgf's
+			// node does not close its minipage with an \end{minipage} in the text: it
+			// queues it with \aftergroup, to run when the node's own group ends —
+			// which is inside the tokens just handed back. Closing the group HERE
+			// left that \end{minipage} with nothing of its own to close, and the node's
+			// text, read after it, ran outside its box: the node rendered empty.
+			// Left open, the handed-back text is read inside the environment, and the
+			// queued \end closes it where pgf meant it to. Measured on both corpora,
+			// this exit is reached by 1 of 154 arXiv papers and 1 of 200 beamer talks,
+			// and both gain their node text, without losing a page.
 			if len(body) > 0 {
 				e.push(append([]tok(nil), body...))
 			}
-			e.endEnvGroup()
 			return nil
 		}
 		switch {
@@ -295,8 +338,11 @@ func (e *Engine) collectEnvBody(name string) []tok {
 				// .sty:237), which holds this minipage's \end. Stored raw, the scan ran
 				// past the whole columns block and shredded the frame — 17 pages to 1.
 				// Push \end<n>'s body so \beamer@colclose, and then its \end{minipage},
-				// surface for the depth bookkeeping.
-				e.push(e.eq["end"+n].body)
+				// surface for the depth bookkeeping — and then \gotex@endenv{n}, the
+				// \endgroup \end{columns} owes its \begin (see the case below): without
+				// it a frame of bare \column's ended one group deeper than it began.
+				e.push(append(append(append([]tok(nil), e.eq["end"+n].body...),
+					csTok("gotex@endenv")), braceNameToks(n)...))
 			case e.endMacroExpandsToEnd(n):
 				// \end{n} whose \end<n> macro produces the real terminator by
 				// expansion rather than a literal token — elsarticle/ifacconf's
@@ -304,7 +350,17 @@ func (e *Engine) collectEnvBody(name string) []tok {
 				// \endabstract → \end{minipage}\hfill\egroup\egroup. Run \end<n> in
 				// place so the generated \end{minipage} surfaces next iteration;
 				// otherwise the raw scan runs past it to EOF, swallowing the body.
-				e.push(e.eq["end"+n].body)
+				//
+				// ⛔ Followed by \gotex@endenv{n}: \end{n} is \end<n> THEN the \endgroup
+				// that closes \begin{n}'s group (latex.go:52, ltmiscen.dtx), and the scan
+				// consumed the \end. Pushing \end<n> alone left that group open. beamer's
+				// column ENVIRONMENT is the shape (beamerbaseframecomponents.sty:268-279:
+				// \endcolumn is {\end{minipage}\hfill\end{actionenv}\@ignoretrue}), and
+				// the group it leaked was taken by \end{columns}' \egroup for the row's
+				// \hbox: text after the columns was typeset on a page of its own, BEFORE
+				// the frame (go-tex/engine#205).
+				e.push(append(append(append([]tok(nil), e.eq["end"+n].body...),
+					csTok("gotex@endenv")), braceNameToks(n)...))
 			default:
 				// re-emit \end{n} into the body (an ordinary non-matching \end), and
 				// remember where, in case the scan later runs out of file (see above).

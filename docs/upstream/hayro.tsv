@@ -1,1 +1,22 @@
 commit	date	subject	status
+53ee01738082	2026-11-19	hayro-syntax: Implement `Display` and `Error` for `LoadPdfError` and `DecryptionError` (#1862)	skipped: the Go types have had the methods Error and Unwrap since the base commit, with the messages of ivy
+ffe54d842d9d	2026-11-19	hayro-jbig2: Decode no bitplanes for a halftone dictionary with one pattern (#1859)	ported
+e7ada1354dff	2026-11-19	hayro-jbig2: Fix the pattern dictionary AT pixel for pattern widths above 128 (#1858)	ported
+84d658c9b2af	2026-11-26	hayro-syntax: Fit decoded page streams to their retained length (#1898)	ported
+7e73e40d5401	2026-11-26	hayro-syntax: Use codestream bit depth for Indexed JPXDecode images (#1881)	ported
+b68f052fcf4f	2026-11-26	hayro-interpret: Divide byte samples by 255 when normalizing (#1878)	ported
+f139fd6f23c2	2026-11-27	hayro-syntax: Skip blanks after `stream` before the line end (#1872)	ported
+afcd39d585c0	2026-11-28	hayro-font: Read fallback font queries from the correct font descriptor (#1902)	ported
+ddda6dfcd3f7	2026-11-27	Add contribution guidelines to `AGENTS.md` (#1906)	skipped: AGENTS.md of hayro is not code
+61893bde53d7	2026-11-28	hayro-font: Map CIDs with multi-character Unicode through the substitute's cmap (#1901)	ported
+113b8f1050f9	2026-11-27	hayro-jpeg2000, hayro-jbig2: Synchronize `image` hook registration (#1894)	skipped: RegisterDecodingHook of the Go port already registers once, with sync.Once
+df73e3a85991	2026-11-27	hayro-svg: Use stroke color for uncolored tiling pattern strokes (#1885)	ported
+ccb3dbbc3951	2026-11-28	hayro-syntax: Authenticate the owner password at revisions 2 to 4 (#1907)	ported
+32a2f2d34d14	2026-11-28	hayro-syntax: Default a missing `StmF` or `StrF` to the Identity crypt filter (#1910)	ported
+e6a419cbe205	2026-11-28	hayro-syntax: Ignore crypt filter dictionaries named `Identity` (#1911)	ported
+2c3e1688ceff	2026-11-28	hayro-syntax: Report crypt filters with an unknown `CFM` as unsupported (#1912)	ported
+81355941c610	2026-11-28	hayro-syntax: Fall back to the default user password if the given password is wrong (#1913)	ported
+146c99fae0f4	2026-11-28	hayro-syntax: Encode passwords as PDFDocEncoding at revisions 2 to 4 (#1914)	ported
+0fa4a3e6abe0	2026-11-28	hayro-syntax: Don't decrypt the document metadata stream if `EncryptMetadata` is false (#1915)	ported
+b7c0d52546a0	2026-11-28	hayro-interpret: Enforce nesting depth in TilingPattern and Type 3 glyphs (#1908)	ported
+188635417e4b	2026-11-28	hayro-syntax: Simplify decryption (#1917)	ported

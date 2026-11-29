@@ -56,11 +56,11 @@ func (r *recorder) enter() bool {
 
 func (r *recorder) leave() { r.depth-- }
 
-func (r *recorder) paint(p Paint, isStroke bool) {
+func (r *recorder) paint(p Paint, _ bool) {
 	switch v := p.(type) {
 	case *TilingPattern:
 		if r.enter() {
-			v.Interpret(r, v.Matrix, isStroke)
+			v.Interpret(r, v.Matrix)
 			r.leave()
 		}
 	case *ShadingPattern:

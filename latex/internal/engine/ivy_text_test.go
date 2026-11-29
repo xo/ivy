@@ -171,6 +171,29 @@ Text\footnote{Note.} more.
 	}
 }
 
+func TestIvyTextEnumerate(t *testing.T) {
+	t.Parallel()
+	doc := ivyCompile(t, `\documentclass{article}\begin{document}
+\begin{enumerate}\item a\item b\end{enumerate}
+\begin{thebibliography}{9}\bibitem{k} \mbox{c} d\end{thebibliography}
+\end{document}`, latinModern(t))
+	gs := drawGlyphs(t, doc, 0)
+	var b strings.Builder
+	for _, g := range gs {
+		b.WriteString(g.text)
+	}
+	// the labels of enumerate are 1. and 2., and the \mbox of an item is
+	// on the line of its label
+	if text := b.String(); !strings.Contains(text, "1.a") || !strings.Contains(text, "2.b") || strings.Contains(text, "0") {
+		t.Errorf("expected the labels 1. and 2., got: %q", text)
+	}
+	l, ok := find(gs, 0, "[")
+	c, ok2 := find(gs, l, "c")
+	if !ok || !ok2 || !near(gs[l].y, gs[c].y, 0.01) {
+		t.Errorf("expected the label and the \\mbox on one line, got: %v %v", ok && ok2, gs)
+	}
+}
+
 func TestIvyTextShortTitles(t *testing.T) {
 	t.Parallel()
 	doc := ivyCompile(t, `\documentclass{article}\begin{document}

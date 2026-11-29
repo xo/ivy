@@ -176,6 +176,16 @@ func TestImageHooks(t *testing.T) {
 	if err != nil || !bytes.Equal(res.Data, []byte{1, 2, 3}) || !bytes.Equal(res.ImageData.Alpha, []byte{4}) {
 		t.Fatalf("jpx: got %v, %v", res.Data, err)
 	}
+	// The case of stream_jpx_indexed_bpc.pdf of hayro
+	// tests/manifest_custom.json: an Indexed image takes the bit depth of
+	// the codestream, not BitsPerComponent of its dictionary.
+	decoders.JPX = func([]byte, uint8, JPXSettings) (JPXImage, error) {
+		return JPXImage{Width: 2, Height: 1, ColorSpace: JPXGray, OriginalBitDepth: 4, Data: []byte{255, 0}}, nil
+	}
+	res, err = stream.DecodedImage(&ImageDecodeParams{IsIndexed: true, Bpc: 8, Decoders: decoders})
+	if err != nil || res.ImageData.BitsPerComponent != 4 || !bytes.Equal(res.Data, []byte{0xF0}) {
+		t.Fatalf("jpx indexed: got %v, %v", res.Data, err)
+	}
 }
 
 func TestPasswordError(t *testing.T) {

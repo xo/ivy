@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file geometry.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file geometry.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -81,6 +81,13 @@ type geomState struct {
 	left, right, top, bottom int  // margins (sp)
 	textW, textH             int  // explicit text dimensions (sp), valid iff the has* flag is set
 	hasTextW, hasTextH       bool // textwidth / textheight were given (override margin arithmetic)
+	// hasLeft..hasBottom record that the option list NAMED a margin. geometry.sty
+	// decides each direction from which of its three parts (margin, body, margin)
+	// are fixed (\Gm@detall, geometry.dtx:2237-2271); when none is, the body is
+	// 0.7 of the paper and the margins split the rest by marginratio. The state
+	// holds 1in in left..bottom from the start, so "the value is 1in" cannot say
+	// whether anybody asked for it.
+	hasLeft, hasRight, hasTop, hasBottom bool
 	// head, headsep and foot are the running-head and running-foot bands geometry
 	// reserves between the top/bottom margins and the text block:
 	//
@@ -117,6 +124,24 @@ type geomState struct {
 	// bands out again. This engine does not run that machinery, so folding them here
 	// is what keeps a slide the right height.
 	beamerBands bool
+}
+
+// geomDefaultBody is geometry's default body, 0.7 of the paper in that direction
+// (\Gm@Dhscale/\Gm@Dvscale, geometry.dtx:1928-1929). The product is TeX's own for
+// `0.7\paperwidth`: the factor read as a 16-bit fraction (round(0.7*65536) =
+// 45875) and applied by xn_over_d, so it lands on the sp tectonic does.
+func geomDefaultBody(paper int) int {
+	q, _ := xnOverD(paper, 45875, 65536)
+	return q
+}
+
+// geomSplitMargins divides what the body leaves of the paper between two margins
+// by the ratio a:b as \Gm@detiiandiii does (geometry.dtx:2221-2226): the first is
+// (total / (a+b)) * a with the division done FIRST, on integers, and the second
+// is the remainder. Multiplying first lands up to a few sp away.
+func geomSplitMargins(total, a, b int) (first, second int) {
+	first = total / (a + b) * a
+	return first, total - first
 }
 
 // newGeomState returns the geometry defaults: the class's paper size (a4paper/…), or
@@ -266,6 +291,14 @@ func (e *Engine) applyGeometry(opts string) {
 	}
 	g := e.geom
 	landscape := false
+	// twocol is the LAST twocolumn/onecolumn key of the list (1 on, -1 off, 0 none),
+	// applied once at the end: pushed token lists would run last-first.
+	twocol := 0
+	defer func() {
+		if twocol != 0 {
+			e.geomSetTwocolumn(twocol > 0)
+		}
+	}()
 
 	for _, raw := range splitOptsTopLevel(opts) {
 		item := strings.TrimSpace(raw)
@@ -285,6 +318,12 @@ func (e *Engine) applyGeometry(opts string) {
 				landscape = false
 			case "heightrounded":
 				g.heightRounded = true
+			case "twocolumn", "onecolumn":
+				// \define@key{Gm}{twocolumn}[true] sets the class's \@twocolumn
+				// switch and nothing else (geometry.sty:576-579): the columns
+				// themselves come from the \twocolumn the class runs afterwards
+				// (sn-jnl.cls:803-807 branches on \if@twocolumn at \maketitle).
+				twocol = onOff(key == "twocolumn")
 			case "includehead", "includefoot", "includeheadfoot":
 				// By default (includehead=false) the header/footer sit in the margins and
 				// the text height is paperH−top−bottom (the engine's head/headsep/foot are
@@ -363,6 +402,23 @@ func (e *Engine) applyGeometry(opts string) {
 			continue
 		}
 
+		if key == "twocolumn" || key == "onecolumn" {
+			// twocolumn=false is \@twocolumnfalse; onecolumn=true is the same.
+			if v := strings.ToLower(val); v == "true" || v == "false" {
+				twocol = onOff((v == "true") == (key == "twocolumn"))
+			}
+			continue
+		}
+
+		if key == "heightrounded" {
+			// \define@key{Gm}{heightrounded}[true] (geometry.sty:513): the key form
+			// takes true or false, the bare flag is true.
+			if v := strings.ToLower(val); v == "true" || v == "false" {
+				g.heightRounded = v == "true"
+			}
+			continue
+		}
+
 		d, ok := e.geomEval(val)
 		if !ok {
 			continue // malformed dimension: ignore the key, never panic.
@@ -370,12 +426,15 @@ func (e *Engine) applyGeometry(opts string) {
 		switch key {
 		case "margin":
 			g.left, g.right, g.top, g.bottom = d, d, d, d
+			g.hasLeft, g.hasRight, g.hasTop, g.hasBottom = true, true, true, true
 			g.hasTextW, g.hasTextH = false, false
 		case "hmargin":
 			g.left, g.right = d, d
+			g.hasLeft, g.hasRight = true, true
 			g.hasTextW = false
 		case "vmargin":
 			g.top, g.bottom = d, d
+			g.hasTop, g.hasBottom = true, true
 			g.hasTextH = false
 		// inner/outer are the binding-side and outside margins of a two-sided
 		// layout, and geometry defines them as plain ALIASES of the left and right
@@ -386,17 +445,29 @@ func (e *Engine) applyGeometry(opts string) {
 		// article's letterpaper default of 469.755pt instead of 506.3pt, and a
 		// column held 49 lines where the reference holds 57 (go-tex/engine#307).
 		case "left", "lmargin", "inner", "innermargin":
-			g.left = d
-			g.hasTextW = false
+			g.left, g.hasLeft = d, true
+			if g.hasRight {
+				g.hasTextW = false // over-specified: the margins win
+			}
 		case "right", "rmargin", "outer", "outermargin":
-			g.right = d
-			g.hasTextW = false
+			g.right, g.hasRight = d, true
+			if g.hasLeft {
+				g.hasTextW = false
+			}
+		// ONE margin beside a width/height does not cancel it: geometry fixes the
+		// body and derives the other margin (\Gm@detall, geometry.dtx:2237-2271).
+		// Only a margin pair plus the body is over-specified, and then the body
+		// is the one dropped.
 		case "top", "tmargin":
-			g.top = d
-			g.hasTextH = false
+			g.top, g.hasTop = d, true
+			if g.hasBottom {
+				g.hasTextH = false
+			}
 		case "bottom", "bmargin":
-			g.bottom = d
-			g.hasTextH = false
+			g.bottom, g.hasBottom = d, true
+			if g.hasTop {
+				g.hasTextH = false
+			}
 		case "textwidth", "width":
 			g.textW, g.hasTextW = d, true
 		case "textheight", "height":
@@ -434,8 +505,36 @@ func (e *Engine) applyGeometry(opts string) {
 		g.paperW, g.paperH = g.paperH, g.paperW
 	}
 
-	if g.hasTextW {
+	if !g.hasTextW && !g.hasLeft && !g.hasRight {
+		// Nothing of the horizontal partition is fixed (\Gm@detall case 000):
+		// width = \Gm@Dhscale\paperwidth, the margins split the rest by the
+		// default hmarginratio, 1:1 one-sided and 2:3 inner:outer two-sided
+		// (geometry.dtx:1918-1920, 2267).
+		w := geomDefaultBody(g.paperW)
+		a, b := 1, 1
+		if e.twoside() {
+			a, b = 2, 3
+		}
+		g.left, g.right = geomSplitMargins(g.paperW-w, a, b)
+		e.hsize = w
+	} else if g.hasTextW {
 		e.hsize = g.textW
+		// The body is fixed: the margin geometry did not get is what the paper
+		// leaves, shared 1:1 (2:3 two-sided) when neither was named. Left as it
+		// stood it kept the default split of an earlier layout, so a
+		// \newgeometry{textwidth=...} sat off-centre (\Gm@detall, dtx:2237-2271).
+		switch {
+		case !g.hasLeft && !g.hasRight:
+			a, b := 1, 1
+			if e.twoside() {
+				a, b = 2, 3
+			}
+			g.left, g.right = geomSplitMargins(g.paperW-g.textW, a, b)
+		case g.hasLeft && !g.hasRight:
+			g.right = g.paperW - g.textW - g.left
+		case !g.hasLeft && g.hasRight:
+			g.left = g.paperW - g.textW - g.right
+		}
 	} else {
 		e.hsize = g.paperW - g.left - g.right
 	}
@@ -460,8 +559,25 @@ func (e *Engine) applyGeometry(opts string) {
 	if g.inclFoot && !g.hasFoot && g.foot == 0 {
 		g.foot = e.classDimen("footskip", ptToSP(30))
 	}
-	if g.hasTextH {
+	if !g.hasTextH && !g.hasTop && !g.hasBottom {
+		// The same default in the vertical direction (geometry.dtx:2269): the
+		// body, head and foot included when includehead/includefoot say so, is
+		// \Gm@Dvscale\paperheight, and the margins split the rest 2:3 top:bottom.
+		h := geomDefaultBody(g.paperH)
+		g.top, g.bottom = geomSplitMargins(g.paperH-h, 2, 3)
+		e.vsize = h - g.bodyBands()
+	} else if g.hasTextH {
 		e.vsize = g.textH
+		// As horizontally: the body is fixed, so the missing margin is derived
+		// (2:3 top:bottom when neither was named).
+		switch {
+		case !g.hasTop && !g.hasBottom:
+			g.top, g.bottom = geomSplitMargins(g.paperH-g.textH, 2, 3)
+		case g.hasTop && !g.hasBottom:
+			g.bottom = g.paperH - g.textH - g.top
+		case !g.hasTop && g.hasBottom:
+			g.top = g.paperH - g.textH - g.bottom
+		}
 	} else {
 		e.vsize = g.paperH - g.top - g.bottom - g.bodyBands()
 	}
@@ -585,8 +701,13 @@ func (e *Engine) applyClassGeometry(g classGeometry) {
 // document names none, is manuscript — acmart.cls's own default.
 var acmartFormats = map[string]classGeometry{
 	// manuscript: single column, letterpaper, 9pt body under \onehalfspacing —
-	// a wide-spaced review layout. \textwidth≈465pt, \textheight≈585pt.
-	"manuscript": {inkedW: 465, textH: 585, leading: 13.5, fontPermille: 900},
+	// a wide-spaced review layout. acmart.cls hands geometry letterpaper, head=13pt,
+	// marginparwidth=6pc, heightrounded and NOTHING ELSE, so the body is geometry's
+	// default 0.7 of the paper: \textwidth 430.00462pt, and 0.7 of 11in = 556.48pt
+	// rounded to 50 lines at the 11pt baselineskip in force + \topskip = 560pt.
+	// tectonic 0.17.0 prints TW=430.00462pt TH=560.0pt for it. This row said
+	// 465x585, measured off a PDF and never read from the class's own arithmetic.
+	"manuscript": {inkedW: 430.00462, textH: 560, leading: 13.5, fontPermille: 900},
 	// Single-column journal formats. acmsmall/acmcp: 6.75in×10in paper,
 	// \textwidth=486−2·46=394pt. acmlarge: letter, \textwidth=612−2·81=450pt. 10pt.
 	"acmsmall": {inkedW: 394, textH: 588, leading: 12, paperW: 6.75 * 72.27, paperH: 10 * 72.27, fontPermille: 1000},
@@ -858,6 +979,45 @@ func (e *Engine) publishGeometry(g *geomState) {
 	e.setNamedDimen("Gm@rmargin", g.right)
 	e.setNamedDimen("Gm@tmargin", g.top)
 	e.setNamedDimen("Gm@bmargin", g.bottom)
+	// What a document reads back are the CLASS registers, which geometry sets
+	// from the margins at the end of \Gm@process (geometry.dtx:3280-3292):
+	// \oddsidemargin = left - 1in, \evensidemargin = right - 1in when two-sided
+	// and the same as odd otherwise, \topmargin = top - 1in less the head band
+	// when the head is not part of the body. They kept the class's values, so
+	// \the\oddsidemargin read 62pt after geometry had put the text elsewhere.
+	// 1in as TeX scans it: xn_over_d(65536, 7227, 100) = 4736286 sp. parseDimenStr
+	// rounds the product to 4736287, one sp too many, which shows in the fifth
+	// decimal of the register.
+	inch, _ := xnOverD(65536, 7227, 100)
+	e.setNamedDimen("oddsidemargin", g.left-inch)
+	if e.twoside() {
+		e.setNamedDimen("evensidemargin", g.right-inch)
+	} else {
+		e.setNamedDimen("evensidemargin", g.left-inch)
+	}
+	// The bands a key named are asserted again every time the layout is processed:
+	// \Gm@process starts from \Gm@restore@org and re-applies the key list
+	// (geometry.sty:750-752), so a later \geometry{left=…} puts head=/headsep=/foot=
+	// back over whatever was assigned in between. beamer depends on it: it asks for
+	// head=0.5cm and headsep=0pt (beamer.cls:355-362), then \input's LaTeX's
+	// size11.clo (beamer.cls:375), which sets \headheight=12pt and \headsep=25pt, and
+	// only its own \geometry{left=…} (beamerbaseframecomponents.sty:39) restores
+	// 14.23pt and 0pt. Left at 12 and 25, every frame's body sat 14pt low
+	// (go-tex/engine#924).
+	if g.hasHead {
+		e.setNamedDimen("headheight", g.head)
+	}
+	if g.hasHeadsep {
+		e.setNamedDimen("headsep", g.headsep)
+	}
+	if g.hasFoot {
+		e.setNamedDimen("footskip", g.foot)
+	}
+	tm := g.top - inch
+	if !g.inclHead {
+		tm -= e.classDimen("headheight", 0) + e.classDimen("headsep", 0)
+	}
+	e.setNamedDimen("topmargin", tm)
 }
 
 // setNamedDimen assigns a value to an allocated \newdimen / \newlength by name,
@@ -1014,7 +1174,13 @@ func (g *geomState) bodyBands() int {
 func (e *Engine) renderVMargin(fallback float64) float64 {
 	if e.geom != nil {
 		m := e.geom.top
-		if e.geom.inclHead || e.geom.beamerBands {
+		switch {
+		case e.geom.beamerBands && e.realBeamer():
+			// Real beamer resizes its head band at \begin{document}: \headheight
+			// becomes the headline's height (beamerbaseframecomponents.sty:169-180),
+			// not geometry's head=0.5cm, so the live registers are the band.
+			m += e.bandDimen("headheight", 0) + e.bandDimen("headsep", 0)
+		case e.geom.inclHead || e.geom.beamerBands:
 			m += e.geom.head + e.geom.headsep
 		}
 		return spToPt(m - e.headBand())
@@ -1050,7 +1216,140 @@ func (e *Engine) headBand() int {
 	if e.pageStyle == "empty" {
 		return 0
 	}
-	return e.classDimen("headheight", 12*unity) + e.classDimen("headsep", 25*unity)
+	return e.bandDimen("headheight", 12*unity) + e.bandDimen("headsep", 25*unity)
+}
+
+// bandDimen reads a running-head band register (\headheight, \headsep) for the
+// page assembly: the value \end{document} recorded when geometry ran (see
+// recordShipBands), ZERO INCLUDED, since geometry publishes those registers and a
+// zero there is the layout. beamer runs with \headsep=0pt and sets \headheight to
+// its headline's height, 0pt for the default theme
+// (beamerbaseframecomponents.sty:169); classDimen reads a zero as "never set" and
+// substituted article's 12pt and 25pt, which put a 37pt band above every frame and
+// its body 14pt low (go-tex/engine#924). Without geometry, the class default still
+// stands in for an unset register, as before.
+func (e *Engine) bandDimen(name string, def int) int {
+	if v, ok := e.shipBands[name]; ok {
+		return v
+	}
+	return e.classDimen(name, def)
+}
+
+// onOff is 1 for true and -1 for false, so that 0 can mean "not stated".
+func onOff(b bool) int {
+	if b {
+		return 1
+	}
+	return -1
+}
+
+// geomSetTwocolumn is geometry's twocolumn / onecolumn key: \@twocolumntrue or
+// \@twocolumnfalse, run as TeX so the \newif the class reads is the one changed.
+func (e *Engine) geomSetTwocolumn(on bool) {
+	name := "@twocolumnfalse"
+	if on {
+		name = "@twocolumntrue"
+	}
+	e.push([]tok{csTok(name)})
+}
+
+// geomSnap is the page layout \restoregeometry returns to: geometry's
+// \Gm@restore@pkg (geometry.sty:1106-1107), which \AtBeginDocument fills with the
+// lengths as the preamble left them.
+type geomSnap struct {
+	g            geomState
+	hsize, vsize int // the ONE-column measure and the text height
+	columnsep    int
+	bands        map[string]int // \headheight, \headsep, \footskip, \marginparwidth
+}
+
+// geomBandNames are the registers a head=/foot=/marginparwidth= key assigns.
+var geomBandNames = []string{"headheight", "headsep", "footskip", "marginparwidth"}
+
+// recordShipBands keeps \headheight and \headsep as they stand at \end{document},
+// for the page assembly. TeX's \@outputpage reads them at each \shipout, inside
+// the document environment's group; this engine assembles its pages after the run,
+// when that group has closed and undone every local assignment the body made.
+// beamer makes exactly such an assignment: \beamer@calculateheadfoot sets
+// \headheight to its headline's height at \begin{document}
+// (beamerbaseframecomponents.sty:169), 0pt for the default theme, and the
+// assembly read geometry's global 14.23pt back, so every frame's body sat 14pt
+// low (go-tex/engine#924). Only when geometry ran: it is what makes a zero in these
+// registers a real layout and not an unset one (see bandDimen).
+func (e *Engine) recordShipBands() {
+	if e.geom == nil {
+		return
+	}
+	e.shipBands = map[string]int{}
+	for _, n := range []string{"headheight", "headsep"} {
+		if v, ok := e.namedDimen(n); ok {
+			e.shipBands[n] = v
+		}
+	}
+}
+
+// saveGeometryAtBody records the preamble layout when \begin{document} runs.
+func (e *Engine) saveGeometryAtBody() {
+	if e.geom == nil {
+		return
+	}
+	s := &geomSnap{g: *e.geom, hsize: e.hsize, vsize: e.vsize, columnsep: e.columnsep,
+		bands: map[string]int{}}
+	if e.oneColHsize > 0 {
+		s.hsize = e.oneColHsize
+	}
+	for _, n := range geomBandNames {
+		if v, ok := e.namedDimen(n); ok {
+			s.bands[n] = v
+		}
+	}
+	e.geomPkg = s
+}
+
+// doNewGeometry is \newgeometry{opts}: \clearpage, then the options applied. The page
+// is cleared FIRST so that the paragraph in progress is broken at the old measure
+// (geometry.sty:1131); before \begin{document} there is no page to clear.
+func (e *Engine) doNewGeometry() {
+	// Before the body \clearpage is a no-op (measured: preamble \newgeometry starts no
+	// page), so one path serves both.
+	// The argument stays in the input; \gotex@newgeom reads it after \clearpage.
+	e.push([]tok{csTok("clearpage"), csTok("gotex@newgeom")})
+}
+
+// doRestoreGeometry is \restoregeometry: \clearpage, then back to the layout the
+// preamble left (geometry.sty:1141-1144).
+func (e *Engine) doRestoreGeometry() {
+	if e.inBody {
+		e.push([]tok{csTok("clearpage"), csTok("gotex@restoregeom")})
+		return
+	}
+	e.restoreGeometrySnap()
+}
+
+// restoreGeometrySnap puts the saved layout back, the way applyGeometry's own tail
+// establishes one: measure, column measure, text height, published lengths.
+//
+// The page grid is still one layout for the whole run (the paginator and the
+// renderer read the final \vsize and margins), so the title pages that precede a
+// \restoregeometry take the restored text height and margins too; what is exact is
+// the line measure of every paragraph set after it, and the page height of the pages
+// that follow. This is the A/B that measured 203 pages against 206 on 2402.04711.
+func (e *Engine) restoreGeometrySnap() {
+	s := e.geomPkg
+	if s == nil {
+		return
+	}
+	g := s.g
+	e.geom = &g
+	e.hsize = s.hsize
+	e.retakeColumnMeasure()
+	e.vsize = s.vsize
+	e.columnsep = s.columnsep
+	e.setNamedDimen("columnsep", s.columnsep)
+	for n, v := range s.bands {
+		e.setNamedDimen(n, v)
+	}
+	e.publishGeometry(e.geom)
 }
 
 // doGeometry handles \geometry{options}, re-applying geometry settings on top of

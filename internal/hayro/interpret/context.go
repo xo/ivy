@@ -10,6 +10,7 @@ package interpret
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/xo/okage/kurbo"
 
@@ -22,6 +23,15 @@ import (
 // maxNestedInterpretationDepth is MAX_NESTED_INTERPRETATION_DEPTH in
 // hayro-interpret src/context.rs.
 const maxNestedInterpretationDepth = 50
+
+// nextNestingDepth returns depth + 1, and the largest uint32 when that
+// overflows. It is nesting_depth().saturating_add(1) of upstream.
+func nextNestingDepth(depth uint32) uint32 {
+	if depth == math.MaxUint32 {
+		return depth
+	}
+	return depth + 1
+}
 
 // InterpreterCache is InterpreterCache in hayro-interpret src/context.rs.
 // It is a cache that the interpretations of the pages of one document

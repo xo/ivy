@@ -1,4 +1,4 @@
-// Copied from github.com/yuin/goldmark, file util/util_unsafe.go, at commit d473f9516b6b
+// Copied from github.com/yuin/goldmark, file util/util_unsafe.go, at commit 48a280dc98e3
 // (D7, docs/UPSTREAM.md). Its MIT license is in internal/goldmark/LICENSE.
 
 //go:build !appengine && !js

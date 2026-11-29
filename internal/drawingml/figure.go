@@ -186,8 +186,11 @@ func (s *Scene) AddFigure(f *Figure) {
 		if r.Width() <= 0 || r.Height() <= 0 {
 			r = box
 		}
-		tb, ok := f.Text.Box(f.Theme, float64(r.Width()), float64(r.Height()))
-		if ok {
+		if f.Text.warped() {
+			if op := s.wordArtOp(f, r); op != nil {
+				ops = append(ops, op)
+			}
+		} else if tb, ok := f.Text.Box(f.Theme, float64(r.Width()), float64(r.Height())); ok {
 			m := f.TextTransform.PreTranslate(r.X(), r.Y()).PreConcat(tb.Transform)
 			if op := s.htmlOp(tb.HTML, tb.Width, tb.Height, m); op != nil {
 				ops = append(ops, op)

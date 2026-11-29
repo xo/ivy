@@ -40,6 +40,22 @@ func TestStreamFallback(t *testing.T) {
 	}
 }
 
+// TestStreamBlanksBeforeEOL is the case of the file
+// stream_blanks_before_eol.pdf of hayro tests/manifest_custom.json: spaces
+// and tabs between the keyword stream and the end of its line.
+func TestStreamBlanksBeforeEOL(t *testing.T) {
+	for _, data := range []string{
+		"<< /Length 3 >> stream \t \nabc\nendstream",
+		"<< /Length 3 >> stream  \r\nabc\nendstream",
+		"<< /Length 999 >> stream \t\nabcdefghij\nendstream",
+	} {
+		s := streamImpl(t, data)
+		if got := string(s.data); got != "abc" && got != "abcdefghij" {
+			t.Errorf("%q: got %q", data, got)
+		}
+	}
+}
+
 func TestStreamWithExternalFile(t *testing.T) {
 	s := streamImpl(t, "<< /Length 3 /F (data.bin) >> stream\nabc\nendstream")
 	if string(s.data) != "abc" || !s.Dict().ContainsKey(KeyF) {

@@ -2,10 +2,12 @@
 
 The package `pdffont` is a port of the Rust crate `hayro-font`, at the commit
 `61f50b42a7f7b15764780b9ba534cba91488bb28` of
-[hayro](https://github.com/LaurenzV/hayro) (D14, D16). The crate turns the
-font dictionaries of a PDF file, with their embedded font programs, into
-fonts. A font maps the character codes of text to glyphs, and it gives the
-outline and the advance of each glyph. The package `interpret` will call it.
+[hayro](https://github.com/LaurenzV/hayro) (D14, D16). It also has the changes
+of the later commits of hayro up to `188635417e4b`, as
+`docs/upstream/hayro.tsv` lists them. The crate turns the font dictionaries of
+a PDF file, with their embedded font programs, into fonts. A font maps the
+character codes of text to glyphs, and it gives the outline and the advance of
+each glyph. The package `interpret` will call it.
 
 The code is under the Apache-2.0 or the MIT license, as upstream is. The
 files `LICENSE-APACHE` and `LICENSE-MIT` are copies of the files of hayro.
@@ -146,8 +148,7 @@ Each difference is marked with `Port:` in the code. These are the main ones:
    over the start of the next table in the data of the file.
 
 The port keeps the faults of upstream. For example, `newFallbackFontQuery`
-reads `FontName` from the font dictionary, and it never sets
-`IsFixedPitch`.
+never sets `IsFixedPitch`.
 
 ## Open problems
 

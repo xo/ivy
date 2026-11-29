@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file libs.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file libs.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -44,6 +44,10 @@ const (
 )
 
 var (
+	// badness is tex.web §108's badness(t,s), one implementation for the page
+	// builder here and the line breaker there.
+	badness = linebreak.TeXBadness
+
 	Box            = linebreak.Box
 	Glue           = linebreak.Glue
 	GlueOrder      = linebreak.GlueOrder

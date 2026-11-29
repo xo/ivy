@@ -1,4 +1,4 @@
-// Copied from github.com/go-typeset/linebreak, the file orders_test.go, at the commit 48917899e7b1, the tag v1.12.0 (D62).
+// Copied from github.com/go-typeset/linebreak, the file orders_test.go, at the commit 0b0bdeb7e140, the tag v1.13.0 (D62).
 
 package linebreak
 

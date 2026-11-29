@@ -275,6 +275,21 @@ func (f *sfntProgram) unicodeGlyph(r rune) (GlyphID, bool) {
 	return GlyphID(gid), ok
 }
 
+// variantGlyph returns the glyph of the character r with the variation
+// selector selector, from the subtable of format 14 of the cmap table.
+//
+// Port: skrifa reads the subtable with Charmap::map_variant. go-text gives
+// the glyph of r when the subtable says to use the default glyph.
+func (f *sfntProgram) variantGlyph(r, selector rune) (GlyphID, bool) {
+	var gid gofont.GID
+	var ok bool
+	_ = safely(func() error {
+		gid, ok = f.face.VariationGlyph(r, selector)
+		return nil
+	})
+	return GlyphID(gid), ok
+}
+
 // weight is the weight of default_attributes of skrifa. It reads the class
 // of the weight in the OS/2 table, or else the bold bit of the head table.
 func (f *sfntProgram) weight() float32 {

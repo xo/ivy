@@ -1,1 +1,8 @@
 commit	date	subject	status
+7d908d89e2df	2026-11-16	Use each channel's own TRC when only two of three curves are equal	ported
+7f3d932714b6	2026-11-17	Remove tests for ToneCurveEvaluator trait	skipped: it removes the tests that 7d908d89e2df added, and the port keeps a short form of them in transform_test.go
+5fc602b66fef	2026-11-17	Merge pull request #218 from ryanfowler/fix/all-trc-the-same	skipped: a merge, with no change of its own
+9c2c76a15703	2026-11-04	Interpolate device-to-PCS tables with the configured method	ported
+535b1e847049	2026-11-18	Merge pull request #219 from mertalev/fix/device-to-pcs-interpolation	skipped: a merge, with no change of its own
+c8e17a30f8ca	2026-11-12	fix(lut): apply 3x3 matrix before input tables for PCSXYZ in lut3x3, lut3x4, and katana	ported
+bf407608004a	2026-11-21	Merge pull request #216 from cfelicio/fix-lut16-matrix	skipped: a merge, with no change of its own

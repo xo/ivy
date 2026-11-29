@@ -26,23 +26,19 @@ type ivyState struct {
 	// before it. The pages are assembled after the group of the document
 	// closes, which restores the \hsize of the class (ivy_latex.go).
 	textWidth int
-	// numbered is true when the document sets the page counter or the style
-	// of the page numbers. lastOrdinal, lastNum and numStyle are the place,
-	// the number and the style of the last page that was assembled.
-	numbered             bool
-	lastOrdinal, lastNum int
-	numStyle             byte
-	// inDocument is true after \begin{document}, and startStyle is the
-	// style of the page numbers there.
-	inDocument bool
-	startStyle byte
-	// faces are the faces of the families, the series and the shapes, by
-	// fontAxes, which the font switches combine (ivy_fonts.go).
-	faces map[fontAxes]fontFace
 	// widowAt is the place in the vertical list of the widow penalty of the
 	// last paragraph part, or -1, and linesEnd is the length of the list
 	// after its last line (ivy_pagebreak.go).
 	widowAt, linesEnd int
+	// blankPages counts the blank pages of \cleardoublepage that the page
+	// builder shipped, and blankBefore maps a page to the blank page before
+	// it (ivy_cleardouble.go).
+	blankPages  int
+	blankBefore map[*boxNode]*boxNode
+	// places holds the place of each page among the pages with the blank
+	// pages, by the place of the page without them, from 1
+	// (logicalPageRefs).
+	places []int
 }
 
 // stopped reports whether the context of the run is done. The step counter
@@ -70,6 +66,11 @@ type Faces struct {
 	// SansBold, SansItalic and SansBoldItalic are the other shapes of the
 	// family of Sans. A nil shape takes Sans.
 	SansBold, SansItalic, SansBoldItalic []byte
+	// Slant, Caps, BoldItalic, BoldSlant and CapsSlant are the slanted, the
+	// small capitals, the bold italic, the bold slanted and the slanted
+	// small capitals shapes of the family of Regular. A nil Slant takes
+	// Italic, and NFSS sets another nil shape in the nearest face.
+	Slant, Caps, BoldItalic, BoldSlant, CapsSlant []byte
 }
 
 // RunOptions are the options of a run of ivy.
@@ -160,7 +161,7 @@ func Compile(ctx context.Context, src []byte, ro RunOptions) (doc *Doc, err erro
 			return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
 		}
 		e.loadIvyPrims()
-		if err := e.bindFaces(ro.Faces); err != nil {
+		if err := e.bindFaces(ro.Faces, opt.size()); err != nil {
 			return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
 		}
 		if err := e.LoadFormat(ivyPlain); err != nil {
@@ -171,6 +172,9 @@ func Compile(ctx context.Context, src []byte, ro RunOptions) (doc *Doc, err erro
 				return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
 			}
 			if err := e.LoadFormat(ivyMath); err != nil {
+				return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
+			}
+			if err := e.LoadFormat(ivyClearDouble); err != nil {
 				return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
 			}
 		}
@@ -260,6 +264,19 @@ func compileWith(src []byte, build func(latex bool) (*Engine, error), run func(*
 	}
 	if err := run(e); err != nil {
 		return nil, err
+	}
+	if latex && e.wroteNav() {
+		// a talk of beamer reads the .nav that the run before it wrote, as
+		// compile does
+		again, err := build(latex)
+		if err != nil {
+			return nil, err
+		}
+		again.carryAuxFile(e)
+		if err := run(again); err != nil {
+			return nil, err
+		}
+		return again, nil
 	}
 	return e, nil
 }

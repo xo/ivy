@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file classkernel.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file classkernel.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -147,6 +147,9 @@ const LaTeX2eClassKernel = `
 \newdimen\tabbingsep
 \newdimen\fboxrule
 \newdimen\fboxsep
+% The values the kernel itself gives them (latex.ltx:16096-16097); a class may
+% change them, and \fbox and \colorbox read them as they stand (boxframe.go).
+\fboxsep=3pt \fboxrule=.4pt
 \newcount\col@number
 % ── float placement counters ────────────────────────────────────────────────
 % \setcounter is a NO-OP on a counter nobody declared, so amsart's
@@ -269,7 +272,20 @@ const LaTeX2eClassKernel = `
 % the reference's, it is the absence of one: 0 is exactly "no preference", which
 % is what the list already said by having no penalty node at all.
 \newcount\@secpenalty \@secpenalty=-300
-\newcount\@clubpenalty
+% \@clubpenalty is the SAVED \clubpenalty that \@afterheading restores on the
+% second paragraph after a heading (ltsect.dtx:625, \clubpenalty \@clubpenalty).
+% It was DECLARED and never assigned — the same shape as \@secpenalty above — so
+% the restore would have set \clubpenalty to 0: not a weaker club penalty but
+% the removal of one.
+%
+% ⭐ 150 is MEASURED, not recalled. Asked of tectonic on a document that prints
+% all three at four points, the reference answers saved=150 from the preamble
+% onwards, club=150 in the body, and club=10000 only AFTER the paragraph that
+% follows a heading — which is \everypar firing, not \@afterheading itself.
+% The faithful form mirrors whatever \clubpenalty holds, as the kernel does.
+% (This hunk is #803's, verbatim: \@doendpe restores the same register after
+% every list, and lands first.)
+\newcount\@clubpenalty \@clubpenalty\clubpenalty
 \newcount\@topnum
 \newcount\c@secnumdepth \c@secnumdepth=3
 \newcount\c@footnote
@@ -299,16 +315,17 @@ const LaTeX2eClassKernel = `
 % how amsart's \deferred@thm@head emits a "Theorem 1.1." heading (see amsart.cls
 % \dth@everypar). Without the box register the head is silently dropped.
 \newbox\@labels
-% NFSS's maths versions (\mathversion{bold} and friends) and the font-shape
-% switches a class uses around its headings. This engine has one face per family,
-% so a version switch has nothing to select; the argument is consumed.
+% NFSS's maths versions (\mathversion{bold} and friends) and the family switch.
+% This engine has one face per family, so a version or family switch has nothing
+% to select; the argument is consumed. \fontseries and \fontshape are real: they
+% merge into \f@series/\f@shape as the kernel does (nfss.go).
 \def\mathversion#1{}
 \def\DeclareMathVersion#1{}
 \def\SetMathAlphabet@#1#2#3#4#5#6{}
 \def\fontfamily#1{\@gobbleone@nil}
-\def\fontseries#1{\@gobbleone@nil}
-\def\fontshape#1{\@gobbleone@nil}
-\def\fontsize#1#2{}
+\def\fontseries#1{\gotex@fontseries{#1}}
+\def\fontshape#1{\gotex@fontshape{#1}}
+\def\fontsize#1#2{\edef\f@size{#1}\def\gotex@pendingsize{\gotex@fontsizeat{#1}\gotex@notefontsize{#2}\gotex@setstrutbox\let\gotex@pendingsize\relax}}
 \def\@gobbleone@nil{}
 \def\usefont#1#2#3#4{}
 % Line numbering (the lineno package, which several conference classes turn on
@@ -406,7 +423,63 @@ const LaTeX2eClassKernel = `
 \def\DeclareFontShape#1#2#3#4#5#6{}
 \def\DeclareFontEncoding#1#2#3{}
 \def\DeclareFontSubstitution#1#2#3#4{}
-\def\DeclareTextFontCommand#1#2{\def#1##1{{#2##1}}}
+% \DeclareTextFontCommand and the italic correction it carries, as LaTeX
+% 2021-11-15 has them (ltfntcmd; the meanings tectonic prints). The text is set
+% in a group between \check@icl and \check@icr; \check@icr runs \maybe@ic AFTER
+% the group, so it sees the token that follows the closing brace and puts the
+% last glyph's \/ in the outer list — unless that token is in \nocorrlist, or
+% the outer font is slanted (\fontdimen1 > 0). XeTeX reports \fontdimen1 = 0 for
+% Latin Modern italic as well, so under the reference the correction is made
+% after every \textit{…} not followed by "," or ".": {\itshape f} is 3.07pt and
+% \textit{f} 4.52pt there. These used to be {#2##1}, with no correction at all.
+%
+% Departures: \DeclareRobustCommand is \protected\long\def here, and the math
+% branch is {#2##1} where the kernel has \nfss@text (an \mbox at math sizes),
+% which is what it was before. \protected is not optional: \protected@edef is a
+% plain \edef in this engine, so only e-TeX's prefix keeps \textit{…} whole in a
+% mark — sn-jnl.cls:486 puts one in every running head.
+\def\nocorrlist{,.}
+\let\nocorr\relax
+\let\@@italiccorr\/
+\def\hmode@bgroup{\leavevmode\bgroup}
+\newif\ifmaybe@ic
+\def\maybe@ic{\futurelet\@let@token\maybe@ic@}
+\def\maybe@ic@{\ifdim\fontdimen\@ne\font>\z@\else\maybe@ictrue
+  \expandafter\@tfor\expandafter\reserved@a\expandafter:\expandafter=\nocorrlist
+  \do\t@st@ic\ifmaybe@ic\sw@slant\fi\fi}
+\def\t@st@ic{\expandafter\let\expandafter\reserved@b\expandafter=\reserved@a\relax
+  \ifx\reserved@b\@let@token\maybe@icfalse\@break@tfor\fi}
+\def\sw@slant{\ifdim\lastskip=\z@\fix@penalty\else
+  \skip@\lastskip\unskip\fix@penalty\hskip\skip@\fi}
+\def\fix@penalty{\ifnum\lastpenalty=\z@\@@italiccorr\else
+  \count@\lastpenalty\unpenalty\@@italiccorr\penalty\count@\fi}
+\def\text@command#1{\edef\reserved@a{\unexpanded{#1}}%
+  \ifx\reserved@a\@empty\let\check@icl\@empty\let\check@icr\@empty
+  \else\ifx\reserved@a\space\let\check@icl\@empty\let\check@icr\@empty
+  \else\check@nocorr@#1\nocorr\@nil\fi\fi}
+\def\check@nocorr@#1#2\nocorr#3\@nil{\let\check@icl\maybe@ic
+  \def\check@icr{\ifvmode\else\aftergroup\maybe@ic\fi}%
+  \def\reserved@a{\nocorr}\def\reserved@b{#1}\def\reserved@c{#3}%
+  \ifx\reserved@a\reserved@b
+    \ifx\reserved@c\@empty\let\check@icl\@empty
+    \else\let\check@icl\@empty\let\check@icr\@empty\fi
+  \else\ifx\reserved@c\@empty\else\let\check@icr\@empty\fi\fi}
+\def\DeclareTextFontCommand#1#2{\protected\long\def#1##1{\ifmmode{#2##1}\else
+  \hmode@bgroup\text@command{##1}#2\check@icl##1\check@icr
+  \expandafter\egroup\fi}}
+\DeclareTextFontCommand{\textrm}{\rmfamily}
+\DeclareTextFontCommand{\textsf}{\sffamily}
+\DeclareTextFontCommand{\texttt}{\ttfamily}
+\DeclareTextFontCommand{\textbf}{\bfseries}
+\DeclareTextFontCommand{\textmd}{\mdseries}
+\DeclareTextFontCommand{\textit}{\itshape}
+\DeclareTextFontCommand{\textsl}{\slshape}
+\DeclareTextFontCommand{\textsc}{\scshape}
+\DeclareTextFontCommand{\textup}{\upshape}
+\DeclareTextFontCommand{\textnormal}{\normalfont}
+% \emph is \em's text command, and \em is \itshape when \fontdimen1 is 0 —
+% always, under XeTeX's Latin Modern (a nested \emph stays italic there).
+\DeclareTextFontCommand{\emph}{\itshape}
 % Which engine is this? A document asks before it chooses how to include a
 % graphic, which font machinery to load, or which encoding package to use — and
 % an unanswered question is a hard error, since \ifpdf…\else…\fi then has no
@@ -475,6 +548,34 @@ const LaTeX2eClassKernel = `
 % \@endpefalse (amsart's \@endtheorem is \endtrivlist\@endpefalse). Undefined, the
 % \@endpefalse token leaks into the page as text after every theorem/proof.
 \newif\if@endpe
+% \@doendpe: the paragraph straight after a list, quote or centre is NOT indented
+% unless a blank line came between. It is the 2021-11-15 kernel's, the one the
+% reference runs — read from tectonic itself with \meaning, not recalled:
+%
+%   \@endpetrue = \let\if@endpe\iftrue                       (LOCAL)
+%   \@doendpe   = \@endpetrue \def\par{\@restorepar\clubpenalty\@clubpenalty
+%                 \everypar{}\par\@endpefalse}
+%                 \everypar{{\setbox\z@\lastbox}\everypar{}\@endpefalse}
+%   \@restorepar = \def\par{\@par}     \@par = \let\par\@@par\par
+%   \end{x}     = … \csname endx\endcsname \@checkend{x}
+%                 \expandafter\endgroup\if@endpe\@doendpe\fi …
+%
+% ⛔ NOT the 2024/11 ltlists.dtx, whose \@endpetrue is GLOBAL and pushed out of
+% an enclosing simple group by \aftergroup\propagate@doendpe. The reference has
+% no \propagate@doendpe ("undefined"), and it shows: a list closed inside {…}
+% leaves the next line INDENTED there, because the closing brace restores the
+% \par and \everypar \@doendpe set. Porting the newer source would have moved
+% that line where the reference does not.
+%
+% A blank line is \par, which runs \@restorepar and empties \everypar, so the
+% paragraph after it is indented as usual; \noindent leaves nothing to remove.
+% The \lastbox in braces is #848's, which takes the \parindent box back off the
+% paragraph that has just begun.
+\def\@par{\let\par\@@par\par}
+\def\@restorepar{\def\par{\@par}}
+\def\@doendpe{\@endpetrue
+  \def\par{\@restorepar\clubpenalty\@clubpenalty\everypar{}\par\@endpefalse}%
+  \everypar{{\setbox\z@\lastbox}\everypar{}\@endpefalse}}
 % Set the flags a class expects to have a definite state.
 \@compatibilityfalse
 \@twocolumnfalse
@@ -744,7 +845,20 @@ const LaTeX2eClassKernel = `
 % It expands to the number followed by a marker the recorder splits on, so the
 % number lands in its own box instead of running into the title.
 \def\numberline#1{#1\gotex@numberlineend}
-\long\def\addtocontents#1#2{}
+% \addtocontents{ext}{text} puts \@writefile{ext}{text} in the .aux, written as
+% \protected@write writes it (latex.ltx:12889-12892, :6749-6758). The engine's own
+% contents, figure and table lists do not come from there, and both readings of the
+% .aux leave such a line alone unless a package opened \tf@ext (kernelhelpers.go):
+% the one that does is beamer, whose \section, \subsection and frames record the
+% navigation through \addtocontents{nav} (beamerbasesection.sty:202, :277;
+% beamerbaseframe.sty:604-608). It used to write nothing, so no talk's navigation
+% bar had a section in it (go-tex/engine#926). \protected@write itself stays a
+% no-op above: its other callers have not been measured with a real one.
+\long\def\addtocontents#1#2{\begingroup\let\thepage\relax
+  \let\label\@gobble\let\index\@gobble\let\glossary\@gobble
+  \let\protect\@unexpandable@protect
+  \edef\reserved@a{\write\@auxout{\string\@writefile{#1}{#2}}}\reserved@a
+  \endgroup\if@nobreak\ifvmode\nobreak\fi\fi}
 % \addvspace was a plain \vskip, so two in a row ADDED where LaTeX takes the LARGER.
 % latex.ltx:6527-6539 with \@xaddvskip at :6513-6526; the body is in Go (addvspace.go)
 % because the rule needs the skip already on the list, which TeX reaches through
@@ -935,19 +1049,42 @@ const LaTeX2eClassKernel = `
 % \IEEEPARstart{T}{his} is IEEEtran's drop cap; with no drop-cap renderer, keep
 % the text — the initial and the rest — so the first sentence survives.
 \def\IEEEPARstart#1#2{#1#2}
-% titlesec: \titleformat / \titlespacing reconfigure sectioning, which the engine
-% renders with its own format — so gobble their arguments (both optionals and the
-% * forms) rather than strict-failing or typesetting the format code as body text.
+% titlesec: there is no titlesec.sty on the support tree, so \titleformat and
+% \titlespacing are the engine's own, and they RECORD what the class's heading
+% machinery reads (\@tsstyle, \@tsbefore, \@tsafter, \@tslabel, \@tstitle in
+% classprims.go: each yields the class's own argument when nothing is recorded).
+% Recorded per heading name: the format (macro @tsfmt@<name>), label+separator
+% (@tslab@), the code before the title (@tsbc@), the shape (@tsshape@) and the
+% vertical spacing (@tsbef@, @tsaft@). NOT done: the left margin of \titlespacing
+% and the right optional, the after-code, and the display/hang/runin shapes beyond
+% a run-in heading's sign of its after-space; \chapter and \part are not
+% \@startsection-based so they are recorded but never read.
 % \titleformat*{cmd}{fmt}; \titleformat{cmd}[shape]{fmt}{label}{sep}{before}[after].
+\def\@tsname#1{\edef\@tsn{\expandafter\@gobble\string#1}}
 \def\titleformat{\@ifstar\@tsecfmtS\@tsecfmtM}
-\def\@tsecfmtS#1#2{}
+\def\@tsecfmtS#1#2{\@tsname{#1}\global\expandafter\def\csname @tsfmt@\@tsn\endcsname{#2}}
 \def\@tsecfmtM#1{\@ifnextchar[{\@tsecfmtMo{#1}}{\@tsecfmtMn{#1}}}
-\def\@tsecfmtMo#1[#2]#3#4#5#6{\@ifnextchar[\@tsecgobopt\relax}
-\def\@tsecfmtMn#1#2#3#4#5{\@ifnextchar[\@tsecgobopt\relax}
+\def\@tsecfmtMo#1[#2]#3#4#5#6{\@tsstore{#1}{#2}{#3}{#4}{#5}{#6}\@ifnextchar[\@tsecgobopt\relax}
+\def\@tsecfmtMn#1#2#3#4#5{\@tsstore{#1}{}{#2}{#3}{#4}{#5}\@ifnextchar[\@tsecgobopt\relax}
+\def\@tsstore#1#2#3#4#5#6{\@tsname{#1}%
+  \global\expandafter\def\csname @tsshape@\@tsn\endcsname{#2}%
+  \global\expandafter\def\csname @tsfmt@\@tsn\endcsname{#3}%
+  \global\expandafter\def\csname @tslab@\@tsn\endcsname{#4\hskip#5\relax}%
+  \@ifpackagewith{titlesec}{explicit}%
+    {\expandafter\@tsbcexplicit\csname @tsbc@\@tsn\endcsname{#6}}%
+    {\global\expandafter\def\csname @tsbc@\@tsn\endcsname{#6}}}
+% titlesec's explicit option (titlesec.sty:1209, 297-301): the before-code takes
+% the title as #1 (titlesec.sty:736), so it is a one-argument macro, not code the
+% title follows. \@tstitle already calls the recorded macro with the title.
+\def\@tsbcexplicit#1#2{\global\def#1##1{#2}}
 \def\@tsecgobopt[#1]{}
-% \titlespacing[*]{cmd}{left}{before}{after}[right].
-\def\titlespacing{\@ifstar\@tsecspace\@tsecspace}
-\def\@tsecspace#1#2#3#4{\@ifnextchar[\@tsecgobopt\relax}
+\def\@tsrunin{runin}
+% \titlespacing[*]{cmd}{left}{before}{after}[right]. The star drops the indent of
+% the paragraph after the heading, which \@startsection spells as a NEGATIVE
+% before-space.
+\def\titlespacing{\@ifstar\@tsecspaceS\@tsecspaceN}
+\def\@tsecspaceN#1#2#3#4{\@tsname{#1}\global\expandafter\def\csname @tsbef@\@tsn\endcsname{#3}\global\expandafter\def\csname @tsaft@\@tsn\endcsname{#4}\@ifnextchar[\@tsecgobopt\relax}
+\def\@tsecspaceS#1#2#3#4{\@tsname{#1}\global\expandafter\def\csname @tsbef@\@tsn\endcsname{-#3}\global\expandafter\def\csname @tsaft@\@tsn\endcsname{#4}\@ifnextchar[\@tsecgobopt\relax}
 % LaTeX makes the three escaped characters that stand for nothing but themselves
 % into \chardef tokens rather than macros: under a real LaTeX, \meaning\# is
 % \char"23. The difference that matters is that a \chardef token is

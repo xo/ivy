@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file engine.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file engine.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -16,8 +16,10 @@ package engine
 import (
 	"fmt"
 	"io"
+	"maps"
 	// ivy: no file system and no environment, in latex/internal/nofs (D5, D62).
 	os "github.com/xo/ivy/latex/internal/nofs"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,12 +77,17 @@ func (t tok) String() string {
 // meanings), integer registers, category codes, the grouping save stack, and
 // the \message output buffer.
 type Engine struct {
+	// tblr is what \DefTblrTemplate and \SetTblrTemplate changed (see tblr.go).
+	tblr tblrStyle
+
 	// input: a stack of token lists (top = most recent), plus the base string.
 	lists [][]tok
 	base  []rune
 	bpos  int
 
 	catcode [256]cat
+	// catHigh holds the catcodes of characters past the table, see catOf.
+	catHigh map[rune]cat
 	eq      map[string]*meaning
 
 	// source-position tracking (see srcmap.go): where the mouth is reading, so
@@ -94,6 +101,13 @@ type Engine struct {
 	// beamerBands: this document is a beamer talk, whose head/foot geometry bands
 	// must be folded into the body because its frame machinery is not run here.
 	beamerBands bool
+	// shipBands holds \headheight and \headsep as \end{document} found them, inside
+	// the document group (see recordShipBands). Pages are assembled after the run,
+	// once that group has restored whatever the body assigned locally.
+	shipBands map[string]int
+	// gobbleRec, when set, receives every token gobbleEnvBody reads, so a picture
+	// whose size follows from its body can be measured (pgfbbox.go).
+	gobbleRec *[]tok
 	// importPath is the directory \import is currently reading from, and importStack
 	// the enclosing ones (importpkg.go).
 	importPath   string
@@ -153,6 +167,7 @@ type Engine struct {
 
 	// paragraph-builder state (horizontal mode at top level)
 	inPar            bool   // a paragraph is being accumulated
+	restrictedH      bool   // an \hbox's list is being built (TeX's -hmode); \par does nothing
 	parList          []node // the current paragraph's horizontal list
 	everypar         []tok  // \everypar hook, fired at each paragraph start
 	inEverypar       bool   // guard: do not re-fire \everypar while it is running
@@ -197,6 +212,14 @@ type Engine struct {
 	// typeset, so lenient recovery may discard an undefined command's arguments —
 	// see skipUndefined.
 	inBody bool
+	// eso-pic shipout pictures (shippic.go): the preamble's, and the state of one
+	// pagination run.
+	shipPicPre, shipPicPreOnce, shipPics []pageOverlay
+	shipPicEven                          *boxNode // the next picture's even-page variant
+	shipPicSeen                          map[int]bool
+	shipPicFirst                         bool
+	shipPicSeq                           int
+	carryPics                            []shipPicNode
 	// komaClass records that \documentclass named a KOMA-Script class, whose base
 	// size default is 11pt rather than the standard classes' 10pt (see isKomaClass).
 	komaClass bool
@@ -204,12 +227,14 @@ type Engine struct {
 	// command changed it, so a group-local \setstretch can restore it.
 	prevBaselineskip int
 	geom             *geomState // geometry package layout (nil until \usepackage[..]{geometry} or \geometry; see geometry.go)
+	geomPkg          *geomSnap  // the layout at \begin{document}, what \restoregeometry returns to (geometry.go)
 
 	// save stack for grouping: each entry restores one eqtb/register/catcode.
 	save        []saveItem
 	groups      []groupFrame               // one frame per open group, innermost last
 	readStreams [maxReadStreams]readStream // \openin streams
 	allocRead   int                        // next \newread stream number
+	allocWrite  int                        // next \newwrite stream number
 
 	// resolve is Options.Resolve: a host-supplied source of texmf files, tried
 	// after the search path and before the embedded set (see hostTeXFile).
@@ -341,6 +366,13 @@ type Engine struct {
 	footRule   int      // \footrulewidth (sp; a rule over the footer)
 	curPageNum int      // page ordinal during assembly (0 ⇒ unknown ⇒ 1)
 
+	// folioDelta is what the last \c@page write (pageCounterSetNode) added to a page's
+	// ordinal to make its folio; carrySets holds the writes a two-column page lifted
+	// out of its columns for assemblePageTopskip to apply.
+	folioDelta int
+	carrySets  []pageCounterSetNode
+	parSets    []pageCounterSetNode // writes made inside a paragraph, listed after it
+
 	// enumitem (see enumitem.go): the last counter value each enumerate nesting
 	// level reached, keyed by the kernel suffix (i, ii, …), so a [resume] list can
 	// continue from it. Recorded by \@enumitemrec at every \end{enumerate}.
@@ -426,6 +458,8 @@ type Engine struct {
 	// alignAbandoned tallies alignments dropped whole because the mandatory brace
 	// was not found, keyed by the primitive. See scanLeftBrace.
 	alignAbandoned map[string]int
+	// align is the \halign entry being read live, nil outside one. See alignCtx.
+	align *alignCtx
 
 	// sfcode is \sfcode, the space-factor code per character: only what a document
 	// assigned, with defaultSfcode supplying the rest. spaceFactor is TeX's
@@ -494,6 +528,10 @@ type Engine struct {
 	// pkgRequested is every package name \usepackage asked for, whether or not a
 	// .sty was found. An emulated package has no file to record itself.
 	pkgRequested map[string]bool
+	// pkgNoSty is the subset of pkgRequested for which no .sty could be resolved and
+	// that the engine does not take over wholesale (emulateOnly): the packages a
+	// document asked for and that were never read.
+	pkgNoSty map[string]bool
 
 	// tight-loop guard: TeX-style "no forward progress" detection. A pathological
 	// loop (a self-referential macro, or a peeking idiom the kernel helpers
@@ -513,6 +551,7 @@ type Engine struct {
 	lookahead        int      // >0 inside a scan that may back its tokens out (see getXToken)
 	textWidth        int      // \textwidth's own value; 0 until a class states it (see setTextWidth)
 	columnWidth      int      // \columnwidth's own value; 0 until something states it (see setColumnWidth)
+	lineWidth        int      // \linewidth's own value; 0 reads as \hsize (see lineWidthValue)
 	trace            []string // names of the last expansions, for the runaway report (GOTEX_TRACE)
 	traceHead        []string // and the first ones since the input last moved forward
 	literalActive    bool     // suppress active-char expansion: a file name reads ~ (and any active char) as a literal character, not the \nobreakspace tie
@@ -758,6 +797,7 @@ type saveItem struct {
 	oldf    fontFace
 	oldtoks []tok
 	oldbox  *boxNode
+	oldshp  []Shape
 }
 
 // New builds an engine with TeX's default category codes and primitives loaded.
@@ -874,6 +914,14 @@ func (e *Engine) push(ts []tok) {
 // end_file_reading). The pop is what makes a file a level of its own: the file is
 // finished before whatever was being read when it was opened resumes.
 func (e *Engine) getNext() (tok, bool) {
+	if e.align == nil {
+		return e.getNextRaw()
+	}
+	return e.getNextAligned()
+}
+
+// getNextRaw is getNext without the alignment bookkeeping of getNextAligned.
+func (e *Engine) getNextRaw() (tok, bool) {
 	for {
 		for len(e.lists) > 0 {
 			top := e.lists[len(e.lists)-1]
@@ -902,7 +950,12 @@ func (e *Engine) getNext() (tok, bool) {
 }
 
 // back pushes a single token back onto the input.
-func (e *Engine) back(t tok) { e.lists = append(e.lists, []tok{t}) }
+func (e *Engine) back(t tok) {
+	if e.align != nil {
+		e.align.unread(t)
+	}
+	e.lists = append(e.lists, []tok{t})
+}
 
 // scan reads the next token from the base string using current catcodes.
 func (e *Engine) scan() (tok, bool) {
@@ -1030,7 +1083,36 @@ func (e *Engine) catOf(r rune) cat {
 	if r < 256 {
 		return e.catcode[r]
 	}
+	// Past the table, every character is `other` (11 for none) unless a document has
+	// said otherwise: \DeclareUnicodeCharacter makes its character active, and XeTeX
+	// lets \catcode address any code point (tex.web's 256 is a Knuth-era limit).
+	if c, ok := e.catHigh[r]; ok {
+		return c
+	}
 	return catOther
+}
+
+// catValue is \the\catcode n for any n a document can write: a number outside the
+// code points reads as `other`, which is what a character without a declaration is.
+func (e *Engine) catValue(n int) int {
+	if n < 0 || n > 0x10FFFF {
+		return int(catOther)
+	}
+	return int(e.catOf(rune(n)))
+}
+
+// setHighCat records the catcode of a character the 256-entry table cannot hold.
+// `other` is the default, so it is stored as absence and the map stays the size of
+// what a document declared.
+func (e *Engine) setHighCat(r rune, c cat) {
+	if c == catOther {
+		delete(e.catHigh, r)
+		return
+	}
+	if e.catHigh == nil {
+		e.catHigh = map[rune]cat{}
+	}
+	e.catHigh[r] = c
 }
 
 // scanCS reads a control-sequence name after an escape char.
@@ -1279,7 +1361,8 @@ func (e *Engine) forgetSaved(kind, idx int, name string) {
 	var dropped []int
 	out := e.save[:0]
 	for i, it := range e.save {
-		if it.kind == kind && ((kind == 0 && it.name == name) || (kind != 0 && it.idx == idx)) {
+		byName := kind == 0 || kind == saveColorName
+		if it.kind == kind && ((byName && it.name == name) || (!byName && it.idx == idx)) {
 			dropped = append(dropped, i)
 			continue
 		}
@@ -1391,11 +1474,15 @@ func (e *Engine) selectFont(f fontFace) {
 }
 
 func (e *Engine) setCat(r rune, c cat, global bool) {
-	if r >= 256 {
+	if r < 0 || r > 0x10FFFF {
 		return
 	}
 	if !global && len(e.groups) > 0 {
-		e.save = append(e.save, saveItem{kind: 2, idx: int(r), oldc: e.catcode[r]})
+		e.save = append(e.save, saveItem{kind: 2, idx: int(r), oldc: e.catOf(r)})
+	}
+	if r >= 256 {
+		e.setHighCat(r, c)
+		return
 	}
 	e.catcode[r] = c
 }
@@ -1527,7 +1614,11 @@ func (e *Engine) endGroup() {
 		case 1:
 			e.count[s.idx] = s.oldi
 		case 2:
-			e.catcode[rune(s.idx)] = s.oldc
+			if s.idx >= 256 {
+				e.setHighCat(rune(s.idx), s.oldc)
+			} else {
+				e.catcode[rune(s.idx)] = s.oldc
+			}
 		case 3:
 			e.dimen[s.idx] = s.oldd
 		case 4:
@@ -1566,6 +1657,16 @@ func (e *Engine) endGroup() {
 			e.textWidth = s.oldd
 		case saveColumnWidth:
 			e.columnWidth = s.oldd
+		case saveParShape:
+			e.parShape = s.oldshp
+		case saveLineWidth:
+			e.lineWidth = s.oldd
+		case saveColorName:
+			if s.oldd == 0 {
+				delete(e.colors, s.name)
+			} else {
+				e.colors[s.name] = uint32(s.oldi)
+			}
 		}
 	}
 	// \aftergroup's tokens are put back once the group is closed and its values
@@ -1922,12 +2023,26 @@ func (e *Engine) grabUndelimited() []tok {
 //
 // The call is abandoned through the same argRunaway path a delimited runaway uses.
 func (e *Engine) parEndsArgument(t tok) bool {
-	// tex.web §392 tests the COMMAND CODE, cur_cmd = par_end, not the name. A \let
-	// copy of \par carries that code — \@@par is one (classkernel.go, and
-	// latex.ltx:12794 writes it at the end of every section heading) — and a
-	// \def\par{…} does NOT, being a macro. Matching on the name "par" was wrong in
-	// both directions: it missed every alias and fired on a redefined \par.
-	if !e.scanningNonLong || !t.cs_ || !e.isPrim(t.cs, "par") {
+	// ⛔⛔ tex.web tests the TOKEN, not its meaning — :8035 and :8148 both read
+	//
+	//	if cur_tok=par_token then if long_state<>long_call then
+	//	  <Report a runaway argument and abort>
+	//
+	// with par_token:=cs_token_flag+par_loc (:7139): the control sequence NAMED
+	// \par, whatever it means at the time. So:
+	//   - \@@par, a \let copy of the primitive, is a different token and is ALLOWED
+	//     in a non-\long argument. The kernel depends on it: \@trivlist runs
+	//     \@setpar{\if@newlist … {\@@par}\fi} (ltlists.dtx:617-625), and \@setpar is
+	//     not \long. Treated as a runaway, every LaTeX list lost its \par.
+	//   - \par redefined as a macro is STILL par_token and still a runaway.
+	// Measured against tectonic (plain TeX, \def\one#1{…}): `\let\myp\par
+	// \one{A\myp B}` runs \one; `{\def\par{x}\one{A\par B}}` reports "Runaway
+	// argument? ! Paragraph ended before \one was complete."
+	//
+	// #324 had changed this to the command code (cur_cmd=par_end), citing an
+	// unmeasured "real TeX reports a runaway here" — inverted in both directions.
+	// The name test it replaced was the right one.
+	if !e.scanningNonLong || !t.cs_ || t.cs != "par" {
 		return false
 	}
 	e.back(t) // back_error: the \par is put back, not consumed
@@ -2332,7 +2447,7 @@ func (e *Engine) beginParagraph(indent bool) {
 	// a display and starts a fresh one for the trailing text, which would otherwise
 	// insert a spurious \parskip after every display (hundreds of them, and hundreds
 	// of surplus points, in a math paper that set \parskip).
-	if len(e.mvl) > 0 && !e.suppressParskip {
+	if e.mvlHasNodesBesidesPageCounter() && !e.suppressParskip {
 		e.mvl = append(e.mvl, glueNode{spec: e.namedSkip("parskip")})
 	}
 	// ivy: the text after a display resumes the paragraph of TeX, so it has no
@@ -2430,9 +2545,12 @@ func (e *Engine) execCS(t tok) bool {
 		// in every document back at body size. Measured against tectonic:
 		// {\Large\bfseries …} came out at 9.96 where {\Large …} alone came out at
 		// 13.95 and the reference gives 14.35 for both.
-		// ivy: the switch combines with the current family, series and
-		// shape for the family sans (ivy_fonts.go).
-		e.selectFont(e.faceAtCurrentSize(e.switchFace(m))) // \rm etc., group-scoped
+		face := m.font
+		// \bfseries keeps the shape and \itshape the series (nfss.go).
+		if f, ok := e.nfssSwitch(m.name); ok {
+			face = f
+		}
+		e.selectFont(e.faceAtCurrentSize(face)) // \rm etc., group-scoped
 	case mPrim:
 		if !isExpandable(m.name) {
 			m.prim(e)
@@ -2629,6 +2747,14 @@ type Diagnostics struct {
 	// is at fault or the engine is. nil/empty when every figure loaded.
 	FiguresDropped map[string]int
 
+	// PackagesWithoutSty names the packages \usepackage asked for and for which no
+	// .sty file could be resolved — not on the document's path, not in a support
+	// tree, not embedded — so that nothing of them ran but what the engine itself
+	// emulates. A package here that the document depends on is the cause behind its
+	// skipped commands: the file was never read. Sorted. nil when every package
+	// that is not emulated wholesale was found.
+	PackagesWithoutSty []string
+
 	// FilesMissing tallies files the document names and that are not there, keyed
 	// by the command that asked: "\\input", "\\bibliography", "\\putbib". It is NOT
 	// a missing command — every one of those is defined and RAN; what failed is
@@ -2819,7 +2945,9 @@ func (e *Engine) Diagnostics() Diagnostics {
 		FontsSubstituted: e.fontSubst,
 		FiguresDropped:   figuresDropped,
 		ExtraBrace:       extraBrace,
-		ReadsOutsideTree: e.readsOutside,
+
+		PackagesWithoutSty: slices.Sorted(maps.Keys(e.pkgNoSty)),
+		ReadsOutsideTree:   e.readsOutside,
 
 		AlignmentsAbandoned: alignAbandoned,
 
@@ -3099,13 +3227,16 @@ func (e *Engine) scanInt() int {
 					return sign * v
 				}
 				if m.kind == mPrim && m.name == "catcode" {
-					return sign * int(e.catcode[rune(e.scanInt())])
+					return sign * e.catValue(e.scanInt())
 				}
 				if m.kind == mPrim && m.name == "sfcode" {
 					return sign * e.sfcodeOf(rune(e.scanInt()))
 				}
 				if m.kind == mPrim && m.name == "spacefactor" {
 					return sign * e.spaceFactor
+				}
+				if m.kind == mPrim && m.name == "lastpenalty" {
+					return sign * e.lastPenalty()
 				}
 				if m.kind == mPrim {
 					if v, ok := e.groupQuery(m.name); ok {
@@ -3404,6 +3535,8 @@ func (e *Engine) scanDimenValue(inf bool) (int, int) {
 				return e.fullWidth(), 0
 			case m.kind == mPrim && m.name == "columnwidth":
 				return e.columnWidthValue(), 0
+			case m.kind == mPrim && m.name == "linewidth":
+				return e.lineWidthValue(), 0
 			case m.kind == mPrim && m.name == "vsize":
 				return e.vsize, 0
 			case m.kind == mPrim && m.name == "parindent":
@@ -3799,6 +3932,8 @@ func (e *Engine) coerceInternalDimen() (int, bool) {
 				return e.fullWidth(), true
 			case m.kind == mPrim && m.name == "columnwidth":
 				return e.columnWidthValue(), true
+			case m.kind == mPrim && m.name == "linewidth":
+				return e.lineWidthValue(), true
 			case m.kind == mPrim && m.name == "vsize":
 				return e.vsize, true
 			case m.kind == mPrim && m.name == "parindent":

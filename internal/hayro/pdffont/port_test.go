@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"golang.org/x/image/font/gofont/goregular"
+
 	"github.com/xo/ivy/internal/hayro/cmap"
 	"github.com/xo/ivy/internal/hayro/syntax"
 )
@@ -268,5 +270,72 @@ func TestSelectStandardFont(t *testing.T) {
 		if !ok || got != c.want || exact != c.exact {
 			t.Errorf("%s: %s, %v, %v", c.dict, got.PostscriptName(), exact, ok)
 		}
+	}
+}
+
+// TestFallbackFontQuery is the case of the file font_fallback_query.pdf of
+// hayro tests/manifest_custom.json. The query reads the style from the
+// descriptor that the caller gives, which for a Type0 font is the one of the
+// descendant font.
+func TestFallbackFontQuery(t *testing.T) {
+	t.Parallel()
+	read := func(s string) syntax.Dict {
+		d, ok := syntax.FromBytes[syntax.Dict]([]byte(s))
+		if !ok {
+			t.Fatalf("cannot read %s", s)
+		}
+		return d
+	}
+	dict := read("<</Subtype /Type0 /BaseFont /KozMinPr6N-Regular>>")
+	descriptor := read("<</FontName /ABCDEF+KozMinPr6N-Regular /Flags 6 /FontWeight 700 /ItalicAngle -12>>")
+	q := newFallbackFontQuery(dict, descriptor)
+	if q.FontName != "KozMinPr6N-Regular" || q.FontWeight != 700 || !q.IsBold || !q.IsItalic || !q.IsSerif {
+		t.Errorf("type0: %+v", q)
+	}
+	if got := q.PickStandardFont(); got != TimesBoldItalic {
+		t.Errorf("type0: %s", got.PostscriptName())
+	}
+	q = newFallbackFontQuery(read("<</BaseFont /Tahoma>>"), read("<</Flags 32 /FontWeight 700 /ItalicAngle -10>>"))
+	if got := q.PickStandardFont(); got != HelveticaBoldOblique {
+		t.Errorf("tahoma: %s", got.PostscriptName())
+	}
+	q = newFallbackFontQuery(read("<</BaseFont /Tahoma>>"), syntax.EmptyDict())
+	if q.FontWeight != 400 || q.FontStretch != FontStretchNormal || q.IsBold || q.IsItalic {
+		t.Errorf("no descriptor: %+v", q)
+	}
+}
+
+// TestSequenceGlyph is the case of the file font_cid_ucs2_sequences.pdf of
+// hayro tests/manifest_custom.json. A CID-indexed ToUnicode CMap can give a
+// sequence of characters. A character and a variation selector take the
+// glyph of the character, as Go Regular has no subtable of format 14.
+// Another sequence takes .notdef.
+func TestSequenceGlyph(t *testing.T) {
+	t.Parallel()
+	prog, err := newFontProgram(goregular.TTF, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok := prog.cmapGlyph('A')
+	if !ok {
+		t.Fatal("no glyph for A")
+	}
+	f := &type0Font{prog: prog, toUnicodeIsCIDIndexed: true}
+	for _, tt := range []struct {
+		s    string
+		want GlyphID
+	}{
+		{"A\uFE00", a},
+		{"A\U000E0100", a},
+		{"AB", GlyphIDNotdef},
+		{"A\uFE00B", GlyphIDNotdef},
+	} {
+		if got, ok := f.sequenceGlyph(tt.s); !ok || got != tt.want {
+			t.Errorf("%q: got %d, %v, want %d", tt.s, got, ok, tt.want)
+		}
+	}
+	f.toUnicodeIsCIDIndexed = false
+	if _, ok := f.sequenceGlyph("A\uFE00"); ok {
+		t.Error("a ToUnicode CMap that is not CID-indexed gives a glyph")
 	}
 }

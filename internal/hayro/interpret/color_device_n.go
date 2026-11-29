@@ -75,7 +75,7 @@ func (d *deviceNSpace) evaluate(input []uint8) []uint8 {
 	values := make([]float32, d.tintTransform.NumOutputs())
 	evaluatePixel := func(pixel []uint8) []uint8 {
 		for i := range components {
-			components[i] = float32(pixel[i]) * (1.0 / 255.0)
+			components[i] = u8ToF32(pixel[i])
 		}
 		if d.tintTransform.Eval(components, values) {
 			return d.alternateSpace.encodeValues(values)

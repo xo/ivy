@@ -71,6 +71,9 @@ type RunStyle struct {
 	Latin, EastAsian, ComplexScript, Symbol Opt[string]
 	// Paint is the fill of the text.
 	Paint Opt[Paint]
+	// Outline is the outline of the glyphs, from a:ln. The text of a
+	// warp draws it (wordart.go).
+	Outline Opt[Line]
 	// Highlight is the color behind the text.
 	Highlight Opt[RGBA]
 	// Link reports a hyperlink.
@@ -98,6 +101,7 @@ func (s *RunStyle) Over(o *RunStyle) {
 	s.ComplexScript.over(o.ComplexScript)
 	s.Symbol.over(o.Symbol)
 	s.Paint.over(o.Paint)
+	s.Outline.over(o.Outline)
 	s.Highlight.over(o.Highlight)
 	s.Link.over(o.Link)
 	s.Lang.over(o.Lang)
@@ -267,6 +271,10 @@ type BodyStyle struct {
 	// between them in points.
 	Columns   Opt[int]
 	ColumnGap Opt[float64]
+	// Warp is the preset text warp of the text, from a:prstTxWarp. The text
+	// of a warp other than textNoShape draws as the outlines of its glyphs
+	// (wordart.go).
+	Warp Opt[TextWarp]
 }
 
 // Over sets each field of s that o sets.
@@ -284,6 +292,7 @@ func (s *BodyStyle) Over(o *BodyStyle) {
 	s.LineReduction.over(o.LineReduction)
 	s.Columns.over(o.Columns)
 	s.ColumnGap.over(o.ColumnGap)
+	s.Warp.over(o.Warp)
 }
 
 // TextBody is a body of text with the styles of its paragraphs and runs
@@ -427,6 +436,8 @@ func (c *Colors) ParseRunStyle(n roxmltree.Node) RunStyle {
 			}
 		case "hlinkClick":
 			s.Link.Set(true)
+		case "ln":
+			s.Outline.Set(c.ParseLine(e, DefaultLine(), nil))
 		}
 	}
 	if s.Link.Or(false) {
@@ -611,6 +622,8 @@ func ParseBodyStyle(n roxmltree.Node) BodyStyle {
 		case "noAutofit", "spAutoFit":
 			s.FontScale.Set(1)
 			s.LineReduction.Set(0)
+		case "prstTxWarp":
+			s.Warp.Set(parseTextWarp(e))
 		}
 	}
 	return s

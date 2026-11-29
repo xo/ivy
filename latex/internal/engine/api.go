@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file api.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file api.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -150,7 +150,23 @@ func buildEngine(opt Options, latex bool) (*Engine, error) {
 		e.define("jobname", &meaning{kind: mMacro, body: stringToToks(opt.JobName)}, true)
 	}
 	fontBytes := opt.Font
+	// The small-caps face is bound only with the default family: a host that names
+	// its own roman has named no small caps to go with it, and \scshape then keeps
+	// the no-op the kernel layer defines rather than switching to Latin Modern.
+	var capsBytes []byte
+	// The slanted face, likewise: Latin Modern's own with the default family, the
+	// italic otherwise (NFSS's substitution for a family with no slanted shape).
+	slantBytes := opt.ItalicFont
+	// And the bold italic and bold slanted shapes, which only the default family
+	// has: without them a series and a shape switch fall back to the last one
+	// alone, as they always did (see nfss.go).
+	var boldItalicBytes, boldSlantBytes, capsSlantBytes []byte
+	var sansBoldBytes, sansObliqueBytes, sansBoldObliqueBytes []byte
 	if fontBytes == nil {
+		capsBytes = lmRomanCaps
+		slantBytes = lmRomanSlant
+		boldItalicBytes, boldSlantBytes = lmRomanBoldItalic, lmRomanBoldSlant
+		capsSlantBytes = lmRomanCapsOblique
 		// No face named: the whole default FAMILY is Latin Modern, as tectonic's. A
 		// caller that names only some faces keeps exactly what it named.
 		fontBytes = lmRomanRegular
@@ -162,6 +178,12 @@ func buildEngine(opt Options, latex bool) (*Engine, error) {
 		}
 		if opt.MonoFont == nil {
 			opt.MonoFont = lmMonoRegular
+		}
+		if opt.SansFont == nil {
+			opt.SansFont = lmSansRegular
+		}
+		if opt.SansFont != nil && sameBytes(opt.SansFont, lmSansRegular) {
+			sansBoldBytes, sansObliqueBytes, sansBoldObliqueBytes = lmSansBold, lmSansOblique, lmSansBoldOblique
 		}
 	}
 	reg, err := NewOpenTypeFont(fontBytes, float64(opt.size()))
@@ -178,16 +200,38 @@ func buildEngine(opt Options, latex bool) (*Engine, error) {
 	if err := e.bindOptionalFont("it", opt.ItalicFont, opt.size()); err != nil {
 		return nil, err
 	}
-	// The slanted face falls back to the italic one — NFSS's own substitution for a
-	// family with no slanted shape. Nothing bound "sl" before, so \slshape and
-	// \textsl selected nothing at all.
-	if err := e.bindOptionalFont("sl", opt.ItalicFont, opt.size()); err != nil {
+	// ⛔ "sl" WAS THE ITALIC EVEN WITH THE DEFAULT FAMILY, which has a slanted shape
+	// of its own (tulmr.fd m/sl). \ps@headings and \ps@myheadings set the running
+	// head in \slshape (latex.go), and tectonic sets it in LMRomanSlant10 where this
+	// set LMRoman10-Italic: a different design, narrower, with italic letterforms.
+	if err := e.bindOptionalFont("sl", slantBytes, opt.size()); err != nil {
 		return nil, err
 	}
 	if err := e.bindOptionalFont("tt", opt.MonoFont, opt.size()); err != nil {
 		return nil, err
 	}
 	if err := e.bindOptionalFont("sf", opt.SansFont, opt.size()); err != nil {
+		return nil, err
+	}
+	if err := e.bindOptionalFont(sansBoldName, sansBoldBytes, opt.size()); err != nil {
+		return nil, err
+	}
+	if err := e.bindOptionalFont(sansItalicName, sansObliqueBytes, opt.size()); err != nil {
+		return nil, err
+	}
+	if err := e.bindOptionalFont(sansBoldSlantName, sansBoldObliqueBytes, opt.size()); err != nil {
+		return nil, err
+	}
+	if err := e.bindOptionalFont("sc", capsBytes, opt.size()); err != nil {
+		return nil, err
+	}
+	if err := e.bindOptionalFont(boldItalicName, boldItalicBytes, opt.size()); err != nil {
+		return nil, err
+	}
+	if err := e.bindOptionalFont(boldSlantName, boldSlantBytes, opt.size()); err != nil {
+		return nil, err
+	}
+	if err := e.bindOptionalFont(capsSlantName, capsSlantBytes, opt.size()); err != nil {
 		return nil, err
 	}
 	e.aliasFontSwitches()
@@ -202,9 +246,12 @@ func buildEngine(opt Options, latex bool) (*Engine, error) {
 // (\textbf→\bfseries→\bf→\textbf…), which otherwise consumes the whole document.
 func (e *Engine) aliasFontSwitches() {
 	for _, p := range [][2]string{
-		{"bfseries", "bf"}, {"itshape", "it"}, {"slshape", "sl"},
+		{"bfseries", "bf"}, {"itshape", "it"}, {"slshape", "sl"}, {"scshape", "sc"},
 		{"ttfamily", "tt"}, {"sffamily", "sf"}, {"rmfamily", "rm"},
 		{"normalfont", "rm"}, {"upshape", "rm"}, {"mdseries", "rm"},
+		// \ulcshape undoes small capitals (the kernel's rule sc+ulc is n); nfss.go
+		// gives it its meaning, the roman face is only its fallback.
+		{"ulcshape", "rm"},
 	} {
 		if m := e.eq[p[1]]; m != nil {
 			cp := *m
@@ -377,7 +424,33 @@ func compile(src []byte, opt Options) (*Engine, error) {
 	if _, err := e.Run(string(src)); err != nil {
 		return nil, err
 	}
+	if latex && e.wroteNav() {
+		// A beamer talk reads the .nav its previous run wrote: without it the
+		// navigation bars have no sections and \inserttotalframenumber is 1.
+		// LaTeX needs the same second run (beamer's .nav changes, latexmk and
+		// tectonic rerun), and one is enough: the second run reads the .nav the
+		// first wrote, and the sections and frames it lists do not move.
+		// One error path for both steps: buildEngine has already succeeded with
+		// these options, so only the run can fail here.
+		again, err := buildEngine(opt, latex)
+		if err == nil {
+			again.carryAuxFile(e)
+			_, err = again.Run(string(src))
+		}
+		if err != nil {
+			return nil, err
+		}
+		return again, nil
+	}
 	return e, nil
+}
+
+// wroteNav reports whether the run left a non-empty \jobname.nav: beamer's record
+// of the sections, subsections and frames that the next run lays its navigation
+// out from.
+func (e *Engine) wroteNav() bool {
+	s, ok := e.fileAtEnd(e.jobFile(".nav"))
+	return ok && s != ""
 }
 
 // isLaTeX reports whether the source looks like a LaTeX document. Both

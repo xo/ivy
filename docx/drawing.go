@@ -45,6 +45,11 @@ func (c *converter) drawing(d roxmltree.Node) {
 		switch e.TagName().Name() {
 		case "inline":
 			c.inlineDrawing(e)
+			if c.nowrap && len(c.open) == c.nowrapDepth {
+				// the number and the drawing after it stay on one line
+				c.w.WriteString("</span>")
+				c.nowrap = false
+			}
 		case "anchor":
 			c.anchorDrawing(e)
 		}
@@ -102,8 +107,9 @@ func (c *converter) picture(n roxmltree.Node, w, h float64, alt string) bool {
 	if !ok || r.External {
 		return false
 	}
-	src, ok := c.file(r.Target)
-	if !ok {
+	colors := &drawingml.Colors{Theme: c.theme}
+	src, _ := c.imageFile(r.Target, colors.ParseRecolor(blip))
+	if src == "" {
 		return false
 	}
 	c.w.WriteString(`<img src="` + attrText(src) + `" alt="` + attrText(alt) + `" style="width: ` + pt(w) + `; height: ` + pt(h) + `"/>`)
@@ -839,9 +845,10 @@ func (c *converter) marginPict(shape roxmltree.Node, src string, w, h, opacity f
 }
 
 // washout returns the opacity of a picture of VML with the gain and the
-// black level of its v:imagedata. Word washes a watermark out with a gain
-// g and a black level of (1-g)/2, which draws the picture as with an
-// opacity of g over white.
+// black level of its v:imagedata, for a picture whose colors cannot change,
+// such as a metafile. Word washes a watermark out with a gain g and a black
+// level of (1-g)/2, which draws the picture about as with an opacity of g
+// over white.
 func washout(d roxmltree.Node) float64 {
 	g, ok := vmlFraction(ooxml.Attr(d, "gain"))
 	if !ok || !(g > 0 && g < 1) {
@@ -871,12 +878,17 @@ func (c *converter) pict(n roxmltree.Node) {
 			if !ok || r.External {
 				continue
 			}
-			src, ok := c.file(r.Target)
-			if !ok {
+			src, done := c.imageFile(r.Target, vmlRecolor(d))
+			if src == "" {
 				continue
 			}
 			w, h := vmlSize(d)
-			opacity := washout(d)
+			opacity := 1.0
+			if !done {
+				// a picture whose colors cannot change, such as a
+				// metafile, washes out with an opacity
+				opacity = washout(d)
+			}
 			if c.margin != "" {
 				if shape, ok := d.Parent(); ok && c.marginPict(shape, src, w, h, opacity) {
 					return

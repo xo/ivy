@@ -30,7 +30,6 @@ type aCurves3 struct {
 	clut                []float32
 	gridSize            [3]uint8
 	interpolationMethod InterpolationMethod
-	pcs                 DataColorSpace
 	depth               int
 }
 
@@ -58,7 +57,6 @@ type aCurves3Optimized struct {
 	clut                []float32
 	gridSize            [3]uint8
 	interpolationMethod InterpolationMethod
-	pcs                 DataColorSpace
 }
 
 // Transform is InPlaceStage::transform for ACurves3Optimized in moxcms
@@ -249,7 +247,7 @@ func prepareBCurves(mab *LutMultidimensionalType) (*bCurves3, error) {
 // prepareMab3x3 is prepare_mab_3x3 in moxcms src/conversions/mab.rs. It
 // applies an mAB tag with three inputs and three outputs to each triplet of
 // lut.
-func prepareMab3x3(mab *LutMultidimensionalType, lut []float32, options TransformOptions, pcs DataColorSpace) error {
+func prepareMab3x3(mab *LutMultidimensionalType, lut []float32, options TransformOptions) error {
 	if mab.NumInputChannels != 3 || mab.NumOutputChannels != 3 {
 		return cmsError(UnsupportedProfileConnection)
 	}
@@ -260,7 +258,7 @@ func prepareMab3x3(mab *LutMultidimensionalType, lut []float32, options Transfor
 		}
 		gridSize := [3]uint8{mab.GridPoints[0], mab.GridPoints[1], mab.GridPoints[2]}
 		if allCurvesLinear(mab.ACurves) {
-			l := &aCurves3Optimized{clut: clut, gridSize: gridSize, interpolationMethod: options.InterpolationMethod, pcs: pcs}
+			l := &aCurves3Optimized{clut: clut, gridSize: gridSize, interpolationMethod: options.InterpolationMethod}
 			if err := l.Transform(lut); err != nil {
 				return err
 			}
@@ -274,7 +272,6 @@ func prepareMab3x3(mab *LutMultidimensionalType, lut []float32, options Transfor
 				clut:                clut,
 				gridSize:            gridSize,
 				interpolationMethod: options.InterpolationMethod,
-				pcs:                 pcs,
 				depth:               mabDepth,
 			}
 			if err := l.Transform(lut); err != nil {
@@ -348,7 +345,11 @@ func prepareMba3x3(mab *LutMultidimensionalType, lut []float32, options Transfor
 		}
 		gridSize := [3]uint8{mab.GridPoints[0], mab.GridPoints[1], mab.GridPoints[2]}
 		if allCurvesLinear(mab.ACurves) {
-			l := &aCurves3Optimized{clut: clut, gridSize: gridSize, interpolationMethod: options.InterpolationMethod, pcs: pcs}
+			interpolationMethod := options.InterpolationMethod
+			if pcs == DataColorSpaceLab {
+				interpolationMethod = InterpolationMethodLinear
+			}
+			l := &aCurves3Optimized{clut: clut, gridSize: gridSize, interpolationMethod: interpolationMethod}
 			return l.Transform(lut)
 		}
 		tables, err := buildCurveTables(mab.ACurves, 3)

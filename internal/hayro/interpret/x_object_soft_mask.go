@@ -135,7 +135,7 @@ func newSoftMask(dict syntax.Dict, ctx *Context, parentResources *syntax.Resourc
 		xref:             ctx.xref,
 		background:       background,
 		parentResources:  parentResources,
-		nestingDepth:     ctx.nestingDepth + 1,
+		nestingDepth:     nextNestingDepth(ctx.nestingDepth),
 		run:              ctx.run,
 	}
 	if group.resources == nil {

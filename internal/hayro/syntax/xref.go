@@ -274,6 +274,11 @@ func newXRef(data []byte, m xrefMap, input xrefInput, repaired bool, password []
 	if !ok {
 		return nil, &xrefError{}
 	}
+	if x.decryptor != nil {
+		if ref, ok := root.GetRef(KeyMetadata); ok {
+			x.decryptor.setMetadataID(ref.ID())
+		}
+	}
 	var metadata Metadata
 	if info, ok := trailer.Get[Dict](KeyInfo); ok {
 		metadata = parseMetadata(info)
@@ -843,7 +848,7 @@ func getDecryptor(trailer Dict, password []byte) (*decryptor, *xrefError) {
 			id = s
 		}
 	}
-	d, err := getDecryptorFromDict(encryption, id, password)
+	d, err := newDecryptor(encryption, id, password)
 	if err != nil {
 		de := DecryptionInvalidEncryption
 		errors.As(err, &de)

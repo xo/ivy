@@ -346,6 +346,25 @@ func (fc *Face) GlyphOutline(gid GlyphIndex) (segs []Segment, ok bool) {
 	return segs, true
 }
 
+// GlyphControlBox returns the control box of the glyph, in font units, with
+// y up: the box of every point of the outline, on the curve and off it, as
+// FT_Glyph_Get_CBox of FreeType gives it. It reports false for a glyph with
+// no point.
+func (fc *Face) GlyphControlBox(gid GlyphIndex) (xMin, yMin, xMax, yMax float64, ok bool) {
+	segs, _ := fc.GlyphOutline(gid)
+	for _, s := range segs {
+		for _, p := range s.P {
+			if !ok {
+				xMin, yMin, xMax, yMax, ok = p.X, p.Y, p.X, p.Y, true
+				continue
+			}
+			xMin, xMax = min(xMin, p.X), max(xMax, p.X)
+			yMin, yMax = min(yMin, p.Y), max(yMax, p.Y)
+		}
+	}
+	return xMin, yMin, xMax, yMax, ok
+}
+
 // GlyphSVGPath returns the outline of the glyph as the data of an SVG path,
 // at the size of the face, with y down from the baseline.
 func (fc *Face) GlyphSVGPath(gid GlyphIndex) (string, bool) {

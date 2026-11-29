@@ -169,14 +169,14 @@ func newType0Font(dict syntax.Dict, loader *fontLoader) (*type0Font, bool) {
 	var scripts *scriptFonts
 	if !ok {
 		// Port: upstream does not ask for the font that dict names.
-		program, ok = loader.programs.resolveNamed(dict)
+		program, ok = loader.programs.resolveNamed(dict, fontDescriptor)
 	}
 	if !ok {
 		var query FontQuery
 		if standard, _, ok := selectStandardFont(dict, fontDescriptor); ok {
 			query = FontQuery{IsStandard: true, Standard: standard}
 		} else {
-			q := newFallbackFontQuery(dict)
+			q := newFallbackFontQuery(dict, fontDescriptor)
 			q.CharacterCollection = characterCollection
 			query = FontQuery{Fallback: q}
 			if isCJK(characterCollection) {
@@ -194,7 +194,7 @@ func newType0Font(dict syntax.Dict, loader *fontLoader) (*type0Font, bool) {
 			// Port: upstream draws the glyph of the CID in the substitute.
 			// Go asks the resolver for a face that draws the character of
 			// the code (D74).
-			q := newFallbackFontQuery(dict)
+			q := newFallbackFontQuery(dict, fontDescriptor)
 			q.CharacterCollection = characterCollection
 			scripts = newScriptFonts(loader.programs, q)
 		}
@@ -309,6 +309,13 @@ func (t *type0Font) mapCode(code uint32) GlyphID {
 		if r, ok := t.unicodeOf(toUnicodeKey); ok {
 			return t.fallbackGlyph(r)
 		}
+		// A sequence of characters takes its glyph from the cmap of the
+		// font, as in mapViaUnicode.
+		if bf, ok := t.lookupUnicode(toUnicodeKey); ok && bf.IsString {
+			if glyph, ok := t.sequenceGlyph(bf.String); ok {
+				return glyph
+			}
+		}
 		return GlyphIDNotdef
 	}
 	if t.fallback {
@@ -346,18 +353,21 @@ func (t *type0Font) mapCode(code uint32) GlyphID {
 
 // mapViaUnicode is Type0Font::map_via_unicode in hayro-font src/cid.rs.
 func (t *type0Font) mapViaUnicode(key uint32) (GlyphID, bool) {
-	r, ok := t.unicodeOf(key)
+	bf, ok := t.lookupUnicode(key)
 	if !ok {
 		return 0, false
 	}
-	return glyphOfChar(t.prog, r)
+	if !bf.IsString {
+		return glyphOfChar(t.prog, bf.Char)
+	}
+	return t.sequenceGlyph(bf.String)
 }
 
-// unicodeOf returns the character of a key of the ToUnicode CMap. It is the
-// first half of Type0Font::map_via_unicode in hayro-font src/cid.rs.
-func (t *type0Font) unicodeOf(key uint32) (rune, bool) {
+// lookupUnicode returns the Unicode of a key of the ToUnicode CMap. It is
+// the first part of Type0Font::map_via_unicode in hayro-font src/cid.rs.
+func (t *type0Font) lookupUnicode(key uint32) (cmap.BfString, bool) {
 	if t.toUnicode == nil {
-		return 0, false
+		return cmap.BfString{}, false
 	}
 	bf, found := t.toUnicode.LookupBfString(key)
 	for length := uint8(0); !found && length < 4; length++ {
@@ -365,10 +375,40 @@ func (t *type0Font) unicodeOf(key uint32) (rune, bool) {
 			bf, found = cmap.NewBfChar(rune(code)), true
 		}
 	}
-	if !found || bf.IsString {
+	return bf, found
+}
+
+// unicodeOf returns the character of a key of the ToUnicode CMap, and
+// false for a sequence of characters.
+func (t *type0Font) unicodeOf(key uint32) (rune, bool) {
+	bf, ok := t.lookupUnicode(key)
+	if !ok || bf.IsString {
 		return 0, false
 	}
 	return bf.Char, true
+}
+
+// sequenceGlyph returns the glyph of a sequence of characters s, which a
+// CID-indexed ToUnicode CMap gives. It is the part of
+// Type0Font::map_via_unicode in hayro-font src/cid.rs for a
+// BfString::String. A character and a variation selector take the glyph of
+// the variation in the cmap of the font, or else the glyph of the
+// character. Another sequence takes .notdef. It reports false when the
+// ToUnicode CMap is not CID-indexed, or when the font is not an sfnt.
+func (t *type0Font) sequenceGlyph(s string) (GlyphID, bool) {
+	if !t.toUnicodeIsCIDIndexed || t.prog.programKind() != programSfnt {
+		return 0, false
+	}
+	chars := []rune(s)
+	if len(chars) == 2 && isVariationSelector(chars[1]) {
+		if glyph, ok := t.prog.cmapVariantGlyph(chars[0], chars[1]); ok {
+			return glyph, true
+		}
+		if glyph, ok := t.prog.cmapGlyph(chars[0]); ok {
+			return glyph, true
+		}
+	}
+	return GlyphIDNotdef, true
 }
 
 // glyphOfChar returns the glyph of a character in prog. It is the second
@@ -891,4 +931,9 @@ func readCIDEncoding(object syntax.Object, cmapResolver CMapResolverFn) (*cmap.C
 		return c, err == nil
 	}
 	return nil, false
+}
+
+// isVariationSelector is is_variation_selector in hayro-font src/cid.rs.
+func isVariationSelector(c rune) bool {
+	return (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF)
 }

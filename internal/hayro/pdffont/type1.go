@@ -28,7 +28,8 @@ func newType1Font(dict syntax.Dict, loader *fontLoader) (*type1Font, bool) {
 
 	fallback := func() (*type1Font, bool) {
 		// Upstream notes that it does not use the fallback fonts yet.
-		query := newFallbackFontQuery(dict)
+		descriptor, _ := dict.Get[syntax.Dict](syntax.KeyFontDescriptor)
+		query := newFallbackFontQuery(dict, descriptor)
 		standardFont := query.PickStandardFont()
 		s, ok := newStandardKindWith(dict, standardFont, true, loader.programs)
 		if !ok {

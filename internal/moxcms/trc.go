@@ -623,10 +623,9 @@ func (p *ColorProfile) buildGammaTable(trc *ToneReprCurve, n, bitDepth int, useC
 }
 
 // areAllTrcTheSame is ColorProfile::are_all_trc_the_same in moxcms
-// src/trc.rs.
-//
-// Port: upstream reports true when the red curve equals the green one, or
-// the green curve equals the blue one. The port keeps this.
+// src/trc.rs. It reports whether the red, green and blue curves are one
+// curve. When it returns true, a transform evaluates the red curve only and
+// applies it to each channel, so the three curves must be equal.
 func (p *ColorProfile) areAllTrcTheSame() bool {
 	if p.ColorSpace == DataColorSpaceGray {
 		return true
@@ -638,7 +637,7 @@ func (p *ColorProfile) areAllTrcTheSame() bool {
 	if r.Kind != g.Kind || g.Kind != b.Kind {
 		return false
 	}
-	return r.equal(g) || g.equal(b)
+	return r.equal(g) && g.equal(b)
 }
 
 // isLinearMatrixShaper is ColorProfile::is_linear_matrix_shaper in moxcms

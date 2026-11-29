@@ -490,11 +490,11 @@ func interpretOp(op syntax.TypedInstruction, resources *syntax.Resources, ctx *C
 		props.DashArray = dashArrayOf(o.V0)
 	case syntax.NonStrokeColorNamed:
 		ctx.fillPaintMut().color = numbersToF32(o.V0)
-		pattern := namedPattern(ctx, resources, o.V1)
+		pattern := namedPattern(ctx, resources, o.V1, ctx.fillPaint())
 		ctx.fillPaintMut().pattern = pattern
 	case syntax.StrokeColorNamed:
 		ctx.strokePaintMut().color = numbersToF32(o.V0)
-		pattern := namedPattern(ctx, resources, o.V1)
+		pattern := namedPattern(ctx, resources, o.V1, ctx.strokePaint())
 		ctx.strokePaintMut().pattern = pattern
 	case syntax.BeginMarkedContentWithProperties:
 		beginMarkedContentWithProperties(o, resources, ctx, device)
@@ -608,8 +608,9 @@ func colorSpaceOf(ctx *Context, resources *syntax.Resources, name syntax.Name) C
 	return DeviceGray()
 }
 
-// namedPattern reads the pattern of SCN or scn, or returns nil.
-func namedPattern(ctx *Context, resources *syntax.Resources, name *syntax.Name) Pattern {
+// namedPattern reads the pattern of SCN or scn, or returns nil. paint is
+// the paint that the operator sets.
+func namedPattern(ctx *Context, resources *syntax.Resources, name *syntax.Name, paint *paintState) Pattern {
 	if name == nil {
 		return nil
 	}
@@ -617,7 +618,7 @@ func namedPattern(ctx *Context, resources *syntax.Resources, name *syntax.Name) 
 	if !ok {
 		return nil
 	}
-	p, ok := newPattern(obj, ctx)
+	p, ok := newPattern(obj, ctx, paint)
 	if !ok {
 		return nil
 	}

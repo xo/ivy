@@ -1,5 +1,5 @@
 // This file of ivy holds the parts of mathpdf.go and svgimage.go of
-// go-tex/engine at the commit 8234996d66f827438f248e8b0059031f52cb9964
+// go-tex/engine at the commit a29375ee1625334e2642e2757598346d4c954cac
 // that do not draw with go-pdfkit (D62): the affine maps that
 // pdfpicture.go uses, and the reading of the root of an SVG image. The
 // driver of ivy draws an SVG image and the specials in ivy_svgdraw.go.

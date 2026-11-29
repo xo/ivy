@@ -2,7 +2,7 @@
 
 This folder is a copy of
 [github.com/go-typeset/linebreak](https://github.com/go-typeset/linebreak)
-at the commit `48917899e7b189c44cac60ab22e30bd3d9c6eb7a`, the tag `v1.12.0`,
+at the commit `0b0bdeb7e140227e46215e0f11f0fa060310129b`, the tag `v1.13.0`,
 under the BSD-3-Clause license in `LICENSE` (D7, D62). The rules for a copy
 are in [`docs/UPSTREAM.md`](../../../docs/UPSTREAM.md).
 

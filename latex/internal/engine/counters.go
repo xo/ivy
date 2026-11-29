@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file counters.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file counters.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -89,6 +89,15 @@ func (e *Engine) defineCounter(name string) int {
 	if e.eq["cl@"+name] == nil {
 		e.define("cl@"+name, &meaning{kind: mMacro}, true)
 	}
+	// …and an empty \p@<name>, on the line after it, as \@definecounter has them
+	// (ltcounts.dtx:404-412: `\global\expandafter\let\csname p@#1\endcsname\@empty`).
+	// \refstepcounter composes \@currentlabel as \p@<name>\the<name>; a class then
+	// \renewcommand's the ones with a parent — article.cls:352-354 does \p@enumii,
+	// \p@enumiii and \p@enumiv. Not overwritten when it already exists, so a class
+	// that set it before a re-\newcounter keeps its value.
+	if e.eq["p@"+name] == nil {
+		e.define("p@"+name, &meaning{kind: mMacro}, true)
+	}
 	return code
 }
 
@@ -145,6 +154,11 @@ func (e *Engine) doSetcounter() {
 	v := e.readBraceInt()
 	if m := e.eq["c@"+name]; m != nil && m.kind == mCountRef {
 		e.setCount(m.code, v, true)
+		if m.code == pageCounterReg {
+			// The page builder runs after the text is read, so the write has to
+			// travel with the page it falls on (see pageCounterSetNode).
+			e.contributePageCounterSet(pageCounterSetNode{value: v})
+		}
 	}
 }
 
@@ -182,10 +196,20 @@ func (e *Engine) stepCounter(name string) {
 // expanded, like \edef), so a following \label/\ref resolves to this number —
 // exactly as equation.go and theorem.go do for their counters.
 func (e *Engine) doRefstepcounter() {
-	name := e.readBraceName()
+	name := e.readCounterNameArg()
 	e.stepCounter(name)
 	if e.eq["the"+name] != nil {
-		expanded := e.expandList([]tok{csTok("the" + name)})
+		// ltxref.dtx:596-599:
+		//	\protected@edef\@currentlabel
+		//	  {\csname p@#1\expandafter\endcsname\csname the#1\endcsname}
+		// The prefix is included only when it is DEFINED: a counter that reached the
+		// engine some other way (a bare \newcount\c@foo) has no \p@, and \csname would
+		// make it \relax rather than empty. go-tex/engine#845.
+		label := []tok{csTok("the" + name)}
+		if e.eq["p@"+name] != nil {
+			label = append([]tok{csTok("p@" + name)}, label...)
+		}
+		expanded := e.expandList(label)
 		e.define("@currentlabel", &meaning{kind: mMacro, body: expanded}, false)
 	}
 	// …and the counter's NAME is the reference type, which is where cleveref gets
@@ -198,19 +222,57 @@ func (e *Engine) doRefstepcounter() {
 	e.define("@currentreftype", &meaning{kind: mMacro, body: stringToToks(name)}, false)
 }
 
+// readCounterNameArg reads \refstepcounter's argument: a {name}, or — as the kernel
+// writes it in \@item, \refstepcounter\@listctr (ltlists.dtx:1030) — ONE unbraced
+// token, which LaTeX expands where it builds \csname p@#1\endcsname and
+// \csname the#1\endcsname. A macro is expanded to its name; anything else that is
+// not a brace gives no name, as before.
+func (e *Engine) readCounterNameArg() string {
+	e.skipOptSpace()
+	t, ok := e.getNext()
+	if !ok {
+		return ""
+	}
+	if !t.cs_ {
+		e.back(t)
+		return e.readBraceName()
+	}
+	if m := e.eq[t.cs]; m == nil || m.kind != mMacro {
+		e.back(t)
+		return ""
+	}
+	var b []rune
+	for _, u := range e.expandList([]tok{t}) {
+		if u.cs_ {
+			b = append(b, []rune(u.cs)...)
+		} else {
+			b = append(b, u.ch)
+		}
+	}
+	return string(b)
+}
+
 // readBraceInt reads a {…} group whose content is scanned as a <number> and
 // returns it. A missing group yields 0 (the token, if any, is pushed back).
 func (e *Engine) readBraceInt() int {
 	e.skipOptSpace()
 	t, ok := e.getXToken()
-	if !ok || !(t.cat == catBegin && !t.cs_) {
-		if ok {
-			e.back(t)
-			if e.unbracedInt(t) { // ivy: \setcounter{page}\@ne (ivy_latex.go)
-				return e.scanInt()
-			}
-		}
+	if !ok {
 		return 0
+	}
+	if !(t.cat == catBegin && !t.cs_) {
+		// ⛔ An UNBRACED argument is that one token, as for any undelimited macro
+		// parameter — and the kernel writes exactly that: \usecounter's
+		// \setcounter{#1}\z@ (ltlists.dtx:1083). Returning 0 here left \z@ in the
+		// input, where a bare dimen register runs as an ASSIGNMENT and eats what
+		// follows. Bounded by a \relax sentinel, as readBraceGlue does.
+		e.back(csTok("relax"))
+		e.back(t)
+		v := e.scanInt()
+		if nt, ok := e.getNext(); ok && !(nt.cs_ && nt.cs == "relax") {
+			e.back(nt)
+		}
+		return v
 	}
 	v := e.scanInt()
 	if c, ok := e.getXToken(); ok && !(c.cat == catEnd && !c.cs_) {

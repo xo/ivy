@@ -2,7 +2,7 @@
 // the tables of the optical sizes of Latin Modern and the functions that
 // font.go calls, and takes the font files from a program in place of the
 // files that upstream embeds. The tables come from lmoptical.go at the
-// commit 8234996d66f827438f248e8b0059031f52cb9964, which transcribes
+// commit a29375ee1625334e2642e2757598346d4c954cac, which transcribes
 // tulmr.fd and tulmtt.fd: the ranges are half-open, lower <= size < upper.
 
 package engine
@@ -64,7 +64,18 @@ var (
 		{7.5, "lmroman7-italic"}, {8.5, "lmroman8-italic"}, {9.5, "lmroman9-italic"},
 		{11, "lmroman10-italic"}, {0, "lmroman12-italic"},
 	}
-	lmMonoSpec = []opticalSpec{
+	// m/sl of tulmr.fd, as lmoptical.go of upstream has it.
+	lmSlantSpec = []opticalSpec{
+		{8.5, "lmromanslant8-regular"}, {9.5, "lmromanslant9-regular"}, {11, "lmromanslant10-regular"},
+		{15, "lmromanslant12-regular"}, {0, "lmromanslant17-regular"},
+	}
+	// tulmr.fd declares m/sc, bx/it, bx/sl and m/scsl at one design size
+	// for every size.
+	lmCapsSpec       = []opticalSpec{{0, "lmromancaps10-regular"}}
+	lmBoldItalicSpec = []opticalSpec{{0, "lmroman10-bolditalic"}}
+	lmBoldSlantSpec  = []opticalSpec{{0, "lmromanslant10-bold"}}
+	lmCapsSlantSpec  = []opticalSpec{{0, "lmromancaps10-oblique"}}
+	lmMonoSpec       = []opticalSpec{
 		{8.5, "lmmono8-regular"}, {9.5, "lmmono9-regular"}, {11, "lmmono10-regular"},
 		{0, "lmmono12-regular"},
 	}
@@ -95,6 +106,7 @@ func LatinModernFiles() []string {
 	for _, spec := range [][]opticalSpec{
 		lmRegularSpec, lmBoldSpec, lmItalicSpec, lmMonoSpec,
 		lmSansSpec, lmSansObliqueSpec, lmSansBoldSpec, lmSansBoldObliqueSpec,
+		lmSlantSpec, lmCapsSpec, lmBoldItalicSpec, lmBoldSlantSpec, lmCapsSlantSpec,
 	} {
 		for _, s := range spec {
 			names = append(names, s.name)
@@ -135,6 +147,10 @@ type LatinModernFaces struct {
 	// the medium, the bold extended, the oblique and the bold extended
 	// oblique shapes.
 	Sans, SansBold, SansItalic, SansBoldItalic []byte
+	// Slant, Caps, BoldItalic, BoldSlant and CapsSlant are the slanted,
+	// the small capitals, the bold italic, the bold slanted and the
+	// slanted small capitals shapes of Latin Modern Roman.
+	Slant, Caps, BoldItalic, BoldSlant, CapsSlant []byte
 }
 
 // RegisterLatinModern interns the files of Latin Modern, by their names
@@ -177,6 +193,12 @@ func RegisterLatinModern(files map[string][]byte) LatinModernFaces {
 		SansBold:       reg(lmSansBoldSpec),
 		SansItalic:     reg(lmSansObliqueSpec),
 		SansBoldItalic: reg(lmSansBoldObliqueSpec),
+
+		Slant:      reg(lmSlantSpec),
+		Caps:       reg(lmCapsSpec),
+		BoldItalic: reg(lmBoldItalicSpec),
+		BoldSlant:  reg(lmBoldSlantSpec),
+		CapsSlant:  reg(lmCapsSlantSpec),
 	}
 	if m := files["latinmodern-math"]; len(m) > 0 {
 		faces.Math = intern(m)
@@ -217,6 +239,12 @@ func opticalOf(b []byte) opticalFamily {
 	internMu.Lock()
 	defer internMu.Unlock()
 	return families[&b[0]]
+}
+
+// sameBytes reports whether a and b are the same font file: the same
+// slice, not equal contents.
+func sameBytes(a, b []byte) bool {
+	return len(a) > 0 && len(a) == len(b) && &a[0] == &b[0]
 }
 
 // parsedOptical caches the parsed program per file, so crossing a size

@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file writestreams.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file writestreams.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -6,6 +6,10 @@
 package engine
 
 import "strings"
+
+// maxWriteStreams is the number of \write streams \newwrite hands out, 0 to 15
+// (latex.ltx:358, \sixt@@n).
+const maxWriteStreams = 16
 
 // Output streams: \openout, \write, \closeout, and the in-memory files they leave
 // behind for \input to read back.

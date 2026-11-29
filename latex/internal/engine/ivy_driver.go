@@ -146,7 +146,13 @@ func (d *Doc) makeOutline() []Outline {
 		if te.kind != "toc" {
 			continue
 		}
-		if pg := d.e.pageOfIndex(te.marker); pg >= 1 && pg <= len(d.pages) {
+		pg := d.e.pageOfIndex(te.marker)
+		if pg >= 1 && pg <= len(d.e.ivy.places) {
+			// the place of the page among the pages with the blank pages
+			// of \cleardoublepage (ivy_cleardouble.go)
+			pg = d.e.ivy.places[pg-1]
+		}
+		if pg >= 1 && pg <= len(d.pages) {
 			out = append(out, Outline{Title: te.plainTitle, Level: te.level, Page: pg - 1})
 		}
 	}
@@ -169,9 +175,17 @@ type drawer struct {
 	// walk.
 	ctm      pictureCTM
 	specials []string
-	links    []Link
-	dests    []Dest
-	err      error
+	// specialGroups is how many <g> the specials leave open, and chunk
+	// is the number of the next stream of specials of the page. A closed
+	// stream draws before the glyph or the rule that follows it
+	// (paintClosedSpecials).
+	specialGroups int
+	chunk         int
+	// pw and ph are the width and the height of the page, in TeX points.
+	pw, ph float64
+	links  []Link
+	dests  []Dest
+	err    error
 	// res is the resolution of the device, in pixels for each big point.
 	res float32
 }
@@ -191,14 +205,26 @@ func (dr *drawer) page(n int) {
 	defer dr.dev.Restore()
 	dr.dev.Concat(okage.TransformFromScale(bigPointsPerTeXPoint, bigPointsPerTeXPoint))
 	pw, ph := dr.doc.pageSizePt(n)
+	dr.pw, dr.ph = pw, ph
 	if e := dr.doc.e; e.hasPageColor {
 		dr.rect(0, 0, pw, ph, e.pageColor)
 	}
-	dr.box(p, dr.doc.margin, dr.doc.vmargin+spToPt(p.height))
-	dr.flush()
-	if _, nop := dr.dev.(nopDevice); !nop {
-		dr.drawSpecials(n, pw, ph)
+	// The pictures of eso-pic have their origin at the lower left corner of
+	// the paper. They draw behind the body and over it (shippic.go). The
+	// body moves by the margin of an even page of a two-sided document.
+	for _, o := range p.overlays {
+		if !o.fg {
+			dr.box(o.box, 0, ph)
+		}
 	}
+	dr.box(p, dr.doc.margin+spToPt(p.pageShift), dr.doc.vmargin+spToPt(p.height))
+	for _, o := range p.overlays {
+		if o.fg {
+			dr.box(o.box, 0, ph)
+		}
+	}
+	dr.flush()
+	dr.drawSpecials()
 }
 
 // setErr keeps the first error of a figure.
@@ -230,6 +256,19 @@ func (dr *drawer) hlist(b *boxNode, x, baseline float64) {
 			cx += spToPt(c.width)
 		case glueNode:
 			w := spToPt(b.setWidth(c.spec))
+			// \leaders, \cleaders and \xleaders with a rule or a box
+			// (leaders.go)
+			switch t := c.tile.(type) {
+			case ruleNode:
+				dr.flush()
+				h, dp := spToPt(ruleHeight(t, b)), spToPt(ruleDepth(t, b))
+				dr.inPicture(func() { dr.rect(cx, baseline-h, w, h+dp, t.color) })
+			case *boxNode:
+				dr.flush()
+				for _, o := range leaderTileOrigins(c.lmode, x, cx, w, spToPt(t.width)) {
+					dr.box(t, o, baseline+spToPt(t.shift))
+				}
+			}
 			if c.leader != leaderNone {
 				dr.flush()
 				dr.leader(c.leader, lastFace, x, cx, baseline, w, spToPt(c.cell))
@@ -240,15 +279,17 @@ func (dr *drawer) hlist(b *boxNode, x, baseline float64) {
 				lastFace = c.face
 			}
 			if !c.covered {
+				dr.paintClosedSpecials()
 				dr.char(c, cx, baseline)
 			}
 			cx += spToPt(c.width)
 		case ruleNode:
 			dr.flush()
+			dr.paintClosedSpecials()
 			h := spToPt(ruleHeight(c, b))
 			dp := spToPt(ruleDepth(c, b))
 			w := spToPt(c.width)
-			dr.inPicture(func() { dr.rect(cx, baseline-h, w, h+dp, 0) })
+			dr.inPicture(func() { dr.rect(cx, baseline-h, w, h+dp, c.color) })
 			cx += w
 		case *boxNode:
 			dr.flush()
@@ -303,7 +344,7 @@ func (dr *drawer) vlist(b *boxNode, x, top float64) {
 		case ruleNode:
 			w := spToPt(ruleWidth(c, b))
 			hd := spToPt(c.height + c.depth)
-			dr.inPicture(func() { dr.rect(x, cy, w, hd, 0) })
+			dr.inPicture(func() { dr.rect(x, cy, w, hd, c.color) })
 			cy += hd
 		case *boxNode:
 			dr.box(c, x+spToPt(c.shift), cy+spToPt(c.height))
@@ -564,14 +605,30 @@ func (dr *drawer) transform(tn transformNode, x, baseline float64) {
 }
 
 // special records the literal of a special with the point it reached, as
-// the PDF driver does. The literals of a page draw together after the walk.
+// the PDF driver does. The literals draw as one stream, before the next
+// glyph or rule when the stream is closed, or after the walk.
 func (dr *drawer) special(s specialNode, x, baseline float64) {
 	lit, ok := specialLiteral(s.text, x, baseline)
 	if !ok {
 		return
 	}
 	lit = dr.ctm.org.next(lit)
-	dr.specials = append(dr.specials, dr.ctm.feed(lit))
+	lit = dr.ctm.feed(lit)
+	dr.specialGroups += strings.Count(lit, "<g") - strings.Count(lit, "</g>")
+	dr.specials = append(dr.specials, lit)
+}
+
+// paintClosedSpecials draws the specials recorded so far before a glyph or
+// a rule that follows them, when they form a closed stream: no scope of a
+// picture is open, and every <g> that they open is closed. A mark set
+// after a drawing is then drawn over it, as the PDF driver of upstream
+// draws it: the ball of an item of beamer, and its number on the ball.
+func (dr *drawer) paintClosedSpecials() {
+	if len(dr.specials) == 0 || dr.ctm.active() || dr.specialGroups != 0 {
+		return
+	}
+	dr.flush()
+	dr.drawSpecials()
 }
 
 // math draws a formula whose baseline starts at (x, baseline).
@@ -685,28 +742,36 @@ func (dr *drawer) image(n imageNode, x, top, w, h float64) {
 	dr.setErr(dr.figs.DrawFigure(dr.ctx, dr.dev, n.data, kind, float32(w), float32(h), dr.res*bigPointsPerTeXPoint))
 }
 
-// specialCache holds the parsed specials of each page of a document.
+// specialCache holds the parsed specials of each page of a document, by
+// the page and the number of the stream on the page.
 type specialCache struct {
 	mu    sync.Mutex
-	pages map[int]*specialPage
+	pages map[[2]int]*specialPage
 }
 
-// specialPage is the parsed specials of one page.
+// specialPage is the parsed specials of one stream of a page.
 type specialPage struct {
 	once sync.Once
 	tree *svgTree
 	err  error
 }
 
-// drawSpecials draws the specials of page n as one SVG stream in the
-// coordinates of the page, after the boxes, as the PDF driver does.
-func (dr *drawer) drawSpecials(n int, pw, ph float64) {
+// drawSpecials draws the specials recorded so far as one SVG stream in the
+// coordinates of the page, as the PDF driver does, and starts the next
+// stream.
+func (dr *drawer) drawSpecials() {
 	if len(dr.specials) == 0 {
 		return
 	}
-	sp := dr.doc.specialPage(n)
+	specials, chunk := dr.specials, dr.chunk
+	dr.specials, dr.specialGroups = nil, 0
+	dr.chunk++
+	if _, nop := dr.dev.(nopDevice); nop {
+		return
+	}
+	sp := dr.doc.specialPage(dr.n, chunk)
 	sp.once.Do(func() {
-		sp.tree, sp.err = parseSpecials(strings.Join(dr.specials, ""), pw, ph)
+		sp.tree, sp.err = parseSpecials(strings.Join(specials, ""), dr.pw, dr.ph)
 	})
 	if sp.err != nil {
 		dr.setErr(sp.err)
@@ -715,17 +780,19 @@ func (dr *drawer) drawSpecials(n int, pw, ph float64) {
 	sp.tree.draw(dr.dev)
 }
 
-// specialPage returns the cache of the specials of page n.
-func (d *Doc) specialPage(n int) *specialPage {
+// specialPage returns the cache of the stream chunk of the specials of
+// page n.
+func (d *Doc) specialPage(n, chunk int) *specialPage {
 	d.specials.mu.Lock()
 	defer d.specials.mu.Unlock()
 	if d.specials.pages == nil {
-		d.specials.pages = make(map[int]*specialPage)
+		d.specials.pages = make(map[[2]int]*specialPage)
 	}
-	sp, ok := d.specials.pages[n]
+	key := [2]int{n, chunk}
+	sp, ok := d.specials.pages[key]
 	if !ok {
 		sp = new(specialPage)
-		d.specials.pages[n] = sp
+		d.specials.pages[key] = sp
 	}
 	return sp
 }

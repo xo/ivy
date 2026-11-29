@@ -153,7 +153,7 @@ func getGlyph(font *pdffont.Font, glyph pdffont.GlyphID, charCode uint32, ctx *C
 			cache:           ctx.interpreterCache,
 			xref:            ctx.xref,
 			settings:        ctx.settings,
-			nestingDepth:    ctx.nestingDepth + 1,
+			nestingDepth:    nextNestingDepth(ctx.nestingDepth),
 			run:             ctx.run,
 		}
 	}

@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file pagebuilder.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file pagebuilder.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -200,7 +200,14 @@ func vHeightDepth(n node) (int, int, vKind) {
 // would otherwise write that many SVG files and exhaust memory/disk.
 const maxPages = 5000
 
-func (e *Engine) Pages() []*boxNode {
+func (e *Engine) Pages() (pages []*boxNode) {
+	// ivy: the blank pages of \cleardoublepage (ivy_cleardouble.go)
+	e.ivy.blankPages, e.ivy.blankBefore = 0, nil
+	defer func() { pages = e.withBlankPages(pages) }()
+	e.resetShipPics()
+	// Every pagination starts from the document's own numbering: page 1, arabic, until
+	// a pageCounterSetNode on the list says otherwise.
+	e.folioDelta, e.pageNumStyle, e.carrySets = 0, 'a', nil
 	// \onecolumn / \twocolumn split the document into page-aligned regions (both
 	// commands \clearpage first — verified against the reference), each paginated in
 	// its own column mode; see twocolumn.go.
@@ -243,12 +250,17 @@ func (e *Engine) paginateSingleList(list []node, pageOffset int) []*boxNode {
 	// not inside findPageBreak where only one of the two would see it.
 	for start := pageTop(list, 0); start < len(list); { // ivy: pageTop, see ivy_pagebreak.go
 		end := e.findPageBreak(list, start)
-		page := withLastFil(list[start:end], trimTrailingGlue(list[start:end])) // ivy: see ivy_pagebreak.go
+		page := trimPageEnd(list[start:end])
 		switch {
 		case pageIsUnshippable(page):
 			for _, n := range page {
-				if carried(n) { // ivy: and the marks and \thispagestyle
+				switch c := n.(type) {
+				case specialNode, markNode, pageStyleNode, clearDoubleNode: // ivy: and the marks, \thispagestyle and \cleardoublepage (carried, ivy_latex.go)
 					carry = append(carry, n)
+				case pageCounterSetNode:
+					// Not a page's own: it goes to whichever page ships next, even in
+					// another region of the list.
+					e.carrySets = append(e.carrySets, c)
 				}
 			}
 		case len(page) > 0:
@@ -334,7 +346,7 @@ func pageIsUnshippable(page []node) bool {
 		switch n.(type) {
 		// ivy: a mark and \thispagestyle are not material either, as in
 		// tex.web, and they wait for the next page (ivy_latex.go).
-		case glueNode, penaltyNode, kernNode, specialNode, markNode, pageStyleNode, pageCounterNode:
+		case glueNode, penaltyNode, kernNode, specialNode, markNode, pageStyleNode, pageCounterSetNode, clearDoubleNode: // ivy: and \cleardoublepage
 		default:
 			return false
 		}
@@ -589,21 +601,54 @@ func precedesBreak(n node) bool {
 	if _, ok := n.(markNode); ok {
 		return true
 	}
+	if _, ok := n.(shipPicNode); ok {
+		return true
+	}
 	_, _, kind := vHeightDepth(n)
 	return kind == vBoxLike
 }
 
-// skipDiscardable advances past glue/penalty/kern at a page break (discarded).
+// skipDiscardable is where a page starts at or after list[i]: past every glue,
+// kern and penalty that comes before the page's first box.
+//
+// ⛔⛔ A MARK, A WHATSIT OR AN INSERT DOES NOT END THE DISCARD. tex.web:19495-19502
+// drops a glue, kern or penalty node while page_contents < box_there, and only a
+// box or a rule raises it to box_there (:19509-19516). A mark or a whatsit is
+// contributed without touching page_contents, and an insert raises it no higher
+// than inserts_only, so the glue AFTER any of them is still thrown away. This
+// stopped at the first node that was not glue, kern or penalty, and every amsart
+// paper opens its list with one: \thispagestyle{plain} (amsart.cls:1894) is a
+// pageStyleNode here. The \section beforeskip behind it, .7\linespacing = 8.40pt,
+// stayed on the page and set the first heading that much below tectonic's.
+//
+// The nodes that are kept are MOVED, in their own order, to sit just before the
+// first box, and the index returned is the first of them; the discarded run is
+// left behind it. That rewrites list[i:box] in place, which is safe because
+// nothing in that run is ever drawn or measured once the page starts after it, and
+// doing it again finds it already in order. The box is what topskipFirstHeight
+// calls one, so \topskip's search and this one end at the same node.
 func skipDiscardable(list []node, i int) int {
-	for i < len(list) {
-		switch list[i].(type) {
+	end := i
+	for end < len(list) {
+		if _, isBox := topskipFirstHeight(list[end]); isBox {
+			break
+		}
+		end++
+	}
+	// Stable partition of list[i:end]: discardables first, then everything kept.
+	keep := make([]node, 0, end-i)
+	w := i
+	for j := i; j < end; j++ {
+		switch list[j].(type) {
 		case glueNode, penaltyNode, kernNode:
-			i++
+			list[w] = list[j]
+			w++
 		default:
-			return i
+			keep = append(keep, list[j])
 		}
 	}
-	return i
+	copy(list[w:end], keep)
+	return w
 }
 
 // trimTrailingGlue drops trailing glue/penalty/kern from a page's material.
@@ -617,6 +662,30 @@ func trimTrailingGlue(page []node) []node {
 		}
 	}
 	return page
+}
+
+// trimPageEnd is trimTrailingGlue for a page that will be PACKED to \vsize: it keeps
+// the last glue with infinite stretch of the trimmed run.
+//
+// ⛔ TeX DISCARDS ONLY THE BREAK NODE AND WHAT FOLLOWS IT (tex.web:19835-19837); the
+// glue before it stays on the page, which is how \vfill\penalty-10000 (\clearpage,
+// \end{document}) makes a short page keep its natural height: the fill takes the
+// slack. Dropping it was harmless while every page was \raggedbottom — its
+// \@textbottom fil took the slack instead — and wrong the moment a page is
+// \flushbottom, which every twoside class asks for: the last page then stretched
+// its own glue to \textheight (amshead, 151pt gaps). A run that holds no such glue,
+// and a page that would be empty without it, are trimmed exactly as before.
+func trimPageEnd(page []node) []node {
+	base := trimTrailingGlue(page)
+	if len(base) == 0 {
+		return base
+	}
+	for i := len(page) - 1; i >= len(base); i-- {
+		if g, ok := page[i].(glueNode); ok && g.spec.stretchOrder >= 1 && g.spec.stretch > 0 {
+			return page[:i+1]
+		}
+	}
+	return base
 }
 
 // splitVList splits a vertical list at the first break that keeps the height within
@@ -708,7 +777,7 @@ func (e *Engine) RenderPages(margin float64) []string {
 	paperW, paperH, _ := e.paperSizePt()
 	out := make([]string, len(pages))
 	for i, p := range pages {
-		out[i] = renderBoxSVG(p, margin, vmargin, paperW, paperH, e.renderFont(), e.pageFill())
+		out[i] = renderBoxSVG(p, margin+spToPt(p.pageShift), vmargin, paperW, paperH, e.renderFont(), e.pageFill())
 	}
 	return out
 }

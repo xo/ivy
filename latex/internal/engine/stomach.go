@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file stomach.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file stomach.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -36,6 +36,11 @@ type glueNode struct { // \hskip/\vskip and the fil glues
 	// \dotfill uses (\hbox to .44em); LaTeX's TOC leader is wider (see tocDotCell),
 	// and it has to be measured where the font is known, not at render time.
 	cell int
+	// tile is the box or rule of a real \leaders/\cleaders/\xleaders (leaders.go);
+	// nil for ordinary glue and for the two built-in fills above. lmode says how the
+	// tiles are laid out in the glue's width.
+	tile  node
+	lmode leaderMode
 }
 
 // glueLeader marks a glue node that should be rendered as \leaders-like fill:
@@ -72,7 +77,8 @@ type adjustNode struct{ list []node }
 type penaltyNode struct{ penalty int } // \penalty
 type ruleNode struct {                 // \hrule/\vrule
 	width, height, depth          int
-	widthRun, heightRun, depthRun bool // a "running" dimension follows the box
+	widthRun, heightRun, depthRun bool   // a "running" dimension follows the box
+	color                         uint32 // 0xRRGGBB fill, like charNode's (0 = black)
 }
 type charNode struct { // a set character from the current font (metrics in sp)
 	ch                   rune
@@ -140,6 +146,13 @@ type boxNode struct {
 	// not the page, and inferring it from the page's shape is how a walker ends
 	// up measuring the folio.
 	textBlock bool
+	// pageShift is, on a PAGE box, how far right its content sits from where an odd
+	// page's does: \evensidemargin - \oddsidemargin on an even page of a twoside
+	// document, 0 everywhere else (see pageMarginShift).
+	pageShift int
+	// overlays are, on a PAGE box, the eso-pic pictures drawn at the paper's
+	// lower-left corner behind or over the body (see shippic.go).
+	overlays []pageOverlay
 }
 
 type packMode uint8
@@ -519,7 +532,11 @@ func (e *Engine) buildVBoxList() []node {
 	// two apart counts this instead (takeLastBox, lastbox.go: TeX refuses to
 	// reach onto the current page, and a \vbox is not the page).
 	e.internalVertical++
-	defer func() { e.internalVertical-- }()
+	// A \vbox inside an \hbox is vertical mode again, and a \par in it ends its own
+	// paragraph.
+	savedRestricted := e.restrictedH
+	e.restrictedH = false
+	defer func() { e.internalVertical--; e.restrictedH = savedRestricted }()
 
 	depth := 0
 	for e.err == nil {
@@ -585,15 +602,23 @@ func (e *Engine) buildBoxList() []node {
 	// Inside a box we are in restricted horizontal mode: keep inPar set so a
 	// character-emitting command (an accent, \char, …) appends to the current
 	// list rather than opening a fresh paragraph with a \parindent box.
-	savedInPar := e.inPar
-	e.inPar = true
+	//
+	// ⛔ inPar stays true, but parList is still the ENCLOSING paragraph's list, so
+	// restrictedH is what tells \par apart: in an \hbox it does nothing (tex.web
+	// :21178-21185, end_graf acts only "if mode=hmode", and a box's mode is
+	// -hmode). Without it, \hbox{\par} broke the enclosing paragraph into lines
+	// there and then — beamer's \color@endgroup is \endgraf\endgroup, so the two
+	// half-width colour boxes of a split headline were set on two lines
+	// (go-tex/engine#926).
+	savedInPar, savedRestricted := e.inPar, e.restrictedH
+	e.inPar, e.restrictedH = true, true
 	var list []node
 	// The box's list is local, so \lastskip would otherwise read the list of
 	// whatever encloses the box — the wrong one, and silently. Publish it while it
 	// is being built; see Engine.lastSkip.
 	e.boxLists = append(e.boxLists, &list)
 	defer func() {
-		e.inPar = savedInPar
+		e.inPar, e.restrictedH = savedInPar, savedRestricted
 		e.boxLists = e.boxLists[:len(e.boxLists)-1]
 	}()
 	depth := 0
@@ -601,6 +626,9 @@ func (e *Engine) buildBoxList() []node {
 		t, ok := e.getXToken()
 		if !ok {
 			return list
+		}
+		if t.cs_ && t.cs == endTemplateCS && e.align != nil {
+			return list // the v part of an \halign entry is over (liveCell)
 		}
 		if c, isChar := e.implicitChar(t); isChar {
 			t = c // \egroup closes the box, \bgroup opens a nested group
@@ -807,8 +835,14 @@ func (e *Engine) scanShiftedBox(shift int) *boxNode {
 // scanRule reads an \hrule/\vrule with any number of width/height/depth keywords,
 // each overriding the corresponding default (TeX §463). Unspecified dimensions in
 // the rule's running direction stay "running" (they follow the enclosing box).
+//
+// A rule is painted in the current colour, as a glyph is: the driver's colour
+// special is in force when the rule is shipped (color.sty sets it with
+// \special, and a rule is filled with whatever fill colour the page has). beamer's
+// background canvas is exactly \color{bg}\vrule width\paperwidth
+// height\paperheight; painted black, every beamer page was a black page.
 func (e *Engine) scanRule(horizontal bool) ruleNode {
-	r := ruleNode{}
+	r := ruleNode{color: e.curColor}
 	if horizontal { // \hrule: default height 0.4pt, depth 0, running width
 		r.height, r.widthRun = defaultRule, true
 	} else { // \vrule: default width 0.4pt, running height & depth

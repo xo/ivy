@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file classprims.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file classprims.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -201,7 +201,7 @@ const LaTeX2eClassLead = `
 % calling LaTeX's continuations directly would otherwise keep the old silence,
 % and adding it in both places cannot double the penalty.
 \def\@startsection#1#2#3#4#5#6{\par
-  \@tempskipa#4\relax
+  \@tempskipa\@tsbefore{#1}{#4}\relax
   \@afterindenttrue
   \ifdim\@tempskipa<\z@ \@tempskipa-\@tempskipa \@afterindentfalse\fi
   \if@nobreak\everypar{}\else\addpenalty\@secpenalty\addvspace\@tempskipa\fi
@@ -214,7 +214,7 @@ const LaTeX2eClassLead = `
 \def\@gxsec#1#2#3#4#5{\@ifnextchar[{\@gxsecopt{#1}{#2}{#3}{#4}{#5}}{\@gxsecplain{#1}{#2}{#3}{#4}{#5}}}
 \def\@gxsecopt#1#2#3#4#5[#6]#7{#5{#1}{#2}{#3}{#4}{#7}}
 \def\@gxsecplain#1#2#3#4#5#6{#5{#1}{#2}{#3}{#4}{#6}}
-\def\@gxstar#1#2#3#4#5{\@gxhead{#3}{#5}{#4}}
+\def\@gxstar#1#2#3#4#5{\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}}
 % A sectioning command sets the running MARK, which is how a head shows the
 % section it is on: \@sect runs \csname #1mark\endcsname{#7} (latex.ltx:12796 and
 % :12806, both the display and the run-in heading). An unnumbered-but-not-starred
@@ -226,7 +226,15 @@ const LaTeX2eClassLead = `
 % The marks default to \@gobble (latex.ltx:12870-12872), so this costs nothing
 % until a page style redefines them; \ps@headings does
 % \def\sectionmark##1{\markright{\MakeUppercase{…##1}}}.
-\def\@gxnum#1#2#3#4#5{\ifnum#2>\c@secnumdepth\csname #1mark\endcsname{#5}\@gxhead{#3}{#5}{#4}\else\refstepcounter{#1}\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{\csname the#1\endcsname}{#5}\@gxhead{#3}{\csname the#1\endcsname\quad#5}{#4}\fi}
+\def\@gxnum#1#2#3#4#5{\ifnum#2>\c@secnumdepth\csname #1mark\endcsname{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\else\refstepcounter{#1}\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{\csname the#1\endcsname}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tslabel{#1}\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\fi}
+% titlesec hooks (\titleformat / \titlespacing store per-name macros, see
+% classkernel.go). With nothing stored they expand to the class's own argument, so
+% a document without titlesec sets exactly what it did before.
+\def\@tsstyle#1#2{\@ifundefined{@tsfmt@#1}{#2}{\csname @tsfmt@#1\endcsname}}
+\def\@tsbefore#1#2{\@ifundefined{@tsbef@#1}{#2}{\csname @tsbef@#1\endcsname}}
+\def\@tsafter#1#2{\@ifundefined{@tsaft@#1}{#2}{\ifx\@tsrunin\csname @tsshape@#1\endcsname-\fi\csname @tsaft@#1\endcsname}}
+\def\@tslabel#1{\@ifundefined{@tslab@#1}{\csname the#1\endcsname\quad}{\csname @tslab@#1\endcsname}}
+\def\@tstitle#1#2{\@ifundefined{@tsbc@#1}{#2}{\csname @tsbc@#1\endcsname{#2}}}
 % \@gxhead{style}{title}{afterskip}: set the heading, then its trailing space. A
 % positive afterskip is a display heading — end the line and skip that far down; a
 % negative one is a run-in heading — leave horizontal space and let the body text
@@ -310,7 +318,7 @@ const LaTeX2eClassLead = `
 % class that defines its own (amsart does) overrides these, since the kernel is
 % loaded first.
 \def\@sect#1#2#3#4#5#6[#7]#8{\par
-  \@tempskipa#4\relax
+  \@tempskipa\@tsbefore{#1}{#4}\relax
   \@afterindenttrue
   \ifdim\@tempskipa<\z@ \@tempskipa-\@tempskipa \@afterindentfalse\fi
   \addpenalty\@secpenalty
@@ -327,7 +335,29 @@ const LaTeX2eClassLead = `
 % (\@afterindentfalse) the paragraph after it is not indented — \section in article
 % and report, where tectonic sets the first paragraph flush with the margin. The
 % engine indented it, 15pt of width on the first line of every section.
-\def\@afterheading{\if@afterindent\else\gotexnoindentnext\fi}
+%
+% ⛔ NOW THE KERNEL'S, ltsect.dtx:615-627 (v1.1h), verbatim. The stand-in was
+% \if@afterindent\else\gotexnoindentnext\fi: it removed the indent and did nothing
+% else. LaTeX's also clears \@nobreak at the first paragraph, and amsart's \@sect
+% sets \global\@nobreaktrue relying on exactly that. With the stand-in, \@nobreak
+% stayed true through the section's whole first paragraph, so the next
+% \@startsection took its \if@nobreak branch and dropped \addvspace: an amsart
+% \subsection after a section's first paragraph sat .5\linespacing (5.98pt) too
+% close to it, measured against tectonic. The first line after a heading also
+% gets \clubpenalty\@M, the second paragraph \@clubpenalty back.
+\def\@afterheading{%
+  \@nobreaktrue
+  \everypar{%
+    \if@nobreak
+      \@nobreakfalse
+      \clubpenalty \@M
+      \if@afterindent \else
+        {\setbox\z@\lastbox}%
+      \fi
+    \else
+      \clubpenalty \@clubpenalty
+      \everypar{}%
+    \fi}}
 % \secdef\CMDA\CMDB: the unstarred branch goes through \@dblarg so a command with an
 % optional argument (\chapter/\part's \@chapter[#1]#2) receives its mandatory title
 % as the optional one too — without this, \chapter{T} mis-parses (\@chapter would
@@ -341,8 +371,12 @@ const LaTeX2eClassLead = `
 % \@textsuperscript was defined). Undefined, they were skipped and their content —
 % the "2" in mc\textsuperscript{2}, footnote marks, "st"/"nd" ordinals — silently
 % dropped. Render through the math layer as a raised/lowered script, which both
-% preserves the text and sets it small and shifted as LaTeX does.
-\def\textsuperscript#1{\ensuremath{^{#1}}}
+% preserves the text and sets it small and shifted as LaTeX does. latex.ltx sets the
+% argument in an \mbox, so it is EXECUTED; the math layer only expands it, and
+% sn-jnl.cls:519-521 runs a \@for loop in it (68 corpus papers). Hence a box, not ^{}.
+% The size is latex.ltx:13172's \fontsize\sf@size: the math script size of the CURRENT
+% text size (fontmath.ltx:75-86), not a fixed \scriptsize (7pt) at every size.
+\def\textsuperscript#1{\leavevmode\hbox{\raisebox{0.4em}[0pt][0pt]{\gotexsupsize #1}}}
 \def\textsubscript#1{\ensuremath{_{#1}}}
 % \text (amsmath) used in TEXT mode: the math layer handles \text inside $…$/\[…\]
 % from the raw source, but a \text{…} written in ordinary text reached execCS
@@ -404,7 +438,11 @@ const LaTeX2eClassLead = `
 \def\gotex@wraptab#1#2{\@float{table}\parbox{#2}\bgroup}
 \def\endwrapfigure{\egroup\end@float}
 \def\endwraptable{\egroup\end@float}
-\def\usecounter#1{}
+% \usecounter makes a \list NUMBERED (ltlists.dtx:1083): its items step #1 through
+% \refstepcounter (see \gotex@listitem). It was a no-op, so thebibliography's
+% \usecounter{enumiv} numbered nothing and \bibitem kept its own counter beside it.
+\newif\if@noitemarg
+\def\usecounter#1{\@nmbrlisttrue\def\@listctr{#1}\setcounter{#1}\z@}
 % \twocolumn / \onecolumn are Go primitives (see twocolumn.go / primitives.go): under
 % the two-column opt-in they switch the page column mode, otherwise they gobble the
 % optional [span] and do nothing (the historical stub behaviour).
@@ -435,7 +473,118 @@ const LaTeX2eClassLead = `
 %
 % The space goes on \list, NOT on \@trivlist: a theorem and amsart's author block
 % run through \@trivlist directly and already match the reference.
-\def\list#1#2{\@trivlist}
+%
+% ⛔ AND \list THREW ITS SETTINGS AWAY (\def\list#1#2{\@trivlist}), which is where every
+% \list-based environment states its margins — article.cls:
+%
+%	\newenvironment{quote}{\list{}{\rightmargin\leftmargin}\item\relax}{\endlist}
+%
+% so quote, quotation and verse had NO indentation and description no bold label.
+% Measured against tectonic (testdata/parity/listmargin.tex): quote 133.77–477.50
+% where the reference sets 158.67–452.57, verse's two lines merged into one.
+% go-tex/engine#587; the \list body is #646's, re-measured on today's main.
+%
+% This is ltlists.dtx:552-573 in its own order: the per-depth defaults run FIRST
+% (\@listi sets \leftmargin\leftmargini), then the settings argument, which can
+% therefore override them; the indentation is a PARAGRAPH SHAPE, not \leftskip
+% (\@trivlist zeroes \leftskip, :613).
+%
+% Two pieces of \@trivlist's are put here rather than in our \@trivlist, which theorems
+% and the author block also use and which match the reference as they are:
+%   - \@setpar{{\@@par}} (ltlists.dtx:617-625, without the missing-\item loop count):
+%     the primitive \par runs in a group of its own, so its end-of-paragraph reset of
+%     \parshape (tex.web:20760) is undone and the next paragraph keeps the list's shape.
+%     That needs \parshape to be group-scoped, which it is now (setParShape).
+%   - the item: \gotex@listitem lays the label out as \@item does (ltlists.dtx:1037-1052).
+\newcount\@listdepth \@listdepth=0
+\newdimen\@totalleftmargin \@totalleftmargin=0pt
+\def\@toodeep{}% LaTeX's "Too deeply nested" (lterror.dtx:718); the depth is capped below
+\def\@setpar#1{\def\par{#1}\def\@par{#1}}% ltpar.dtx:167
+\def\@mklab#1{\hfil #1}% ltlists.dtx:902
+\let\makelabel\@mklab
+\def\list#1#2{%
+  \ifnum \@listdepth >5\relax \@toodeep \else \global\advance\@listdepth\@ne \fi
+  \rightmargin\z@ \listparindent\z@ \itemindent\z@
+  \csname @list\romannumeral\the\@listdepth\endcsname
+  \def\@itemlabel{#1}%
+  \let\makelabel\@mklab
+  \@nmbrlistfalse
+  #2\relax
+  \@trivlist
+  % Again, after: OUR \@trivlist empties \@itemlabel (LaTeX's \trivlist does, its
+  % \@trivlist does not), and without this every thebibliography entry lost its
+  % [N] — the label is \@biblabel{\@arabic\c@enumiv}, the list's #1.
+  \def\@itemlabel{#1}%
+  \let\@gotexitem\gotex@listitem
+  % \item as \list has it (ltlists.dtx, \item): no [label] raises \@noitemarg, which
+  % is what lets a numbered list step its counter for that item and not for one
+  % that names its own label.
+  \def\item{\@ifnextchar[\gotex@listitem{\@noitemargtrue\gotex@listitem[\@itemlabel]}}%
+  % What \@setpar{{\@@par}} defines, written out: this engine stops a non-\long
+  % argument at anything MEANING \par, \@@par included, so passing {\@@par}
+  % through \@setpar abandoned the call. tex.web stops at the \par TOKEN only
+  % (:8035) — that fix is ready but held, because it unmasks a chain of acmart
+  % heading defects (go-tex/engine#859); this does not depend on it.
+  \def\par{{\@@par}}\def\@par{{\@@par}}%
+  \parskip\parsep \parindent\listparindent
+  \advance\linewidth -\rightmargin
+  \advance\linewidth -\leftmargin
+  \advance\@totalleftmargin \leftmargin
+  \parshape \@ne \@totalleftmargin \linewidth
+  \ignorespaces}
+% \gotex@listitem is \@item's label layout (ltlists.dtx:1037-1052): back out of the
+% indentation by \labelwidth and \labelsep, set the label in a box \labelwidth wide
+% (its natural width when wider), step forward by \labelsep, with \itemindent first.
+% For a quote's empty label the four cancel and the text starts at the list's left
+% margin; description's \itemindent -\leftmargin puts its bold label at the page
+% margin while the wrapped lines hang at the list's.
+%
+% ⛔ AND THE LABEL WAITS FOR THE PARAGRAPH, as \@item's does (ltlists.dtx:940-1017):
+% the item stays in VERTICAL mode, the label goes into \@labels, and \everypar puts
+% it at the start of the paragraph once one begins, taking the indentation box back
+% off with \lastbox. Starting the paragraph here instead (a first draft did) typeset
+% the space after "\item\relax", which LaTeX drops in vertical mode, and every first
+% line came out one stretched interword space — 4.6 to 7.9bp — right of tectonic's.
+% Left out of \@item: the page-break penalties (\@beginparpenalty, \@itempenalty,
+% \@nbitem); the spacing between items is our \@iteminterspace.
+\def\gotex@listitem[#1]{%
+  \if@inlabel \indent\par \fi% a pending label with no text yet: give it its line
+  \ifhmode \unskip\unskip\par \fi
+  % The space, as \@item spaces it (ltlists.dtx:950-961) now that \list sets
+  % \parskip\parsep: the paragraph's own \parskip brings the \parsep, so the first
+  % item cancels it (\addvspace{-\parskip}, :956) and the others add \itemsep only
+  % (:960). \@iteminterspace adds \parsep itself, which is right for itemize and
+  % enumerate (they keep the outer \parskip) and counted it twice here.
+  \if@listfirst \@listfirstfalse \vskip-\parskip \else \vskip\itemsep \fi
+  \global\@inlabeltrue
+  \everypar{%
+    \if@inlabel
+      \global\@inlabelfalse
+      {\setbox\z@\lastbox \ifvoid\z@ \kern-\itemindent \fi}%
+      \box\@labels
+      \penalty\z@
+    \fi
+    \everypar{}}%
+  % A numbered list steps its counter for an item with no [label] of its own
+  % (ltlists.dtx:1024-1032), BEFORE the label is set, since the label reads it.
+  \if@noitemarg \@noitemargfalse \if@nmbrlist \refstepcounter\@listctr \fi \fi
+  \sbox\@tempboxa{\makelabel{#1}}%
+  \global\setbox\@labels\hbox{%
+    \unhbox\@labels
+    \hskip\itemindent\hskip-\labelwidth\hskip-\labelsep
+    \ifdim\wd\@tempboxa>\labelwidth \box\@tempboxa
+    \else\hbox to\labelwidth{\unhbox\@tempboxa}\fi
+    \hskip\labelsep}%
+  \ignorespaces}
+% \@centercr is \\ in centering environments and in verse (article.cls's verse does
+% \let\\\@centercr): it ENDS THE PARAGRAPH (ltmiscen.dtx:1155-1187), so each verse
+% line is a paragraph of its own, indented by \listparindent. Undefined, \\ was
+% skipped and both verse lines of the witness were set as one.
+\def\@centercr{\ifhmode \unskip\else \@nolnerr\fi
+  \par\@ifstar{\nobreak\@xcentercr}\@xcentercr}
+\def\@xcentercr{\addvspace{-\parskip}\@ifnextchar[\@icentercr\ignorespaces}
+\def\@icentercr[#1]{\vskip #1\ignorespaces}
+\providecommand\@nolnerr{}
 % \endlist ends the innermost list by ending its trivlist, as ltlists.dtx does —
 % \def\endlist{\global\advance\@listdepth\m@ne \endtrivlist}. That chain is what a
 % class hooks: beamer patches \endtrivlist to run \beamer@closeitem, which closes the
@@ -443,7 +592,7 @@ const LaTeX2eClassLead = `
 % \item left open — every earlier item is closed by the NEXT \item. With \endlist a bare
 % \par those three stayed open past \end{itemize}, and every \end after them closed one
 % group too high.
-\def\endlist{\endtrivlist}
+\def\endlist{\global\advance\@listdepth\m@ne \endtrivlist}
 % \trivlist opens a group so a real class's redefined \trivlist (amsart's
 % \maketitle author block: \trivlist … \item\relax … \endtrivlist, which calls
 % \@trivlist) contains its material and CLOSES cleanly at \endtrivlist instead of
@@ -470,7 +619,16 @@ const LaTeX2eClassLead = `
 % there is one now and all four call it.
 \def\@trivlist{\gotex@listtopspace\begingroup\@listfirsttrue\def\@itemlabel{}}
 \def\trivlist{\@trivlist}
-\def\endtrivlist{\endgroup\par\addvspace\@topsepadd}
+% \@endpetrue is \@endparenv's last word (ltlists.dtx), after the space: it is
+% what makes \end run \@doendpe, so the next line is flush unless a blank line
+% intervenes. \gotex@endparenv is the one copy every list end calls.
+\def\gotex@endparenv{\addvspace\@topsepadd\@endpetrue}
+% ⛔ \par BEFORE \endgroup (ltlists.dtx's \endtrivlist ends the last paragraph while
+% still inside the list). Everything \list sets is scoped to the group \@trivlist
+% opened here, and with \endgroup first the shape was gone before the last paragraph
+% reached the breaker: a quote whose text ends without a \par came out at the full
+% measure while the same quote with one was indented (#646).
+\def\endtrivlist{\par\endgroup\gotex@endparenv}
 \def\@itemlabel{\textbullet}
 \def\item{\@ifnextchar[{\@gotexitem}{\@gotexitem[\@itemlabel]}}
 % \@iteminterspace puts \itemsep between items and nothing before the first (the

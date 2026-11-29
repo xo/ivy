@@ -47,7 +47,7 @@ const (
 // maxCellPixels, and the cell then draws at a lower resolution. When the
 // matrix keeps the axes, the pixels of a direction that pads are the pixels
 // of the device. See alignedAxes.
-func (r *renderer) tilingPaint(t *interpret.TilingPattern, area kurbo.Rect, isStroke bool) (*okage.Pixmap, okage.SpreadMode, kurbo.Affine, bool) {
+func (r *renderer) tilingPaint(t *interpret.TilingPattern, area kurbo.Rect) (*okage.Pixmap, okage.SpreadMode, kurbo.Affine, bool) {
 	if !invertible(t.Matrix) {
 		return nil, 0, kurbo.Affine{}, false
 	}
@@ -83,7 +83,7 @@ func (r *renderer) tilingPaint(t *interpret.TilingPattern, area kurbo.Rect, isSt
 	if x.size == 0 || y.size == 0 || x.size > maxCellSide || y.size > maxCellSide || x.size*y.size > maxCellPixels {
 		return nil, 0, kurbo.Affine{}, false
 	}
-	pix := r.renderTiling(t, &x, &y, isStroke)
+	pix := r.renderTiling(t, &x, &y)
 	if pix == nil {
 		return nil, 0, kurbo.Affine{}, false
 	}
@@ -99,7 +99,7 @@ func (r *renderer) tilingPaint(t *interpret.TilingPattern, area kurbo.Rect, isSt
 
 // renderTiling is Renderer::render_tiling in hayro src/tiling.rs. It draws
 // the copies of the cell that cover the pixmap.
-func (r *renderer) renderTiling(t *interpret.TilingPattern, x, y *tileAxis, isStroke bool) *okage.Pixmap {
+func (r *renderer) renderTiling(t *interpret.TilingPattern, x, y *tileAxis) *okage.Pixmap {
 	toTexture := kurbo.AffineScaleNonUniform(x.scale, y.scale).
 		Mul(kurbo.AffineTranslate(kurbo.NewVec2(-x.start, -y.start)))
 	pix, ok := okage.NewPixmap(x.size, y.size)
@@ -118,7 +118,7 @@ func (r *renderer) renderTiling(t *interpret.TilingPattern, x, y *tileAxis, isSt
 	for j := y.first; j <= y.last; j++ {
 		for i := x.first; i <= x.last; i++ {
 			offset := kurbo.AffineTranslate(kurbo.NewVec2(float64(i)*x.step, float64(j)*y.step))
-			t.Interpret(renderer, toTexture.Mul(offset), isStroke)
+			t.Interpret(renderer, toTexture.Mul(offset))
 		}
 	}
 	return pix

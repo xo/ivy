@@ -103,6 +103,14 @@ type converter struct {
 	// files maps the name of a part to its path in fs, or to "" for a part
 	// that cannot be read.
 	files map[string]string
+	// nowrap is set while the number of a paragraph and the drawing after
+	// it are in a span that does not break, which opened when c.open held
+	// nowrapDepth elements.
+	nowrap      bool
+	nowrapDepth int
+	// recolored maps a picture with its colors changed to its path in fs,
+	// or to "" for a picture whose colors cannot change.
+	recolored map[recolorKey]string
 	// objects counts the files and the objects of the conversion.
 	objects int
 	// charts are the charts that the layout draws, by name.
@@ -183,6 +191,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		defaultTab: 36,
 		rels:       map[string]map[string]ooxml.Relationship{},
 		files:      map[string]string{},
+		recolored:  map[recolorKey]string{},
 		running:    map[string]string{},
 		charts:     map[string]layout.Object{},
 		hfHeights:  map[string]hfHeight{},

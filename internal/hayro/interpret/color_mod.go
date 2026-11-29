@@ -120,7 +120,7 @@ func (c AlphaColor) Components() [4]float32 {
 
 // u8ToF32 is u8_to_f32 in hayro-interpret src/color/mod.rs.
 func u8ToF32(x uint8) float32 {
-	return float32(x) * (1.0 / 255.0)
+	return float32(x) / 255
 }
 
 // colorSpaceType is ColorSpaceType in hayro-interpret src/color/mod.rs,

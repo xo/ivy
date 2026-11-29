@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file toc.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file toc.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -45,6 +45,9 @@ type tocEntry struct {
 	plainTitle string
 	marker     int
 	page       int
+	// pageStyle is the style of the number of the page, such as 'r' for
+	// roman, or 0 for arabic. ivy: logicalPageRefs sets it (ivy_latex.go).
+	pageStyle byte
 }
 
 // doTOCEntry implements \@tocentry{kind}{level}{number}{title}: it appends a
@@ -189,11 +192,18 @@ func (e *Engine) tocList(kind string) []tocEntry {
 	if src == nil {
 		src = e.tocEntries
 	}
+	// \tocdepth keeps only the sectioning levels up to it: the class's \l@section opens
+	// with \ifnum #1>\c@tocdepth \else … \fi (article.cls:529), tested when the contents
+	// list is READ, so the value in force at \tableofcontents is the one that counts. Part
+	// (-1) and chapter (0) always pass at the default depth; the lists of figures and
+	// tables have no depth.
+	depth := e.counterValue("c@tocdepth")
 	var out []tocEntry
 	for _, en := range src {
-		if en.kind == kind {
-			out = append(out, en)
+		if en.kind != kind || (kind == "toc" && en.level > depth) {
+			continue
 		}
+		out = append(out, en)
 	}
 	return out
 }
@@ -512,7 +522,12 @@ func (e *Engine) emitTOCEntryTokens(b *tocTokens, entries []tocEntry) {
 		b.boxTo(tocPnumWidth)
 		b.cs("hfil")
 		if en.page > 0 {
-			b.text(strconv.Itoa(en.page))
+			// ivy: in the style of the page, such as roman (ivy_latex.go)
+			if en.pageStyle != 0 && en.pageStyle != 'a' {
+				b.text(formatPageNumber(en.page, en.pageStyle))
+			} else {
+				b.text(strconv.Itoa(en.page))
+			}
 		}
 		b.end()
 		b.end()

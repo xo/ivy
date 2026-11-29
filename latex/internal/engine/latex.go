@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file latex.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file latex.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -44,7 +44,14 @@ const MiniLaTeXKernel = `
 % \@currenvir is defined inside that group (see doCheckEnv), as LaTeX's own \def is.
 \def\@currenvir{}
 \def\begin#1{\gotex@checkenv{#1}\csname #1\endcsname}
-\def\end#1{\csname end#1\endcsname\gotex@endenv{#1}}
+% \end tests \if@endpe BEFORE the group closes, as the reference's
+% \expandafter\endgroup\if@endpe does: an environment's \@endpetrue is local, so
+% it can only be read inside. \gotex@endenv closes the group in the gullet, so
+% the test has to come first and choose between the two closings; \@doendpe
+% then runs one level out, where the next paragraph will start.
+% \@endpefalse at the opening is in doCheckEnv (Go), to keep \begin expandable.
+\def\end#1{\csname end#1\endcsname
+  \if@endpe\gotex@endenv{#1}\@doendpe\else\gotex@endenv{#1}\fi}
 \def\document{\if1\gotexatasked\else\catcode64=12 \fi}
 \def\enddocument{\par\vfill\penalty-10000 }
 \def\rm{}
@@ -64,6 +71,7 @@ const MiniLaTeXKernel = `
 % SHAPE command the census of undefined commands reports — every other \text… it
 % names is a textgreek or tipa symbol, one paper each.
 \def\textsl#1{{\slshape #1}}
+\def\textsc#1{{\scshape #1}}
 \def\texttt#1{{\ttfamily #1}}
 \def\textsf#1{{\sffamily #1}}
 \def\textrm#1{{\rmfamily #1}}
@@ -226,6 +234,38 @@ const MiniLaTeXKernel = `
 \def\affil{\@ifnextbracket\gotex@affilopt\gotex@affilmand}
 \long\def\gotex@affilopt[#1]#2{\gotex@affiladd{#2}}
 \long\def\gotex@affilmand#1{\gotex@affiladd{#1}}
+% \usepackage{authblk} with no authblk.sty to run: authblk's \author[marks]{name} does
+% not REPLACE \@author, it appends to the author list ("A, B, and C", authblk.sty
+% \Authsep/\Authand/\Authands) with the marks as superscripts, and \affil sets
+% "\textsuperscript{mark}text" in \Affilfont. Left as the kernel's \author, every call
+% replaced the last one and a four-author paper kept ONE author (2407.09954: tectonic
+% sets "Nadine Ben Boina1,2, Brigitte Mossé1, Anaïs Baudot2,3, and Elisabeth Remy1"),
+% and \Affilfont was ignored. packages.go pushes \gotex@authblkstubs for this package.
+\def\Authfont{}\def\Affilfont{}
+\def\Authsep{, }\def\Authand{ and }\def\Authands{, and }
+\def\gotex@austate{0}
+\long\def\gotex@abauthadd#1{%
+  \if0\gotex@austate
+    \long\gdef\gotex@aulast{#1}\gdef\@author{{\Authfont\gotex@aulast}}\gdef\gotex@austate{1}%
+  \else
+    \if1\gotex@austate
+      \global\let\gotex@auhead\gotex@aulast
+      \long\gdef\gotex@aulast{#1}%
+      \gdef\@author{{\Authfont\gotex@auhead\Authand\gotex@aulast}}\gdef\gotex@austate{2}%
+    \else
+      \g@addto@macro\gotex@auhead{\Authsep}%
+      \expandafter\g@addto@macro\expandafter\gotex@auhead\expandafter{\gotex@aulast}%
+      \long\gdef\gotex@aulast{#1}%
+      \gdef\@author{{\Authfont\gotex@auhead\Authands\gotex@aulast}}%
+    \fi
+  \fi}
+\long\def\gotex@abauthopt[#1]#2{\gotex@abauthadd{#2\textsuperscript{#1}}}
+\long\def\gotex@abauthmand#1{\gotex@abauthadd{#1}}
+\def\gotex@abauthor{\@ifnextbracket\gotex@abauthopt\gotex@abauthmand}
+\long\def\gotex@abaffilopt[#1]#2{\gotex@affiladd{{\Affilfont\textsuperscript{#1}#2}}}
+\long\def\gotex@abaffilmand#1{\gotex@affiladd{{\Affilfont #1}}}
+\def\gotex@authblkstubs{\let\author\gotex@abauthor
+  \let\gotex@affilopt\gotex@abaffilopt\let\gotex@affilmand\gotex@abaffilmand}
 % \maketitle defers to the CLASS's \@maketitle when it has one, which is what
 % article.cls does (classes.dtx, \maketitle):
 %
@@ -360,7 +400,16 @@ const MiniLaTeXKernel = `
 % "1" in BOTH engines already, so passing \labelenumi for both would print "1."
 % on the page and turn that \ref into "1." as well — a visible defect traded for
 % a quieter one in every cross-reference. go-tex/engine#845.
-\def\@listitem#1#2#3{\par\noindent\advance#1 by1\relax\edef\@currentlabel{#2}\llap{#3\enspace}}
+%
+% ⭐ AND THE COUNTER IS STEPPED BY NAME, through \refstepcounter, as \@item does
+% (\refstepcounter\@listctr, ltlists.dtx:1030). It used to advance the REGISTER and
+% write \@currentlabel from \the<ctr> by hand, which skipped the \p@<ctr> prefix
+% \refstepcounter composes (ltxref.dtx:596-599) — and article.cls:352-354 gives
+% exactly the enumerate levels a non-empty one: \p@enumii is \theenumi. So \ref to
+% a nested item printed "a" where tectonic prints "2a", and a third-level one "i"
+% where it prints "2(a)i". So the signature is now {counter name}{page label}: what
+% \ref prints is \refstepcounter's to compose, not the call site's.
+\def\@listitem#1#2{\par\noindent\refstepcounter{#1}\llap{#2\enspace}}
 \def\@bulletitem#1{\par\noindent\llap{#1\enspace}}
 % \@itemopt reads the optional [label] of an \item in itemize/enumerate and uses
 % it verbatim in place of the default bullet/number. \@descitem does the same for
@@ -423,15 +472,15 @@ const MiniLaTeXKernel = `
   \ifvmode\advance\@topsepadd\partopsep\else\par\fi
   \addvspace\@topsepadd}
 \def\itemize{\gotex@listtopspace\begingroup\@listfirsttrue\advance\leftskip by24pt\advance\c@itemdepth by1\relax\ifcase\c@itemdepth\or\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemi}}\or\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemii}}\or\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemiii}}\else\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemiv}}\fi\@enumitemopt{itemize}}
-\def\enditemize{\par\endgroup\addvspace\@topsepadd}
-\def\enumerate{\gotex@listtopspace\begingroup\@listfirsttrue\advance\leftskip by24pt\advance\c@enumdepth by1\relax\ifcase\c@enumdepth\or\c@enumi=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem\c@enumi\theenumi\labelenumi}}\or\c@enumii=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem\c@enumii\theenumii\labelenumii}}\or\c@enumiii=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem\c@enumiii\theenumiii\labelenumiii}}\else\c@enumiv=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem\c@enumiv\theenumiv\labelenumiv}}\fi\@enumitemopt{enumerate}}
-\def\endenumerate{\par\@enumitemrec\endgroup\addvspace\@topsepadd}
+\def\enditemize{\par\endgroup\gotex@endparenv}
+\def\enumerate{\gotex@listtopspace\begingroup\@listfirsttrue\advance\leftskip by24pt\advance\c@enumdepth by1\relax\ifcase\c@enumdepth\or\c@enumi=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumi}\labelenumi}}\or\c@enumii=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumii}\labelenumii}}\or\c@enumiii=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumiii}\labelenumiii}}\else\c@enumiv=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumiv}\labelenumiv}}\fi\@enumitemopt{enumerate}}
+\def\endenumerate{\par\@enumitemrec\endgroup\gotex@endparenv}
 % description: each \item[term] sets the bold term in the left margin, with the
 % following text indented like the other list environments. \item here always
 % takes a [label]; the label may overflow the 24pt margin (not reflowed onto a
 % separate line as full LaTeX would) — acceptable for this kernel.
 \long\def\description{\gotex@listtopspace\begingroup\@listfirsttrue\advance\leftskip by24pt\def\item{\@descitem}\@enumitemopt{description}}
-\long\def\enddescription{\par\endgroup\addvspace\@topsepadd}
+\long\def\enddescription{\par\endgroup\gotex@endparenv}
 \newcount\c@bibitem
 \def\thebibitem{\the\c@bibitem}
 \long\def\thebibliography#1{\par\bigskip\noindent\bf References\rm\par\smallskip\c@bibitem=0\begingroup\leftskip=24pt}
@@ -456,7 +505,23 @@ const MiniLaTeXKernel = `
 % eqtb and being ignored at the one point that mattered. Measured before: a document
 % writing \def\@biblabel#1{<<#1>>} rendered BYTE-IDENTICALLY to one that did not.
 \def\@biblabel#1{[#1]}
-\def\bibitem{\@ifnextbracket\@bibitemopt\@bibitemnoopt}
+% ⭐ INSIDE A \list (every class's thebibliography is one — article.cls:568-575,
+% \list{\@biblabel{\@arabic\c@enumiv}}{…\usecounter{enumiv}…}) \bibitem IS AN \item,
+% as ltbibl.dtx:154-177 has it:
+%
+%	\def\@lbibitem[#1]#2{\item[\@biblabel{#1}\hfill]…\bibcite{#2}{#1}…\ignorespaces}
+%	\def\@bibitem#1{\item…\bibcite{#1}{\the\value{\@listctr}}…\ignorespaces}
+%
+% so it takes the list's label layout, its \itemsep and its counter. The two macros
+% below set the entry by hand beside the list: measured against tectonic on a
+% three-entry article bibliography, every entry 4pt short of its \itemsep, and the
+% first line one interword space short (no \ignorespaces), so it broke a word early.
+% Outside a \list — this kernel's own class-less thebibliography above — they stay.
+\def\bibitem{\ifx\@gotexitem\gotex@listitem
+    \expandafter\@ifnextbracket\expandafter\gotex@lbibitem\expandafter\gotex@bibitem
+  \else\expandafter\@ifnextbracket\expandafter\@bibitemopt\expandafter\@bibitemnoopt\fi}
+\def\gotex@lbibitem[#1]#2{\item[\@biblabel{#1}\hfill]\def\@currentlabel{#1}\label{#2}\ignorespaces}
+\def\gotex@bibitem#1{\item\label{#1}\ignorespaces}
 \def\@bibitemopt[#1]#2{\par\noindent\advance\c@bibitem by1\relax\edef\@currentlabel{\thebibitem}\label{#2}\llap{\@biblabel{\thebibitem}\enspace}}
 \def\@bibitemnoopt#1{\par\noindent\advance\c@bibitem by1\relax\edef\@currentlabel{\thebibitem}\label{#1}\llap{\@biblabel{\thebibitem}\enspace}}
 % xstring's \IfSubStr[<n>]{<string>}{<substring>}{<true>}{<false>} — four mandatory
@@ -583,9 +648,9 @@ const MiniLaTeXKernel = `
 \providecommand\tablename{Table}
 \def\fnum@figure{\figurename\nobreakspace\thefigure}
 \def\fnum@table{\tablename\nobreakspace\thetable}
-\long\def\figure{\par\bigskip\begingroup\centering\def\@captype{figure}\@discardopt}
+\long\def\figure{\par\bigskip\begingroup\gotex@singlespace\centering\def\@captype{figure}\@discardopt}
 \long\def\endfigure{\par\endgroup\bigskip}
-\long\def\table{\par\bigskip\begingroup\centering\def\@captype{table}\@discardopt}
+\long\def\table{\par\bigskip\begingroup\gotex@singlespace\centering\def\@captype{table}\@discardopt}
 \long\def\endtable{\par\endgroup\bigskip}
 % ─── the float package: \newfloat / \floatname / \floatstyle / … ─────────────
 % \newfloat{type}{placement}{ext}[within] declares a NEW float type that reuses
@@ -721,11 +786,14 @@ const MiniLaTeXKernel = `
 \expandafter\let\csname endalgpseudocode\endcsname\endalgorithmic
 \def\caption#1{\par\smallskip\global\expandafter\advance\csname c@\@captype\endcsname by1\relax\edef\@currentlabel{\csname the\@captype\endcsname}{\captionfont{\captionlabelfont\csname fnum@\@captype\endcsname:} #1}\par}
 \long\def\quote{\par\begingroup\leftskip=20pt\rightskip=20pt\smallskip}
-\long\def\endquote{\par\endgroup\smallskip}
+% quote, quotation and verse are \list in the reference, so they end through
+% \endtrivlist's \@endparenv and raise \@endpetrue like every list (#587 is
+% their margins and space, still \smallskip here).
+\long\def\endquote{\par\endgroup\smallskip\@endpetrue}
 \long\def\quotation{\par\begingroup\leftskip=20pt\rightskip=20pt\smallskip}
-\long\def\endquotation{\par\endgroup\smallskip}
+\long\def\endquotation{\par\endgroup\smallskip\@endpetrue}
 \long\def\verse{\par\begingroup\leftskip=20pt\smallskip}
-\long\def\endverse{\par\endgroup\smallskip}
+\long\def\endverse{\par\endgroup\smallskip\@endpetrue}
 % \centering and \raggedleft also zero \parfillskip, and all three alignment
 % commands zero \parindent (latex.ltx:11014-11028):
 %
@@ -966,7 +1034,7 @@ const MiniLaTeXKernel = `
 % redefined here — as new \def lines, to avoid touching the originals above — so
 % they emit an entry in addition to typesetting their heading. Starred forms
 % (\@ssection/\@ssubsection) are untouched and never record, matching LaTeX.
-\newcount\c@tocdepth
+\newcount\c@tocdepth \c@tocdepth=3
 % A sectioning command sets the running MARK, which is how a head shows the
 % section it is on: \@sect runs \csname #1mark\endcsname{#7} (latex.ltx:12796),
 % and the marks default to \@gobble (:12870-12872) so they cost nothing until a
@@ -1049,7 +1117,11 @@ const MiniLaTeXKernel = `
   \let\subsectionmark\@gobble}
 % …and the two that have no head, which must CLEAR one a previous style set.
 \def\ps@empty{\let\@oddhead\@empty\let\@oddfoot\@empty\let\@mkboth\@gobbletwo}
-\def\ps@plain{\let\@oddhead\@empty\let\@mkboth\@gobbletwo}
+% \ps@plain is latex.ltx's, foot included: the folio is \@oddfoot's, set in
+% \reset@font, and pageFooter typesets that field rather than a folio of its own.
+\def\ps@plain{\let\@mkboth\@gobbletwo
+  \let\@oddhead\@empty\def\@oddfoot{\reset@font\hfil\thepage\hfil}%
+  \let\@evenhead\@empty\let\@evenfoot\@oddfoot}
 \def\@nsection#1{\par\medskip\advance\c@section by1 \c@subsection=0 \edef\@currentlabel{\thesection}\@tocentry{toc}{1}{\thesection}{#1}\sectionmark{#1}\noindent{\Large\bf\thesection\quad#1}\par\nobreak\smallskip}
 \def\@nsubsection#1{\par\smallskip\advance\c@subsection by1 \edef\@currentlabel{\thesubsection}\@tocentry{toc}{2}{\thesubsection}{#1}\subsectionmark{#1}\noindent{\large\bf\thesubsection\quad#1}\par\nobreak}
 \def\caption#1{\par\smallskip\global\expandafter\advance\csname c@\@captype\endcsname by1\relax\edef\@currentlabel{\csname the\@captype\endcsname}\@tocentry{\@captype}{1}{\csname the\@captype\endcsname}{#1}{\captionfont{\captionlabelfont\csname fnum@\@captype\endcsname:} #1}\par}
@@ -1267,9 +1339,11 @@ const MiniLaTeXKernel = `
 \def\gotex@caption@untyped#1{\par\vskip\abovecaptionskip{\captionfont #1}\par\vskip\belowcaptionskip}
 \def\gotex@caption@typed#1{\par\vskip\abovecaptionskip\global\expandafter\advance\csname c@\@captype\endcsname by1\relax\edef\@currentlabel{\csname the\@captype\endcsname}\edef\@currentreftype{\@captype}\def\@currentlabelname{#1}\@tocentry{\@captype}{1}{\csname the\@captype\endcsname}{#1}{\captionfont{\captionlabelfont\csname fnum@\@captype\endcsname:} #1}\par\vskip\belowcaptionskip}
 % The typed-reference layer's \@listitem REDEFINES the one above, so it takes the
-% same three arguments or every numbered item loses its label again the moment
-% this layer loads. #2 is what \ref prints, #3 is what the page shows (#845).
-\def\@listitem#1#2#3{\par\noindent\advance#1 by1\relax\edef\@currentlabel{#2}\def\@currentreftype{item}\def\@currentlabelname{}\llap{#3\enspace}}
+% same two arguments or every numbered item loses its label again the moment this
+% layer loads: #1 the counter's NAME (stepped through \refstepcounter, which
+% composes \p@<ctr>\the<ctr> for \ref), #2 what the page shows (#845). The reference
+% type is "item" here, overriding the counter name \refstepcounter records.
+\def\@listitem#1#2{\par\noindent\refstepcounter{#1}\def\@currentreftype{item}\def\@currentlabelname{}\llap{#2\enspace}}
 \def\@npart#1{\par\bigskip\advance\c@part by1 \edef\@currentlabel{\thepart}\def\@currentreftype{part}\def\@currentlabelname{#1}\centerline{\Large\bf Part \thepart}\smallskip\centerline{\Large\bf#1}\par\bigskip}
 % A theorem's reference type is the ENVIRONMENT's name, not the word "theorem"
 % and not the counter's: cleveref keys its naming on it, and it is what
@@ -1341,18 +1415,20 @@ const MiniLaTeXKernel = `
 \def\cubed{³}
 % ── end siunitx unit-name macros ────────────────────────────────────────────
 % Width lengths used as the target of \begin{tabularx}{...} (and tabular*):
-% \linewidth IS the current measure, so it resolves to \hsize wherever a rigid
-% <dimen> is scanned: a minipage sets it from \hsize (latex.ltx:11861) and so does
-% \begin{document} (6688).
+% \linewidth, \textwidth and \columnwidth are each their OWN \newdimen in LaTeX —
+% \linewidth at latex.ltx:11414 — and each is an engine dimension parameter here
+% (lineWidthValue, twocolumn.go). An unset \linewidth reads as \hsize, which is what
+% the old \let\linewidth\hsize gave. ⛔ The \let had to go: \list decrements
+% \linewidth by both margins before \parshape (ltlists.dtx:569-572), and through
+% the \let that shrank \hsize itself (go-tex/engine#587).
 %
-% \textwidth and \columnwidth are NOT. Each is its own \newdimen in LaTeX
+% \textwidth and \columnwidth: each is its own \newdimen in LaTeX
 % (\columnwidth at latex.ltx:15020) and each is its own engine dimension parameter
 % here: \textwidth is the whole text block — both columns and the gutter — and
 % \columnwidth is ONE column. \hsize is set FROM \columnwidth (6688, 15079, 15113),
 % never the reverse, which is what a class relies on when it sets \hsize for a block
 % of front matter and then asks how wide a column is (acmart.cls:2712 then :2718).
 % In single-column mode all three coincide, so nothing changes there.
-\let\linewidth\hsize
 % ─── sub-captions / \captionof / \captionsetup (feat/subcaption) ─────────────
 % A pragmatic subset of the caption / subcaption packages. Everything here is
 % pure macro glue that REUSES the existing counter, \caption and \parbox
@@ -1424,8 +1500,8 @@ const MiniLaTeXKernel = `
 % tex.web §392 abandons the call and the whole subfigure goes. 13 in the corpus.
 \long\def\@subfloatopt[#1]#2{\subcaptionbox{#1}{#2}}
 \long\def\@subfloatnoopt#1{\subcaptionbox{}{#1}}
-\long\def\figure{\par\bigskip\begingroup\centering\def\@captype{figure}\global\advance\c@subfigure by-\c@subfigure\relax\@discardopt}
-\long\def\table{\par\bigskip\begingroup\centering\def\@captype{table}\global\advance\c@subfigure by-\c@subfigure\relax\@discardopt}
+\long\def\figure{\par\bigskip\begingroup\gotex@singlespace\centering\def\@captype{figure}\global\advance\c@subfigure by-\c@subfigure\relax\@discardopt}
+\long\def\table{\par\bigskip\begingroup\gotex@singlespace\centering\def\@captype{table}\global\advance\c@subfigure by-\c@subfigure\relax\@discardopt}
 % ─── end sub-captions / \captionof / \captionsetup ───────────────────────────
 % ─── real-world preamble robustness ──────────────────────────────────────────
 % Real papers configure many packages in the preamble with commands that do not
@@ -1557,13 +1633,16 @@ const MiniLaTeXKernel = `
 %
 %	\if@twoside \else \raggedbottom \fi
 %
-% \@twosidefalse is this engine's standing state (classkernel.go), so the rule
-% evaluates to \raggedbottom for every document it sets today — which is also
-% what article.cls gives a plain \documentclass{article}. ⚠ twocolumn is the other
-% half of that passage (classes.dtx:4486-4489 calls \flushbottom) and this engine
-% tracks two columns in Go, not through \if@twocolumn, so that half is not
-% expressed here.
-\raggedbottom
+% ⛔ THE KERNEL ITSELF IS FLUSH. \@textbottom is \relax until a class says otherwise
+% (ltoutput.dtx:3013-3014), and the classes DO say it: article.cls:633, report.cls:733
+% and book.cls:738 each run \if@twoside\else\raggedbottom\fi. This line used to run
+% \raggedbottom for every document before any class was read, so a twoside class —
+% amsart, whose class file never mentions either command (amsart.cls) — kept a
+% ragged page where LaTeX stretches the block to \textheight (go-tex/engine#875).
+% ⚠ twocolumn is the other half of that passage (classes.dtx:4486-4489 calls
+% \flushbottom) and this engine tracks two columns in Go, not through
+% \if@twocolumn, so that half is not expressed here.
+\flushbottom
 \def\MFUhyphentrue{}
 \def\allowdisplaybreaks{\@ifnextbracket\@gobbleoptonly\relax}
 \def\@gobbleoptonly[#1]{}
@@ -1580,11 +1659,176 @@ const MiniLaTeXKernel = `
 % around it (this is how TikZ's \draw[red] shorthand reaches the driver — it
 % asks the colour package, not pgf, to set the colour).
 \def\gotex@pgfcolor#1{\ifdefined\pgfsetcolor\ifpgfpicture\pgfsetcolor{#1}\fi\fi}
+% pgf's DECLARATIONS, for when pgf is emulated rather than loaded (packages.go
+% pushes \gotex@pgfstubs when it skips a pgf-family package). Each only records a
+% name for a later drawing and prints nothing, so here each reads exactly pgf's
+% arguments and discards them. Undefined, they printed: beamer's rounded theme
+% declares its shadows lazily, at the first block, IN THE DOCUMENT, where an
+% undefined command's arguments are typeset — every Warsaw talk set
+% "bmb@shadowball color(0bp)=(pgftransparent!50); ..." under its first block.
+% Signatures from pgf's sources: pgfcoreshade.code.tex:420/456/505 ([deps]{name}
+% {dim}{spec}) and :621 ([deps] and five), pgfcoreimage.code.tex:32/138
+% ([opts]{name}{file}) and :169 (two), pgfcoreobjects.code.tex:45 (four),
+% pgfcoretransparency.code.tex:108 (two), pgfcoreshade.code.tex:774 and
+% pgfcoreimage.code.tex:183 (one). Only names still undefined are given these, so
+% a document's own definition stands.
+\def\gotex@pgf@optthree{\@ifnextchar[\gotex@pgf@@optthree{\gotex@pgf@@optthree[]}}
+\long\def\gotex@pgf@@optthree[#1]#2#3#4{}
+\def\gotex@pgf@optfive{\@ifnextchar[\gotex@pgf@@optfive{\gotex@pgf@@optfive[]}}
+\long\def\gotex@pgf@@optfive[#1]#2#3#4#5#6{}
+\def\gotex@pgf@opttwo{\@ifnextchar[\gotex@pgf@@opttwo{\gotex@pgf@@opttwo[]}}
+\long\def\gotex@pgf@@opttwo[#1]#2#3{}
+\long\def\gotex@pgf@one#1{}
+\long\def\gotex@pgf@two#1#2{}
+\long\def\gotex@pgf@four#1#2#3#4{}
+\def\gotex@pgfstub#1#2{\ifx#1\@undefined\let#1#2\fi}
+% A RADIAL shading is recorded, because \pgfuseshading places a box of its size:
+% a square whose side is twice the radius of the last colour stop
+% (pgfcoreshade.code.tex:479-488). beamer's ball items are radial shadings
+% (bigsphere, beamerbaseauxtemplates.sty:35-41), and with nothing recorded every
+% ball was an empty box of no size. Kept global, as pgf keeps its shadings
+% (pgfcoreshade.code.tex:508/512). The colours are resolved at USE: they name bg
+% and parent.bg, which \usebeamercolor sets around the use (the [bg,parent.bg]
+% dependencies). \gotex@shadedisk (pgfshade.go) draws the ball.
+\def\gotex@pgf@radial{\@ifnextchar[\gotex@pgf@@radial{\gotex@pgf@@radial[]}}
+\long\def\gotex@pgf@@radial[#1]#2#3#4{\expandafter\gdef\csname gotex@shade@#2\endcsname{#4}}
+\def\gotex@pgfscale{1}
+\def\gotex@pgfuseshading#1{%
+  \expandafter\ifx\csname gotex@shade@#1\endcsname\relax\else
+    \expandafter\expandafter\expandafter\gotex@shadedisk
+    \expandafter\expandafter\expandafter{\csname gotex@shade@#1\endcsname}%
+  \fi}
+% pgf's OLD picture syntax, \begin{pgfpicture}{x0}{y0}{x1}{y1}, when its body is
+% only text placed with \pgftext (pgfpicture.go decides): the box pgf sets, x1-x0
+% wide, y1-y0 tall, depth 0, the origin -x0 from its left and -y0 above its
+% baseline (pgfcorescopes.code.tex:218-225, 366-382). \pgftext centres its box on
+% the origin, both ways (pgfcorescopes.code.tex:118-122, 151 and 155);
+% \pgftransformshift moves the origin and \pgftransformscale reaches the shading
+% that \pgfuseshading draws.
+\newbox\gotex@pgfpicbox \newbox\gotex@pgftextbox
+\newdimen\gotex@pgfox \newdimen\gotex@pgfoy
+\long\def\gotex@pgftext#1{\setbox\gotex@pgftextbox\hbox{#1}%
+  \hbox to\z@{\kern\gotex@pgfox\kern-.5\wd\gotex@pgftextbox
+    \raise\dimexpr\gotex@pgfoy-(\ht\gotex@pgftextbox-\dp\gotex@pgftextbox)/2\relax
+    \box\gotex@pgftextbox\hss}}
+\def\gotex@pgfshift#1{\gotex@pgfshiftpt#1}
+\def\gotex@pgfshiftpt\pgfpoint#1#2{%
+  \advance\gotex@pgfox by #1\relax\advance\gotex@pgfoy by #2\relax}
+\long\def\gotex@pgfoldpic#1#2#3#4#5{%
+  \setbox\gotex@pgfpicbox\hbox to\dimexpr#3-#1\relax{%
+    \gotex@pgfox=-#1\relax\gotex@pgfoy=-#2\relax
+    \let\pgftext\gotex@pgftext\let\pgftransformshift\gotex@pgfshift
+    \def\pgftransformscale##1{\def\gotex@pgfscale{##1}}%
+    #5\hss}%
+  \ht\gotex@pgfpicbox=\dimexpr#4-#2\relax\dp\gotex@pgfpicbox=\z@
+  \box\gotex@pgfpicbox}
+\def\gotex@pgfstubs{%
+  \gotex@pgfstub\pgfdeclarehorizontalshading\gotex@pgf@optthree
+  \gotex@pgfstub\pgfdeclareverticalshading\gotex@pgf@optthree
+  \gotex@pgfstub\pgfdeclareradialshading\gotex@pgf@radial
+  \gotex@pgfstub\pgfdeclarefunctionalshading\gotex@pgf@optfive
+  \gotex@pgfstub\pgfdeclareimage\gotex@pgf@opttwo
+  \gotex@pgfstub\pgfdeclaremask\gotex@pgf@opttwo
+  \gotex@pgfstub\pgfaliasimage\gotex@pgf@two
+  \gotex@pgfstub\pgfdefobject\gotex@pgf@four
+  \gotex@pgfstub\pgfdeclarefading\gotex@pgf@two
+  \gotex@pgfstub\pgfuseshading\gotex@pgfuseshading
+  \gotex@pgfstub\pgfuseimage\gotex@pgf@one
+  % \pgfsetcolor (pgfcoregraphicstate.code.tex:186, one argument) comes with
+  % pgf's \ifpgfpicture (pgfcorescopes), which stays false here: no picture is
+  % ever open, so \gotex@pgfcolor above, which tests both, still does nothing.
+  % Made through \csname so that a skipped branch never meets a bare \if token.
+  \expandafter\ifx\csname ifpgfpicture\endcsname\relax
+    \expandafter\newif\csname ifpgfpicture\endcsname
+  \fi
+  \gotex@pgfstub\pgfsetcolor\gotex@pgf@one}
+% hyperref's INTERNALS that a class calls directly, for when hyperref is emulated
+% rather than loaded (packages.go pushes \gotex@hyperrefstubs). beamer's \part,
+% \section, \subsection and \subsubsection (beamerbasesection.sty:105, 135-136 and
+% their twins) call \GetTitleString{<short title>} — gettitlestring.sty, which
+% hyperref loads — then \Hy@writebookmark with five arguments (hyperref.sty:2476,
+% whose default is empty) and \hyper@anchorstart{<name>}\hyper@anchorend. Undefined,
+% their arguments were typeset in the document, outside any frame:
+% "One1OneOutline0.12tocOutline0.1" on a page of its own before the first frame
+% of every beamer talk with a \section. The bookmark and the anchor draw nothing;
+% \GetTitleStringResult keeps the title as given. Only names still undefined are
+% given these, so a loaded hyperref's own definitions stand.
+\long\def\gotex@hy@title#1{\def\GetTitleStringResult{#1}}
+\long\def\gotex@hy@bookmark#1#2#3#4#5{}
+\def\gotex@hy@anchorstart#1{}
+\def\gotex@hyperrefstubs{%
+  \gotex@pgfstub\GetTitleString\gotex@hy@title
+  \gotex@pgfstub\Hy@writebookmark\gotex@hy@bookmark
+  \gotex@pgfstub\hyper@anchorstart\gotex@hy@anchorstart
+  \gotex@pgfstub\hyper@anchorend\@empty}
+% The a4 package (NTG), emulated rather than bundled: its header lets the file be
+% distributed only with the NTG classes. Written from its documented effect — an
+% A4-based text block per base size (10/11/12pt): \topmargin 0pt, a text height of
+% 53/46/42 \baselineskip plus \topskip, a text width of 5.0/5.2/5.7in, a margin
+% note width of 1/1/0.8in and side margins of 0.55/0.45/0.2in (the even-page
+% margin is 0.2in wider under twoside) — and its widemargins option, also the
+% preamble command \WideMargins, which gives 0.5/0.5/0.7in of the text width to
+% the margin notes and, for reversed margin notes, shifts the side margins.
+% packages.go pushes \gotex@afour for \usepackage{a4} when no a4.sty is found, then
+% \WideMargins when the option widemargins is given. a4wide.sty (LPPL, bundled)
+% loads this with \RequirePackage and overrides the text width and side margins.
+\def\gotex@afour{%
+  \topmargin 0pt
+  \ifcase\@ptsize
+    \textheight 53\baselineskip
+  \or
+    \textheight 46\baselineskip
+  \or
+    \textheight 42\baselineskip
+  \fi
+  \advance\textheight by \topskip
+  \ifcase\@ptsize
+    \textwidth 5.00in \marginparwidth 1.00in \oddsidemargin 0.55in
+    \evensidemargin 0.55in
+    \if@twoside \evensidemargin 0.75in \fi
+  \or
+    \textwidth 5.20in \marginparwidth 1.00in \oddsidemargin 0.45in
+    \evensidemargin 0.45in
+    \if@twoside \evensidemargin 0.65in \fi
+  \or
+    \textwidth 5.70in \marginparwidth 0.80in \oddsidemargin 0.20in
+    \evensidemargin 0.20in
+    \if@twoside \evensidemargin 0.40in \fi
+  \fi}
+\def\WideMargins{%
+  \ifdefined\ExtraWidth\else\newdimen\ExtraWidth\fi
+  \ifcase\@ptsize \ExtraWidth 0.5in \or \ExtraWidth 0.5in \or \ExtraWidth 0.7in \fi
+  \global\advance\textwidth by -\ExtraWidth
+  \global\advance\marginparwidth by \ExtraWidth
+  \if@twoside
+    \if@reversemargin
+      \@tempdima\evensidemargin
+      \advance\@tempdima by -\oddsidemargin
+      \advance\oddsidemargin by \ExtraWidth
+      \advance\oddsidemargin by \@tempdima
+      \advance\evensidemargin by -\@tempdima
+    \else
+      \advance\evensidemargin by \ExtraWidth
+    \fi
+  \else
+    \if@reversemargin
+      \advance\oddsidemargin by \ExtraWidth
+      \advance\evensidemargin by \ExtraWidth
+    \fi
+  \fi
+  \let\WideMargins\relax}
 \def\XC@sdef#1#2{\edef#1{#2}}
 \def\XC@tgt@mod#1{rgb}
 \def\XC@mod@rgb{rgb}
 \def\XC@mod@cmyk{cmyk}
 \def\XC@mod@gray{gray}
+% \selectcolormodel{<model>} — xcolor.dtx:3892-3901 redefines \XC@tgt@mod, the
+% target of later \definecolor calls. RGB is this engine's only model, so the
+% target stays rgb and the argument is read and dropped. Undefined, it printed its
+% argument: beamer's rounded shadow calls \selectcolormodel{gray} in the document
+% body (beamerbaseboxes.sty:172), and every Warsaw talk showed "gray" under its
+% first block.
+\def\selectcolormodel#1{}
 % \extractcolorspec{name}{\cmd} hands back a colour as {model}{values}, and
 % \convertcolorspec converts one to another model. Both read the stored form this
 % engine publishes for every named colour (see colorbridge.go); since that form is
@@ -1795,6 +2039,19 @@ const MiniLaTeXKernel = `
 \def\printcontents{\@ifnextbracket\@gtxprintcontso\@gtxprintcont}
 \def\@gtxprintcontso[#1]{\@gtxprintcont}
 \def\@gtxprintcont#1#2#3{}
+% \specialcomment{<name>}{<begin>}{<end>} (comment.sty) is an environment whose body
+% is typeset between the two code arguments, and comment.sty's own text says so: the
+% body is read by a verbatim-style scanner only so that \end{<name>} can be found, and
+% the code around it is run as in any environment. \includecomment{<name>} is the
+% special case with both empty and \excludecomment (a primitive here) the one that
+% discards the body. comment.sty is NOT loaded for real, and the reason is its
+% licence, not its ability: its header is the GNU GPL, and this module is BSD-3-Clause,
+% so the file cannot be embedded in texmf/ the way the LPPL packages are. (Loaded from
+% a paper's own copy it runs and matches tectonic, measured on the witness in
+% commentenv_test.go.)
+% Undefined, \specialcomment was skipped and the body of every environment it declared
+% was set as ordinary text with the begin and end code lost — 9 corpus papers.
+\def\specialcomment#1#2#3{\newenvironment{#1}{#2}{#3}}
 % \SetKwInput{\Cmd}{Label} (algorithm2e.sty) defines \Cmd{text} to print
 % "Label: text" as a line of the algorithm. It was a gobbler, and that left the
 % four commands algorithm2e DECLARES WITH IT undefined — \KwIn, \KwOut, \KwData
@@ -1807,11 +2064,101 @@ const MiniLaTeXKernel = `
 % with [ruled]algorithm2e: "Input: alpha beta gamma" / "Output: delta epsilon".
 % The label is bold here where algorithm2e uses \KwSty, which is bold by default;
 % a document that redefines \KwSty does not reach this.
-\def\SetKwInput#1#2{\def#1##1{\par\noindent\textbf{#2: }##1\par}}
+\def\SetKwInput#1#2{\def#1##1{\par\begingroup\gotex@aenlfalse\noindent\textbf{#2: }##1\par\endgroup}}
 \SetKwInput{\KwIn}{Input}
 \SetKwInput{\KwOut}{Output}
 \SetKwInput{\KwData}{Data}
 \SetKwInput{\KwResult}{Result}
+% ⛔ algorithm2e's BLOCK structure was missing, not just its keyword list. Measured against
+% tectonic on [ruled,linesnumbered]algorithm2e with \eIf, \uIf, \Else, \For, \tcc and a
+% \SetKwProg function: eight commands were skipped, so the branches were typeset run
+% together ("x > 0y\gets x y\gets-x") where the reference has fifteen numbered lines
+%
+%	1 if x > 0 then / 2 y←x / 3 else / 4 y ← −x / 5 end / 6 for i ← 1 to n do / …
+%
+% The real algorithm2e.sty loads here but sets the body without its box (it needs
+% \algocf@algobox, \algocf@algoframe and \algocf@capbox, and abandons its \rs@autoTOL
+% grab), so the structure is emulated: 13 of the 21 sampled papers load it.
+%
+% A LINE IS A PARAGRAPH. \; ends one, a block command starts one, and the number and the
+% indent belong to the paragraph's start (\everypar), so a body that does not end in \; and
+% a closer that follows it produce no empty numbered line. The indent is \leftskip set
+% between paragraphs (\@algsetleft, as for algorithmic), the number hangs left of it.
+% \everypar is set at the FIRST algorithm2e command inside the algorithm's group (\gotex@aeon),
+% never for the whole float: algorithm + algorithmic share the environment, and an
+% \everypar for them would number their lines twice. \caption clears it for its own paragraph.
+% (\newif is not available at this point of the prelude: the three flags are written out.)
+\let\ifgotex@aenl\iffalse
+\def\gotex@aenltrue{\let\ifgotex@aenl\iftrue}
+\def\gotex@aenlfalse{\let\ifgotex@aenl\iffalse}
+\let\ifgotex@aesc\iftrue
+\def\gotex@aesctrue{\let\ifgotex@aesc\iftrue}
+\def\gotex@aescfalse{\let\ifgotex@aesc\iffalse}
+\let\ifgotex@aenoend\iffalse
+\def\gotex@aenoendtrue{\let\ifgotex@aenoend\iftrue}
+\def\gotex@aenoendfalse{\let\ifgotex@aenoend\iffalse}
+\def\gotex@aeon{\everypar{\gotex@aestart}\let\gotex@aeon\relax
+  \@algno0\relax\@alglevel0\relax\parindent0pt\relax
+  \@ifpackagewith{algorithm2e}{linesnumbered}{\gotex@aenltrue}{}%
+  \let\gotex@aesemi@old\;\def\;{\ifmmode\expandafter\gotex@aesemi@old\else\expandafter\gotex@aesemi\fi}%
+  \let\gotex@aecap@old\caption\let\caption\gotex@aecap}
+\def\gotex@aestart{\ifgotex@aenl\advance\@algno1\relax
+  \llap{\hbox to1.5em{\hss\footnotesize\the\@algno}\hskip.5em}\fi}
+\def\gotex@aesemi{\ifgotex@aesc;\fi\par}
+\def\gotex@aecap{\@ifnextchar[\gotex@aecap@o\gotex@aecap@s}
+\long\def\gotex@aecap@o[#1]#2{\par{\everypar{}\gotex@aecap@old[#1]{#2}\par}}
+\long\def\gotex@aecap@s#1{\par{\everypar{}\gotex@aecap@old{#1}\par}}
+\def\SetAlgoLined{\gotex@aeon}
+\def\SetAlgoNoLine{\gotex@aeon}
+\def\SetAlgoVlined{\gotex@aeon}
+\def\SetAlgoNoEnd{\gotex@aeon\gotex@aenoendtrue}
+\def\SetAlgoLongEnd{\gotex@aeon\gotex@aenoendfalse}
+\def\DontPrintSemicolon{\gotex@aeon\gotex@aescfalse}
+\def\PrintSemicolon{\gotex@aeon\gotex@aesctrue}
+\def\LinesNumbered{\gotex@aeon\gotex@aenltrue}
+\def\LinesNotNumbered{\gotex@aeon\gotex@aenlfalse}
+\def\KwTo{\@algkw{to} }
+\def\KwFrom{\@algkw{from} }
+\def\KwRet{\@algkw{return} }
+% ⛔ \@algsetleft ends in \leftskip<dimen>, a GLUE assignment, so TeX goes on reading for
+% "plus" after it and EXPANDS the next token to look. algorithmic's lines follow it with
+% \noindent, which stops the scan; here the next token is a keyword macro, whose expansion
+% was eaten and the whole line with it. \gotex@aeleft closes the scan with \relax.
+\def\gotex@aeleft{\@algsetleft\relax}
+\long\def\gotex@aeopen#1{\gotex@aeon\par\gotex@aeleft#1\par\advance\@alglevel1\relax\gotex@aeleft}
+\long\def\gotex@aemid#1{\par\advance\@alglevel-1\relax\gotex@aeleft#1\par\advance\@alglevel1\relax\gotex@aeleft}
+% The closer: "end" unless \SetAlgoNoEnd or the block declares no ending (an empty text).
+\long\def\gotex@aeend#1{\par\advance\@alglevel-1\relax\gotex@aeleft
+  \def\gotex@aet{#1}\ifx\gotex@aet\@empty\else\ifgotex@aenoend\else\@algkw{#1}\par\fi\fi}
+\long\def\gotex@aeuntil#1{\par\advance\@alglevel-1\relax\gotex@aeleft\@algkw{until} #1\par}
+\long\def\If#1#2{\gotex@aeopen{\@algkw{if} #1 \@algkw{then}}#2\gotex@aeend{end}}
+\long\def\uIf#1#2{\gotex@aeopen{\@algkw{if} #1 \@algkw{then}}#2}
+\long\def\eIf#1#2#3{\gotex@aeopen{\@algkw{if} #1 \@algkw{then}}#2\gotex@aemid{\@algkw{else}}#3\gotex@aeend{end}}
+\long\def\ElseIf#1#2{\gotex@aemid{\@algkw{else if} #1 \@algkw{then}}#2\gotex@aeend{end}}
+\long\def\uElseIf#1#2{\gotex@aemid{\@algkw{else if} #1 \@algkw{then}}#2}
+\long\def\Else#1{\gotex@aemid{\@algkw{else}}#1\gotex@aeend{end}}
+\long\def\lIf#1#2{\gotex@aeon\par\gotex@aeleft\@algkw{if} #1 \@algkw{then} #2\par}
+\long\def\lElse#1{\gotex@aeon\par\gotex@aeleft\@algkw{else} #1\par}
+\long\def\For#1#2{\gotex@aeopen{\@algkw{for} #1 \@algkw{do}}#2\gotex@aeend{end}}
+\long\def\ForEach#1#2{\gotex@aeopen{\@algkw{foreach} #1 \@algkw{do}}#2\gotex@aeend{end}}
+\long\def\ForAll#1#2{\gotex@aeopen{\@algkw{forall} #1 \@algkw{do}}#2\gotex@aeend{end}}
+\long\def\While#1#2{\gotex@aeopen{\@algkw{while} #1 \@algkw{do}}#2\gotex@aeend{end}}
+\long\def\Repeat#1#2{\gotex@aeopen{\@algkw{repeat}}#1\gotex@aeuntil{#2}}
+\long\def\tcc#1{\gotex@aeon\par\gotex@aeleft\begingroup\gotex@aenlfalse\noindent/* #1 */\endgroup\par}
+\def\tcp{\@ifstar\gotex@aetcp\gotex@aetcp}
+\long\def\gotex@aetcp#1{\hfill// #1}
+% \SetKwProg{Fn}{Title}{Sep}{End} declares \Fn{name}{body}: a "Title name Sep" line, an
+% indented body and the End line (none when End is empty). \SetKw{Kw}{text} declares a
+% bold keyword and \SetKwData / \SetKwFunction a name set as written.
+\long\def\SetKwProg#1#2#3#4{\expandafter\gotex@aeprog\csname#1\endcsname{#2}{#3}{#4}}
+\long\def\gotex@aeprog#1#2#3#4{\long\def#1##1##2{\gotex@aeopen{\@algkw{#2} ##1#3}##2\gotex@aeend{#4}}}
+\long\def\SetKw#1#2{\expandafter\gotex@aekw\csname#1\endcsname{#2}}
+\long\def\gotex@aekw#1#2{\def#1{\@algkw{#2}}}
+\long\def\SetKwData#1#2{\expandafter\gotex@aedata\csname#1\endcsname{#2}}
+\long\def\gotex@aedata#1#2{\def#1{\textsf{#2}}}
+\let\SetKwFunction\SetKwData
+\def\SetKwComment#1#2#3{}
+\def\SetAlgorithmName#1#2#3{}
 % \algnewcommand / \algrenewcommand (algorithmicx.sty:621-622) define the language
 % keywords: \algrenewcommand\algorithmicwhile{\textbf{While}}. Undefined, the command
 % is skipped and its braced argument is ORDINARY MATERIAL, so the keyword is TYPESET —
@@ -1861,10 +2208,54 @@ const MiniLaTeXKernel = `
 %   makecell   \setcellgapes{2pt}                    leaked "2pt"
 \def\fancyheadoffset{\@ifnextbracket\gotex@optone\@gobble}
 \def\fancyfootoffset{\@ifnextbracket\gotex@optone\@gobble}
+% ⛔ manyfoot's \DeclareNewFootnote used to be swallowed whole, which also swallowed what
+% it DECLARES: \footnoteA, \footnotemarkA and \footnotetextA were then undefined and the
+% notes of every extra class vanished (12 corpus papers). Measured against tectonic on
+% \DeclareNewFootnote{A}, \DeclareNewFootnote{B}[roman] and \footnote{one}\footnoteA{two}
+% \footnoteB{three}: marks 1, 1, i and three separate note lines "1 one", "1 two",
+% "i three" — each class has its OWN counter, numbered in its own style.
+% The real manyfoot.sty cannot be run here (it needs the kernel's \@footnotemark and
+% \unrestored@protected@xdef and a second \insert class), so the declaration is
+% emulated: a counter footnote<X>, \thefootnote<X> in the requested style, and the three
+% commands, all feeding the one note area the engine has. The layout option [para] and
+% \SelectFootnoteRule are accepted and have no effect: the notes stay one per line.
 \def\DeclareNewFootnote{\@ifnextbracket\gotex@dnfopt\gotex@dnfmand}
-\long\def\gotex@dnfopt[#1]#2{\gotex@maybeopt}
-\long\def\gotex@dnfmand#1{\gotex@maybeopt}
-\def\gotex@maybeopt{\@ifnextbracket\@gobbleoptonly\relax}
+\long\def\gotex@dnfopt[#1]#2{\gotex@dnfstyle{#2}}
+\long\def\gotex@dnfmand#1{\gotex@dnfstyle{#1}}
+\def\gotex@dnfstyle#1{\def\gotex@dnfname{#1}\@ifnextbracket\gotex@dnfwith\gotex@dnfplain}
+\def\gotex@dnfwith[#1]{\expandafter\gotex@dnfdefine\csname @#1\endcsname}
+\def\gotex@dnfplain{\gotex@dnfdefine{\@arabic}}
+\def\gotex@dnfdefine#1{%
+  \edef\gotex@fnctr{footnote\gotex@dnfname}%
+  \expandafter\newcounter\expandafter{\gotex@fnctr}%
+  \expandafter\edef\csname thefootnote\gotex@dnfname\endcsname{%
+    \noexpand#1\expandafter\noexpand\csname c@footnote\gotex@dnfname\endcsname}%
+  \expandafter\edef\csname footnote\gotex@dnfname\endcsname{%
+    \noexpand\gotex@fnS{\gotex@dnfname}\noexpand\gotex@fnstepit\noexpand\gotex@fnfinFull}%
+  \expandafter\edef\csname footnotemark\gotex@dnfname\endcsname{%
+    \noexpand\gotex@fnS{\gotex@dnfname}\noexpand\gotex@fnstepit\noexpand\gotex@fnfinMark}%
+  \expandafter\edef\csname footnotetext\gotex@dnfname\endcsname{%
+    \noexpand\gotex@fnS{\gotex@dnfname}\noexpand\relax\noexpand\gotex@fnfinText}}
+% \gotex@fnS{class}<step><finish>[n]: take the optional explicit number, step the class's
+% counter unless it was given (\footnotetext does not step: its mark already did), compute
+% the mark into \gotex@fnmk, then run <finish>, which reads the note's text if it has one.
+\def\gotex@fnS#1#2#3{\def\gotex@fnN{#1}\let\gotex@fnstep#2\let\gotex@fnfin#3%
+  \@ifnextbracket\gotex@fnSo\gotex@fnSs}
+\def\gotex@fnSo[#1]{\gotex@fnmarkof{\gotex@fnN}{#1}\gotex@fnfin}
+\def\gotex@fnSs{\gotex@fnstep\gotex@fnmarkof{\gotex@fnN}{}\gotex@fnfin}
+\def\gotex@fnstepit{\edef\gotex@fnctr{footnote\gotex@fnN}%
+  \expandafter\stepcounter\expandafter{\gotex@fnctr}}
+% The mark of counter value #2 of class #1, or of its current value when #2 is empty, set
+% in a group so a given number never disturbs the counter, and carried out of it.
+\long\def\gotex@fnmarkof#1#2{%
+  \begingroup
+  \ifx\relax#2\relax\else\csname c@footnote#1\endcsname=#2\relax\fi
+  \edef\gotex@fnmk{\csname thefootnote#1\endcsname}%
+  \expandafter\endgroup\expandafter\def\expandafter\gotex@fnmk\expandafter{\gotex@fnmk}}
+\long\def\gotex@fnfinFull#1{\gotex@fnqueue{\gotex@fnmk}{#1}\gotex@fnmark{\gotex@fnmk}}
+\def\gotex@fnfinMark{\gotex@fnmark{\gotex@fnmk}}
+\long\def\gotex@fnfinText#1{\gotex@fnqueue{\gotex@fnmk}{#1}}
+\def\SelectFootnoteRule#1{}
 \long\def\AtBeginEnvironment#1#2{}
 \long\def\AtEndEnvironment#1#2{}
 \long\def\counterwithout#1#2{}
@@ -2080,6 +2471,50 @@ const MiniLaTeXKernel = `
 \newcommand\translate[2][]{#2}
 \def\usedictionary#1{}
 \def\xspace{}
+% eso-pic: the picture is drawn at the paper's lower-left corner on every page
+% (the starred form on the current page only), behind the body (BG) or over it.
+% The engine paginates after reading, so \gotex@shipoutpic (shippic.go) carries the
+% picture as a node to the page it was written on, or records it for all pages when
+% written in the preamble. The argument is a picture of zero size: \put coordinates
+% are measured from the corner, in \unitlength = 1pt as eso-pic sets it.
+\csname newbox\endcsname\gotex@spbox
+% A twoside document draws the picture a second time as an EVEN page would build it
+% (\gotex@esoeventrue): the \AtText* corners then read \evensidemargin
+% (eso-pic.sty:98-118 chooses by \ifodd\c@page when the picture is DRAWN; ours is
+% built when it is written, so both variants are built and the page picks one).
+\csname newbox\endcsname\gotex@spboxe
+\csname newdimen\endcsname\gotex@sm
+\def\gotex@eso#1#2#3{\gotex@sm=\oddsidemargin
+  \sbox\gotex@spbox{\unitlength=1pt\begin{picture}(0,0)#3\end{picture}}%
+  \if@twoside
+    \gotex@sm=\evensidemargin
+    \sbox\gotex@spboxe{\unitlength=1pt\begin{picture}(0,0)#3\end{picture}}%
+    \gotex@shipoutpicev\gotex@spboxe
+  \fi
+  \gotex@shipoutpic{#1}{#2}\gotex@spbox}
+\newcommand\AddToShipoutPicture{\@ifstar{\gotex@eso1{fg}}{\gotex@eso0{fg}}}
+\newcommand\AddToShipoutPictureBG{\@ifstar{\gotex@eso1{bg}}{\gotex@eso0{bg}}}
+\newcommand\AddToShipoutPictureFG{\@ifstar{\gotex@eso1{fg}}{\gotex@eso0{fg}}}
+\newcommand\ClearShipoutPicture{\gotex@shipoutpic{0}{clear}}
+\newcommand\ClearShipoutPictureBG{\gotex@shipoutpic{0}{clear}}
+\newcommand\ClearShipoutPictureFG{\gotex@shipoutpic{0}{clear}}
+% \gotex@lu is \strip@pt\dimexpr: the number of points, unit dropped. The kernel has no
+% \strip@pt here, so the corners below (\AtPageUpperLeft, \AtPageCenter, \AtText*) put
+% their picture at an undefined coordinate; the unit is stripped by a delimiter whose
+% p and t are the catcode-12 letters \the prints (P and T made so, then lowercased).
+\begingroup\catcode80=12 \catcode84=12
+\lowercase{\gdef\gotex@rempt#1PT{#1}}
+\endgroup
+\def\gotex@lu#1{\expandafter\gotex@rempt\the\dimexpr#1\relax}
+\newcommand\AtPageUpperLeft[1]{\put(0,\gotex@lu{\paperheight}){#1}}
+\newcommand\AtPageLowerLeft[1]{\put(0,0){#1}}
+\newcommand\AtPageCenter[1]{\put(\gotex@lu{.5\paperwidth},\gotex@lu{.5\paperheight}){#1}}
+% The text area: its left edge is 1in+\oddsidemargin from the paper's (\evensidemargin
+% on an even page of a twoside document, eso-pic.sty:98-118), its top is
+% 1in+\topmargin+\headheight+\headsep below the paper's top.
+\newcommand\AtTextUpperLeft[1]{\put(\gotex@lu{1in+\gotex@sm},\gotex@lu{\paperheight-1in-\topmargin-\headheight-\headsep}){#1}}
+\newcommand\AtTextLowerLeft[1]{\put(\gotex@lu{1in+\gotex@sm},\gotex@lu{\paperheight-1in-\topmargin-\headheight-\headsep-\textheight}){#1}}
+\newcommand\AtTextCenter[1]{\put(\gotex@lu{1in+\gotex@sm+.5\textwidth},\gotex@lu{\paperheight-1in-\topmargin-\headheight-\headsep-.5\textheight}){#1}}
 % algorithmicx / algpseudocode (algorithm bodies in CS papers): best-effort so the
 % pseudocode reads as lines with keywords instead of being dropped command-by-
 % command. Not the real indented layout — each control word starts a line and
@@ -2092,17 +2527,13 @@ const MiniLaTeXKernel = `
 \def\Output{\par\noindent\textbf{Output: }}
 \def\Return{\textbf{return} }
 \def\Comment#1{}
-\def\If#1{\par\noindent\textbf{if} #1 \textbf{then}}
 \def\ElsIf#1{\par\noindent\textbf{else if} #1 \textbf{then}}
-\def\Else{\par\noindent\textbf{else}}
 \def\EndIf{}
-\def\For#1{\par\noindent\textbf{for} #1 \textbf{do}}
-\def\ForAll#1{\par\noindent\textbf{for all} #1 \textbf{do}}
 \def\EndFor{}
-\def\While#1{\par\noindent\textbf{while} #1 \textbf{do}}
 \def\EndWhile{}
-\def\Repeat{\par\noindent\textbf{repeat}}
 \def\Until#1{\par\noindent\textbf{until} #1}
+% \If \Else \For \ForAll \While \Repeat are algorithm2e's own (block commands above); this
+% fallback used to redefine them last and discard those. \algorithmic sets its own locally.
 \def\Loop{\par\noindent\textbf{loop}}
 \def\EndLoop{}
 \def\Function#1#2{\par\noindent\textbf{function} #1(#2)}
@@ -2536,6 +2967,65 @@ func (e *Engine) doGobbleEnv(name string) {
 	e.gobbleEnvBody(name, true)
 }
 
+// doPgfPicture gobbles a pgfpicture like any other picture, except when the
+// picture DECLARES its size. pgf's old syntax \begin{pgfpicture}{x0}{y0}{x1}{y1}
+// fixes the bounding box up front (pgfcorescopes.code.tex:218-225, \pgf@oldpicture),
+// and the box pgf sets is then exactly x1-x0 wide and y1-y0 tall with depth 0: the
+// baseline defaults to the lower border (:366-382), and \pgfsys@typesetpicturebox
+// (pgfsys.code.tex:1596-1611) assigns \ht, \wd and \dp from those bounds. So the
+// size is known without drawing anything, and the gobbled picture keeps it.
+//
+// The framed 96x60pt placeholder stood in for these too. beamer's ball enumerate
+// item is one — \begin{pgfpicture}{-1ex}{-0.65ex}{1ex}{1ex} around a shading and
+// the item number (beamerbaseauxtemplates.sty:374-384) — so every numbered item
+// carried a 60pt box and enumerate lines sat 70.5pt apart against 16.5pt in the
+// reference (go-tex/engine#884). The drawing is still lost and still counted as a
+// dropped figure; only its footprint is now pgf's own.
+func (e *Engine) doPgfPicture() {
+	e.skipOptSpace()
+	t, ok := e.getNext()
+	if ok {
+		e.back(t)
+	}
+	if !ok || t.cs_ || t.cat != catBegin {
+		// No declared box: record the body, and keep the box pgf would grow from
+		// its path when that is knowable (pgfbbox.go).
+		var body []tok
+		e.gobbleRec = &body
+		found := e.gobbleEnvBody("pgfpicture", false)
+		e.gobbleRec = nil
+		if !found {
+			return // unterminated: like any gobbled picture, it leaves nothing
+		}
+		minx, miny, maxx, maxy, known := e.pgfBodyBBox(body)
+		if !known {
+			e.emitPicturePlaceholder("pgfpicture")
+			return
+		}
+		e.recordPictureDrop()
+		e.startImage()
+		e.parList = append(e.parList, &boxNode{kind: hbox, width: maxx - minx, height: maxy - miny})
+		return
+	}
+	minx := e.readBraceDimen()
+	miny := e.readBraceDimen()
+	maxx := e.readBraceDimen()
+	maxy := e.readBraceDimen()
+	var body []tok
+	e.gobbleRec = &body
+	found := e.gobbleEnvBody("pgfpicture", false)
+	e.gobbleRec = nil
+	if !found {
+		return // unterminated: like any gobbled picture, it leaves nothing
+	}
+	if e.typesetPgfTextPicture(minx, miny, maxx, maxy, body) {
+		return
+	}
+	e.recordPictureDrop()
+	e.startImage()
+	e.parList = append(e.parList, &boxNode{kind: hbox, width: max(maxx-minx, 0), height: max(maxy-miny, 0)})
+}
+
 // doGobbleEnvSilent discards an environment body whole and emits NOTHING — for
 // content that must vanish entirely rather than reserve space: the comment
 // package's \begin{comment}…\end{comment} (and any env made with
@@ -2553,12 +3043,16 @@ func (e *Engine) doGobbleEnvSilent(name string) {
 // source or is replayed from a macro/box body; nothing from the body is emitted,
 // so no command inside it can leak into the typeset output. When placeholder is
 // true a framed box is left where the environment sat; when false nothing is.
-func (e *Engine) gobbleEnvBody(name string, placeholder bool) {
+// It reports whether the matching \end was found.
+func (e *Engine) gobbleEnvBody(name string, placeholder bool) bool {
 	depth := 1
 	for {
 		t, ok := e.getNext()
 		if !ok {
-			return // unterminated: input exhausted
+			return false // unterminated: input exhausted
+		}
+		if e.gobbleRec != nil {
+			*e.gobbleRec = append(*e.gobbleRec, t)
 		}
 		if !t.cs_ {
 			continue
@@ -2589,7 +3083,7 @@ func (e *Engine) gobbleEnvBody(name string, placeholder bool) {
 					e.emitPicturePlaceholder(name)
 				}
 				e.endEnvGroup()
-				return
+				return true
 			}
 			continue
 		}
@@ -2612,7 +3106,7 @@ func (e *Engine) gobbleEnvBody(name string, placeholder bool) {
 					// This \end was swallowed here, so \end — and the \gotex@endenv
 					// that closes the group \begin opened — never runs.
 					e.endEnvGroup()
-					return
+					return true
 				}
 			}
 		}

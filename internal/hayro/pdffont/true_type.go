@@ -32,7 +32,8 @@ func newTrueTypeFont(dict syntax.Dict, loader *fontLoader) (*trueTypeFont, bool)
 		return &trueTypeFont{embedded: embedded, toUnicode: toUnicode}, true
 	}
 	fallback := func() (*trueTypeFont, bool) {
-		query := newFallbackFontQuery(dict)
+		descriptor, _ := dict.Get[syntax.Dict](syntax.KeyFontDescriptor)
+		query := newFallbackFontQuery(dict, descriptor)
 		standardFont := query.PickStandardFont()
 		s, ok := newStandardKindWith(dict, standardFont, true, loader.programs)
 		if !ok {

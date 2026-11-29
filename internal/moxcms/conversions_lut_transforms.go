@@ -54,6 +54,17 @@ func (g grid4x3) intoF32() ([]float32, error) {
 	return out, nil
 }
 
+// pcsTableOptions is pcs_table_options in moxcms
+// src/conversions/lut_transforms.rs. It returns the options for a table
+// that the PCS indexes. Such a table takes the linear interpolation when the
+// PCS is Lab or XYZ.
+func pcsTableOptions(options TransformOptions, pcs DataColorSpace) TransformOptions {
+	if pcs == DataColorSpaceLab || pcs == DataColorSpaceXyz {
+		options.InterpolationMethod = InterpolationMethodLinear
+	}
+	return options
+}
+
 // pcsLabV4ToV2 is pcs_lab_v4_to_v2 in moxcms
 // src/conversions/lut_transforms.rs. It scales Lab of the encoding of
 // version 4 to the one of version 2, when the B2A LUT of profile is a
@@ -159,7 +170,7 @@ func grid4x3ByPlanes(gridSize int, source, dest *ColorProfile, options Transform
 		if lut.NumInputChannels != 3 || lut.NumOutputChannels != 3 {
 			return grid4x3{}, false, cmsError(UnsupportedProfileConnection)
 		}
-		stage, err := stageLut3x3(lut, options, dest.Pcs)
+		stage, err := stageLut3x3(lut, pcsTableOptions(options, dest.Pcs), dest.Pcs, true)
 		if err != nil {
 			return grid4x3{}, false, err
 		}
@@ -270,11 +281,11 @@ func makeLutTransform(srcLayout Layout, source *ColorProfile, dstLayout Layout, 
 			switch l := deviceToPcsLut.(type) {
 			case *LutDataType:
 				var err error
-				if lut, err = createLut3x3(l, lut, options, source.Pcs); err != nil {
+				if lut, err = createLut3x3(l, lut, options, source.Pcs, false); err != nil {
 					return nil, err
 				}
 			case *LutMultidimensionalType:
-				if err := prepareMab3x3(l, lut, options, source.Pcs); err != nil {
+				if err := prepareMab3x3(l, lut, options); err != nil {
 					return nil, err
 				}
 			}
@@ -300,7 +311,7 @@ func makeLutTransform(srcLayout Layout, source *ColorProfile, dstLayout Layout, 
 			switch l := pcsToDeviceLut.(type) {
 			case *LutDataType:
 				var err error
-				if lut, err = createLut3x3(l, lut, options, dest.Pcs); err != nil {
+				if lut, err = createLut3x3(l, lut, pcsTableOptions(options, dest.Pcs), dest.Pcs, true); err != nil {
 					return nil, err
 				}
 			case *LutMultidimensionalType:
@@ -364,7 +375,7 @@ func makeLut4Whole(gridSize int, source, dest *ColorProfile, options TransformOp
 		}
 		switch l := pcsToDeviceLut.(type) {
 		case *LutDataType:
-			if lut, err = createLut3x3(l, lut, options, dest.Pcs); err != nil {
+			if lut, err = createLut3x3(l, lut, pcsTableOptions(options, dest.Pcs), dest.Pcs, true); err != nil {
 				return nil, err
 			}
 		case *LutMultidimensionalType:

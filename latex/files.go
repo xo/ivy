@@ -216,6 +216,12 @@ func latinModern(trees []fs.FS, lim ivy.Limits) engine.Faces {
 		SansBold:       lm.SansBold,
 		SansItalic:     lm.SansItalic,
 		SansBoldItalic: lm.SansBoldItalic,
+
+		Slant:      lm.Slant,
+		Caps:       lm.Caps,
+		BoldItalic: lm.BoldItalic,
+		BoldSlant:  lm.BoldSlant,
+		CapsSlant:  lm.CapsSlant,
 	}
 }
 

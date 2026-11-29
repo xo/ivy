@@ -19,9 +19,7 @@ import (
 // runs the content stream of the glyph. A glyph that starts with d1 is a
 // shape, and the paint of the text paints it.
 func renderType3Glyph(glyph *Type3Glyph, transform, glyphTransform kurbo.Affine, paint Paint, device Device) {
-	// Port: upstream does not bound the nesting of glyphs of Type 3, so a
-	// glyph that shows itself recurses without end (D18).
-	if glyph.nestingDepth >= maxNestedInterpretationDepth {
+	if glyph.nestingDepth > maxNestedInterpretationDepth {
 		return
 	}
 	s := glyph.state

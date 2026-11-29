@@ -208,6 +208,45 @@ func styleID(p roxmltree.Node) string {
 	return ""
 }
 
+// startsWithDrawing reports whether the first content of the paragraph p
+// is an inline drawing, before any text.
+func startsWithDrawing(p roxmltree.Node) bool {
+	for d := range p.Descendants() {
+		if !d.IsElement() {
+			continue
+		}
+		switch d.TagName().Name() {
+		case "t", "delText", "instrText":
+			if s, _ := d.Text(); s != "" {
+				return false
+			}
+		case "tab", "sym", "br", "cr":
+			return false
+		case "inline":
+			return true
+		}
+	}
+	return false
+}
+
+// numbered reports whether the element n is a paragraph of a list: a
+// w:p whose properties or style give a numbering other than 0.
+func (c *converter) numbered(n roxmltree.Node) bool {
+	if n.TagName().Name() != "p" {
+		return false
+	}
+	direct := props{}
+	if ppr, ok := child(n, "pPr"); ok {
+		direct = parsePPr(ppr)
+	}
+	merged := c.styles.pDefault
+	if st := c.styles.get(direct["pStyle"], "paragraph"); st != nil {
+		merged = merged.over(st.ppr)
+	}
+	id := merged.over(direct)["numId"]
+	return id != "" && id != "0"
+}
+
 // paragraph converts a w:p element.
 func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	if c.endsBeforePage(p) {
@@ -266,7 +305,8 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 
 	style := c.paragraphStyle(p, ppr, line)
 	start := `<p style="` + attrText(style) + `">`
-	if pictureOnly(p) {
+	pictures := pictureOnly(p)
+	if pictures {
 		start = `<p class="pictures" style="` + attrText(style) + `">`
 	}
 	para, open := c.para, c.open
@@ -302,11 +342,27 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 			// aspose/docx/rendering.docx. In CSS, its descent can.
 			height = "0"
 		}
+		if startsWithDrawing(p) {
+			// Word never breaks the line after the number, also when the
+			// picture after it overflows the line, as the chart of
+			// poi/docx/chartex.docx does
+			c.w.WriteString(`<span style="white-space: nowrap">`)
+			c.nowrap, c.nowrapDepth = true, len(c.open)
+		}
+		if pictures {
+			// the pictures sit at the bottom of the line, and the number
+			// sits on their baseline, as in Word
+			height = "bottom"
+		}
 		c.marker(marker, lvl, ppr, mr, rpr, height)
 	}
 	c.inlines(p, rpr)
 	for i := len(c.open) - 1; i >= 0; i-- {
 		c.w.WriteString("</" + c.open[i].name + ">")
+	}
+	if c.nowrap {
+		c.w.WriteString("</span>")
+		c.nowrap = false
 	}
 	switch {
 	case c.w.Len() == mark0:
@@ -542,6 +598,12 @@ func inCell(p roxmltree.Node) bool {
 	return ok && parent.TagName().Name() == "tc"
 }
 
+// inBody reports whether the paragraph p is in the body of the document.
+func inBody(p roxmltree.Node) bool {
+	parent, ok := p.ParentElement()
+	return ok && parent.TagName().Name() == "body"
+}
+
 // paragraphStyle returns the style attribute of a paragraph with the
 // properties ppr, whose runs have the properties rpr.
 func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
@@ -556,17 +618,21 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 	after := ppr.num("spacing.after", 0) / 20
 	// The automatic spacing of HTML is 14 points, which collapses with the
 	// spacing of the paragraph before, as the margins of HTML do. The first
-	// paragraph of a cell has none before, and the last none after.
+	// paragraph of a cell or of the body has none before, and the last
+	// paragraph of a cell none after.
+	// Word leaves out the automatic spacing between two paragraphs of
+	// lists, as HTML puts no margin between the items of a list.
 	autoBefore := ppr.on("spacing.beforeAutospacing")
 	if autoBefore {
 		before = 14
-		if prev, ok := p.PrevSiblingElement(); !ok && inCell(p) || ok && prev.TagName().Name() == "tcPr" {
+		if prev, ok := p.PrevSiblingElement(); !ok && (inCell(p) || inBody(p)) || ok && prev.TagName().Name() == "tcPr" ||
+			ok && c.numbered(prev) && c.numbered(p) {
 			before = 0
 		}
 	}
 	if ppr.on("spacing.afterAutospacing") {
 		after = 14
-		if _, ok := p.NextSiblingElement(); !ok && inCell(p) {
+		if next, ok := p.NextSiblingElement(); !ok && inCell(p) || ok && c.numbered(next) && c.numbered(p) {
 			after = 0
 		}
 	}
@@ -845,7 +911,8 @@ func (c *converter) linePitch() float64 {
 
 // marker writes the marker of a paragraph of a list, with the properties
 // mr, in a paragraph whose runs have the properties rpr. A line that is not
-// "" is the line-height of the marker.
+// "" is the line-height of the marker. The line "bottom" puts the marker at
+// the bottom of the line, in a paragraph of pictures.
 func (c *converter) marker(text string, lvl *level, ppr, mr, rpr props, line string) {
 	var s css
 	hanging := ppr.num("ind.hanging", 0) / 20
@@ -863,7 +930,11 @@ func (c *converter) marker(text string, lvl *level, ppr, mr, rpr props, line str
 			suffix = "\t"
 		}
 	}
-	if line != "" {
+	switch line {
+	case "":
+	case "bottom":
+		s.set("vertical-align", "bottom")
+	default:
 		s.set("line-height", line)
 	}
 	style := s.String()

@@ -273,7 +273,7 @@ func newStandardKindWith(dict syntax.Dict, baseFont StandardFont, fallback bool,
 	// ZapfDingbats keep their substitutes, which hold their glyphs.
 	program, named := (*fontProgram)(nil), false
 	if baseFont != Symbol && baseFont != ZapfDingBats {
-		program, named = loader.resolveNamed(dict)
+		program, named = loader.resolveNamed(dict, descriptor)
 	}
 	if !named {
 		var ok bool
@@ -488,10 +488,7 @@ func selectStandardFont(dict, descriptor syntax.Dict) (StandardFont, bool, bool)
 	}
 
 	lower := asciiLower(name)
-	w, wok := descriptor.Get[uint32](syntax.KeyFontWeight)
-	isBold := wok && w >= 700 || strings.Contains(lower, "bold") || strings.Contains(lower, "demi")
-	a, aok := descriptor.Get[float32](syntax.KeyItalicAngle)
-	isItalic := aok && a != 0 || strings.Contains(lower, "italic") || strings.Contains(lower, "oblique")
+	isBold, isItalic := styleFromNameAndDescriptor(name, descriptor)
 
 	family := -1
 	exact := false
@@ -526,6 +523,18 @@ func selectStandardFont(dict, descriptor syntax.Dict) (StandardFont, bool, bool)
 		font += 2
 	}
 	return font, exact, true
+}
+
+// styleFromNameAndDescriptor is style_from_name_and_descriptor in
+// hayro-font src/standard_font.rs. It reports whether the font that name and
+// descriptor describe is bold, and whether it is italic.
+func styleFromNameAndDescriptor(name string, descriptor syntax.Dict) (bool, bool) {
+	lower := asciiLower(name)
+	w, wok := descriptor.Get[uint32](syntax.KeyFontWeight)
+	isBold := wok && w >= 700 || strings.Contains(lower, "bold") || strings.Contains(lower, "demi")
+	a, aok := descriptor.Get[float32](syntax.KeyItalicAngle)
+	isItalic := aok && a != 0 || strings.Contains(lower, "italic") || strings.Contains(lower, "oblique")
+	return isBold, isItalic
 }
 
 // The families of StandardFontFamily in hayro-font src/standard_font.rs, as

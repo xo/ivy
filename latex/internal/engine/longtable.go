@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file longtable.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file longtable.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -49,8 +49,9 @@ func (e *Engine) doLongtable() {
 	// Scoped, so a longtable inside a figure cannot leave "table" behind.
 	e.beginGroup()
 	e.define("@captype", &meaning{kind: mMacro, body: stringToToks("table")}, false)
-	e.place(e.buildTabularBox(aligns, pwidths, vrules, longtableRows(items)))
+	box := e.buildTabularBox(aligns, pwidths, vrules, longtableRows(items))
 	e.endGroup()
+	e.placeSplit(box)
 }
 
 // longtableRows reduces a collected longtable body to the rows a single-page

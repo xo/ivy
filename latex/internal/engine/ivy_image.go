@@ -1,7 +1,9 @@
 // This file of ivy holds image.go of go-tex/engine at the commit
-// 8234996d66f827438f248e8b0059031f52cb9964, without the decoders of go-gfx
+// a29375ee1625334e2642e2757598346d4c954cac, without the decoders of go-gfx
 // and without the reads of the disk (D62). The changes are marked with
-// "ivy:".
+// "ivy:". The copy leaves out the key page of \includegraphics, which
+// chooses a page of a PDF figure through go-pdfkit: the figures of ivy
+// draw the first page.
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -845,4 +847,12 @@ func boxExtent(f []string) (w, h int, ok bool) {
 		return 0, 0, false
 	}
 	return int(dx + 0.5), int(dy + 0.5), true
+}
+
+// pdfSVG is the SVG driver's rendering of a PDF figure: the frame of the box
+// that the figure reserves. ivy: pdffigure.go of upstream also rasterizes the
+// figure with RasterizePDF. ivy leaves pdffigure.go out, because it imports
+// go-pdfkit, and the driver of ivy draws a PDF figure as vectors.
+func (n imageNode) pdfSVG(x, y, w, h string) string {
+	return `<rect x="` + x + `" y="` + y + `" width="` + w + `" height="` + h + `" fill="none" stroke="#000" stroke-width=".4"/>`
 }

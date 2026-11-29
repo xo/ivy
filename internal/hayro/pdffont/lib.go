@@ -511,37 +511,36 @@ func DefaultFallbackFontQuery() FallbackFontQuery {
 }
 
 // newFallbackFontQuery is FallbackFontQuery::new in hayro-font src/lib.rs.
-// It keeps the faults of upstream: it reads FontName from the font
-// dictionary, not from the descriptor, and it never sets IsFixedPitch.
-func newFallbackFontQuery(dict syntax.Dict) FallbackFontQuery {
+// It reads the query from the font dictionary dict and from its font
+// descriptor. For a Type0 font, the descriptor is the one of the
+// descendant font. It keeps a fault of upstream: it never sets
+// IsFixedPitch.
+func newFallbackFontQuery(dict, descriptor syntax.Dict) FallbackFontQuery {
 	data := DefaultFallbackFontQuery()
 	if n, ok := dict.Get[syntax.Name](syntax.KeyBaseFont); ok {
 		data.PostScriptName = stripSubsetPrefix(n.AsStr())
 	}
-	if descriptor, ok := dict.Get[syntax.Dict](syntax.KeyFontDescriptor); ok {
-		if n, ok := dict.Get[syntax.Name](syntax.KeyFontName); ok {
-			data.FontName = stripSubsetPrefix(n.AsStr())
-		}
-		if n, ok := descriptor.Get[syntax.Name](syntax.KeyFontFamily); ok {
-			data.FontFamily = n.AsStr()
-		}
-		data.FontStretch = FontStretchNormal
-		if n, ok := descriptor.Get[syntax.Name](syntax.KeyFontStretch); ok {
-			data.FontStretch = fontStretchFromString(n.AsStr())
-		}
-		data.FontWeight = 400
-		if w, ok := descriptor.Get[uint32](syntax.KeyFontWeight); ok {
-			data.FontWeight = w
-		}
-		if bits, ok := descriptor.Get[uint32](syntax.KeyFlags); ok {
-			flags := fontFlagsFromBitsTruncate(bits)
-			data.IsSerif = flags.contains(fontFlagSerif)
-			data.IsItalic = flags.contains(fontFlagItalic)
-			data.IsSmallCap = flags.contains(fontFlagSmallCap)
-		}
+	var flags fontFlags
+	if bits, ok := descriptor.Get[uint32](syntax.KeyFlags); ok {
+		flags = fontFlagsFromBitsTruncate(bits)
 	}
-	data.IsItalic = data.IsItalic || strings.Contains(data.PostScriptName, "Italic")
-	data.IsBold = data.IsBold || strings.Contains(data.PostScriptName, "Bold")
+	isBold, isItalic := styleFromNameAndDescriptor(data.PostScriptName, descriptor)
+	if n, ok := descriptor.Get[syntax.Name](syntax.KeyFontName); ok {
+		data.FontName = stripSubsetPrefix(n.AsStr())
+	}
+	if n, ok := descriptor.Get[syntax.Name](syntax.KeyFontFamily); ok {
+		data.FontFamily = n.AsStr()
+	}
+	if n, ok := descriptor.Get[syntax.Name](syntax.KeyFontStretch); ok {
+		data.FontStretch = fontStretchFromString(n.AsStr())
+	}
+	if w, ok := descriptor.Get[uint32](syntax.KeyFontWeight); ok {
+		data.FontWeight = w
+	}
+	data.IsSerif = flags.contains(fontFlagSerif)
+	data.IsItalic = isItalic || flags.contains(fontFlagItalic)
+	data.IsBold = isBold
+	data.IsSmallCap = flags.contains(fontFlagSmallCap)
 	return data
 }
 
@@ -687,8 +686,8 @@ func (l *programLoader) resolve(query *FontQuery) (*fontProgram, bool) {
 //
 // Port: upstream has no such query. It draws a font that the file does not
 // embed with the substitute of a standard font.
-func (l *programLoader) resolveNamed(dict syntax.Dict) (*fontProgram, bool) {
-	q := newFallbackFontQuery(dict)
+func (l *programLoader) resolveNamed(dict, descriptor syntax.Dict) (*fontProgram, bool) {
+	q := newFallbackFontQuery(dict, descriptor)
 	if q.PostScriptName == "" || isStandardName(q.PostScriptName) {
 		return nil, false
 	}

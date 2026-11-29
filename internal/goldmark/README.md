@@ -1,7 +1,7 @@
 # goldmark
 
 This folder is a copy of [github.com/yuin/goldmark](https://github.com/yuin/goldmark)
-at the commit `d473f9516b6b`, under the MIT license in `LICENSE` (D7, D21).
+at the commit `48a280dc98e3`, under the MIT license in `LICENSE` (D7, D21).
 The commit is version 2 of goldmark, with the module path
 `github.com/yuin/goldmark/v2`. The rules for a copy are in
 [`docs/UPSTREAM.md`](../../docs/UPSTREAM.md).

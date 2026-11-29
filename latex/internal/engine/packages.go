@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file packages.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file packages.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -447,6 +447,10 @@ func (e *Engine) setClassOptionList(opts []string) {
 func (e *Engine) doDocumentClass() {
 	opts := e.scanBracketList()
 	name := e.readBraceNameX()
+	// ivy: the date of the class, \documentclass{ltxguide}[1995/11/28], as
+	// \usepackage skips it (\@fileswithoptions, latex.ltx). Left unread, it
+	// opened the first page of latex2e/tex/cfgguide.tex.
+	e.skipOptDateBracket()
 	if name == "" {
 		return
 	}
@@ -634,7 +638,16 @@ func (e *Engine) doDocumentClass() {
 		// every line, and 40 pages against the real class's 50 on corpus paper
 		// 2301.11256. Loading the embedded article.cls with the same options gets the
 		// exact block for any paper/size pair, with no table to keep in step.
+		e.loadElsarticleEmulation(opts) // spliced first, so it runs after article does
 		if e.applyElsarticleGeometry(opts) {
+			if hasOption(opts, "5p") {
+				// 5p is two-column by nature: \DeclareOption{5p} runs
+				// \ExecuteOptions{twocolumn} (elsarticle.cls:62-63) and its geometry block
+				// states columnsep=18pt (:646), so the 522pt block holds two 252pt columns.
+				e.columnsep = ptToSP(18)
+				e.twoColumn = true
+				e.twoColLive = true
+			}
 			return // a journal type: the class sizes it with geometry, not article's
 		}
 		// The preprint default, on US LETTER.
@@ -719,7 +732,10 @@ func (e *Engine) doUsepackageLoad() {
 			e.bindURLPath()
 		}
 		if name == "geometry" {
-			e.applyGeometry(strings.Join(opts, ","))
+			// \PassOptionsToPackage{...}{geometry} queued before the load (acl.sty
+			// does it with a4paper,margin=2.5cm) belongs to this load, as it does
+			// for every package that runs a real .sty (see takePassed above).
+			e.applyGeometry(strings.Join(append(append([]string{}, opts...), e.takePassed("geometry")...), ","))
 			continue
 		}
 		if name == "hyperref" && len(opts) > 0 {
@@ -734,10 +750,49 @@ func (e *Engine) doUsepackageLoad() {
 			e.captionFontFromOptions(opts)
 		}
 		if emulateOnly(name) {
+			if isPGFFamily(name) {
+				// pgf is not loaded, but its declarations must still read their
+				// arguments (latex.go, \gotex@pgfstubs).
+				e.push([]tok{csTok("gotex@pgfstubs")})
+			}
+			if name == "hyperref" {
+				// hyperref internals a class calls directly (latex.go,
+				// \gotex@hyperrefstubs).
+				e.push([]tok{csTok("gotex@hyperrefstubs")})
+			}
 			continue
 		}
 		if data, _, ok := e.findTeXFile(name, []string{".sty"}); ok {
 			e.loadTeXFile(data, name, ".sty", append(append([]string{}, opts...), e.takePassed(name)...))
+			continue
+		}
+		// No .sty to run: from here the package is whatever the engine emulates of it,
+		// or nothing. Until now that was invisible — every command it defines that
+		// the engine lacks surfaced as a skipped command with no hint that the file
+		// itself was never read. Recorded so -report-skipped can say so.
+		if e.pkgNoSty == nil {
+			e.pkgNoSty = map[string]bool{}
+		}
+		e.pkgNoSty[name] = true
+		// Its options stay readable to \@ifpackagewith (opt@<name>.sty), as for a loaded
+		// file: the emulation keys on them (algorithm2e's linesnumbered).
+		e.define("opt@"+name+".sty", &meaning{kind: mMacro, body: stringToToks(strings.Join(opts, ","))}, true)
+		if name == "authblk" {
+			// Only when no authblk.sty could be run: \author accumulates and \affil
+			// takes \Affilfont (latex.go, \gotex@authblkstubs).
+			e.push([]tok{csTok("gotex@authblkstubs")})
+			continue
+		}
+		if name == "a4" {
+			// NTG's a4 is not bundled (its licence ties it to the NTG classes):
+			// \gotex@afour sets its text block (latex.go), and widemargins is the
+			// package's only option.
+			// push is a stack: the block goes on last so that it runs first, as
+			// the package applies widemargins after setting the layout.
+			if hasOption(opts, "widemargins") {
+				e.push([]tok{csTok("WideMargins")})
+			}
+			e.push([]tok{csTok("gotex@afour")})
 			continue
 		}
 		if name == "fullpage" {
@@ -964,7 +1019,7 @@ func (e *Engine) skipOptDateBracket() {
 // doPassOptionsTo implements \PassOptionsToPackage{opts}{pkg} and
 // \PassOptionsToClass: it stashes options to be merged when pkg/class is loaded.
 func (e *Engine) doPassOptionsTo() {
-	opts := e.readBraceGroupText()
+	opts := e.readBraceGroupTextX()
 	target := e.readBraceName()
 	if e.passedOptions == nil {
 		e.passedOptions = map[string][]string{}
@@ -976,40 +1031,34 @@ func (e *Engine) doPassOptionsTo() {
 	}
 }
 
-// readBraceGroupText reads a braced group and returns its text with the INNER
-// braces kept and counted. An option list is not a name: beamer passes
+// readBraceGroupTextX is readBraceGroupText for \PassOptionsTo*, which EXPANDS its
+// first argument: ltfiles.dtx \@pass@ptions stores it with \xdef, so the canonical
 //
-//	\PassOptionsToPackage{pdfborder={0 0 0},linkbordercolor=[rgb]{.5,.5,.5}}{hyperref}
+//	\DeclareOption*{\PassOptionsToClass{\CurrentOption}{article}}
 //
-// and a reader that stops at the first closing brace ends the list inside
-// "pdfborder={0 0 0" — the remainder was typeset onto the first page.
-func (e *Engine) readBraceGroupText() string {
+// forwards the option the user wrote. Read as unexpanded text, the control sequence
+// was dropped and NOTHING was forwarded: elsarticle's [preprint,12pt] reached
+// article.cls with no size, which loaded size10.clo (\@ptsize 0) under a 12pt document.
+// That was invisible until a class's \normalsize rebased the body (#939), which then
+// snapped a 12pt body to 10pt (2205.03780: 33 pages for a 37-page reference).
+// A list with no control sequence in it takes the old path unchanged.
+func (e *Engine) readBraceGroupTextX() string {
 	e.skipOptSpace()
-	t, ok := e.getNext()
-	if !ok || t.cs_ || t.cat != catBegin {
-		if ok {
-			e.back(t)
+	toks := e.readBraceToksRaw()
+	for _, t := range toks {
+		if t.cs_ {
+			return strings.TrimSpace(e.toksToString(e.expandList(toks)))
 		}
-		return ""
 	}
+	// An option list is not a name: beamer passes
+	//
+	//	\PassOptionsToPackage{pdfborder={0 0 0},linkbordercolor=[rgb]{.5,.5,.5}}{hyperref}
+	//
+	// so the INNER braces are kept (grabGroup balances them) — a reader that stops at
+	// the first closing brace ended the list inside "pdfborder={0 0 0".
 	var b []rune
-	for depth := 1; ; {
-		u, ok := e.getNext()
-		if !ok {
-			break
-		}
-		if !u.cs_ && u.cat == catEnd {
-			depth--
-			if depth == 0 {
-				break
-			}
-		}
-		if !u.cs_ && u.cat == catBegin {
-			depth++
-		}
-		if !u.cs_ {
-			b = append(b, u.ch)
-		}
+	for _, t := range toks {
+		b = append(b, t.ch)
 	}
 	return string(b)
 }
@@ -1324,11 +1373,42 @@ func (e *Engine) doIfFileExists() {
 	name := e.readBraceName()
 	then := e.readBraceToksRaw()
 	els := e.readBraceToksRaw()
-	if _, _, ok := e.findTeXFile(name, []string{"", ".tex"}); ok {
+	if _, _, ok := e.findTeXFile(name, []string{"", ".tex"}); ok || engineProvidesSty(name) {
 		e.push(then)
 	} else {
 		e.push(els)
 	}
+}
+
+// nativeStys are packages the engine handles itself with no .sty on the search
+// path: asked to load one, \usepackage does the work (or knowingly nothing), so a
+// document probing for it must be told it exists, as kpathsea would for a full TeX
+// tree.
+//
+// This is not cosmetic. acmart.cls (lines 852-860) asks \IfFileExists for
+// libertine.sty, zi4.sty and newtxmath.sty and, on any NO, sets
+// \@ACM@newfontsfalse and loads none of the three: the whole paper falls back to
+// the default face. Measured on the 12 acmart papers of the fidelity corpus, that
+// is why none of them was set in Linux Libertine.
+var nativeStys = map[string]bool{
+	"libertine": true, "zi4": true, "newtxmath": true,
+	"amsmath": true, "amssymb": true, "amsfonts": true, "amsthm": true,
+}
+
+// engineProvidesSty reports whether name, as \IfFileExists is given it, is a
+// package the engine provides: "libertine" and "libertine.sty" alike. Anything else
+// stays a plain file lookup, so an unknown package still answers NO.
+func engineProvidesSty(name string) bool {
+	// Any other extension leaves a base that is in no table below, so a .cls or
+	// .tex of the same stem answers NO without a check of its own.
+	base, _ := strings.CutSuffix(name, ".sty")
+	if _, ok := textFontFiles[base]; ok {
+		return true
+	}
+	if nativeStys[base] {
+		return true
+	}
+	return !isPGFFamily(base) && neverLoadReal[base]
 }
 
 // readBraceNameX reads a braced file name, expanding it as TeX's file-name
@@ -1593,13 +1673,16 @@ const IEEEtranAuthorBlocksInline = `
 // width and placed across the top of the region's first page (twocolumn.go,
 // typesetSpanFullWidth / colRegion.span), which is how the revtex emulation already does it.
 //
-// The font sizes are deliberately left as the generic \maketitle had them. This change is
-// structural — a vertical, full-width block instead of a horizontal box — and the title's
-// real size is a separate fidelity question with its own effect on Sigma.
+// ⛔ The TITLE is set in the class's \Huge, not at \normalsize. IEEEtran.cls:4808-4809 sets
+// {\Huge … \@title\par} and its 10pt \Huge is \@setfontsize\Huge{24}{28pt} (l.667; the 11pt
+// and 12pt branches, l.690 and l.713, are the same 24/28). Measured with tectonic
+// (pdftotext -bbox) on a minimal \documentclass[conference]{IEEEtran} witness: the title
+// words "ZZZ" and "Title" are 40.385pt and 46.10pt wide, 23.91pt high; this emulation set
+// them at body size, and now sets the same widths to the 0.01pt. The author block keeps the size of the running text, as in the class.
 const IEEEtranTitleSpan = `
 \makeatletter
 \long\def\maketitle{\twocolumn[%
-  \begin{center}\@title\par\smallskip\@author\par\end{center}\bigskip]%
+  \begin{center}{\fontsize{24}{28}\selectfont\@title\par}\smallskip\@author\par\end{center}\bigskip]%
   \global\let\maketitle\relax}
 \makeatother
 `
@@ -1609,7 +1692,7 @@ const IEEEtranTitleSpan = `
 const IEEEtranTitlePlain = `
 \makeatletter
 \long\def\maketitle{\par\bigskip
-  \begin{center}\@title\par\smallskip\@author\par\end{center}\bigskip
+  \begin{center}{\fontsize{24}{28}\selectfont\@title\par}\smallskip\@author\par\end{center}\bigskip
   \global\let\maketitle\relax}
 \makeatother
 `

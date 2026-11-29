@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file fontsubst.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file fontsubst.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -77,6 +77,8 @@ var textFontPackages = map[string]string{
 	"tgadventor":       "TeX Gyre Adventor",
 	"tgcursor":         "TeX Gyre Cursor",
 	"anttor":           "Antykwa Torunska",
+	"zi4":              "Inconsolata",
+	"inconsolata":      "Inconsolata",
 	// fontspec is NOT here: loaded alone it sets Latin Modern, the face the engine
 	// sets, so it wants nothing it lacks. A \setmainfont naming another face is what
 	// asks for a substitution; see doSetMainFont.
@@ -129,11 +131,42 @@ func isLatinModernName(name string) bool {
 // path does not resolve to an embedded face, so it keeps Latin Modern. Mapping them
 // to TeX Gyre Termes would have made us diverge from the judge on some thirty corpus
 // papers while looking like a fidelity fix.
-var textFontFiles = map[string]struct{ rm, bf, it string }{
-	"libertine":  {"LinLibertine_R.otf", "LinLibertine_RB.otf", "LinLibertine_RI.otf"},
-	"libertinus": {"LibertinusSerif-Regular.otf", "LibertinusSerif-Bold.otf", "LibertinusSerif-Italic.otf"},
-	"newtxtext":  {"TeXGyreTermesX-Regular.otf", "TeXGyreTermesX-Bold.otf", "TeXGyreTermesX-Italic.otf"},
-	"tgtermes":   {"TeXGyreTermesX-Regular.otf", "TeXGyreTermesX-Bold.otf", "TeXGyreTermesX-Italic.otf"},
+//
+// sf, sfbf and sfit are the family's SANS faces, bound beside \sf when the package
+// ships them: libertine loads Linux Biolinum, so acmart's titles (set in \sffamily)
+// are LinBiolinumOB where Latin Modern Sans would be wrong.
+type textFontSet struct{ rm, bf, it, sf, sfbf, sfit string }
+
+var textFontFiles = map[string]textFontSet{
+	"libertine": {"LinLibertine_R.otf", "LinLibertine_RB.otf", "LinLibertine_RI.otf",
+		"LinBiolinum_R.otf", "LinBiolinum_RB.otf", "LinBiolinum_RI.otf"},
+	"libertinus": {rm: "LibertinusSerif-Regular.otf", bf: "LibertinusSerif-Bold.otf", it: "LibertinusSerif-Italic.otf"},
+	"newtxtext":  {rm: "TeXGyreTermesX-Regular.otf", bf: "TeXGyreTermesX-Bold.otf", it: "TeXGyreTermesX-Italic.otf"},
+	"tgtermes":   {rm: "TeXGyreTermesX-Regular.otf", bf: "TeXGyreTermesX-Bold.otf", it: "TeXGyreTermesX-Italic.otf"},
+}
+
+// textMonoFiles names the MONOSPACED face behind the packages that change only \ttfamily.
+// zi4 (and its older name inconsolata) is what acmart loads for \texttt and verbatim
+// (\RequirePackage[varqu]{zi4}): the reference embeds Inconsolatazi4-Regular, whose
+// advance is 0.5em where Latin Modern Mono's is 0.525em, so every \texttt run breaks
+// differently under the built-in face. The file ships in go-tex/texmf's inconsolata
+// bundle (SIL OFL 1.1).
+var textMonoFiles = map[string]string{
+	"zi4":         "Inconsolatazi4-Regular.otf",
+	"inconsolata": "Inconsolatazi4-Regular.otf",
+}
+
+// loadMonoFont binds \tt to the named face and leaves every other family alone. A tree
+// with no such file keeps the substitution, and reports it as any text-font package does.
+func (e *Engine) loadMonoFont(file string, pt float64) bool {
+	// A missing file gives nil data, which NewOpenTypeFont refuses: one guard, not two.
+	data, _, _ := e.findTeXFile(file, nil)
+	f, err := NewOpenTypeFont(data, pt)
+	if err != nil {
+		return false
+	}
+	e.bindFont("tt", f)
+	return true
 }
 
 // loadTextFontPackage swaps the engine's text faces for the ones a font package
@@ -145,14 +178,15 @@ var textFontFiles = map[string]struct{ rm, bf, it string }{
 // The face is built at the CURRENT base size and the size machinery re-faces it from
 // there (atSizePx), exactly as it does for the built-in face.
 func (e *Engine) loadTextFontPackage(pkg string) bool {
-	fam, ok := textFontFiles[pkg]
-	if !ok {
-		return false
-	}
 	pt := e.baseFontPt
 	if pt <= 0 {
 		pt = 10
 	}
+	if file, ok := textMonoFiles[pkg]; ok {
+		return e.loadMonoFont(file, pt)
+	}
+	// An unknown package gives the zero family: load("") is nil, so rm is nil below.
+	fam := textFontFiles[pkg]
 	load := func(file string) fontFace {
 		if file == "" {
 			return nil
@@ -184,6 +218,15 @@ func (e *Engine) loadTextFontPackage(pkg string) bool {
 		// \textsl changed NOTHING — measured on a witness where the reference uses
 		// three faces (Regular, Italic, Slant) and we used one.
 		e.bindFont("sl", it)
+	}
+	if sf := load(fam.sf); sf != nil {
+		e.bindFont("sf", sf)
+		if b := load(fam.sfbf); b != nil {
+			e.bindFont(sansBoldName, b)
+		}
+		if i := load(fam.sfit); i != nil {
+			e.bindFont(sansItalicName, i)
+		}
 	}
 	return true
 }

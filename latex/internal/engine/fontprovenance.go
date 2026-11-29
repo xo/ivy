@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file fontprovenance.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file fontprovenance.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -73,6 +73,39 @@ var embeddedFontProvenance = []fontProvenance{
 		"c1fce25075567bb8dbf2151658c3b442690041db17a2d49fc9e55905ea5b7169"},
 	{"lm/lmmono10-regular.otf", "fonts/lm", "2.004",
 		"22deb6d3be3ffcb40b33f0e010afb256c677d97c2a2bdee1f5740cdc97751558"},
+	// Fetched from the same mirror on 2026-11-20, listed in MANIFEST-Latin-Modern.txt
+	// (fonts/opentype/public/lm/lmromancaps10-regular.otf); its name table reads
+	// "Version 2.004".
+	{"lm/lmromancaps10-regular.otf", "fonts/lm", "2.004",
+		"1ab40332a969892c7ed6cb010193b5276ccef1da6798bcbd1a465fee23d29334"},
+	// The slanted shape, all five design sizes tulmr.fd's m/sl declares. Fetched
+	// from the same mirror on 2026-11-21, each listed in MANIFEST-Latin-Modern.txt
+	// (fonts/opentype/public/lm/lmromanslant*-regular.otf); each name table reads
+	// "Version 2.004".
+	{"lm/lmromanslant8-regular.otf", "fonts/lm", "2.004",
+		"a88ecd1a6b4d5aa1c9d537b98d0de8e19d63b292918fabf0cc36158ed770ca63"},
+	{"lm/lmromanslant9-regular.otf", "fonts/lm", "2.004",
+		"7441aee0c9dfbca16118fc7fe339c2e6c79ecc966a51ac1f76860351b6a8f02e"},
+	{"lm/lmromanslant10-regular.otf", "fonts/lm", "2.004",
+		"056ad4d08d2eb58d6b7fd0ac5de3f1fb799f2bb0c16b66c7e6b5bc5b6aef6481"},
+	{"lm/lmromanslant12-regular.otf", "fonts/lm", "2.004",
+		"25f2ecfb860f2e45e6ebe69d11bc6305f5bfbef8f13476638ba291f47d1f130c"},
+	{"lm/lmromanslant17-regular.otf", "fonts/lm", "2.004",
+		"4f30eda1d4674a1f4eea513b3baf85e3ba3fb17b2e4cf09bf627aee91dc0a4cc"},
+	// The two bold shapes beside upright: tulmr.fd declares each at ONE design size
+	// ("bx/it <-> lmroman10-bolditalic", "bx/sl <-> lmromanslant10-bold"). Fetched
+	// from the same mirror on 2026-11-21, each listed in MANIFEST-Latin-Modern.txt;
+	// each name table reads "Version 2.004".
+	{"lm/lmroman10-bolditalic.otf", "fonts/lm", "2.004",
+		"c37a28eed7a6e03f792b98b5e5f637b2fcda378bb4855f99284f1a88fe35f124"},
+	{"lm/lmromanslant10-bold.otf", "fonts/lm", "2.004",
+		"5f6689646a5e88b402d2e60085c813fca3a4d60707b0383c65cb023107a8bddc"},
+	// Small capitals slanted, tulmr.fd's m/scsl ("<-> lmromancaps10-oblique").
+	// Fetched from the same mirror on 2026-11-21, listed in MANIFEST-Latin-Modern.txt
+	// (fonts/opentype/public/lm/lmromancaps10-oblique.otf); its name table reads
+	// "Version 2.004".
+	{"lm/lmromancaps10-oblique.otf", "fonts/lm", "2.004",
+		"603e6bb88c206f3252d2ca1a061d0faf252dd6c87501f2efa32ce2f70793b1ad"},
 	{"lm/latinmodern-math.otf", "fonts/lm-math", "1.959",
 		"6075562b771f8b82f0c179e363389684f2dd09de30038269e2628e504bd7be0f"},
 
@@ -127,4 +160,34 @@ var embeddedFontProvenance = []fontProvenance{
 		"cdd53c7dc01a1d25f21eaf7cae44bfb8a9665e4cbd60e5f8da14287aca819bb9"},
 	{"lm/lmmono12-regular.otf", "fonts/lm", "2.004",
 		"b826e490fa671f254840abe88afea0975b606f57fb4a8b93f53787c26d8ac319"},
+	// The sans-serif family, regular, all five design sizes tulmss.fd's m/n declares.
+	// Fetched from https://mirrors.ctan.org/fonts/lm.zip on 2026-11-22, each listed in
+	// MANIFEST-Latin-Modern.txt (fonts/opentype/public/lm/lmsans*-regular.otf).
+	{"lm/lmsans8-regular.otf", "fonts/lm", "2.004",
+		"04f0d25ca474494cb707e752170f6c22cdcb8ae2b5fb80872143e18d5cc463f8"},
+	{"lm/lmsans9-regular.otf", "fonts/lm", "2.004",
+		"80ef596460b7b402621780f7cd73a348efedc4cd2c6deca37da58f07ee61b85d"},
+	{"lm/lmsans10-regular.otf", "fonts/lm", "2.004",
+		"d431b786b9b603662718e79cfe9b441f47a8b0b3e854dde89d5acb3ed7cfd682"},
+	{"lm/lmsans12-regular.otf", "fonts/lm", "2.004",
+		"f87ebdea035a96e8787e2c663cfcc78ce73205d37800eafe7948278e2cc7666a"},
+	{"lm/lmsans17-regular.otf", "fonts/lm", "2.004",
+		"f6c395a436e4fa7e88bbf1445e64b9c78ce4effba3668b13cc433077fc71a984"},
+	// The sans bold and oblique shapes (tulmss.fd m/sl, bx/n, bx/sl), copied from the
+	// TeX Live bundle tectonic loads them from (2026-11-25), listed in the same
+	// MANIFEST-Latin-Modern.txt.
+	{"lm/lmsans10-bold.otf", "fonts/lm", "2.004",
+		"a597b710326c1a8a2c7238d808e5d38711638a72a32383478db4829d63afd687"},
+	{"lm/lmsans10-boldoblique.otf", "fonts/lm", "2.004",
+		"e45673d84754a94f2f053bd4c15950b4b320144fbb622c630a26fd7b68cfabc5"},
+	{"lm/lmsans8-oblique.otf", "fonts/lm", "2.004",
+		"7f4227513bfd47b7077bedd125caa4c0a223a2cdad17a1470145cdea83353c88"},
+	{"lm/lmsans9-oblique.otf", "fonts/lm", "2.004",
+		"ac0535d7d4a8eb1b531c5faeb9060a4b9bac397d72cf54191ef53eea6f66b617"},
+	{"lm/lmsans10-oblique.otf", "fonts/lm", "2.004",
+		"1b38b36efc21f9d3f34edf6a13f9d71f59c41f824e790f5d3ee5ba5b4936f377"},
+	{"lm/lmsans12-oblique.otf", "fonts/lm", "2.004",
+		"1f138e6203f7092f9a01f6193ed97d971b5045b99969f3a62c7e43a7faabc1c0"},
+	{"lm/lmsans17-oblique.otf", "fonts/lm", "2.004",
+		"0f6a4450c5fc9afd3650f24ad9003684fff3252691bbf2a33be94b383db8a77c"},
 }

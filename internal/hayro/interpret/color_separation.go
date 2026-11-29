@@ -56,7 +56,7 @@ func (s *separationSpace) convertInner(input, output []uint8) bool {
 	values := make([]float32, s.tintTransform.NumOutputs())
 	evaluated := make([]uint8, 0, len(input)*len(values))
 	for _, n := range input {
-		if s.tintTransform.Eval([]float32{float32(n) * (1.0 / 255.0)}, values) {
+		if s.tintTransform.Eval([]float32{u8ToF32(n)}, values) {
 			evaluated = append(evaluated, s.alternateSpace.encodeValues(values)...)
 		} else {
 			evaluated = append(evaluated, s.alternateSpace.encodeValues(s.alternateSpace.initialColor())...)

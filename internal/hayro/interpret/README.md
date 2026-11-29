@@ -6,14 +6,15 @@ stream of a page and sends each mark to an abstract `Device`: a path, a run
 of glyphs, an image, a clip, a transparency group. It draws nothing itself.
 The port of the crate `hayro` implements a `Device` that draws with okage.
 
-The port starts from the commit `61f50b42a7f7b15764780b9ba534cba91488bb28`
-of hayro. The crate is under Apache-2.0 or MIT. `LICENSE-APACHE` and
-`LICENSE-MIT` in this folder are the license files of hayro, byte for byte.
-`assets/` holds the ICC profiles of the crate, under CC0 1.0 Universal, as
-`assets/README.md` says. The CMYK profile `CGATS001Compat-v2-micro.icc` is
-in `internal/moxcms/assets`, byte for byte, because `internal/jpeg2000` and
-the package `icc` use the same file (D61). Its license
-`CGATS_LICENSE.txt` is `LICENSE.txt` there, byte for byte.
+The port starts from the commit `61f50b42a7f7b15764780b9ba534cba91488bb28` of
+hayro. It also has the changes of the later commits of hayro up to
+`188635417e4b`, as `docs/upstream/hayro.tsv` lists them. The crate is under
+Apache-2.0 or MIT. `LICENSE-APACHE` and `LICENSE-MIT` in this folder are the
+license files of hayro, byte for byte. `assets/` holds the ICC profiles of the
+crate, under CC0 1.0 Universal, as `assets/README.md` says. The CMYK profile
+`CGATS001Compat-v2-micro.icc` is in `internal/moxcms/assets`, byte for byte,
+because `internal/jpeg2000` and the package `icc` use the same file (D61). Its
+license `CGATS_LICENSE.txt` is `LICENSE.txt` there, byte for byte.
 
 ## The files
 
@@ -78,10 +79,10 @@ Rust file are in the Go test file of the same name.
 `util.go` also holds the helpers that give Go the arithmetic of Rust, such
 as the casts `as u8` that saturate and `f32::total_cmp`.
 
-`testdata/` holds 63 files of `tests/pdfs/custom` of hayro, byte for byte.
-They cover shadings of each type, tiling patterns, soft masks, glyphs of
-Type 3, annotations, images with JPX, JBIG2, CCITT and JPEG, and the color
-spaces.
+`testdata/` holds 69 files of `tests/pdfs/custom` of hayro and 2 files of
+`tests/pdfs/load`, byte for byte. They cover shadings of each type, tiling
+patterns, soft masks, glyphs of Type 3, annotations, images with JPX, JBIG2,
+CCITT and JPEG, the color spaces, and the fonts that a file does not embed.
 
 ## The API for a renderer
 
@@ -160,27 +161,24 @@ Each guard is marked with `Port:` in the code.
 2. `InterpreterSettings.Cancel` stops a page with `ErrCanceled`. The
    interpreter calls it every 1024 operators, and the drawing of a shading
    calls it every 1024 pieces or rows.
-3. A glyph of Type 3 and a tiling pattern stop at the nesting depth of
-   forms, 50. Upstream does not bound them, so one that draws itself
-   recurses without end.
-4. A function of type 3 reads at most 65,536 nested functions. An array of
+3. A function of type 3 reads at most 65,536 nested functions. An array of
    functions that names one object twice grows exponentially with the
    depth.
-5. A function of type 0 holds at most 2^26 samples.
-6. A mesh holds at most 2^20 triangles or patches, and a mesh with more
+4. A function of type 0 holds at most 2^26 samples.
+5. A mesh holds at most 2^20 triangles or patches, and a mesh with more
    than 32 colors fails.
-7. The decoding of an image fails past `MaxPixels` pixels, or past
+6. The decoding of an image fails past `MaxPixels` pixels, or past
    `MaxMemory` bytes of samples. Upstream allocates the size that the
    dictionary states.
-8. A texture of a shading holds at most 2^24 pixels. A larger one is
+7. A texture of a shading holds at most 2^24 pixels. A larger one is
    empty.
-9. A glyph of Type 3 keeps the graphics state with the default text state,
+8. A glyph of Type 3 keeps the graphics state with the default text state,
    because its content resets the text state. Upstream copies the paths of
    the clip of the text once for each glyph.
-10. `InterpretPage`, `Type3Glyph.Interpret`, `TilingPattern.Interpret` and
-    `SoftMask.Interpret` turn a runtime panic into a `PanicError`, which
-    wraps `ivy.ErrFormat`. The fuzz test fails on it.
-11. A code of a font of length 0 counts as length 1, so that the loop of
+9. `InterpretPage`, `Type3Glyph.Interpret`, `TilingPattern.Interpret` and
+   `SoftMask.Interpret` turn a runtime panic into a `PanicError`, which
+   wraps `ivy.ErrFormat`. The fuzz test fails on it.
+10. A code of a font of length 0 counts as length 1, so that the loop of
     the text ends.
 
 ## The other differences from upstream

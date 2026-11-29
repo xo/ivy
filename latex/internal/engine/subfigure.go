@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file subfigure.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file subfigure.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -58,10 +58,7 @@ func (e *Engine) doSubfigure(captype string) {
 	content := append(prefix, body...)
 	content = append(content, csTok("par"), csTok("endgroup"))
 
-	savedHsize := e.hsize
-	e.hsize = width
-	vbox := e.typesetGroupToVbox(content)
-	e.hsize = savedHsize
+	vbox := e.typesetMinipageVbox(content, width)
 
 	vbox.width = width
 	// Panels flow inline: enter horizontal mode so consecutive \begin{subfigure}…

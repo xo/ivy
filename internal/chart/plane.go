@@ -218,7 +218,7 @@ func intervals(length float64, st textStyle, along bool, w float64, dense bool) 
 	if along {
 		return int(length / (w + st.size*1.2))
 	}
-	k := 1.6
+	k := 1.5
 	if dense {
 		k = 1.15
 	}

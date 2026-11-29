@@ -1,0 +1,455 @@
+package drawingml
+
+import (
+	"context"
+	"errors"
+	"math"
+	"strings"
+	"unicode"
+
+	"github.com/xo/okage"
+	"github.com/xo/okage/svg"
+
+	"github.com/xo/ivy/internal/display"
+	"github.com/xo/ivy/internal/font"
+	"github.com/xo/ivy/internal/fontdb"
+)
+
+// This file draws the text of a text body with a preset text warp, such as
+// the WordArt of PowerPoint (a:prstTxWarp, ECMA-376 Part 1, 20.1.9.19). The
+// text draws as the outlines of its glyphs, with the fill and the outline
+// of each run, bent by the warp (warp.go). Each paragraph is one line, and
+// the lines fill the box of the text as the WordArt of internal/odraw does:
+// each line fills its share of the height, and the longest line fills the
+// width.
+
+// maxWordArtRunes bounds the characters of the text of a warp.
+const maxWordArtRunes = 4096
+
+// artPath is an outline of the glyphs of a run of the text of a warp, with
+// the fill and the outline of the run.
+type artPath struct {
+	path  *okage.Path
+	paint Paint
+	line  Line
+}
+
+// warped reports whether the text body draws with a preset text warp.
+func (tb *TextBody) warped() bool {
+	w := tb.Body.Warp
+	return w.OK && warpPresets[w.V.Preset].def != nil
+}
+
+// wordArtOp returns the operation that draws the text body of the figure f
+// with its warp, in the box r of the text in the box of the shape, or nil
+// when the text draws nothing. The warp takes the whole box, without the
+// insets of the text, as in PowerPoint.
+func (s *Scene) wordArtOp(f *Figure, r okage.Rect) sceneOp {
+	w, h := float64(r.Width()), float64(r.Height())
+	if !(w > 0) || !(h > 0) {
+		return nil
+	}
+	paths := s.wordArt(f.Text, f.Theme, w, h)
+	if len(paths) == 0 {
+		return nil
+	}
+	box, ok := okage.RectFromXYWH(0, 0, float32(w), float32(h))
+	if !ok {
+		return nil
+	}
+	m := f.TextTransform.PreTranslate(r.X(), r.Y())
+	return drawOp(m, func(ctx context.Context, dev display.Device, scale float64) error {
+		var errs []error
+		for _, p := range paths {
+			if p.paint.Visible() {
+				if err := p.paint.FillPath(ctx, dev, p.path, okage.FillRuleWinding, box, scale); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			if p.line.Visible() {
+				p.line.StrokePath(dev, p.path, box)
+			}
+		}
+		return errors.Join(errs...)
+	})
+}
+
+// wordArt returns the outlines of the glyphs of the text body tb in its
+// box of w by h points, bent by its warp.
+func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
+	db := fontdb.Of(s.cfg)
+	faces := map[faceKey]*font.Face{}
+	var lines []artLine
+	widest, total := float32(0), float32(0)
+	budget := maxWordArtRunes
+	for i := range tb.Paragraphs {
+		p := &tb.Paragraphs[i]
+		var runs []artPath
+		pen, size := float32(0), float32(0)
+		for _, r := range p.Runs {
+			if r.Break || r.Text == "" {
+				continue
+			}
+			face := wordArtFace(db, faces, ThemeFontLang(r.Style.Latin.Or(""), theme, r.Style.Lang.Or("")), r.Style.Bold.Or(false), r.Style.Italic.Or(false))
+			if face == nil {
+				continue
+			}
+			text := r.Text
+			if r.Style.Caps.Or("none") != "none" {
+				text = strings.ToUpper(text)
+			}
+			sz := float32(r.Style.Size.Or(18))
+			size = max(size, sz)
+			var q *okage.Path
+			q, pen, budget = glyphOutlines(face, text, sz, pen, budget)
+			if q == nil {
+				continue
+			}
+			paint := r.Style.Paint.Or(Solid(Black))
+			runs = append(runs, artPath{path: q, paint: paint, line: r.Style.Outline.Or(Line{Paint: Paint{Kind: PaintNone}})})
+		}
+		if len(runs) == 0 {
+			continue
+		}
+		var b okage.Rect
+		for k, r := range runs {
+			rb, ok := r.path.ComputeTightBounds()
+			if !ok {
+				continue
+			}
+			if k == 0 || b.Width() == 0 && b.Height() == 0 {
+				b = rb
+			} else if u, ok := okage.RectFromLTRB(min(b.Left(), rb.Left()), min(b.Top(), rb.Top()), max(b.Right(), rb.Right()), max(b.Bottom(), rb.Bottom())); ok {
+				b = u
+			}
+		}
+		if !(b.Width() > 0) || !(b.Height() > 0) {
+			continue
+		}
+		lines = append(lines, artLine{runs: runs, b: b, size: size, align: p.Style.Align.Or("l")})
+		widest = max(widest, b.Width())
+		total += b.Height()
+	}
+	if len(lines) == 0 || widest == 0 {
+		return nil
+	}
+	tw := tb.Body.Warp.V
+	if archCurves[tw.Preset] {
+		return archText(lines, tw, widest, w, h)
+	}
+	// the baselines of the lines are a line pitch apart, and the text from
+	// the top of the first line to the bottom of the last fills the height
+	bases := make([]float32, len(lines))
+	for i := 1; i < len(lines); i++ {
+		bases[i] = bases[i-1] + lines[i].size*archPitch
+	}
+	first, last := lines[0].b.Top(), bases[len(lines)-1]+lines[len(lines)-1].b.Bottom()
+	if !(last > first) {
+		return nil
+	}
+	sy := float32(h) / (last - first)
+	var out []artPath
+	for i, l := range lines {
+		b := l.b
+		sx := float32(w) / widest
+		x := float32(0)
+		switch l.align {
+		case "just", "dist", "justLow":
+			sx = float32(w) / b.Width()
+		case "ctr":
+			x = (float32(w) - b.Width()*sx) / 2
+		case "r":
+			x = float32(w) - b.Width()*sx
+		}
+		t := okage.TransformFromRow(sx, 0, 0, sy, x-b.Left()*sx, (bases[i]-first)*sy)
+		for _, r := range l.runs {
+			if q, ok := r.path.Transform(t); ok {
+				r.path = q
+				out = append(out, r)
+			}
+		}
+	}
+	wp := waveWarp(tw, w, h)
+	if wp == nil {
+		wp = TextWarpOf(tw.Preset, tw.values(), float64(total/widest), w, h)
+	}
+	if wp != nil {
+		for i := range out {
+			if q, ok := WarpPath(out[i].path, wp, w, h); ok {
+				out[i].path = q
+			}
+		}
+	}
+	return out
+}
+
+// artLine is a paragraph of the text of a warp: the outlines of its runs
+// at their sizes on one baseline, their bounds, the largest size of a run
+// and the alignment.
+type artLine struct {
+	runs  []artPath
+	b     okage.Rect
+	size  float32
+	align string
+}
+
+// archCurves holds the preset text warps whose text follows one arc of the
+// ellipse of the box: the first line runs along the arc, and the other
+// lines stack outward from it.
+var archCurves = map[string]bool{
+	"textArchUp":   true,
+	"textArchDown": true,
+	"textCircle":   true,
+}
+
+// The line pitch and the ascent of a line of the text of an arch, as shares
+// of its size.
+const (
+	archPitch  = 1.2
+	archAscent = 0.9
+)
+
+// archText returns the outlines of the lines of the text of the arch tw in
+// a box of w by h points, whose widest line is widest points wide. As
+// PowerPoint draws them, the text keeps the shape of its glyphs: the
+// baseline of the first line runs along the arc of the ellipse of the box,
+// the text scales so that the widest line fills the arc, and the other
+// lines stack outward from the first, out of the box.
+func archText(lines []artLine, tw TextWarp, widest float32, w, h float64) []artPath {
+	height := float32(0)
+	for _, l := range lines {
+		height += l.size * archPitch
+	}
+	if !(height > 0) {
+		return nil
+	}
+	v := tw.values()
+	up := tw.Preset != "textArchDown"
+	var mid, span float64
+	switch tw.Preset {
+	case "textArchUp":
+		mid, span = math.Pi/2, arcSweep(270, v[0])
+	case "textArchDown":
+		mid, span = -math.Pi/2, arcSweep(90, v[0])
+	default:
+		mid, span = 0, arcSweep(0, v[0])
+	}
+	el := newEllipseArc(w/2, h/2, mid, span, up)
+	scale := el.length / float64(widest)
+	if math.IsNaN(scale) || !(scale > 0) {
+		return nil
+	}
+	// out returns the distance out of the ellipse of the point y below the
+	// first baseline of the text: toward the tops of the glyphs of an arch
+	// up, and toward their bottoms for an arch down
+	out := func(y float64) float64 {
+		if up {
+			return -y * scale
+		}
+		return y * scale
+	}
+	var paths []artPath
+	top, first := float32(0), lines[0].size*archAscent
+	for _, l := range lines {
+		x := float32(0)
+		switch l.align {
+		case "ctr":
+			x = (widest - l.b.Width()) / 2
+		case "r":
+			x = widest - l.b.Width()
+		}
+		base := top + l.size*archAscent
+		top += l.size * archPitch
+		// each line runs by its length along the ellipse through its
+		// baseline, so that the lines out of the first keep their
+		// spacing
+		d := out(float64(base - first))
+		line := el
+		if d != 0 && w/2+d > 0 && h/2+d > 0 {
+			line = newEllipseArc(w/2+d, h/2+d, mid, span, up)
+		}
+		wp := Warp(func(u, v float64) (float64, float64) {
+			px, py := line.at(u*float64(widest)*scale, out(v*float64(height)-float64(base)))
+			return 0.5 + px/w, 0.5 + py/h
+		})
+		t := okage.TransformFromTranslate(x-l.b.Left(), base)
+		for _, r := range l.runs {
+			q, ok := r.path.Transform(t)
+			if !ok {
+				continue
+			}
+			if q, ok = WarpPath(q, wp, float64(widest), float64(height)); !ok {
+				continue
+			}
+			if q, ok = q.Transform(okage.TransformFromScale(float32(w)/widest, float32(h)/height)); ok {
+				r.path = q
+				paths = append(paths, r)
+			}
+		}
+	}
+	return paths
+}
+
+// ellipseSteps is the number of the pieces of an arc that measure its
+// length.
+const ellipseSteps = 256
+
+// ellipseArc is an arc of the ellipse of the radii rx and ry about the
+// origin, with y down, which the text of an arch follows.
+type ellipseArc struct {
+	rx, ry float64
+	// start is the angle of the start of the arc, counterclockwise from
+	// the right, and dir is 1 for an arc that goes counterclockwise and -1
+	// for one that goes clockwise.
+	start, dir, span float64
+	// lengths holds the length of the arc at each of the steps of its angle.
+	lengths [ellipseSteps + 1]float64
+	length  float64
+}
+
+// newEllipseArc returns the arc of the ellipse of the radii rx and ry over
+// span radians about the direction mid. It goes clockwise when up is set,
+// and counterclockwise when it is not.
+func newEllipseArc(rx, ry, mid, span float64, up bool) *ellipseArc {
+	e := &ellipseArc{rx: rx, ry: ry, start: mid - span/2, dir: 1, span: span}
+	if up {
+		e.start, e.dir = mid+span/2, -1
+	}
+	prevX, prevY := e.point(0)
+	for i := 1; i <= ellipseSteps; i++ {
+		x, y := e.point(float64(i) / ellipseSteps)
+		e.lengths[i] = e.lengths[i-1] + math.Hypot(x-prevX, y-prevY)
+		prevX, prevY = x, y
+	}
+	e.length = e.lengths[ellipseSteps]
+	return e
+}
+
+// angle returns the angle at the share t of the arc.
+func (e *ellipseArc) angle(t float64) float64 {
+	return e.start + e.dir*e.span*t
+}
+
+// point returns the point at the share t of the arc.
+func (e *ellipseArc) point(t float64) (float64, float64) {
+	a := e.angle(t)
+	return e.rx * math.Cos(a), -e.ry * math.Sin(a)
+}
+
+// at returns the point at the length l along the arc, moved by off points
+// out of the ellipse along its normal. A length beyond the ends of the arc
+// goes on along the ellipse.
+func (e *ellipseArc) at(l, off float64) (float64, float64) {
+	var t float64
+	switch {
+	case !(e.length > 0):
+	case l <= 0:
+		t = l / e.length
+	case l >= e.length:
+		t = l / e.length
+	default:
+		i := min(sortSearch(e.lengths[:], l), ellipseSteps)
+		lo, hi := e.lengths[max(i-1, 0)], e.lengths[i]
+		f := 0.0
+		if hi > lo {
+			f = (l - lo) / (hi - lo)
+		}
+		t = (float64(max(i-1, 0)) + f) / ellipseSteps
+	}
+	a := e.angle(t)
+	x, y := e.rx*math.Cos(a), -e.ry*math.Sin(a)
+	// the outward normal of the ellipse
+	nx, ny := e.ry*math.Cos(a), -e.rx*math.Sin(a)
+	if n := math.Hypot(nx, ny); n > 0 {
+		x, y = x+off*nx/n, y+off*ny/n
+	}
+	return x, y
+}
+
+// sortSearch returns the index of the first value of the ascending values
+// that is at least v, or len(values).
+func sortSearch(values []float64, v float64) int {
+	lo, hi := 0, len(values)
+	for lo < hi {
+		m := (lo + hi) / 2
+		if values[m] < v {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	return lo
+}
+
+// faceKey names a face of the text of a warp.
+type faceKey struct {
+	name         string
+	bold, italic bool
+}
+
+// wordArtFace returns the face of the font name of db, or of the sans serif
+// family, or nil. faces keeps the faces that it finds.
+func wordArtFace(db *svg.FontDatabase, faces map[faceKey]*font.Face, name string, bold, italic bool) *font.Face {
+	k := faceKey{name, bold, italic}
+	if f, ok := faces[k]; ok {
+		return f
+	}
+	weight := uint16(400)
+	if bold {
+		weight = 700
+	}
+	id, ok := fontdb.Find(db, name, weight, italic)
+	if !ok {
+		q := svg.FontQuery{
+			Families: []svg.FontFamily{{Kind: svg.FontFamilySansSerif}},
+			Weight:   weight,
+			Stretch:  svg.DefaultFontStretch(),
+		}
+		if italic {
+			q.Style = svg.FontStyleItalic
+		}
+		id, ok = db.Query(q)
+	}
+	var f *font.Face
+	if ok {
+		f = fontdb.NewFace(db, id, nil)
+	}
+	faces[k] = f
+	return f
+}
+
+// glyphOutlines returns the outlines of the glyphs of text in the face at
+// size points, on the baseline from the pen, the pen after the text, and
+// what is left of the budget of characters. It returns a nil path when the
+// text draws nothing.
+func glyphOutlines(face *font.Face, text string, size, pen float32, budget int) (*okage.Path, float32, int) {
+	pb := okage.NewPathBuilder()
+	for _, r := range text {
+		if budget <= 0 {
+			break
+		}
+		budget--
+		if unicode.IsControl(r) {
+			continue
+		}
+		gid, ok := face.Glyph(r)
+		if !ok {
+			continue
+		}
+		if o := face.Outline(gid); o != nil {
+			// Transform changes the path, and the face keeps its outlines
+			if q, ok := o.Clone().Transform(okage.TransformFromRow(size, 0, 0, size, pen, 0)); ok {
+				pb.PushPath(q)
+			}
+		}
+		pen += face.Advance(gid) * size
+		if math.IsInf(float64(pen), 0) || math.IsNaN(float64(pen)) {
+			break
+		}
+	}
+	p, ok := pb.Finish()
+	if !ok {
+		return nil, pen, budget
+	}
+	return p, pen, budget
+}

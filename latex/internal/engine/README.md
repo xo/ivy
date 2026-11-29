@@ -2,7 +2,7 @@
 
 This folder is a copy of
 [github.com/go-tex/engine](https://github.com/go-tex/engine) at the commit
-`8234996d66f827438f248e8b0059031f52cb9964`, under the BSD-3-Clause license
+`a29375ee1625334e2642e2757598346d4c954cac`, under the BSD-3-Clause license
 in `LICENSE` (D7, D62). The rules for a copy are in
 [`docs/UPSTREAM.md`](../../../docs/UPSTREAM.md).
 
@@ -17,8 +17,8 @@ The copy leaves out these files of upstream:
 
 | File | Why |
 | --- | --- |
-| `pdfdriver.go`, `svgpdf.go`, `svgimage.go`, `mathpdf.go`, `hyperlink_internal.go` | They write PDF with go-pdfkit. `ivy_driver.go` draws the pages on the display list, and pdf/pdfenc writes PDF (D58) |
-| `image.go` | It decodes the figures with go-gfx. `ivy_image.go` holds it without the decoders |
+| `pdfdriver.go`, `svgpdf.go`, `svgimage.go`, `mathpdf.go`, `hyperlink_internal.go`, `pdffigure.go` | They write PDF with go-pdfkit, or read a PDF figure with it. `ivy_driver.go` draws the pages on the display list, and pdf/pdfenc writes PDF (D58) |
+| `image.go` | It decodes the figures with go-gfx. `ivy_image.go` holds it without the decoders and without the key `page` of `\includegraphics` |
 | `lmoptical.go`, `lmfonts.go` | They embed Latin Modern. The fonts are in the module fonts (D24), and `ivy_lmoptical.go` and `ivy_lmfonts.go` take them from a program |
 | `texmf.go` and the folder `texmf` | They embed classes and packages of LaTeX under the LaTeX Project Public License. A program gives them (D62) |
 | the folder `fonts` | Latin Modern, which is in `fonts/lm` of the module fonts |
@@ -32,13 +32,15 @@ upstream and keeps them:
 | `ivy_engine.go` | `Compile`, the function compile of `api.go` with the context, the fonts, the resolver and the math renderer of a run of ivy, and the state of ivy that the step counter reads |
 | `ivy_driver.go` | the driver: the walk of the tree of boxes onto the display list of ivy (D10) |
 | `ivy_svgdraw.go` | the specials of SVG and the figures in SVG, through the SVG of okage |
-| `ivy_image.go` | `image.go` without go-gfx and without the reads of the disk |
+| `ivy_image.go` | `image.go` without go-gfx and without the reads of the disk, and `pdfSVG` of `pdffigure.go` without the rasterizer |
 | `ivy_svg.go` | the parts of `mathpdf.go` and `svgimage.go` that do not use go-pdfkit. It reads the root of an SVG image with the XML parser of okage (D7), and `parseTransform` looks for the parenthesis that closes after the one that opens, where upstream slices out of range on a transform such as `a)b(c` |
 | `ivy_hyperlink.go` | `hyperlink_internal.go` without the method of the PDF driver |
 | `ivy_lmoptical.go`, `ivy_lmfonts.go` | the tables of the optical sizes of Latin Modern, and the files of Latin Modern and of TeX that a program gives |
+| `ivy_fonts.go` | the faces of a run that the font switches of `nfss.go` reach: the slanted shape, the small capitals, the bold italic and the shapes of the sans, from the files that a program gives |
 | `ivy_pdf.go` | `RenderPDF`, which returns an error |
 | `ivy_math.go` | the styles of the theorems of amsthm, the number of an equation in `\normalfont`, and a display centered beside its number as TeX centers it |
 | `ivy_mathbreak.go` | the breaks of a formula of the text after a relation or a binary operation, as TeX breaks it |
+| `ivy_cleardouble.go` | the blank page of `\cleardoublepage` in a two-sided document, which upstream leaves out. `footnote.go`, `pagebuilder.go`, `twocolumn.go` and `toc.go` call it, and the contents print a page number in the style of its page, such as roman |
 
 ## The changes
 
@@ -59,6 +61,8 @@ commit.
    through the resolver of the options.
 5. `engine.go` has the field `ivy` in `Engine`, and `stepOverrun` stops
    the run when the context of the run is done.
+6. `packages.go` skips the date after `\documentclass{class}`, as it skips
+   the date after `\usepackage{package}`.
 
 `accents.go` imports golang.org/x/text/unicode/norm, which the module of
 ivy already requires (D7).

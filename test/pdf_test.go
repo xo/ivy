@@ -28,6 +28,8 @@ var popplerDiffers = map[string]string{
 	"pattern_tiling_uncolored_named_base": "poppler draws it in another way",
 	"color_space_separation_1":            "poppler draws it in another way",
 	"function_type3_intervals":            "poppler draws it in another way",
+	"deep_tiling_pattern_chain":           "poppler draws the patterns past the nesting depth that hayro stops at",
+	"font_cid_ucs2_sequences":             "the font is not embedded, and the test gives ivy no CJK font",
 }
 
 // TestPDF compares the first page of each test file of the port of

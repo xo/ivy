@@ -78,8 +78,23 @@ func TestHalftone(t *testing.T) {
 	t.Run("tiles_replace", func(t *testing.T) {
 		check(t, "halftone_tiles_replace", "truchet")
 	})
+	t.Run("single_pattern", func(t *testing.T) {
+		check(t, "halftone_single_pattern", "truchet")
+	})
+	t.Run("single_pattern_mmr", func(t *testing.T) {
+		check(t, "halftone_single_pattern_mmr", "truchet")
+	})
 	t.Run("large_patterns", func(t *testing.T) {
 		check(t, "halftone_large_patterns", "truchet")
+	})
+	t.Run("pattern_width_128", func(t *testing.T) {
+		check(t, "halftone_pattern_width_128", "truchet")
+	})
+	t.Run("pattern_width_129", func(t *testing.T) {
+		check(t, "halftone_pattern_width_129", "truchet")
+	})
+	t.Run("pattern_width_255", func(t *testing.T) {
+		check(t, "halftone_pattern_width_255", "truchet")
 	})
 	t.Run("tall_patterns", func(t *testing.T) {
 		check(t, "halftone_tall_patterns", "truchet")

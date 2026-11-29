@@ -38,10 +38,14 @@ func TestHeaderWatermark(t *testing.T) {
 		fixture.Entry{Name: "word/media/w.png", Data: fixture.PNG(4, 2, color.NRGBA{R: 255, A: 255})},
 	)
 	html, _ := convertHTML(t, buf)
-	for _, want := range []string{`z-index: -1`, `opacity: 0.300`, `position: absolute`} {
+	// the washout changes the colors of the picture, which is a new file
+	for _, want := range []string{`z-index: -1`, `src="media/2.png"`, `position: absolute`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)
 		}
+	}
+	if strings.Contains(html, `opacity`) {
+		t.Errorf("expected no opacity in the xhtml:\n%s", html)
 	}
 	d, err := Open(t.Context(), bytes.NewReader(buf))
 	if err != nil {
@@ -49,7 +53,7 @@ func TestHeaderWatermark(t *testing.T) {
 	}
 	img := render(t, d, 0)
 	// the middle of the page area of 468 by 648 points at (72, 72) is at
-	// (306, 396): a light red
+	// (306, 396): a light red, whose green is 0.805 of full
 	got := color.NRGBAModel.Convert(img.At(306, 396)).(color.NRGBA)
 	if got.R < 240 || got.G < 150 || got.G > 215 {
 		t.Errorf("expected the washed out red of the watermark at (306, 396), got %v", got)

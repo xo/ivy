@@ -1,5 +1,5 @@
 // This file of ivy holds hyperlink_internal.go of go-tex/engine at the
-// commit 8234996d66f827438f248e8b0059031f52cb9964, without the method of
+// commit a29375ee1625334e2642e2757598346d4c954cac, without the method of
 // the PDF driver of go-pdfkit (D62). The driver of ivy draws the links in
 // ivy_driver.go.
 

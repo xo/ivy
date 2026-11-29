@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file primitives.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file primitives.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -233,6 +233,8 @@ func (e *Engine) loadPrimitives() {
 
 	// \selectfont's engine-side primitive — see font.go.
 	e.loadSelectFont()
+	// \fontseries, \fontshape and \selectfont with the kernel's merge rules — nfss.go.
+	e.loadNFSS()
 
 	// The xparse / LaTeX3 document-command interface — see xparse.go.
 	e.loadXparse()
@@ -441,7 +443,7 @@ func (e *Engine) doGlobal() {
 		e.doSettodim('h', true)
 	case "settodepth":
 		e.doSettodim('d', true)
-	case "hsize", "textwidth", "columnwidth", "vsize", "parindent", "baselineskip":
+	case "hsize", "textwidth", "columnwidth", "linewidth", "vsize", "parindent", "baselineskip":
 		// \global\hsize=… : the engine's own dimension parameters are scoped like
 		// registers now, so the global flag has to reach the assignment or the
 		// enclosing group would put the old value back.
@@ -732,6 +734,8 @@ func (e *Engine) engineDimenParam(t tok, global bool) (get func() int, set func(
 		return func() int { return e.fullWidth() }, func(v int) { e.setTextWidth(v, global) }, true
 	case "columnwidth":
 		return func() int { return e.columnWidthValue() }, func(v int) { e.setColumnWidth(v, global) }, true
+	case "linewidth":
+		return func() int { return e.lineWidthValue() }, func(v int) { e.setLineWidth(v, global) }, true
 	case "vsize":
 		return func() int { return e.vsize }, func(v int) { e.setEngineDimen(saveVsize, &e.vsize, v, global) }, true
 	case "parindent":
@@ -792,6 +796,16 @@ const (
 	// \columnwidth is its OWN \newdimen in LaTeX (latex.ltx:15020), not another name
 	// for the paragraph measure. See setColumnWidth.
 	saveColumnWidth = 21
+	// \parshape lives at par_shape_loc in TeX's equivalents table (tex.web:4754) and
+	// is assigned with eq_define, so a group restores it. See setParShape.
+	saveParShape = 22
+	// \linewidth is its OWN \newdimen in LaTeX (latex.ltx:11414). See setLineWidth.
+	saveLineWidth = 23
+	// A NAMED colour (\definecolor, \colorlet) is local to the group that defines
+	// it unless \ifglobalcolors is true (xcolor.sty, \XC@definecolor's
+	// \ifglobalcolors\global\fi). See setNamedColor. The item keys by name; oldi
+	// is the displaced value and oldd is 1 when the name had one.
+	saveColorName = 24
 )
 
 // setEngineDimen assigns one of the engine's dimension parameters, recording the
@@ -1012,6 +1026,12 @@ func (e *Engine) doCheckEnv() {
 		return // no braced argument, or an empty one: nothing meaningful to probe
 	}
 	e.beginGroupKind(semiSimpleGroup) // \begin{env} … \end{env} is a group
+	// \begin's \begingroup\@endpefalse (ltmiscen.dtx): an environment opened
+	// while an outer \@endpetrue stands must not inherit it, or its own \end
+	// would run \@doendpe a second time. Done here, as a local \let, because a
+	// \let written into \begin's expansion would print where \begin is only
+	// expanded.
+	e.assignLetMeaning("if@endpe", csTok("iffalse"), false)
 	e.setCurrentEnv(name)
 	if e.envUndefined(name) {
 		if e.undefinedEnvs == nil {
@@ -1204,7 +1224,7 @@ func (e *Engine) doThe() {
 				// \the\catcode`\@ — a file that changes a character's category
 				// saves the old value this way and restores it when it is done, so
 				// reading a catcode matters as much as setting one.
-				e.pushString(strconv.Itoa(int(e.catcode[rune(e.scanInt())])))
+				e.pushString(strconv.Itoa(e.catValue(e.scanInt())))
 				return
 			case m.kind == mPrim && m.name == "sfcode":
 				// \ifnum\sfcode`\.=\@m is how LaTeX asks whether \frenchspacing is
@@ -1213,6 +1233,15 @@ func (e *Engine) doThe() {
 				return
 			case m.kind == mPrim && m.name == "spacefactor":
 				e.pushString(strconv.Itoa(e.spaceFactor))
+				return
+			case m.kind == mPrim && m.name == "lastpenalty":
+				e.pushString(strconv.Itoa(e.lastPenalty()))
+				return
+			// \the\fontcharic\font`f inside \typeout, \edef or \write: executed, the
+			// primitive pushes its value, but \the in an expansion-only context never
+			// executes it, and the tokens went through unexpanded.
+			case m.kind == mPrim && isFontCharDim(m.name):
+				e.pushString(formatPt(e.fontCharDim(m.name)))
 				return
 			// ⛔ \the OF A FONT'S OWN QUANTITIES. Both were assignable and
 			// neither was readable, so `\the\fontdimen2\font` produced the
@@ -1258,6 +1287,9 @@ func (e *Engine) doThe() {
 				return
 			case m.kind == mPrim && m.name == "columnwidth":
 				e.pushString(formatPt(e.columnWidthValue()))
+				return
+			case m.kind == mPrim && m.name == "linewidth":
+				e.pushString(formatPt(e.lineWidthValue()))
 				return
 			case m.kind == mPrim && m.name == "vsize":
 				e.pushString(formatPt(e.vsize))
@@ -1850,7 +1882,14 @@ func (e *Engine) loadMore() {
 		chTok('0', catOther), chTok('0', catOther),
 		csTok(" "), // control space: the interword glue
 	}}
-	e.prim("par", func(e *Engine) { e.suppressParskip = false; e.endParagraph() })
+	// In an \hbox, \par does nothing at all (tex.web:21178-21185; see buildBoxList).
+	e.prim("par", func(e *Engine) {
+		if e.restrictedH {
+			return
+		}
+		e.suppressParskip = false
+		e.endParagraph()
+	})
 	e.prim("halign", func(e *Engine) { e.doHalign() })
 	e.prim("patterns", func(e *Engine) { e.doPatterns() })
 	e.prim("hyphenation", func(e *Engine) { e.doHyphenation() })
@@ -1999,12 +2038,15 @@ func (e *Engine) loadMore() {
 	e.prim("mark", func(e *Engine) { e.doMark() })
 	e.prim("pagestyle", func(e *Engine) { e.doPagestyle() })
 	e.prim("thispagestyle", func(e *Engine) { e.doThisPagestyle() })
+	e.prim("gotex@shipoutpic", func(e *Engine) { e.doShipoutPic() })
+	e.prim("gotex@shipoutpicev", func(e *Engine) { e.doShipoutPicEven() })
 	e.prim("pagenumbering", func(e *Engine) { e.doPagenumbering() })
 	e.prim("today", func(e *Engine) { e.pushString(e.today) })
 	// \thepage in running text is best-effort (this single-pass engine cannot know
 	// the page in advance); in a header/footer field it reflects the real page
 	// (curPageNum set during assembly), and the per-page foot number is always correct.
 	e.prim("thepage", func(e *Engine) { e.pushString(formatPageNumber(e.pageOrdinal(), e.pageNumStyle)) })
+	e.installPageCounter()
 	// fancyhdr running headers/footers (see fancyhdr.go).
 	e.prim("lhead", func(e *Engine) { e.setFancyField(fldHL) })
 	e.prim("chead", func(e *Engine) { e.setFancyField(fldHC) })
@@ -2019,6 +2061,7 @@ func (e *Engine) loadMore() {
 	e.prim("singlespacing", func(e *Engine) { e.setLineStretch(1) })
 	e.prim("onehalfspacing", func(e *Engine) { e.setLineStretch(onehalfStretch(e.ptsizeCode())) })
 	e.prim("doublespacing", func(e *Engine) { e.setLineStretch(doubleStretch(e.ptsizeCode())) })
+	e.prim("gotex@singlespace", func(e *Engine) { e.singleSpaceUnderSetspace() })
 	e.prim("setstretch", func(e *Engine) { e.doSetstretch() })
 	e.prim("linespread", func(e *Engine) { e.doSetstretch() })
 	e.prim("spacing", func(e *Engine) { e.doSpacing() })
@@ -2226,7 +2269,10 @@ func (e *Engine) loadMore() {
 	})
 	// \gotex@bodybegins marks the end of the preamble; \document calls it. See
 	// skipUndefined, which discards an undefined command's arguments before it.
-	e.prim("gotex@bodybegins", func(e *Engine) { e.inBody = true })
+	e.prim("gotex@bodybegins", func(e *Engine) { e.inBody = true; e.saveGeometryAtBody() })
+	// \gotex@shipbands records the head band as the body leaves it; \enddocument
+	// calls it. See recordShipBands.
+	e.prim("gotex@shipbands", func(e *Engine) { e.recordShipBands() })
 	e.prim("verbatim", func(e *Engine) { e.doVerbatim() })
 	e.prim("endverbatim", func(e *Engine) {}) // consumed literally by doVerbatim; defined for safety
 	// Non-renderable picture environments (TikZ / PGF / tikz-cd): the whole body is
@@ -2237,6 +2283,7 @@ func (e *Engine) loadMore() {
 	e.prim("gotex@line", func(e *Engine) { e.doPictureLine(false) })
 	e.prim("gotex@vector", func(e *Engine) { e.doPictureLine(true) })
 	e.prim("gotex@circle", func(e *Engine) { e.doPictureCircle() })
+	e.prim("gotex@shadedisk", func(e *Engine) { e.doShadeDisk() })
 	e.prim("gotex@oval", func(e *Engine) { e.doPictureOval() })
 	e.prim("gotex@qbezier", func(e *Engine) { e.doQbezier() })
 	// pgffor's loop, for the document-level form. Inside a picture the body is
@@ -2246,7 +2293,7 @@ func (e *Engine) loadMore() {
 	e.prim("foreach", func(e *Engine) { e.doForeach() })
 	e.prim("tikzpicture", func(e *Engine) { e.doGobbleEnv("tikzpicture") })
 	e.prim("endtikzpicture", func(e *Engine) {}) // consumed literally by doGobbleEnv; defined for safety
-	e.prim("pgfpicture", func(e *Engine) { e.doGobbleEnv("pgfpicture") })
+	e.prim("pgfpicture", func(e *Engine) { e.doPgfPicture() })
 	e.prim("endpgfpicture", func(e *Engine) {})
 	e.prim("tikzcd", func(e *Engine) { e.doGobbleEnv("tikzcd") })
 	e.prim("endtikzcd", func(e *Engine) {})
@@ -2257,6 +2304,8 @@ func (e *Engine) loadMore() {
 	// papers use \begin{comment}; typesetting the body instead of gobbling it
 	// leaks stray \item/\\/unbalanced braces and can swallow the whole page.
 	e.registerExcludedComment("comment")
+	e.prim("IfInteger", func(e *Engine) { e.doIfNumberKind(true) })  // xstring: see xstring.go
+	e.prim("IfDecimal", func(e *Engine) { e.doIfNumberKind(false) }) // xstring: idem
 	e.prim("excludecomment", func(e *Engine) {
 		if n := e.grabEnvNameArg(); n != "" {
 			e.registerExcludedComment(n)
@@ -2290,7 +2339,12 @@ func (e *Engine) loadMore() {
 	// undefined and \footnotetext was a stub that swallowed the note whole.
 	e.prim("footnotemark", func(e *Engine) { e.doFootnoteMark() })
 	e.prim("footnotetext", func(e *Engine) { e.doFootnoteText() })
-	e.prim("gotexsize", func(e *Engine) { e.doFontSize() }) // \gotexsize<permille>: scale the base font
+	// \gotex@fnqueue{mark}{text} and \gotex@fnmark{mark}: the two halves of a note whose
+	// mark a macro already computed — manyfoot's extra footnote classes (latex.go).
+	e.prim("gotex@fnqueue", func(e *Engine) { e.doFootnoteQueueMarked() })
+	e.prim("gotex@fnmark", func(e *Engine) { e.doFootnoteMarkMarked() })
+	e.prim("gotexsupsize", func(e *Engine) { e.doSupSize() }) // \sf@size, see font.go
+	e.prim("gotexsize", func(e *Engine) { e.doFontSize() })   // \gotexsize<permille>: scale the base font
 	// \gotex@fontsizeat{size}: put the font at the size a class size table
 	// (size1x.clo) states for one of \tiny…\Huge, read against its \normalsize.
 	e.prim("gotex@fontsizeat", func(e *Engine) { e.doFontSizeAt() })
@@ -2316,8 +2370,23 @@ func (e *Engine) loadMore() {
 	e.prim("tabular*", func(e *Engine) { e.doTabularStar() })
 	e.prim("longtable", func(e *Engine) { e.doLongtable() })
 	e.prim("endlongtable", func(e *Engine) {}) // consumed by doLongtable
-	e.prim("endtabular*", func(e *Engine) {})  // consumed by doTabularStar
-	e.prim("endtabular", func(e *Engine) {})   // consumed by doTabular; defined for safety
+	// tabularray (tblr.go): the three environments and the commands that restyle them.
+	for _, env := range []string{"tblr", "longtblr", "talltblr"} {
+		env := env
+		e.prim(env, func(e *Engine) { e.doTblr(env) })
+		e.prim("end"+env, func(e *Engine) {}) // consumed by doTblr
+	}
+	e.prim("DefTblrTemplate", func(e *Engine) { e.tblrTemplate(true) })
+	e.prim("SetTblrTemplate", func(e *Engine) { e.tblrTemplate(false) })
+	for name, groups := range map[string]int{
+		"SetTblrInner": 1, "SetTblrOuter": 1,
+		"SetTblrStyle": 2, "NewTblrTheme": 2, "SetCell": 1, "SetRow": 1, "SetColumn": 1,
+	} {
+		groups := groups
+		e.prim(name, func(e *Engine) { e.tblrGobble(groups) })
+	}
+	e.prim("endtabular*", func(e *Engine) {}) // consumed by doTabularStar
+	e.prim("endtabular", func(e *Engine) {})  // consumed by doTabular; defined for safety
 	e.prim("tabularx", func(e *Engine) { e.doTabularx() })
 	e.prim("endtabularx", func(e *Engine) {}) // consumed by doTabularx; defined for safety
 	e.prim("minipage", func(e *Engine) { e.doMinipage() })
@@ -2395,6 +2464,7 @@ func (e *Engine) loadMore() {
 	// \hsize is set from it, never the reverse, so a class that sets \hsize for a
 	// block of front matter and then reads \columnwidth must still get the column.
 	e.prim("columnwidth", func(e *Engine) { e.scanEquals(); e.setColumnWidth(e.scanDimen(), false) })
+	e.prim("linewidth", func(e *Engine) { e.scanEquals(); e.setLineWidth(e.scanDimen(), false) })
 	e.prim("vsize", func(e *Engine) { e.scanEquals(); e.setEngineDimen(saveVsize, &e.vsize, e.scanDimen(), false) })
 	e.prim("baselineskip", func(e *Engine) {
 		e.scanEquals()
@@ -2534,12 +2604,14 @@ func (e *Engine) loadMore() {
 	// \newgeometry{opts} re-applies geometry mid-document (the geometry package's
 	// bracketing command). Apply it like \geometry — far more faithful than letting
 	// it stay undefined, which strict-fails and, lenient, typesets the option list
-	// as body text. \restoregeometry restores the preamble geometry; without a
-	// saved-state stack it is a no-op (the applied change persists), which is right
-	// for the common whole-document re-application. \savegeometry / \loadgeometry
-	// gobble their name argument.
-	e.prim("newgeometry", func(e *Engine) { e.doGeometry() })
-	e.prim("restoregeometry", func(e *Engine) {})
+	// as body text. Both open with \clearpage (geometry.sty:1131, 1142) once the
+	// body has begun, and \restoregeometry returns to the layout \begin{document}
+	// found (geometry.go, doNewGeometry / doRestoreGeometry). \savegeometry /
+	// \loadgeometry gobble their name argument.
+	e.prim("newgeometry", func(e *Engine) { e.doNewGeometry() })
+	e.prim("gotex@newgeom", func(e *Engine) { e.doGeometry() })
+	e.prim("restoregeometry", func(e *Engine) { e.doRestoreGeometry() })
+	e.prim("gotex@restoregeom", func(e *Engine) { e.restoreGeometrySnap() })
 	e.prim("savegeometry", func(e *Engine) { e.readBraceGroupString() })
 	e.prim("loadgeometry", func(e *Engine) { e.readBraceGroupString() })
 	// enumitem subset (see enumitem.go): \@enumitemopt{<kind>} reads the optional
@@ -2616,6 +2688,9 @@ func (e *Engine) loadStomach() {
 	// (lastbox.go); scanBox reaches the same function for \setbox0\lastbox.
 	e.prim("lastbox", func(e *Engine) { e.place(e.takeLastBox()) })
 	e.prim("kern", func(e *Engine) { e.place(kernNode{width: e.scanDimen()}) })
+	e.prim("/", (*Engine).appendItalicCorrection)
+	// \lastpenalty is read, never run: an internal integer (see lastPenalty).
+	e.prim("lastpenalty", func(e *Engine) {})
 	e.prim("vskip", func(e *Engine) { e.contribute(glueNode{spec: e.scanGlue()}) })
 	e.prim("hskip", func(e *Engine) { e.placeHGlue(e.scanGlue()) })
 	e.prim("hfil", func(e *Engine) { e.placeHGlue(glueSpec{stretch: unity, stretchOrder: 1}) })
@@ -2924,6 +2999,20 @@ func (e *Engine) lastSkip() glueSpec {
 	return glueSpec{}
 }
 
+// lastPenalty is TeX's \lastpenalty (tex.web §424): the penalty at the end of
+// the current list, or zero when the last item is not a penalty. The kernel's
+// \fix@penalty reads it to lift a penalty off, put \/ under it, and set it back.
+func (e *Engine) lastPenalty() int {
+	list := *e.currentList()
+	if len(list) == 0 {
+		return 0
+	}
+	if p, ok := list[len(list)-1].(penaltyNode); ok {
+		return p.penalty
+	}
+	return 0
+}
+
 // currentList is TeX's "current list" (tex.web §212): the list the next node
 // would be appended to. It is returned as a POINTER because delete_last removes
 // from it, not merely reads it.
@@ -2971,6 +3060,40 @@ func (e *Engine) deleteLast(want func(node) bool) {
 	if n := len(*list); n > 0 && want((*list)[n-1]) {
 		*list = (*list)[:n-1]
 	}
+}
+
+// appendItalicCorrection is \/, tex.web §1113 append_italic_correction: when the
+// current list ends in a character, append an explicit kern of that character's
+// italic correction, measured in the character's own font. Anything else at the
+// tail — glue, a kern, a box, an empty list — gets nothing.
+//
+// It was \def\/{} in the substrate, "a zero-width adjustment the engine does not
+// need": tectonic sets {\itshape f\/} 0.50pt wider than {\itshape f}, and
+// \textit/\emph end with one (\check@icr), so every italic word before upright
+// text was set short.
+func (e *Engine) appendItalicCorrection() {
+	list := e.currentList()
+	n := len(*list)
+	if n == 0 {
+		return
+	}
+	c, ok := (*list)[n-1].(charNode)
+	if !ok {
+		return
+	}
+	*list = append(*list, kernNode{width: italCorrOf(c.face, c.ch)})
+}
+
+// italCorrOf is r's italic correction in face f, in sp, or 0 for a face that
+// cannot say (a test mock, nullFont). One function, so \/ and \fontcharic give
+// the same answer. A type assertion and not a fontFace method, as noteKerningFloor
+// explains: the mocks would have to answer a question about outlines.
+func italCorrOf(f fontFace, r rune) int {
+	type italCorrector interface{ italCorrSP(rune) int }
+	if ic, ok := f.(italCorrector); ok {
+		return ic.italCorrSP(r)
+	}
+	return 0
 }
 
 // place adds material that is legal in both modes: inside a paragraph

@@ -28,8 +28,10 @@ func (*ShadingPattern) isPattern() {}
 func (*TilingPattern) isPattern()  {}
 
 // newPattern is Pattern::new in hayro-interpret src/pattern.rs. A
-// dictionary is a shading pattern, and a stream is a tiling pattern.
-func newPattern(object syntax.Object, ctx *Context) (Pattern, bool) {
+// dictionary is a shading pattern, and a stream is a tiling pattern. paint
+// is the paint of the operator that sets the pattern, which gives the color
+// of an uncolored tiling pattern.
+func newPattern(object syntax.Object, ctx *Context, paint *paintState) (Pattern, bool) {
 	switch o := object.(type) {
 	case syntax.Dict:
 		p, ok := newShadingPattern(o, ctx.interpreterCache.objectCache)
@@ -39,7 +41,7 @@ func newPattern(object syntax.Object, ctx *Context) (Pattern, bool) {
 		p.run = ctx.run
 		return p, true
 	case syntax.Stream:
-		p, ok := newTilingPattern(o, ctx)
+		p, ok := newTilingPattern(o, ctx, paint)
 		if !ok {
 			return nil, false
 		}
@@ -160,16 +162,16 @@ type TilingPattern struct {
 	// Opacity is an opacity to apply to the cell as a whole.
 	Opacity float32
 
-	stream           syntax.Stream
-	isColor          bool
-	strokePaint      Color
-	nonStrokingPaint Color
-	resources        *syntax.Resources
-	cache            *InterpreterCache
-	settings         InterpreterSettings
-	xref             *syntax.XRef
-	nestingDepth     uint32
-	run              *runState
+	stream syntax.Stream
+	// stencilColor is the color of an uncolored pattern, or nil for a
+	// colored one.
+	stencilColor *Color
+	resources    *syntax.Resources
+	cache        *InterpreterCache
+	settings     InterpreterSettings
+	xref         *syntax.XRef
+	nestingDepth uint32
+	run          *runState
 }
 
 // String is the Debug implementation of TilingPattern in hayro-interpret
@@ -179,7 +181,7 @@ func (p *TilingPattern) String() string {
 }
 
 // newTilingPattern is TilingPattern::new in hayro-interpret src/pattern.rs.
-func newTilingPattern(stream syntax.Stream, ctx *Context) (*TilingPattern, bool) {
+func newTilingPattern(stream syntax.Stream, ctx *Context, paint *paintState) (*TilingPattern, bool) {
 	dict := stream.Dict()
 	r, ok := dict.Get[syntax.Rect](syntax.KeyBBox)
 	if !ok {
@@ -205,50 +207,43 @@ func newTilingPattern(stream syntax.Stream, ctx *Context) (*TilingPattern, bool)
 	if m, ok := dict.Get[[6]float64](syntax.KeyMatrix); ok {
 		matrix = kurbo.NewAffine(m)
 	}
-	fill := ctx.fillPaint()
-	fillCS, ok := fill.colorSpace.patternCS()
-	if !ok {
-		fillCS = DeviceGray()
+	var stencilColor *Color
+	if paintType != 1 {
+		cs, ok := paint.colorSpace.patternCS()
+		if !ok {
+			cs = DeviceGray()
+		}
+		c := newColor(cs, paint.color, 1)
+		stencilColor = &c
 	}
-	nonStrokingPaint := newColor(fillCS, fill.color, 1)
-	stroke := ctx.strokePaint()
-	strokeCS, ok := stroke.colorSpace.patternCS()
-	if !ok {
-		strokeCS = DeviceGray()
-	}
-	strokePaint := newColor(strokeCS, stroke.color, 1)
 	resDict, ok := dict.Get[syntax.Dict](syntax.KeyResources)
 	if !ok {
 		resDict = syntax.EmptyDict()
 	}
 	return &TilingPattern{
-		cacheKey:         streamCacheKey(stream),
-		BBox:             bbox,
-		XStep:            xStep,
-		YStep:            yStep,
-		Matrix:           matrix,
-		Opacity:          1,
-		isColor:          paintType == 1,
-		stream:           stream,
-		strokePaint:      strokePaint,
-		nonStrokingPaint: nonStrokingPaint,
-		settings:         ctx.settings,
-		resources:        syntax.NewResources(resDict),
-		cache:            ctx.interpreterCache,
-		xref:             ctx.xref,
-		nestingDepth:     ctx.nestingDepth + 1,
-		run:              ctx.run,
+		cacheKey:     streamCacheKey(stream),
+		BBox:         bbox,
+		XStep:        xStep,
+		YStep:        yStep,
+		Matrix:       matrix,
+		Opacity:      1,
+		stencilColor: stencilColor,
+		stream:       stream,
+		settings:     ctx.settings,
+		resources:    syntax.NewResources(resDict),
+		cache:        ctx.interpreterCache,
+		xref:         ctx.xref,
+		nestingDepth: nextNestingDepth(ctx.nestingDepth),
+		run:          ctx.run,
 	}, true
 }
 
 // Interpret is TilingPattern::interpret in hayro-interpret src/pattern.rs.
 // It runs the content of one cell into the device, clipped to the box of
 // the cell. It returns false when the content cannot be read.
-func (p *TilingPattern) Interpret(device Device, initialTransform kurbo.Affine, isStroke bool) bool {
+func (p *TilingPattern) Interpret(device Device, initialTransform kurbo.Affine) bool {
 	defer recoverInto(p.run)
-	// Port: upstream does not bound the nesting of patterns, so a pattern
-	// that paints with itself recurses without end (D18).
-	if p.nestingDepth >= maxNestedInterpretationDepth {
+	if p.nestingDepth > maxNestedInterpretationDepth {
 		return false
 	}
 	s := newState(initialTransform)
@@ -262,28 +257,24 @@ func (p *TilingPattern) Interpret(device Device, initialTransform kurbo.Affine, 
 		Path: kurboext.MulBezPath(initialTransform, kurboext.RectToPath(p.BBox, 0.1)),
 		Fill: FillRuleNonZero,
 	})
-	if p.isColor {
-		Interpret(iter, p.resources, ctx, device)
-	} else {
-		var paint Paint = p.nonStrokingPaint
-		if isStroke {
-			paint = p.strokePaint
-		}
+	if p.stencilColor != nil {
+		var paint Paint = *p.stencilColor
 		Interpret(iter, p.resources, ctx, &stencilPatternDevice{type3ShapeGlyphDevice{inner: device, paint: paint}})
+	} else {
+		Interpret(iter, p.resources, ctx, device)
 	}
 	device.PopClip()
 	return true
 }
 
 // CacheKey is the CacheKey implementation of TilingPattern in
-// hayro-interpret src/pattern.rs. The colors of an uncolored pattern are
+// hayro-interpret src/pattern.rs. The color of an uncolored pattern is
 // part of the key.
 func (p *TilingPattern) CacheKey() Key128 {
 	h := newKeyHasher().key(p.cacheKey).key(affineCacheKey(p.Matrix)).f32(p.Opacity)
-	if !p.isColor {
-		ns := p.nonStrokingPaint.ToRGBA().ToRGBA8()
-		st := p.strokePaint.ToRGBA().ToRGBA8()
-		h.boolean(true).bytes(ns[:]).bytes(st[:])
+	if p.stencilColor != nil {
+		c := p.stencilColor.ToRGBA().ToRGBA8()
+		h.boolean(true).bytes(c[:])
 	} else {
 		h.boolean(false)
 	}

@@ -1,6 +1,8 @@
 # The subset of moxcms
 
-ivy ports a subset of moxcms 0.9.2, from the commit `1e2befc3` (D16). The
+ivy ports a subset of moxcms 0.9.2, from the commit `1e2befc3` (D16). It
+also has the changes of the later commits of moxcms up to `bf407608`, as
+`docs/upstream/moxcms.tsv` lists them. The
 subset holds each item of moxcms that hayro calls, and each item that those
 items need. Since D61 it also holds each item that the package `icc` of ivy
 calls, and the items that they need. The column "Used by" names that
@@ -188,6 +190,7 @@ equal, byte for byte.
 | --- | --- | --- |
 | `Vector3f`, `Vector3d`, `From<T>`, `PartialEq`, `cast`, `mla`, `neg_mla` | `Vector3f`, `Vector3d`, `vector3fFrom`, `Equal`, `toF32`, `mla`, `negMla` | for the subset |
 | `Matrix3f`, `Matrix3d`, `IDENTITY`, `test_equality` | `Matrix3f`, `Matrix3d`, `Matrix3fIdentity`, `Matrix3dIdentity`, `TestEquality` | for the subset |
+| `Matrix3f::mul_vector` | `Matrix3f.mulVector` | for the subset |
 | `Matrix3d::determinant`, `inverse`, `mul_row_vector`, `mul_vector`, `mat_mul`, `mat_mul_const`, `to_f32` | `Matrix3d.Determinant`, `Inverse`, `mulRowVector`, `MulVector`, `MatMul`, `matMulConst`, `ToF32` | for the subset |
 | `Xyz`, `Xyz::new`, `PartialEq`, `to_xyzd` | `Xyz`, `NewXyz`, `Equal`, `ToXyzd` | for the subset |
 | `Xyzd`, `Xyzd::new` | `Xyzd`, `NewXyzd` | `lab.rs` |
@@ -225,7 +228,7 @@ Each file `src/conversions/x.rs` is in `conversions_x.go`.
 | `rgbxyz_fixed.rs` | `TransformMatrixShaperFixedPointOpt`, `TransformMatrixShaperQ2_13Optimized`, `make_rgb_xyz_q2_13_opt` | `transformMatrixShaperFixedPointOpt`, `transformMatrixShaperQ213Optimized`, `makeRgbXyzQ213Opt` | for the subset |
 | `gray2rgb.rs` | `TransformGray2RgbFusedExecutor`, `make_gray_to_x`, `make_gray_to_gray_in_place` | `transformGray2RgbFusedExecutor`, `makeGrayToX`, `makeGrayToGrayInPlace` | for the subset |
 | `lut_transforms.rs` | `MatrixStage`, `LUT_SAMPLING`, `Grid4x3` | `matrixStage`, `lutSampling`, `grid4x3` | for the subset |
-| `lut_transforms.rs` | `pcs_lab_v4_to_v2`, `pcs_lab_v2_to_v4`, `source_pcs_to_dest_pcs`, `grid_4x3_by_planes`, `make_lut_transform` | `pcsLabV4ToV2`, `pcsLabV2ToV4`, `sourcePcsToDestPcs`, `grid4x3ByPlanes`, `makeLutTransform`, `makeLut4Whole`, `bpcScaling` | for the subset |
+| `lut_transforms.rs` | `pcs_table_options`, `pcs_lab_v4_to_v2`, `pcs_lab_v2_to_v4`, `source_pcs_to_dest_pcs`, `grid_4x3_by_planes`, `make_lut_transform` | `pcsTableOptions`, `pcsLabV4ToV2`, `pcsLabV2ToV4`, `sourcePcsToDestPcs`, `grid4x3ByPlanes`, `makeLutTransform`, `makeLut4Whole`, `bpcScaling` | for the subset |
 | `lut3x3.rs` | `Lut3x3`, `make_lut_3x3`, `stage_lut_3x3`, `create_lut3x3` | `lut3x3`, `makeLut3x3`, `stageLut3x3`, `createLut3x3` | for the subset |
 | `lut3x4.rs` | `create_lut3_samples`, `create_lut3_samples_norm` | `createLut3Samples`, `createLut3SamplesNorm` | for the subset |
 | `lut4.rs` | `Lut4x3`, `make_lut_4x3`, `stage_lut_4x3`, `create_lut4_norm_samples`, `create_lut4` | `lut4x3`, `makeLut4x3`, `stageLut4x3`, `createLut4NormSamples`, `createLut4` | for the subset |

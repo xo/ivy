@@ -406,6 +406,7 @@ func parseProper(r *Reader, dict Dict) (Stream, bool) {
 	if !r.ForwardTag("stream") {
 		return Stream{}, false
 	}
+	skipBlanksBeforeEOL(r)
 	if !r.ForwardTag("\n") && !r.ForwardTag("\r\n") && !r.ForwardTag("\r") {
 		return Stream{}, false
 	}
@@ -427,6 +428,7 @@ func parseFallback(r *Reader, dict Dict) (Stream, bool) {
 	if !r.ForwardTag("stream") {
 		return Stream{}, false
 	}
+	skipBlanksBeforeEOL(r)
 	// A lone carriage return is not allowed, but there is no reason to not
 	// try it.
 	if !r.ForwardTag("\n") && !r.ForwardTag("\r\n") && !r.ForwardTag("\r") {
@@ -460,6 +462,19 @@ func parseFallback(r *Reader, dict Dict) (Stream, bool) {
 		return Stream{}, false
 	}
 	return newStream(data, dict), true
+}
+
+// skipBlanksBeforeEOL is skip_blanks_before_eol in hayro-syntax
+// src/object/stream.rs. It skips the spaces and tabs between the keyword
+// stream and the end of its line.
+func skipBlanksBeforeEOL(r *Reader) {
+	for {
+		b, ok := r.PeekByte()
+		if !ok || (b != ' ' && b != '\t') {
+			return
+		}
+		r.Forward()
+	}
 }
 
 // trimTrailingASCIIWhitespace is trim_trailing_ascii_whitespace in

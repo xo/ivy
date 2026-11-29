@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file footnote.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file footnote.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -117,6 +117,13 @@ func (e *Engine) stepFootnote() int {
 func (e *Engine) footnoteMark(n int) string {
 	i := e.footnoteCounterIndex()
 	m := e.eq["thefootnote"]
+	// \let\thefootnote\relax is how a class says "this note has NO mark": elsarticle's
+	// e-mail and URL lines and \nonumnote (elsarticle.cls:150-152, :738-746) do exactly
+	// that, and latex.ltx then writes an empty \@thefnmark. Falling through to the digits
+	// printed the counter's value, "0", in front of "Email address:".
+	if m != nil && m.kind == mPrim && m.name == "relax" {
+		return ""
+	}
 	if i < 0 || m == nil || m.kind != mMacro {
 		return strconv.Itoa(n)
 	}
@@ -187,7 +194,9 @@ func (e *Engine) queueFootnoteText(mark string, text []tok) {
 // The precedent is footnoteRuleNodes below, and latexHead (fancyhdr.go:176): a macro the
 // reference defines is EXECUTED, not imitated.
 func (e *Engine) footnoteTextBody(mark string, text []tok) []tok {
-	body := []tok{chTok('{', catBegin), csTok("footnotesize")}
+	// gotex@singlespace first: setspace.sty:449-453 sets \baselinestretch before
+	// \footnotesize, so the note's leading is the font's own.
+	body := []tok{chTok('{', catBegin), csTok("gotex@singlespace"), csTok("footnotesize")}
 	body = append(body, csTok("def"), csTok("@thefnmark"), chTok('{', catBegin))
 	body = append(body, stringToToks(mark)...)
 	body = append(body, chTok('}', catEnd))
@@ -261,6 +270,18 @@ func (e *Engine) doFootnoteText() {
 		}
 	}
 	e.queueFootnoteText(e.footnoteMark(n), e.grabUndelimited())
+}
+
+// doFootnoteQueueMarked implements \gotex@fnqueue{mark}{text}: the note, under a mark
+// the caller expanded. The counter is not touched; that is the macro's business.
+func (e *Engine) doFootnoteQueueMarked() {
+	mark := strings.TrimSpace(e.expandToString(e.grabUndelimited()))
+	e.queueFootnoteText(mark, e.grabUndelimited())
+}
+
+// doFootnoteMarkMarked implements \gotex@fnmark{mark}: the raised mark alone.
+func (e *Engine) doFootnoteMarkMarked() {
+	e.emitFootnoteMark(strings.TrimSpace(e.expandToString(e.grabUndelimited())))
 }
 
 // scanOptFootnoteNumber reads the optional [n] both commands take. A bracket whose content
@@ -344,9 +365,11 @@ func (e *Engine) footnoteRuleNodes() []node {
 // guards endParagraph from flushing pending notes into this sandbox.
 func (e *Engine) typesetGroupToVbox(toks []tok) *boxNode {
 	savedMvl, savedPar, savedIn, savedPD := e.mvl, e.parList, e.inPar, e.prevDepth
-	savedBuilding, savedFont := e.buildingFootnote, e.curFont
+	savedBuilding, savedFont, savedRestricted := e.buildingFootnote, e.curFont, e.restrictedH
 	e.mvl, e.parList, e.inPar, e.prevDepth = nil, nil, false, ignoreDepth
 	e.buildingFootnote = true
+	e.restrictedH = false // a vertical list of its own, even when called from inside a box
+	defer func() { e.restrictedH = savedRestricted }()
 
 	e.push(append(append([]tok{}, toks...), csTok("par"), sentinel))
 	for e.err == nil {
@@ -421,8 +444,45 @@ func (e *Engine) assemblePage(page []node, pageNum int) *boxNode {
 // differ by 2.60000pt = \baselineskip - \topskip = 13.6 - 11.0, which is the whole
 // of the residual #356 calls "a float is ~2.4pt short".
 func (e *Engine) assemblePageTopskip(page []node, pageNum int, addTopskip bool) *boxNode {
-	defer e.pageWidth()()                 // ivy: the width and the rules of the page (ivy_latex.go)
-	pageNum = e.pageNumber(page, pageNum) // ivy: \setcounter{page} and \pagenumbering
+	defer e.pageWidth()() // ivy: the width and the rules of the page (ivy_latex.go)
+	// eso-pic's shipout pictures ride the list as nodes and leave it here, before
+	// anything measures the page (see shippic.go). The two-column pager lifts its
+	// own out of the columns and hands them over in carryPics.
+	pics, page := takeShipPics(page)
+	pics = append(e.carryPics, pics...)
+	e.carryPics = nil
+	// The ordinal the caller counted is the page's place; its folio is what \c@page
+	// holds when it ships, which a \setcounter{page} or \pagenumbering on this page
+	// or an earlier one has changed (latex.ltx:10818-10820).
+	// ivy: a page that \cleardoublepage starts is odd in a two-sided
+	// document, after a blank page with the folio before the writes of the
+	// page (ivy_cleardouble.go)
+	clear, page := takeClearDouble(page)
+	pageNum += e.ivy.blankPages
+	var blank *boxNode
+	if e.blankBefore(clear, pageNum+e.folioDelta) {
+		blank = e.blankPage(pageNum + e.folioDelta)
+		e.ivy.blankPages++
+		pageNum++
+	}
+	sets, page := takePageCounterSets(page)
+	pageNum = e.folioFor(pageNum, append(e.carrySets, sets...))
+	e.carrySets = nil
+	b := e.assemblePageBox(page, pageNum, addTopskip)
+	if b != nil {
+		b.pageShift = e.pageMarginShift(pageNum)
+		e.attachShipPics(b, pics, pageNum)
+		if blank != nil { // ivy
+			if e.ivy.blankBefore == nil {
+				e.ivy.blankBefore = map[*boxNode]*boxNode{}
+			}
+			e.ivy.blankBefore[b] = blank
+		}
+	}
+	return b
+}
+
+func (e *Engine) assemblePageBox(page []node, pageNum int, addTopskip bool) *boxNode {
 	var content []node
 	var notes []*boxNode
 	for _, n := range page {
@@ -505,6 +565,7 @@ func (e *Engine) assemblePageTopskip(page []node, pageNum int, addTopskip bool) 
 		return e.withHeadBand(vpackSP(vlist, packNatural, 0))
 	}
 	e.curPageNum = pageNum // so \thepage in a header/footer field is this page
+	e.notePageAssembled(pageNum)
 
 	// "fancy" always assembles head and foot; a LaTeX page style that declared
 	// \@oddhead takes the same path, since the only difference is where the fields
@@ -587,9 +648,9 @@ func (e *Engine) assemblePageTopskip(page []node, pageNum int, addTopskip bool) 
 	// the rest of the page model can tell the two apart.
 	var out *boxNode
 	if e.vsize > 0 {
-		out = e.withFootAtFootskip(vpackSP(vlist, packTo, e.vsize), pageNum)
+		out = e.withFootAtFootskip(vpackSP(vlist, packTo, e.vsize), pageNum, style)
 	} else {
-		out = e.withFootAtFootskip(vpackSP(vlist, packNatural, 0), pageNum)
+		out = e.withFootAtFootskip(vpackSP(vlist, packNatural, 0), pageNum, style)
 	}
 	if band := e.headBand(); band > 0 {
 		// An empty head box of \headheight, then \headsep — the reference's own two
@@ -597,7 +658,7 @@ func (e *Engine) assemblePageTopskip(page []node, pageNum int, addTopskip bool) 
 		// drawn head uses so the two paths cannot drift apart.
 		out = vpackSP([]node{
 			e.headToHeadheight(hpackSP(nil, packNatural, 0)),
-			glueNode{spec: glueSpec{width: e.classDimen("headsep", 25*unity)}},
+			glueNode{spec: glueSpec{width: e.bandDimen("headsep", 25*unity)}},
 			out,
 		}, packNatural, 0)
 	}
@@ -647,8 +708,8 @@ func (e *Engine) textBottom() (glueNode, bool) {
 // than \lineskiplimit and the foot must then sit \lineskip below it, exactly as
 // any two boxes do. Writing the subtraction inline would be a fifth copy of §679
 // with the threshold left out — the defect interlineGlue's own header records.
-func (e *Engine) withFootAtFootskip(body *boxNode, pageNum int) *boxNode {
-	foot := e.pageFooter(pageNum)
+func (e *Engine) withFootAtFootskip(body *boxNode, pageNum int, style string) *boxNode {
+	foot := e.pageFooter(pageNum, style)
 	if foot == nil {
 		return body
 	}
@@ -697,7 +758,7 @@ func (e *Engine) assembleFancyPage(body []node) *boxNode {
 		// page by them when a head is drawn (geometry.go). Measured against the
 		// reference on 2405.18549 page 3, our head sat 72pt from the top with 10pt
 		// under it where the reference has 37pt and 31pt.
-		top = append(top, glueNode{spec: glueSpec{width: e.classDimen("headsep", 25*unity)}})
+		top = append(top, glueNode{spec: glueSpec{width: e.bandDimen("headsep", 25*unity)}})
 	}
 	// ⛔⛔ THE SAME DEFECT THE plain PATH HAD, and on the path that carries nearly
 	// every page of a real document: head, body, a \vfil and the foot were packed

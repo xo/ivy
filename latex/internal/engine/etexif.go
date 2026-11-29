@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file etexif.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file etexif.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -124,6 +124,8 @@ func (e *Engine) loadETeXExpansion() {
 	// \currentgrouplevel and \currentgrouptype say where the file stands in the
 	// grouping stack; see etexgroup.go.
 	e.installGroupQueries()
+	e.installUnicodeDeclaration()
+	e.installLeaders()
 }
 
 // rawGroup reads a braced group without expanding it. An argument that is not a

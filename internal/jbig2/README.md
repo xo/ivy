@@ -3,7 +3,8 @@
 The package `jbig2` decodes JBIG2 images (ITU-T T.88). It is a port of the
 Rust crate `hayro-jbig2` of [hayro](https://github.com/LaurenzV/hayro), at the
 commit `61f50b42a7f7b15764780b9ba534cba91488bb28`. The PDF filter
-`JBIG2Decode` uses it (D14, D16).
+`JBIG2Decode` uses it (D14, D16). It also has the changes of the later commits
+of hayro up to `188635417e4b`, as `docs/upstream/hayro.tsv` lists them.
 
 The code is under the Apache-2.0 or MIT license of hayro. The files
 `LICENSE-APACHE` and `LICENSE-MIT` are copies of the licenses of hayro.
@@ -86,6 +87,6 @@ holds the fuzz tests `FuzzFile` and `FuzzEmbeddedPage`.
 
 ## The test data
 
-`testdata/streams` and `testdata/references` hold all 187 streams and the
+`testdata/streams` and `testdata/references` hold all 192 streams and the
 4 reference images of `hayro-jbig2/tests`, about 0.8 MB. The streams of
 `hayro-ccitt/tests` are in `internal/ccitt/testdata`.

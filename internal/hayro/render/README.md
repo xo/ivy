@@ -7,9 +7,11 @@ The package `render` is a port of the crate `hayro` of
 Where upstream calls vello_cpu, the port sends a command to the display
 device.
 
-The port starts from the commit `61f50b42a7f7b15764780b9ba534cba91488bb28`
-of hayro. The crate is under Apache-2.0 or MIT. `LICENSE-APACHE` and
-`LICENSE-MIT` in this folder are the license files of hayro, byte for byte.
+The port starts from the commit `61f50b42a7f7b15764780b9ba534cba91488bb28` of
+hayro. It also has the changes of the later commits of hayro up to
+`188635417e4b`, as `docs/upstream/hayro.tsv` lists them. The crate is under
+Apache-2.0 or MIT. `LICENSE-APACHE` and `LICENSE-MIT` in this folder are the
+license files of hayro, byte for byte.
 
 ## The files
 

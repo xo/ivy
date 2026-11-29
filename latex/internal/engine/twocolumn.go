@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file twocolumn.go, at the commit 8234996d66f827438f248e8b0059031f52cb9964 (D62).
+// Copied from github.com/go-tex/engine, the file twocolumn.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -251,6 +251,27 @@ func (e *Engine) setColumnWidth(v int, global bool) {
 	e.setEngineDimen(saveColumnWidth, &e.columnWidth, v, global)
 }
 
+// lineWidthValue is \linewidth, its OWN \newdimen in LaTeX (latex.ltx:11414). It was
+// \let to \hsize, and \list decrements it by BOTH margins before handing it to
+// \parshape (ltlists.dtx:569-572): with the \let, that arithmetic shrank \hsize
+// itself, and the text AROUND a list was narrowed by every list it contained.
+// go-tex/engine#587, measured in #646 as a quotation packed to 295pt against 345pt.
+//
+// ⚠ Zero means "nobody has stated it", and then it answers with the current measure
+// — what the \let gave — so a minipage or \parbox that sets \hsize (and not this,
+// as latex.ltx:11861 does) still reads its own width when nothing is set.
+func (e *Engine) lineWidthValue() int {
+	if e.lineWidth > 0 {
+		return e.lineWidth
+	}
+	return e.hsize
+}
+
+// setLineWidth assigns \linewidth, group-scoped like any dimension register.
+func (e *Engine) setLineWidth(v int, global bool) {
+	e.setEngineDimen(saveLineWidth, &e.lineWidth, v, global)
+}
+
 // setMeasureFromTextWidth is the width half of LaTeX's \document (latex.ltx:6682):
 //
 //	\columnwidth\textwidth
@@ -346,11 +367,27 @@ func (e *Engine) typesetSpanFullWidth(toks []tok) *boxNode {
 	span := e.typesetGroupToVbox(toks)
 	e.hsize, e.twoColApplied = savedH, savedApplied
 	span.width = fullW
-	if v := e.effectiveVsize(); span.height+span.depth > v { // \@topnewpage caps at \textheight
-		span.height = v - span.depth
+	// \@topnewpage (latex.ltx:15126-15132) ends the box with \vskip -\dbltextfloatsep, so
+	// the band is that much shorter and the \dbltextfloatsep the pager adds below it
+	// brings the columns back to exactly the end of the material.
+	span.height -= e.dblTextFloatSep()
+	if v := e.effectiveVsize(); span.height > v { // \@topnewpage caps \ht at \textheight
+		span.height = v
 	}
 	return span
 }
+
+// columnsFillFloor is the least height under a \twocolumn[...] span for which LaTeX still
+// fills the columns. latex.ltx:15148-15160, the end of \@topnewpage:
+//
+//	\ifdim \@colht<2.5\baselineskip   % "Optional argument of \twocolumn too tall"
+//	  \@emptycol ...                  % two empty columns
+//	\else
+//	  \global \vsize \@colht  \global \@colroom \@colht  ...
+//
+// The refusal is 2.5\baselineskip, not a tenth of the page. Witness d1: 49pt of 550pt is
+// left under the span, and tectonic sets the text there.
+func columnsFillFloor(baselineskip int) int { return 5 * baselineskip / 2 }
 
 // switchToTwoColumn records the boundary at which the body switches to two columns:
 // the material typeset so far (frontmatter) stays a full-width one-column region, and a
@@ -359,7 +396,7 @@ func (e *Engine) typesetSpanFullWidth(toks []tok) *boxNode {
 // It captures the halved column measure in the region so pagination uses the right
 // width even after a later \onecolumn restores e.hsize.
 func (e *Engine) switchToTwoColumn(span *boxNode) {
-	if len(e.colRegions) == 0 && len(e.mvl) > 0 {
+	if len(e.colRegions) == 0 && e.mvlHasNodesBesidesPageCounter() {
 		// The material so far (revtex frontmatter, a \maketitle block) is one-column
 		// at the full width.
 		e.colRegions = append(e.colRegions, colRegion{at: 0, cols: 1, colW: e.fullWidth()})
@@ -400,9 +437,8 @@ func (e *Engine) mvlHasContent(from int) bool {
 	}
 	for _, n := range e.mvl[from:] {
 		switch n.(type) {
-		case pageStyleNode, *pageStyleNode, glueNode, *glueNode, kernNode, *kernNode,
-			penaltyNode, *penaltyNode, specialNode, *specialNode,
-			pageCounterNode, markNode: // ivy: no ink either (ivy_latex.go)
+		case pageStyleNode, *pageStyleNode, shipPicNode, glueNode, *glueNode, kernNode, *kernNode,
+			penaltyNode, *penaltyNode, specialNode, *specialNode, markNode, *markNode, pageCounterSetNode, clearDoubleNode: // ivy: and \cleardoublepage
 			continue
 		default:
 			return true
@@ -494,7 +530,7 @@ func (e *Engine) startTwoColumn() {
 // startOneColumn implements the \onecolumn command: \clearpage (region boundary) and
 // switch back to a single full-width column, restoring the measure two-column saved.
 func (e *Engine) startOneColumn() {
-	if len(e.colRegions) == 0 && len(e.mvl) > 0 {
+	if len(e.colRegions) == 0 && e.mvlHasNodesBesidesPageCounter() {
 		e.colRegions = append(e.colRegions, colRegion{at: 0, cols: 2, colW: e.hsize})
 	}
 	if e.oneColHsize > 0 {
@@ -587,11 +623,12 @@ func (e *Engine) paginateTwoColFlow(list []node, bands []pendingBand, colW, page
 
 	// takeCols fills the two columns from start with the height the bands (reserve) leave;
 	// it returns the two slices and the flow index the page ends at. A band-heavy page
-	// (reserve leaving under a tenth of the height) carries no column text.
+	// (reserve leaving under columnsFillFloor, 2.5 baselineskip, latex.ltx:15148) carries
+	// no column text.
 	takeCols := func(start, reserve int) (left, right []node, next int) {
 		next = start
 		colVsize := e.effectiveVsize() - reserve
-		if start >= len(list) || colVsize <= e.effectiveVsize()/10 {
+		if start >= len(list) || colVsize < columnsFillFloor(e.baselineskip) {
 			return nil, nil, start
 		}
 		savedVsize := e.vsize
@@ -674,7 +711,7 @@ func (e *Engine) paginateTwoColFlow(list []node, bands []pendingBand, colW, page
 		if next == start && len(pending) == 0 && bi >= len(bands) {
 			// No column progress. That does NOT mean the document is finished: it
 			// happens when the bands placed atop this page leave the columns less
-			// than a tenth of the page (takeCols declines to fill a sliver), and the
+			// than 2.5 baselineskip (takeCols declines to fill a sliver), and the
 			// text after them still has to go somewhere. Breaking here DISCARDED it —
 			// on corpus paper 2403.13798 the loop stopped at node 1182 of 1702 and
 			// 229 typeset line boxes never reached a page, the document ending
@@ -720,6 +757,14 @@ func (e *Engine) assembleTwoColumnPage(bands []*boxNode, left, right []node, col
 	if r := vsize - e.bandsReserve(bands); r > 0 { // the columns share the height left below the bands
 		vsize = r
 	}
+	// eso-pic pictures written in a column belong to the page, not the column.
+	lpics, left := takeShipPics(left)
+	rpics, right := takeShipPics(right)
+	e.carryPics = append(lpics, rpics...)
+	// \setcounter{page} and \pagenumbering written in a column are the page's, too.
+	lsets, left := takePageCounterSets(left)
+	rsets, right := takePageCounterSets(right)
+	e.carrySets = append(e.carrySets, append(lsets, rsets...)...)
 	mk := func(slice []node) *boxNode {
 		b := vpackSP(slice, packNatural, 0)
 		b.width = colW
@@ -770,7 +815,7 @@ func (e *Engine) assembleTwoColumnPage(bands []*boxNode, left, right []node, col
 // keeps its own region and the body starts below it as before — the span mechanism
 // places a band on one page and cannot break it.
 func (e *Engine) startRevtexBody() {
-	if len(e.colRegions) > 0 || len(e.mvl) == 0 {
+	if len(e.colRegions) > 0 || !e.mvlHasNodesBesidesPageCounter() {
 		e.switchToTwoColumn(nil) // nothing typeset yet, or regions already begun
 		return
 	}

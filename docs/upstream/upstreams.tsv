@@ -1,18 +1,18 @@
 name	url	kind	license	base	matched	path
 psd	https://github.com/oov/psd	copy	MIT	a5d50ec0acac	a5d50ec0acac	psd/internal/oovpsd
-hayro	https://github.com/LaurenzV/hayro	port	Apache-2.0 OR MIT	61f50b42a7f7b15764780b9ba534cba91488bb28	61f50b42a7f7b15764780b9ba534cba91488bb28	internal/hayro, internal/ccitt, internal/jbig2, internal/jpeg2000
-moxcms	https://github.com/awxkee/moxcms	port	BSD-3-Clause OR Apache-2.0	1e2befc3042408f1f454db2d584b82db55014956	1e2befc3042408f1f454db2d584b82db55014956	internal/moxcms
-weasyprint	https://github.com/Kozea/WeasyPrint	port	BSD-3-Clause	69b19deb03ddf53907899ec450da03117c6a0a8c	69b19deb03ddf53907899ec450da03117c6a0a8c	internal/layout
-goldmark	https://github.com/yuin/goldmark	copy	MIT	d473f9516b6bba29f524dc0a1798890b8263674b	d473f9516b6bba29f524dc0a1798890b8263674b	internal/goldmark
+hayro	https://github.com/LaurenzV/hayro	port	Apache-2.0 OR MIT	61f50b42a7f7b15764780b9ba534cba91488bb28	188635417e4b4a71fbb12fe455f7dffc9dcb0220	internal/hayro, internal/ccitt, internal/jbig2, internal/jpeg2000
+moxcms	https://github.com/awxkee/moxcms	port	BSD-3-Clause OR Apache-2.0	1e2befc3042408f1f454db2d584b82db55014956	bf407608004ad3b1aabef68d824e353e3989db04	internal/moxcms
+weasyprint	https://github.com/Kozea/WeasyPrint	port	BSD-3-Clause	69b19deb03ddf53907899ec450da03117c6a0a8c	153bd32a6bd50678ec7c0677a7289af6d95f22a0	internal/layout
+goldmark	https://github.com/yuin/goldmark	copy	MIT	48a280dc98e32bb86cdd0368a8df7cc6ea4d13f6	48a280dc98e32bb86cdd0368a8df7cc6ea4d13f6	internal/goldmark
 gowemf	https://github.com/mgilbir/gowemf	copy	MIT	377668cb7b134228459f7d732a27f1db936f5741	377668cb7b134228459f7d732a27f1db936f5741	internal/gowemf
 liberation-fonts	https://github.com/liberationfonts/liberation-fonts	copy	OFL-1.1	2.1.5	2.1.5	fonts/liberation
 carlito	https://github.com/googlefonts/carlito	copy	OFL-1.1	a46ae30787d4a0c9817afd4056c0042fbcfbafd6	a46ae30787d4a0c9817afd4056c0042fbcfbafd6	fonts/carlito
 caladea	https://github.com/huertatipografica/Caladea	copy	OFL-1.1	336a529cfad3d103d6527752686f8331d13e820a	336a529cfad3d103d6527752686f8331d13e820a	fonts/caladea
-dejapdf	https://github.com/sergev/dejapdf	copy	MIT	2b6ca0c1123cc45f868cca3be99dd8123d5cdc6f	2b6ca0c1123cc45f868cca3be99dd8123d5cdc6f	djvu/internal
+dejapdf	https://github.com/sergev/dejapdf	copy	MIT	2b6ca0c1123cc45f868cca3be99dd8123d5cdc6f	d473e2e71aac5ed1ea041f7b3ff5345855636bb1	djvu/internal
 droid-sans-fallback	https://android.googlesource.com/platform/frameworks/base	copy	Apache-2.0	1cdfff555f4a21f71ccc978290e2e212e2f8b168	1cdfff555f4a21f71ccc978290e2e212e2f8b168	fonts/droid
 poi	https://github.com/apache/poi	copy	Apache-2.0	8d9b40ac4cb62b1c61759c900fb422abfeac4367	8d9b40ac4cb62b1c61759c900fb422abfeac4367	pptx/tablestyles
-go-tex-engine	https://github.com/go-tex/engine	copy	BSD-3-Clause	8234996d66f827438f248e8b0059031f52cb9964	8234996d66f827438f248e8b0059031f52cb9964	latex/internal/engine
-go-typeset-linebreak	https://github.com/go-typeset/linebreak	copy	BSD-3-Clause	48917899e7b189c44cac60ab22e30bd3d9c6eb7a	48917899e7b189c44cac60ab22e30bd3d9c6eb7a	latex/internal/linebreak
+go-tex-engine	https://github.com/go-tex/engine	copy	BSD-3-Clause	a29375ee1625334e2642e2757598346d4c954cac	a29375ee1625334e2642e2757598346d4c954cac	latex/internal/engine
+go-typeset-linebreak	https://github.com/go-typeset/linebreak	copy	BSD-3-Clause	0b0bdeb7e140227e46215e0f11f0fa060310129b	0b0bdeb7e140227e46215e0f11f0fa060310129b	latex/internal/linebreak
 go-typeset-hyphenation	https://github.com/go-typeset/hyphenation	copy	BSD-3-Clause	d9d3c0ca2e61e69ca9fa7252ec732164d6b6e436	d9d3c0ca2e61e69ca9fa7252ec732164d6b6e436	latex/internal/hyphenation
 latin-modern	https://github.com/go-tex/engine	copy	LPPL-1.3c	8234996d66f827438f248e8b0059031f52cb9964	8234996d66f827438f248e8b0059031f52cb9964	fonts/lm
 noto-fonts	https://github.com/notofonts/notofonts.github.io	copy	OFL-1.1	d14cc173a70dc57962ed2d4ad278fc9df83bf9f3	d14cc173a70dc57962ed2d4ad278fc9df83bf9f3	fonts/noto

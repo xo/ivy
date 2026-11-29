@@ -22,6 +22,8 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/binary"
+	"errors"
+	"unicode/utf8"
 
 	"github.com/xo/ivy"
 )
@@ -37,17 +39,14 @@ var passwordPadding = [32]byte{
 //
 // Port: each case wraps a sentinel error of ivy: ivy.ErrPassword for
 // PasswordProtected, ivy.ErrUnsupported for UnsupportedAlgorithm, and
-// ivy.ErrFormat for the others.
+// ivy.ErrFormat for InvalidEncryption.
 type DecryptionError uint8
 
 // The cases of DecryptionError in hayro-syntax src/crypto/mod.rs.
 const (
-	// DecryptionMissingIDEntry is DecryptionError::MissingIDEntry: the
-	// entry ID is missing.
-	DecryptionMissingIDEntry DecryptionError = iota + 1
 	// DecryptionPasswordProtected is DecryptionError::PasswordProtected: the
 	// password is missing or wrong.
-	DecryptionPasswordProtected
+	DecryptionPasswordProtected DecryptionError = iota + 1
 	// DecryptionInvalidEncryption is DecryptionError::InvalidEncryption: the
 	// encryption is not valid.
 	DecryptionInvalidEncryption
@@ -60,8 +59,6 @@ const (
 // Error returns the message of the error.
 func (e DecryptionError) Error() string {
 	switch e {
-	case DecryptionMissingIDEntry:
-		return "decrypting pdf: missing id entry: " + ivy.ErrFormat.Error()
 	case DecryptionPasswordProtected:
 		return "decrypting pdf: " + ivy.ErrPassword.Error()
 	case DecryptionUnsupportedAlgorithm:
@@ -81,40 +78,20 @@ func (e DecryptionError) Unwrap() error {
 	return ivy.ErrFormat
 }
 
-// decryptorTag is DecryptorTag in hayro-syntax src/crypto/mod.rs.
-type decryptorTag uint8
-
-const (
-	tagNone decryptorTag = iota
-	tagRc4
-	tagAes128
-	tagAes256
-)
-
-// decryptorTagFromName is DecryptorTag::from_name in hayro-syntax
-// src/crypto/mod.rs.
-func decryptorTagFromName(name Name) (decryptorTag, bool) {
-	switch name.AsStr() {
-	case "None", "Identity":
-		return tagNone, true
-	case "V2":
-		return tagRc4, true
-	case "AESV2":
-		return tagAes128, true
-	case "AESV3":
-		return tagAes256, true
-	}
-	return 0, false
-}
-
-// decryptor is Decryptor in hayro-syntax src/crypto/mod.rs.
-//
-// Port: the Rust enum becomes a struct. kind selects the case, and dict is
-// set for the cases Aes128 and Aes256.
+// decryptor is Decryptor in hayro-syntax src/crypto/mod.rs. It holds the
+// key of the file and the cipher of each kind of data.
 type decryptor struct {
-	kind decryptorTag
-	key  []byte
-	dict *decryptorData
+	key     []byte
+	strings cipherKind
+	streams cipherKind
+	// cryptFilters maps the name of a crypt filter to its cipher. A nil
+	// cipher is a filter with an unknown method.
+	cryptFilters  map[Name]*cipherKind
+	plainMetadata bool
+	// metadataID is the identifier of the metadata stream of the catalog,
+	// when the file does not encrypt its metadata.
+	metadataID    ObjectIdentifier
+	hasMetadataID bool
 }
 
 // targetKind is the case of a decryptionTarget.
@@ -132,48 +109,67 @@ type decryptionTarget struct {
 	name Name
 }
 
-// decrypt is Decryptor::decrypt in hayro-syntax src/crypto/mod.rs.
-func (d *decryptor) decrypt(id ObjectIdentifier, data []byte, target decryptionTarget) ([]byte, bool) {
-	if target.kind == targetNamed && target.name == KeyIdentity {
-		return bytes.Clone(data), true
+// newDecryptor is Decryptor::new in hayro-syntax src/crypto/mod.rs. It
+// builds the decryptor of the standard security handler from the
+// encryption dictionary. When password is wrong, it tries the empty user
+// password, which opens a file that needs no password.
+func newDecryptor(dict Dict, id, password []byte) (*decryptor, error) {
+	d, err := decryptorWithPassword(dict, id, password)
+	if errors.Is(err, DecryptionPasswordProtected) && len(password) > 0 {
+		return decryptorWithPassword(dict, id, nil)
 	}
-	switch d.kind {
-	case tagNone:
-		return bytes.Clone(data), true
-	case tagRc4:
-		if target.kind == targetNamed {
-			return nil, false
-		}
-		return decryptRc4(d.key, data, id)
-	}
-	var crypt cryptDictionary
-	switch target.kind {
-	case targetString:
-		crypt = d.dict.stringFilter
-	case targetStream:
-		crypt = d.dict.streamFilter
-	default:
-		c, ok := d.dict.cryptFilters[target.name]
-		if !ok {
-			return nil, false
-		}
-		crypt = c
-	}
-	switch crypt.cfm {
-	case tagNone:
-		return bytes.Clone(data), true
-	case tagRc4:
-		return decryptRc4(d.key, data, id)
-	case tagAes128:
-		return decryptAes128(d.key, data, id)
-	}
-	return decryptAes256(d.key, data)
+	return d, err
 }
 
-// getDecryptorFromDict is get in hayro-syntax src/crypto/mod.rs. It builds
-// the decryptor of the standard security handler from the encryption
-// dictionary.
-func getDecryptorFromDict(dict Dict, id, password []byte) (*decryptor, error) {
+// setMetadataID is Decryptor::set_metadata_id in hayro-syntax
+// src/crypto/mod.rs. It marks the stream id as the metadata stream, which
+// stays plain when the file does not encrypt its metadata.
+func (d *decryptor) setMetadataID(id ObjectIdentifier) {
+	if d.plainMetadata {
+		d.metadataID, d.hasMetadataID = id, true
+	}
+}
+
+// decrypt is Decryptor::decrypt in hayro-syntax src/crypto/mod.rs.
+func (d *decryptor) decrypt(id ObjectIdentifier, data []byte, target decryptionTarget) ([]byte, bool) {
+	var c cipherKind
+	switch {
+	case target.kind == targetString:
+		c = d.strings
+	case target.kind == targetStream && d.hasMetadataID && d.metadataID == id:
+		c = cipherIdentity
+	case target.kind == targetStream:
+		c = d.streams
+	case target.name == KeyIdentity:
+		c = cipherIdentity
+	default:
+		named, ok := d.cryptFilters[target.name]
+		if !ok || named == nil {
+			return nil, false
+		}
+		c = *named
+	}
+	switch c {
+	case cipherIdentity:
+		return bytes.Clone(data), true
+	case cipherRc4:
+		return rc4Crypt(d.objectKey(id, false), data)
+	case cipherAes128:
+		key := d.objectKey(id, true)
+		if len(key) != 16 || len(data) < 16 {
+			return nil, false
+		}
+		return aesDecryptCBC(key, data[16:], data[:16], true)
+	}
+	if len(d.key) != 32 || len(data) < 16 {
+		return nil, false
+	}
+	return aesDecryptCBC(d.key, data[16:], data[:16], true)
+}
+
+// decryptorWithPassword is Decryptor::with_password in hayro-syntax
+// src/crypto/mod.rs.
+func decryptorWithPassword(dict Dict, id, password []byte) (*decryptor, error) {
 	filter, ok := dict.Get[Name](KeyFilter)
 	if !ok {
 		return nil, DecryptionInvalidEncryption
@@ -181,7 +177,11 @@ func getDecryptorFromDict(dict Dict, id, password []byte) (*decryptor, error) {
 	if filter != "Standard" {
 		return nil, DecryptionUnsupportedAlgorithm
 	}
-	encryptionV, ok := dict.Get[uint8](KeyV)
+	version, ok := dict.Get[uint8](KeyV)
+	if !ok {
+		return nil, DecryptionInvalidEncryption
+	}
+	revision, ok := dict.Get[uint8](KeyR)
 	if !ok {
 		return nil, DecryptionInvalidEncryption
 	}
@@ -189,45 +189,31 @@ func getDecryptorFromDict(dict Dict, id, password []byte) (*decryptor, error) {
 	if !ok {
 		encryptMetadata = true
 	}
-	revision, ok := dict.Get[uint8](KeyR)
-	if !ok {
-		return nil, DecryptionInvalidEncryption
+	lengthInBytes := func(def uint16) uint16 {
+		length, ok := dict.Get[uint16](KeyLength)
+		if !ok {
+			length = def
+		}
+		return length / 8
 	}
-	var length uint16
-	switch encryptionV {
+	var keyLength uint16
+	var filters cryptFilters
+	switch version {
 	case 1:
-		length = 40
+		keyLength, filters = 5, rc4CryptFilters()
 	case 2:
-		if length, ok = dict.Get[uint16](KeyLength); !ok {
-			length = 40
+		keyLength, filters = lengthInBytes(40), rc4CryptFilters()
+	case 4, 5:
+		f, err := cryptFiltersFromDict(dict)
+		if err != nil {
+			return nil, err
 		}
-	case 4:
-		if length, ok = dict.Get[uint16](KeyLength); !ok {
-			length = 128
+		keyLength, filters = 32, f
+		if version == 4 {
+			keyLength = lengthInBytes(128)
 		}
-	case 5:
-		length = 256
 	default:
 		return nil, DecryptionUnsupportedAlgorithm
-	}
-	var algorithm decryptorTag
-	var data *decryptorData
-	switch encryptionV {
-	case 1, 2:
-		algorithm = tagRc4
-	case 4, 5, 6:
-		algorithm = tagAes128
-		if encryptionV != 4 {
-			algorithm = tagAes256
-		}
-		data, ok = decryptorDataFromDict(dict, length)
-		if !ok {
-			return nil, DecryptionInvalidEncryption
-		}
-	}
-	byteLength := length / 8
-	if byteLength == 0 {
-		return nil, DecryptionInvalidEncryption
 	}
 	ownerString, ok := dict.Get[String](KeyO)
 	if !ok {
@@ -241,171 +227,310 @@ func getDecryptorFromDict(dict Dict, id, password []byte) (*decryptor, error) {
 	if !ok {
 		return nil, DecryptionInvalidEncryption
 	}
-	// Upstream takes the low 32 bits of a negative value as i32, and casts
-	// a positive one. Both keep the low 32 bits.
-	permissions := uint32(raw)
 	var key []byte
 	var err error
 	if revision <= 4 {
-		key, err = decryptionKeyRev1234(password, encryptMetadata, revision, byteLength, ownerString, permissions, id)
-		if err != nil {
-			return nil, err
+		handler := standardRev234{
+			revision:    revision,
+			keyLength:   int(keyLength),
+			ownerString: ownerString,
+			userString:  userString,
+			// Upstream casts the value to u32, which keeps the low 32
+			// bits.
+			permissions:     uint32(raw),
+			id:              id,
+			encryptMetadata: encryptMetadata,
 		}
-		if err := authenticateUserPasswordRev234(revision, key, id, userString); err != nil {
-			return nil, err
-		}
+		key, err = handler.fileKey(password)
 	} else {
-		key, err = decryptionKeyRev56(dict, revision, password, ownerString, userString)
-		if err != nil {
-			return nil, err
-		}
+		key, err = fileKeyRev56(dict, revision, password, ownerString, userString)
+	}
+	if err != nil {
+		return nil, err
 	}
 	// See pdf.js issue 19484.
-	if encryptionV == 4 && len(key) < 16 {
+	if version == 4 && len(key) < 16 {
 		key = append(key, make([]byte, 16-len(key))...)
 	}
-	return &decryptor{kind: algorithm, key: key, dict: data}, nil
+	return &decryptor{
+		key:           key,
+		strings:       filters.strings,
+		streams:       filters.streams,
+		cryptFilters:  filters.named,
+		plainMetadata: version >= 4 && !encryptMetadata,
+	}, nil
 }
 
-// decryptAes256 is decrypt_aes256 in hayro-syntax src/crypto/mod.rs.
-func decryptAes256(key, data []byte) ([]byte, bool) {
-	if len(data) < 16 || len(key) != 32 {
-		return nil, false
-	}
-	return aesDecryptCBC(key, data[16:], data[:16], true)
-}
-
-// decryptAes128 is decrypt_aes128 in hayro-syntax src/crypto/mod.rs.
-func decryptAes128(key, data []byte, id ObjectIdentifier) ([]byte, bool) {
-	return decryptRcAes(key, id, true, func(key []byte) ([]byte, bool) {
-		if len(key) != 16 || len(data) < 16 {
-			return nil, false
-		}
-		return aesDecryptCBC(key, data[16:], data[:16], true)
-	})
-}
-
-// decryptRc4 is decrypt_rc4 in hayro-syntax src/crypto/mod.rs.
-func decryptRc4(key, data []byte, id ObjectIdentifier) ([]byte, bool) {
-	return decryptRcAes(key, id, false, func(key []byte) ([]byte, bool) {
-		return rc4Crypt(key, data)
-	})
-}
-
-// decryptRcAes is decrypt_rc_aes in hayro-syntax src/crypto/mod.rs. It
+// objectKey is Decryptor::object_key in hayro-syntax src/crypto/mod.rs. It
 // derives the key of one object.
-func decryptRcAes(key []byte, id ObjectIdentifier, isAes bool, withKey func([]byte) ([]byte, bool)) ([]byte, bool) {
-	n := len(key)
-	k := bytes.Clone(key)
+func (d *decryptor) objectKey(id ObjectIdentifier, isAes bool) []byte {
+	input := bytes.Clone(d.key)
 	var num [4]byte
 	binary.LittleEndian.PutUint32(num[:], id.ObjNumber)
-	k = append(k, num[:3]...)
+	input = append(input, num[:3]...)
 	binary.LittleEndian.PutUint32(num[:], uint32(id.GenNumber))
-	k = append(k, num[:2]...)
+	input = append(input, num[:2]...)
 	if isAes {
-		k = append(k, "sAlT"...)
+		input = append(input, "sAlT"...)
 	}
-	hash := md5.Sum(k)
-	return withKey(hash[:min(16, n+5)])
+	hash := md5.Sum(input)
+	return bytes.Clone(hash[:min(len(d.key)+5, 16)])
 }
 
-// decryptorData is DecryptorData in hayro-syntax src/crypto/mod.rs.
-type decryptorData struct {
-	streamFilter cryptDictionary
-	stringFilter cryptDictionary
-	cryptFilters map[Name]cryptDictionary
+// cipherKind is Cipher in hayro-syntax src/crypto/mod.rs.
+type cipherKind uint8
+
+const (
+	cipherIdentity cipherKind = iota
+	cipherRc4
+	cipherAes128
+	cipherAes256
+)
+
+// cipherFromCryptFilter is Cipher::from_crypt_filter in hayro-syntax
+// src/crypto/mod.rs. It reports false for an unknown method.
+func cipherFromCryptFilter(dict Dict) (cipherKind, bool) {
+	cfm, ok := dict.Get[Name](KeyCFM)
+	if !ok {
+		return cipherIdentity, true
+	}
+	switch cfm {
+	case "None":
+		return cipherIdentity, true
+	case "V2":
+		return cipherRc4, true
+	case "AESV2":
+		return cipherAes128, true
+	case "AESV3":
+		return cipherAes256, true
+	}
+	return 0, false
 }
 
-// decryptorDataFromDict is DecryptorData::from_dict in hayro-syntax
-// src/crypto/mod.rs.
-func decryptorDataFromDict(dict Dict, defaultLength uint16) (*decryptorData, bool) {
-	mappings := map[Name]cryptDictionary{}
-	if cf, ok := dict.Get[Dict](KeyCF); ok {
-		for _, key := range cf.Keys() {
-			d, ok := cf.Get[Dict](key)
+// cryptFilters is CryptFilters in hayro-syntax src/crypto/mod.rs.
+type cryptFilters struct {
+	strings cipherKind
+	streams cipherKind
+	named   map[Name]*cipherKind
+}
+
+// rc4CryptFilters is CryptFilters::rc4 in hayro-syntax src/crypto/mod.rs.
+func rc4CryptFilters() cryptFilters {
+	return cryptFilters{strings: cipherRc4, streams: cipherRc4, named: map[Name]*cipherKind{}}
+}
+
+// cryptFiltersFromDict is CryptFilters::from_dict in hayro-syntax
+// src/crypto/mod.rs. A filter named Identity in CF does not count. StmF or
+// StrF takes the Identity filter when it is missing or names no filter. It
+// fails when it names a filter with an unknown method.
+func cryptFiltersFromDict(dict Dict) (cryptFilters, error) {
+	named := map[Name]*cipherKind{}
+	if filters, ok := dict.Get[Dict](KeyCF); ok {
+		for _, name := range filters.Keys() {
+			if name == KeyIdentity {
+				continue
+			}
+			filter, ok := filters.Get[Dict](name)
 			if !ok {
 				continue
 			}
-			if c, ok := cryptDictionaryFromDict(d, defaultLength); ok {
-				mappings[key] = c
+			if c, ok := cipherFromCryptFilter(filter); ok {
+				named[name] = &c
+			} else {
+				named[name] = nil
 			}
 		}
 	}
-	stmF, ok := dict.Get[Name](KeyStmF)
-	if !ok {
-		return nil, false
+	byDefault := func(key Name) (cipherKind, error) {
+		name, ok := dict.Get[Name](key)
+		if !ok {
+			return cipherIdentity, nil
+		}
+		c, ok := named[name]
+		switch {
+		case !ok:
+			return cipherIdentity, nil
+		case c == nil:
+			return 0, DecryptionUnsupportedAlgorithm
+		}
+		return *c, nil
 	}
-	stream, ok := mappings[stmF]
-	if !ok {
-		stream = cryptDictionaryIdentity(defaultLength)
+	strings, err := byDefault(KeyStrF)
+	if err != nil {
+		return cryptFilters{}, err
 	}
-	strF, ok := dict.Get[Name](KeyStrF)
-	if !ok {
-		return nil, false
+	streams, err := byDefault(KeyStmF)
+	if err != nil {
+		return cryptFilters{}, err
 	}
-	str, ok := mappings[strF]
-	if !ok {
-		str = cryptDictionaryIdentity(defaultLength)
-	}
-	return &decryptorData{streamFilter: stream, stringFilter: str, cryptFilters: mappings}, true
+	return cryptFilters{strings: strings, streams: streams, named: named}, nil
 }
 
-// cryptDictionary is CryptDictionary in hayro-syntax src/crypto/mod.rs.
-type cryptDictionary struct {
-	cfm    decryptorTag
-	length uint16
+// standardRev234 is StandardRev234 in hayro-syntax src/crypto/mod.rs. It is
+// the standard security handler of the revisions 2, 3 and 4.
+type standardRev234 struct {
+	revision        uint8
+	keyLength       int
+	ownerString     []byte
+	userString      []byte
+	permissions     uint32
+	id              []byte
+	encryptMetadata bool
 }
 
-// cryptDictionaryFromDict is CryptDictionary::from_dict in hayro-syntax
+// fileKey is StandardRev234::file_key in hayro-syntax src/crypto/mod.rs. It
+// returns the key of the file, when password is the user password or the
+// owner password.
+func (h *standardRev234) fileKey(password []byte) ([]byte, error) {
+	if h.revision < 2 || h.revision > 4 || h.keyLength < 1 || h.keyLength > 16 {
+		return nil, DecryptionInvalidEncryption
+	}
+	encoded, ok := pdfDocEncode(password)
+	if !ok {
+		return nil, DecryptionPasswordProtected
+	}
+	if key := h.userPasswordKey(encoded); h.authenticatesUser(key) {
+		return key, nil
+	}
+	if user, ok := h.userPasswordFromOwnerPassword(encoded); ok {
+		if key := h.userPasswordKey(user); h.authenticatesUser(key) {
+			return key, nil
+		}
+	}
+	return nil, DecryptionPasswordProtected
+}
+
+// userPasswordKey is StandardRev234::user_password_key in hayro-syntax
 // src/crypto/mod.rs.
-func cryptDictionaryFromDict(dict Dict, defaultLength uint16) (cryptDictionary, bool) {
-	name, ok := dict.Get[Name](KeyCFM)
-	if !ok {
-		return cryptDictionary{}, false
+func (h *standardRev234) userPasswordKey(password []byte) []byte {
+	padded := padPassword(password)
+	input := make([]byte, 0, 32+len(h.ownerString)+4+len(h.id)+4)
+	input = append(input, padded[:]...)
+	input = append(input, h.ownerString...)
+	input = binary.LittleEndian.AppendUint32(input, h.permissions)
+	input = append(input, h.id...)
+	if h.revision >= 4 && !h.encryptMetadata {
+		input = append(input, 0xff, 0xff, 0xff, 0xff)
 	}
-	cfm, ok := decryptorTagFromName(name)
-	if !ok {
-		return cryptDictionary{}, false
+	hash := md5.Sum(input)
+	if h.revision >= 3 {
+		for range 50 {
+			hash = md5.Sum(hash[:h.keyLength])
+		}
 	}
-	// Length is in bytes for the standard security handler.
-	length, ok := dict.Get[uint16](KeyLength)
-	if !ok {
-		length = defaultLength / 8
-	}
-	switch cfm {
-	case tagAes128:
-		length = 16
-	case tagAes256:
-		length = 32
-	}
-	return cryptDictionary{cfm: cfm, length: length}, true
+	return bytes.Clone(hash[:h.keyLength])
 }
 
-// cryptDictionaryIdentity is CryptDictionary::identity in hayro-syntax
+// authenticatesUser is StandardRev234::authenticates_user in hayro-syntax
 // src/crypto/mod.rs.
-func cryptDictionaryIdentity(defaultLength uint16) cryptDictionary {
-	return cryptDictionary{cfm: tagNone, length: defaultLength}
+func (h *standardRev234) authenticatesUser(key []byte) bool {
+	if h.revision == 2 {
+		result, ok := rc4Rounds(key, passwordPadding[:], h.rounds(false))
+		return ok && bytes.Equal(result, h.userString)
+	}
+	input := make([]byte, 0, 32+len(h.id))
+	input = append(input, passwordPadding[:]...)
+	input = append(input, h.id...)
+	hash := md5.Sum(input)
+	result, ok := rc4Rounds(key, hash[:], h.rounds(false))
+	return ok && len(h.userString) >= 16 && bytes.Equal(h.userString[:16], result)
 }
 
-// computeHashRev56 is compute_hash_rev56 in hayro-syntax src/crypto/mod.rs.
-// It is the hash of the revisions 5 and 6.
-func computeHashRev56(password, validationSalt, userString []byte, revision uint8) ([32]byte, error) {
-	input := make([]byte, 0, len(password)+len(validationSalt)+len(userString))
+// userPasswordFromOwnerPassword is
+// StandardRev234::user_password_from_owner_password in hayro-syntax
+// src/crypto/mod.rs. It decrypts the user password from the entry O with
+// the owner password.
+func (h *standardRev234) userPasswordFromOwnerPassword(ownerPassword []byte) ([]byte, bool) {
+	padded := padPassword(ownerPassword)
+	hash := md5.Sum(padded[:])
+	if h.revision >= 3 {
+		for range 50 {
+			hash = md5.Sum(hash[:])
+		}
+	}
+	keyLength := h.keyLength
+	if h.revision == 2 {
+		keyLength = 5
+	}
+	return rc4Rounds(hash[:keyLength], h.ownerString, h.rounds(true))
+}
+
+// rounds is StandardRev234::rounds in hayro-syntax src/crypto/mod.rs. It
+// returns the values that rc4Rounds XORs into the key, in reverse order when
+// reverse is true.
+func (h *standardRev234) rounds(reverse bool) []byte {
+	if h.revision == 2 {
+		return []byte{0}
+	}
+	out := make([]byte, 20)
+	for i := range out {
+		out[i] = byte(i)
+		if reverse {
+			out[i] = byte(19 - i)
+		}
+	}
+	return out
+}
+
+// fileKeyRev56 is file_key_rev56 in hayro-syntax src/crypto/mod.rs. It
+// returns the key of the file of the revisions 5 and 6.
+func fileKeyRev56(dict Dict, revision uint8, password, ownerString, userString []byte) ([]byte, error) {
+	password = password[:min(len(password), 127)]
+	if len(ownerString) < 48 || len(userString) < 48 {
+		return nil, DecryptionInvalidEncryption
+	}
+	ownerString, userString = ownerString[:48], userString[:48]
+	var keySalt, userKey []byte
+	var encryptedKey Name
+	h, err := hashRev56(password, ownerString[32:40], userString, revision)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(h[:], ownerString[:32]) {
+		keySalt, userKey, encryptedKey = ownerString[40:], userString, KeyOE
+	} else {
+		h, err := hashRev56(password, userString[32:40], nil, revision)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(h[:], userString[:32]) {
+			return nil, DecryptionPasswordProtected
+		}
+		keySalt, userKey, encryptedKey = userString[40:], nil, KeyUE
+	}
+	intermediateKey, err := hashRev56(password, keySalt, userKey, revision)
+	if err != nil {
+		return nil, err
+	}
+	encrypted, ok := dict.Get[String](encryptedKey)
+	if !ok || len(encrypted) != 32 {
+		return nil, DecryptionInvalidEncryption
+	}
+	out, ok := aesDecryptCBC(intermediateKey[:], encrypted, make([]byte, 16), false)
+	if !ok {
+		return nil, DecryptionInvalidEncryption
+	}
+	return out, nil
+}
+
+// hashRev56 is hash_rev56 in hayro-syntax src/crypto/mod.rs. It is the hash
+// of the revisions 5 and 6.
+func hashRev56(password, salt, userKey []byte, revision uint8) ([32]byte, error) {
+	input := make([]byte, 0, len(password)+len(salt)+len(userKey))
 	input = append(input, password...)
-	input = append(input, validationSalt...)
-	input = append(input, userString...)
+	input = append(input, salt...)
+	input = append(input, userKey...)
 	hash := sha256.Sum256(input)
-	// The revision 5 uses only the first hash.
 	if revision == 5 {
 		return hash, nil
 	}
 	k := hash[:]
 	var round uint16
 	for {
-		single := make([]byte, 0, len(password)+len(k)+len(userString))
+		single := make([]byte, 0, len(password)+len(k)+len(userKey))
 		single = append(single, password...)
 		single = append(single, k...)
-		single = append(single, userString...)
+		single = append(single, userKey...)
 		k1 := bytes.Repeat(single, 64)
 		block, err := aes.NewCipher(k[:16])
 		if err != nil {
@@ -433,7 +558,7 @@ func computeHashRev56(password, validationSalt, userString []byte, revision uint
 			k = h[:]
 		}
 		round++
-		if round > 63 && uint16(e[len(e)-1]) <= round-32 {
+		if round >= 64 && uint16(e[len(e)-1]) <= round-32 {
 			break
 		}
 	}
@@ -442,129 +567,84 @@ func computeHashRev56(password, validationSalt, userString []byte, revision uint
 	return result, nil
 }
 
-// decryptionKeyRev1234 is decryption_key_rev1234 in hayro-syntax
-// src/crypto/mod.rs.
-func decryptionKeyRev1234(password []byte, encryptMetadata bool, revision uint8, byteLength uint16, ownerString String, permissions uint32, id []byte) ([]byte, error) {
-	// Upstream notes that the password still needs a conversion to
-	// PDFDocEncoding.
-	var padded [32]byte
-	n := copy(padded[:], password)
-	copy(padded[n:], passwordPadding[:32-n])
-	input := make([]byte, 0, 32+len(ownerString)+4+len(id)+4)
-	input = append(input, padded[:]...)
-	input = append(input, ownerString...)
-	input = binary.LittleEndian.AppendUint32(input, permissions)
-	input = append(input, id...)
-	if !encryptMetadata && revision >= 4 {
-		input = append(input, 0xff, 0xff, 0xff, 0xff)
-	}
-	hash := md5.Sum(input)
-	if int(byteLength) > len(hash) {
-		return nil, DecryptionInvalidEncryption
-	}
-	if revision >= 3 {
-		for range 50 {
-			hash = md5.Sum(hash[:byteLength])
+// rc4Rounds is rc4_rounds in hayro-syntax src/crypto/mod.rs. It runs RC4
+// over data once for each round, with the key XORed with the round.
+func rc4Rounds(key, data, rounds []byte) ([]byte, bool) {
+	out := bytes.Clone(data)
+	k := make([]byte, len(key))
+	for _, round := range rounds {
+		for i, b := range key {
+			k[i] = b ^ round
 		}
-	}
-	return bytes.Clone(hash[:byteLength]), nil
-}
-
-// authenticateUserPasswordRev234 is authenticate_user_password_rev234 in
-// hayro-syntax src/crypto/mod.rs.
-func authenticateUserPasswordRev234(revision uint8, key, id []byte, userString String) error {
-	switch revision {
-	case 2:
-		result, ok := rc4Crypt(key, passwordPadding[:])
-		if !ok || !bytes.Equal(result, userString) {
-			return DecryptionPasswordProtected
-		}
-	case 3, 4:
-		result, ok := userPasswordRev34(key, id)
-		if !ok || len(userString) < 16 || !bytes.Equal(result[:16], userString[:16]) {
-			return DecryptionPasswordProtected
-		}
-	default:
-		return DecryptionInvalidEncryption
-	}
-	return nil
-}
-
-// userPasswordRev34 is user_password_rev34 in hayro-syntax
-// src/crypto/mod.rs.
-func userPasswordRev34(key, id []byte) ([]byte, bool) {
-	input := make([]byte, 0, 32+len(id))
-	input = append(input, passwordPadding[:]...)
-	input = append(input, id...)
-	hash := md5.Sum(input)
-	encrypted, ok := rc4Crypt(key, hash[:])
-	if !ok {
-		return nil, false
-	}
-	for i := byte(1); i <= 19; i++ {
-		k := bytes.Clone(key)
-		for j := range k {
-			k[j] ^= i
-		}
-		if encrypted, ok = rc4Crypt(k, encrypted); !ok {
+		var ok bool
+		if out, ok = rc4Crypt(k, out); !ok {
 			return nil, false
 		}
 	}
-	out := make([]byte, 32)
-	copy(out, encrypted)
 	return out, true
 }
 
-// decryptionKeyRev56 is decryption_key_rev56 in hayro-syntax
-// src/crypto/mod.rs.
-func decryptionKeyRev56(dict Dict, revision uint8, password []byte, ownerString, userString String) ([]byte, error) {
-	// Upstream notes that the password still needs SASLprep.
-	password = password[:min(len(password), 127)]
-	stringLen := 48
-	if revision <= 4 {
-		stringLen = 32
+// padPassword is pad_password in hayro-syntax src/crypto/mod.rs.
+func padPassword(password []byte) [32]byte {
+	var padded [32]byte
+	n := copy(padded[:], password)
+	copy(padded[n:], passwordPadding[:32-n])
+	return padded
+}
+
+// pdfDocEncode is pdf_doc_encode in hayro-syntax src/crypto/mod.rs. It
+// encodes a password of UTF-8 in PDFDocEncoding. It reports false when the
+// password is not valid UTF-8, or when it holds a character that
+// PDFDocEncoding does not have.
+func pdfDocEncode(password []byte) ([]byte, bool) {
+	if !utf8.Valid(password) {
+		return nil, false
 	}
-	if len(ownerString) < stringLen || len(userString) < stringLen || stringLen < 40 {
-		return nil, DecryptionInvalidEncryption
-	}
-	trimmedOs := ownerString[:stringLen]
-	ownerHash, ownerValidationSalt, ownerKeySalt := trimmedOs[:32], trimmedOs[32:40], trimmedOs[40:]
-	trimmedUs := userString[:stringLen]
-	userHash, userValidationSalt, userKeySalt := trimmedUs[:32], trimmedUs[32:40], trimmedUs[40:]
-	h, err := computeHashRev56(password, ownerValidationSalt, trimmedUs, revision)
-	if err != nil {
-		return nil, err
-	}
-	if bytes.Equal(h[:], ownerHash) {
-		intermediate, err := computeHashRev56(password, ownerKeySalt, trimmedUs, revision)
-		if err != nil {
-			return nil, err
+	out := make([]byte, 0, len(password))
+	for _, c := range string(password) {
+		b, ok := pdfDocByte(c)
+		if !ok {
+			return nil, false
 		}
-		oe, ok := dict.Get[String](KeyOE)
-		if !ok || len(oe) != 32 {
-			return nil, DecryptionInvalidEncryption
-		}
-		out, _ := aesDecryptCBC(intermediate[:], oe, make([]byte, 16), false)
-		return out, nil
+		out = append(out, b)
 	}
-	h, err = computeHashRev56(password, userValidationSalt, nil, revision)
-	if err != nil {
-		return nil, err
+	return out, true
+}
+
+// The characters of PDFDocEncoding from the bytes 0x18 and 0x80, as
+// pdf_doc_byte in hayro-syntax src/crypto/mod.rs lists them.
+var (
+	pdfDocAt0x18 = [8]rune{'\u02D8', '\u02C7', '\u02C6', '\u02D9', '\u02DD', '\u02DB', '\u02DA', '\u02DC'}
+	pdfDocAt0x80 = [31]rune{
+		'\u2022', '\u2020', '\u2021', '\u2026', '\u2014', '\u2013', '\u0192',
+		'\u2044', '\u2039', '\u203A', '\u2212', '\u2030', '\u201E', '\u201C',
+		'\u201D', '\u2018', '\u2019', '\u201A', '\u2122', '\uFB01', '\uFB02',
+		'\u0141', '\u0152', '\u0160', '\u0178', '\u017D', '\u0131', '\u0142',
+		'\u0153', '\u0161', '\u017E',
 	}
-	if bytes.Equal(h[:], userHash) {
-		intermediate, err := computeHashRev56(password, userKeySalt, nil, revision)
-		if err != nil {
-			return nil, err
-		}
-		ue, ok := dict.Get[String](KeyUE)
-		if !ok || len(ue) != 32 {
-			return nil, DecryptionInvalidEncryption
-		}
-		out, _ := aesDecryptCBC(intermediate[:], ue, make([]byte, 16), false)
-		return out, nil
+)
+
+// pdfDocByte is pdf_doc_byte in hayro-syntax src/crypto/mod.rs. It returns
+// the byte of the character c in PDFDocEncoding.
+func pdfDocByte(c rune) (byte, bool) {
+	switch {
+	case c == '\t' || c == '\n' || c == '\r' || (c >= ' ' && c <= '~') ||
+		(c >= 0xA1 && c <= 0xAC) || (c >= 0xAE && c <= 0xFF):
+		return byte(c), true
+	case c == '\u20AC':
+		return 0xA0, true
 	}
-	// Upstream notes that the entry Perms is not checked.
-	return nil, DecryptionPasswordProtected
+	for i, r := range pdfDocAt0x18 {
+		if r == c {
+			return 0x18 + byte(i), true
+		}
+	}
+	for i, r := range pdfDocAt0x80 {
+		if r == c {
+			return 0x80 + byte(i), true
+		}
+	}
+	return 0, false
 }
 
 // aesDecryptCBC is AESCipher::decrypt_cbc in hayro-syntax

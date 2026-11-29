@@ -71,3 +71,31 @@ func TestDeepColorSpaceChainFails(t *testing.T) {
 		t.Error("deep chain succeeds")
 	}
 }
+
+// TestTintOfByteSamples is the case of the file color_tint_u8_threshold.pdf
+// of hayro tests/manifest_custom.json. The sample 51 is 0.2 exactly, so the
+// tint transform puts it at the threshold, and it gives black.
+func TestTintOfByteSamples(t *testing.T) {
+	pdf := minimalPdf(t, []string{
+		"[/Separation /Ink /DeviceGray 12 0 R]",
+		"[/DeviceN [/Ink] /DeviceGray 12 0 R]",
+		"<< /FunctionType 4 /Domain [0 1] /Range [0 1] /Length 28 >>\nstream\n{ .2 le { 0 } { 1 } ifelse }\nendstream",
+	})
+	for _, num := range []uint32{10, 11} {
+		obj, ok := pdf.XRef().Get[syntax.Object](syntax.NewObjectIdentifier(num, 0))
+		if !ok {
+			t.Fatalf("no object %d", num)
+		}
+		cs, ok := newColorSpace(obj, newCache())
+		if !ok {
+			t.Fatalf("object %d: no color space", num)
+		}
+		out := make([]uint8, 9)
+		if !cs.convert([]uint8{50, 51, 52}, out) {
+			t.Fatalf("object %d: no conversion", num)
+		}
+		if out[0] != 0 || out[3] != 0 || out[6] != 255 {
+			t.Errorf("object %d: got %v", num, out)
+		}
+	}
+}

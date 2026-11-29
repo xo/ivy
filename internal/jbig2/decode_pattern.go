@@ -34,9 +34,8 @@ func decodePatternDictionary(header *patternDictionaryHeader, scratch *decodeSta
 		}
 	} else {
 		var at [4]adaptiveTemplatePixel
-		// The first AT pixel lies one pattern to the left. The width wraps in
-		// an int8, as in upstream.
-		at[0] = adaptiveTemplatePixel{x: -int8(patternWidth), y: 0}
+		// The first AT pixel lies one pattern to the left.
+		at[0] = adaptiveTemplatePixel{x: -int16(patternWidth), y: 0}
 		if header.template == template0 {
 			at[1] = adaptiveTemplatePixel{-3, -1}
 			at[2] = adaptiveTemplatePixel{2, -2}
