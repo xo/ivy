@@ -837,3 +837,177 @@ func TestFooterDistance(t *testing.T) {
 		t.Errorf("expected the footer 36 points from the bottom of the paper:\n%s", css)
 	}
 }
+
+// TestSplitRowBorders checks that the borders of a cell that a page break
+// splits are drawn on both pages, as Word draws the bottom border of the
+// part of the row on page 2 and the top border of its part on page 3 of
+// libreoffice/docx/floattable-next-leaf-in-section.docx.
+func TestSplitRowBorders(t *testing.T) {
+	var lines strings.Builder
+	for range 80 {
+		lines.WriteString(`<w:p><w:r><w:t>Line</w:t></w:r></w:p>`)
+	}
+	body := `<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="16" w:color="000000"/>` +
+		`<w:bottom w:val="single" w:sz="16" w:color="000000"/></w:tblBorders></w:tblPr>` +
+		`<w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc>` + lines.String() + `</w:tc></w:tr></w:tbl><w:p/>` + letterSection
+	d, err := Open(t.Context(), bytes.NewReader(fixture.DOCX(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The part of the row on page 2 starts at the top of the page area,
+	// at 72 points, with the border above it.
+	if box := inkBox(render(t, d, 1), image.Rect(90, 60, 300, 80)); box.Dx() < 200 || box.Dy() > 4 {
+		t.Errorf("expected the top border of the split cell at the top of page 2, got the ink %v", box)
+	}
+	// The part on page 1 ends with the border below it, above the bottom
+	// of the page area at 720 points.
+	if box := inkBox(render(t, d, 0), image.Rect(200, 600, 300, 725)); box.Dx() < 90 || box.Min.Y < 700 {
+		t.Errorf("expected the bottom border of the split cell at the bottom of page 1, got the ink %v", box)
+	}
+}
+
+// TestExactRowClip checks that the content of a cell of a row of an exact
+// height is cut at the bottom of the row, as Word cuts the empty
+// paragraphs of 15 points in the rows of 22 points of
+// poi/docx/stress001.docx, and that the next block starts below the row.
+func TestExactRowClip(t *testing.T) {
+	p := `<w:p><w:r><w:rPr><w:sz w:val="30"/></w:rPr><w:t>Line</w:t></w:r></w:p>`
+	body := `<w:tbl><w:tblPr><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+		`<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:hRule="exact" w:val="400"/></w:trPr>` +
+		`<w:tc>` + p + p + p + `</w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p>` + letterSection
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	if !strings.Contains(html, `<div style="max-height: 16pt; overflow: hidden">`) {
+		t.Errorf("expected the content of the cell in a box of 16 points that cuts it:\n%s", html)
+	}
+	d, err := Open(t.Context(), bytes.NewReader(fixture.DOCX(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The row is 20 points high, from 72 to 92 points. Without the cut,
+	// the three lines of 15 points end below 120 points.
+	if box := inkBox(render(t, d, 0), image.Rect(72, 60, 400, 140)); box.Max.Y > 106 {
+		t.Errorf("expected the row and the next line to end above 106 points, got the ink %v", box)
+	}
+}
+
+// TestClearBreakParagraph checks that a paragraph whose only content is a
+// break that clears the floats goes below the float before it, as the
+// paragraph after the table with a left indent of page 2 of
+// aspose/docx/rendering.docx does in Word.
+func TestClearBreakParagraph(t *testing.T) {
+	float := `<w:p><w:r><w:drawing><wp:anchor behindDoc="0" distL="0" distR="0" distT="0" distB="0">` +
+		`<wp:positionH relativeFrom="column"><wp:posOffset>2540000</wp:posOffset></wp:positionH>` +
+		`<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+		`<wp:extent cx="635000" cy="635000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture 1"/>` +
+		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
+		`</wp:anchor></w:drawing></w:r><w:r><w:t>Text</w:t></w:r></w:p>`
+	for _, tt := range []struct {
+		name, clear, want string
+	}{
+		{"all", "all", "clear: both"},
+		{"left", "left", "clear: left"},
+		{"none", "none", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := float + `<w:p><w:r><w:br w:type="textWrapping" w:clear="` + tt.clear + `"/></w:r></w:p><w:p><w:r><w:t>After</w:t></w:r></w:p>`
+			html, _ := convertHTML(t, fixture.DOCX(body))
+			if tt.want == "" && strings.Contains(html, "clear: ") || tt.want != "" && !strings.Contains(html, tt.want) {
+				t.Errorf("expected %q in the xhtml:\n%s", tt.want, html)
+			}
+		})
+	}
+}
+
+// TestFloatsOnlyLine checks that the line of a paragraph that shows only a
+// drawing that floats has the font of the mark of the paragraph, as in
+// Word, where the paragraph of the text box "AS" of
+// tdf158349-sd-tstream-state-stack.docx of LibreOffice has the height of a
+// line of 18 points.
+func TestFloatsOnlyLine(t *testing.T) {
+	body := `<w:p><w:pPr><w:rPr><w:sz w:val="36"/></w:rPr></w:pPr><w:r><w:drawing><wp:anchor behindDoc="1" distL="0" distR="0" distT="0" distB="0">` +
+		`<wp:positionH relativeFrom="margin"><wp:align>left</wp:align></wp:positionH>` +
+		`<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+		`<wp:extent cx="361666" cy="293427"/><wp:wrapNone/><wp:docPr id="1" name="Text Box 1"/>` +
+		`<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>` +
+		`<wps:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr>` +
+		`<wps:txbx><w:txbxContent><w:p><w:r><w:t>AS</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr><a:noAutofit/></wps:bodyPr></wps:wsp>` +
+		`</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	_, p, _ := strings.Cut(html, "<p ")
+	p, _, _ = strings.Cut(p, ">")
+	if !strings.Contains(p, "font-size: 18pt") {
+		t.Errorf("expected the paragraph with the size of its mark, got <p %s>", p)
+	}
+}
+
+// TestTextBoxHeight checks that a text box keeps its height, as Word
+// keeps it, unless a:spAutoFit makes it as high as its text.
+func TestTextBoxHeight(t *testing.T) {
+	box := func(fit string) string {
+		return `<w:p><w:r><w:drawing><wp:inline distL="0" distR="0" distT="0" distB="0"><wp:extent cx="635000" cy="254000"/><wp:docPr id="1" name="Text Box 1"/>` +
+			`<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>` +
+			`<wps:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr>` +
+			`<wps:txbx><w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr>` + fit + `</wps:bodyPr></wps:wsp>` +
+			`</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+	}
+	for _, tt := range []struct {
+		name, fit, want string
+	}{
+		{"no fit", `<a:noAutofit/>`, "; height: 20pt"},
+		{"fit", `<a:spAutoFit/>`, "min-height: 20pt"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, fixture.DOCX(box(tt.fit)))
+			if !strings.Contains(html, tt.want) {
+				t.Errorf("expected %q in the xhtml:\n%s", tt.want, html)
+			}
+		})
+	}
+}
+
+// TestComplexScriptLine checks that a paragraph of runs of complex script
+// takes their font cs and their size w:szCs for its lines, so that a line
+// of an exact height does not grow, as the Arabic text of
+// poi/docx/stress011.docx shows.
+func TestComplexScriptLine(t *testing.T) {
+	body := `<w:p><w:pPr><w:bidi/><w:spacing w:line="380" w:lineRule="exact"/></w:pPr>` +
+		`<w:r><w:rPr><w:rFonts w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="30"/><w:rtl/></w:rPr><w:t>نص عربي</w:t></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	_, p, _ := strings.Cut(html, "<p ")
+	p, _, _ = strings.Cut(p, ">")
+	if !strings.Contains(p, "font-size: 15pt") || !strings.Contains(p, "Arial") {
+		t.Errorf("expected the paragraph with the font cs of 15 points, got <p %s>", p)
+	}
+}
+
+// TestMarginDrawing checks that a drawing with square wrap in the margin
+// beside the column, at a place of the mc:Fallback of an
+// mc:AlternateContent, does not narrow the lines, as the contact details
+// of poi/docx/60316.docx in Word, and that a drawing that reaches the
+// column still floats.
+func TestMarginDrawing(t *testing.T) {
+	anchor := func(x string) string {
+		return `<w:p><w:r><w:drawing><wp:anchor xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" behindDoc="0" distL="91440" distR="91440" distT="0" distB="0">` +
+			`<mc:AlternateContent><mc:Choice Requires="wp14"><wp:positionH relativeFrom="page"><wp14:pctPosHOffset>5900</wp14:pctPosHOffset></wp:positionH></mc:Choice>` +
+			`<mc:Fallback><wp:positionH relativeFrom="page"><wp:posOffset>` + x + `</wp:posOffset></wp:positionH></mc:Fallback></mc:AlternateContent>` +
+			`<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+			`<wp:extent cx="635000" cy="635000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture 1"/>` +
+			`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
+			`</wp:anchor></w:drawing></w:r><w:r><w:t>Text</w:t></w:r></w:p>` + letterSection
+	}
+	for _, tt := range []struct {
+		name, x, want string
+	}{
+		// 12 points from the page, 50 points wide, in the margin of 72
+		{"margin", "152400", "position: absolute; left: -60pt"},
+		// 60 points from the page reaches the column
+		{"column", "762000", "float: left"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, fixture.DOCX(anchor(tt.x)))
+			if !strings.Contains(html, tt.want) {
+				t.Errorf("expected %q in the xhtml:\n%s", tt.want, html)
+			}
+		})
+	}
+}

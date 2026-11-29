@@ -139,7 +139,18 @@ func (c *converter) shape(n roxmltree.Node, w, h float64) bool {
 	s.set("display", "inline-block")
 	s.set("box-sizing", "border-box")
 	s.set("width", pt(w))
-	s.set("min-height", pt(h))
+	// Word keeps the height of a text box, and its text can pass the
+	// bottom, unless a:spAutoFit makes the box as high as its text
+	// (tdf158349-sd-tstream-state-stack.docx of LibreOffice).
+	if body, ok := child(n, "bodyPr"); ok {
+		if _, ok := child(body, "spAutoFit"); ok {
+			s.set("min-height", pt(h))
+		} else {
+			s.set("height", pt(h))
+		}
+	} else {
+		s.set("min-height", pt(h))
+	}
 	s.set("vertical-align", "top")
 	colors := &drawingml.Colors{Theme: c.theme}
 	fill, line := "", ""
@@ -526,6 +537,18 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 			ph = readPosition(e)
 		case "positionV":
 			pv = readPosition(e)
+		case "AlternateContent":
+			// A place in percent of wp14:pctPosHOffset is in an
+			// mc:Choice, and its mc:Fallback holds the same place in
+			// EMU, which Word writes (poi/docx/60316.docx).
+			if fb, ok := child(e, "Fallback"); ok {
+				if p, ok := child(fb, "positionH"); ok {
+					ph = readPosition(p)
+				}
+				if p, ok := child(fb, "positionV"); ok {
+					pv = readPosition(p)
+				}
+			}
 		case "wrapNone", "wrapSquare", "wrapTight", "wrapThrough", "wrapTopAndBottom":
 			wrap, wrapText = name, ooxml.Attr(e, "wrapText")
 			if name == "wrapTight" || name == "wrapThrough" {
@@ -564,6 +587,17 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	distL, distR := emu(n, "distL"), emu(n, "distR")
 	distT, distB := emu(n, "distT"), emu(n, "distB")
 	effL, effR, effB := effectExtent(n)
+	if (wrap == "wrapSquare" || wrap == "wrapTight" || wrap == "wrapThrough") && sec.cols <= 1 && !anchoredInCell(n) &&
+		ph.relative != "column" && ph.relative != "character" && (x+w+effR+distR <= 0 || x-effL-distL >= colWidth) {
+		// A drawing that the text wraps around, at a place from the page
+		// or a margin in the margin beside the column, does not reach the
+		// lines, and Word keeps the width of the column for them (the
+		// contact details of poi/docx/60316.docx). Such a drawing is
+		// placed as one without wrap. Word moves a drawing at a place
+		// from the column into the column (page 9 of
+		// poi/docx/drawing.docx).
+		wrap = "wrapNone"
+	}
 	position := ""
 	if c.margin == "" {
 		position = floatPosition(pv.relative, pv.align, pv.offset)

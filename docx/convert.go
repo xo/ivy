@@ -24,13 +24,16 @@ const documentName = "index.xhtml"
 // styleSheet is the style sheet of the format. The conversion writes the
 // formatting of each element in its style attribute, and the rules of each
 // section after this style sheet. The separator of the footnotes is a line
-// 144 points long, as Word draws it.
+// 144 points long, as Word draws it. Word draws the borders of a cell that
+// a page break splits on both pages, so the tables and the cells clone
+// their borders, as in LibreOffice
+// (libreoffice/docx/floattable-next-leaf-in-section.docx).
 const styleSheet = `html { font-family: serif; font-size: 10pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none }
 body { margin: 0; counter-reset: note; -ivy-text-autospace: ideograph-alpha ideograph-numeric }
 p { margin: 0; white-space: pre-wrap; orphans: 2; widows: 2 }
 .fit p { white-space: pre }
-table { border-collapse: collapse; border-spacing: 0 }
-td { padding: 0; vertical-align: top; border: none }
+table { border-collapse: collapse; border-spacing: 0; box-decoration-break: clone }
+td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone }
 a { color: inherit; text-decoration: none }
 img { vertical-align: baseline }
 p.pictures img { vertical-align: bottom }

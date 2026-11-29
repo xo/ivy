@@ -580,6 +580,7 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 			s.set("border-"+side, b)
 		}
 	}
+	pad := 0.0
 	for _, side := range [...]string{"top", "right", "bottom", "left"} {
 		def := 0.0
 		if side == "left" || side == "right" {
@@ -589,7 +590,20 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 		m = tc.num("mar."+side, m)
 		if m > 0 {
 			s.set("padding-"+side, pt(m/20))
+			if side == "top" || side == "bottom" {
+				pad += m / 20
+			}
 		}
+	}
+	// Word cuts the content of a cell at the bottom of a row of an exact
+	// height, as the empty paragraphs of 15 points in the rows of
+	// poi/docx/stress001.docx show. The height holds the margins and the
+	// borders of the cell.
+	clip := ""
+	if h := number(rows[r].tr["height"], 0) / 20; h > 0 && rows[r].tr["hRule"] == "exact" && cell.rowSpan == 1 {
+		bt, _ := borderLine(sides["top"])
+		bb, _ := borderLine(sides["bottom"])
+		clip = pt(max(h-pad-(bt+bb)/2, 0))
 	}
 	autoColor := c.autoColor
 	defer func() { c.autoColor = autoColor }()
@@ -611,10 +625,16 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 		c.w.WriteString(` rowspan="` + strconv.Itoa(cell.rowSpan) + `"`)
 	}
 	c.w.WriteString(` style="` + attrText(s.String()) + `">`)
+	if clip != "" {
+		c.w.WriteString(`<div style="max-height: ` + clip + `; overflow: hidden">`)
+	}
 	mark := c.w.Len()
 	c.blocks(cell.node, cs)
 	if c.w.Len() == mark {
 		c.w.WriteString("<p><br/></p>")
+	}
+	if clip != "" {
+		c.w.WriteString("</div>")
 	}
 	c.w.WriteString("</td>")
 }

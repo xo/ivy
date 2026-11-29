@@ -489,6 +489,22 @@ found these faults. Each item names a file of the corpus.
     The MuPDF reference of `libreoffice/odt/tdf122800.odt` is wrong (the
     Chrome reference scores 2.6). Source: the review, 2026-11-29.
 
+61. Lay out Word documents as Word does in these cases:
+    - A floating table that breaks across pages loses the rest of its
+      content, in the path `brokenOutOfFlow` of the layout. When docx
+      floats the tables of item 47,
+      `libreoffice/docx/floattable-negative-height.docx` goes from 10 pages
+      to 2. This fault must be fixed before item 47.
+    - The header of `poi/docx/stress017.docx` with a text box of
+      `wrapTopAndBottom` is 3 to 7 pixels too high, and the last line goes
+      to page 2.
+    - The lines with math of `poi/docx/stress007.docx` are 1 to 2 pixels
+      shorter than in Word.
+
+    The Windows VM lacks Noto Sans
+    (`libreoffice/docx/floattable-deleted-anchor.docx`) and Traditional
+    Arabic (`poi/docx/stress011.docx`). Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

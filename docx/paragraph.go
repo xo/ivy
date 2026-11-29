@@ -208,6 +208,37 @@ func empty(p roxmltree.Node) bool {
 	return true
 }
 
+// clearOnly returns the value of the CSS property clear for the paragraph
+// p when its only content is a break of a line that clears the floats, such
+// as `<w:br w:clear="all"/>`, or "". Word puts the line of such a break
+// beside the floats, where it shows nothing, and the mark of the paragraph
+// on a line below them (page 2 of aspose/docx/rendering.docx).
+func clearOnly(p roxmltree.Node) string {
+	v := ""
+	for e := range p.Children() {
+		if !e.IsElement() || e.TagName().Name() == "pPr" {
+			continue
+		}
+		for d := range e.Descendants() {
+			if !d.IsElement() || !contentNames[d.TagName().Name()] {
+				continue
+			}
+			if d.TagName().Name() != "br" || v != "" {
+				return ""
+			}
+			switch ooxml.Attr(d, "clear") {
+			case "all":
+				v = "both"
+			case "left", "right":
+				v = ooxml.Attr(d, "clear")
+			default:
+				return ""
+			}
+		}
+	}
+	return v
+}
+
 // styleID returns the id of the style of the paragraph p, or "".
 func styleID(p roxmltree.Node) string {
 	if ppr, ok := child(p, "pPr"); ok {
@@ -323,7 +354,10 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	ppr = ppr.over(direct)
 	rpr := c.styles.rDefault.over(tblR).over(srpr)
 	isEmpty := empty(p)
-	if isEmpty {
+	if isEmpty || floatsOnly(p) {
+		// The line of a paragraph that shows only its mark, or only
+		// drawings that float, has the font of the mark, as in Word
+		// (tdf158349-sd-tstream-state-stack.docx of LibreOffice).
 		rpr = rpr.over(mark)
 	}
 	if rpr.on("vanish") && isEmpty {
@@ -340,6 +374,12 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	defer func() { c.lineParent = lineParent }()
 
 	style := c.paragraphStyle(p, ppr, line)
+	if v := clearOnly(p); v != "" && c.floatSeq > 0 && c.paraSeq+1-c.floatSeq <= 3 {
+		if style != "" {
+			style += "; "
+		}
+		style += "clear: " + v
+	}
 	start := `<p style="` + attrText(style) + `">`
 	pictures := pictureOnly(p)
 	if pictures {
@@ -474,9 +514,16 @@ func (c *converter) endsBeforePage(p roxmltree.Node) bool {
 // its own line taller, as in Word. A paragraph without text, such as one of
 // pictures and breaks, takes the font of its first run that shows
 // something. Word gives the lines of such a paragraph the height of that
-// font, as on page 9 of poi/docx/drawing.docx.
+// font, as on page 9 of poi/docx/drawing.docx. A run of complex script
+// counts with its font cs and its size w:szCs, which draw it, as the Arabic
+// text of poi/docx/stress011.docx shows.
 func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
-	type font struct{ font, ea, sz string }
+	type font struct {
+		font, ea, sz string
+		// cs is the font and the size of a run of complex script, which
+		// draws with them
+		cs string
+	}
 	count := map[font]int{}
 	runs := map[font]props{}
 	var best, first props
@@ -520,7 +567,10 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 			first = run
 			continue
 		}
-		k := font{run["font"], run["font.ea"], run["sz"]}
+		k := font{font: run["font"], ea: run["font.ea"], sz: run["sz"]}
+		if complexScript(run) {
+			k.cs = run["font.cs"] + "/" + run["szCs"]
+		}
 		if _, ok := runs[k]; !ok {
 			runs[k] = run
 		}
@@ -536,7 +586,7 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 		return rpr
 	}
 	out := rpr.over(props{})
-	for _, k := range [...]string{"font", "font.ea", "sz"} {
+	for _, k := range [...]string{"font", "font.ea", "sz", "font.cs", "szCs", "rtl", "cs"} {
 		if v, ok := best[k]; ok {
 			out[k] = v
 		} else {
