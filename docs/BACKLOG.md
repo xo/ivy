@@ -448,6 +448,28 @@ found these faults. Each item names a file of the corpus.
     epub, mobi and HTMLZ lay out with the media type screen, as calibre
     does. Source: the review, 2026-11-29.
 
+59. Set the documents of text as calibre and Chrome do in these cases:
+    - calibre joins indented lines too, such as a table of contents or a
+      poem. D34 rule 2 keeps them, which leaves the text of
+      `gutenberg/txt/pg11.txt` [A4 landscape] about 8 lines below calibre
+      (21.71). A change needs a decision that amends D34.
+    - ivy joins the English lines of a text file of Chinese or Japanese, as
+      it reads D68. A maintainer must confirm it.
+    - Markdown wraps code lines where Chrome lets them run past the page,
+      and keeps a heading with the next block. Both move the pages.
+    - Thai needs line breaks with a dictionary of words. calibre breaks
+      inside words.
+    - The pages of long books drift: the text of calibre can be up to
+      about 1 pixel wider than the page less its margins, Chrome leaves
+      one line at the top of the next page in place of moving a paragraph
+      of 3 lines, and the CJK line heights come from the fonts of the
+      machine of the reference.
+    - `gutenberg/txt/pg24264.txt` has about 55000 paragraphs, and its PDF
+      takes 1 GB to write. A review of the kind txt needs `-j 1` under a
+      cap of 6 GB.
+
+    Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

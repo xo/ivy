@@ -292,6 +292,21 @@ func TestHTMLImagePath(t *testing.T) {
 	}
 }
 
+// TestFontFamilies checks that the text and the code name the fonts of
+// github-markdown-css, so that a program that gives the fonts of the system
+// draws them, as Chrome draws the reference (D70). Without them, the
+// generic families sans-serif and monospace come last.
+func TestFontFamilies(t *testing.T) {
+	for _, want := range []string{
+		`html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif,`,
+		`code, kbd, pre, samp, tt { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }`,
+	} {
+		if !strings.Contains(styleSheet, want) {
+			t.Errorf("expected %q in the style sheet", want)
+		}
+	}
+}
+
 // TestHTMLAnchor links to an a element with the attribute name.
 func TestHTMLAnchor(t *testing.T) {
 	d, err := Open(t.Context(), strings.NewReader("[Go](#here)\n\n### Heading <a name=\"here\"></a>\n"))

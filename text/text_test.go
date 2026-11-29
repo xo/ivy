@@ -35,20 +35,20 @@ func TestToHTML(t *testing.T) {
 		{"form feed", "a\n\f\nb", "", "", "<p>a</p>\n<p>b</p>\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := string(toHTML(tt.text, tt.title, tt.lang, false))
+			got := string(toHTML(tt.text, tt.title, tt.lang, keepLines))
 			body := got[strings.Index(got, "<body>\n")+len("<body>\n") : strings.Index(got, "</body>")]
 			if body != tt.want {
 				t.Errorf("expected %q, got: %q", tt.want, body)
 			}
 		})
 	}
-	got := string(toHTML("x", "A <Title>", `e"n`, true))
+	got := string(toHTML("x", "A <Title>", `e"n`, joinLines))
 	for _, want := range []string{`<html lang="e&#34;n">`, "<title>A &lt;Title&gt;</title>", `<meta charset="utf-8">`, "<!DOCTYPE html>"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("expected %q in %q", want, got)
 		}
 	}
-	if got := string(toHTML("x", "", "", true)); strings.Contains(got, "<title>") || strings.Contains(got, "lang=") {
+	if got := string(toHTML("x", "", "", joinLines)); strings.Contains(got, "<title>") || strings.Contains(got, "lang=") {
 		t.Errorf("expected no title and no lang, got: %q", got)
 	}
 }
@@ -74,7 +74,7 @@ func TestJoin(t *testing.T) {
 		{"short rule", "a\n---\nb", "<p>a --- b</p>\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := string(toHTML(tt.text, "", "", true))
+			got := string(toHTML(tt.text, "", "", joinLines))
 			body := got[strings.Index(got, "<body>\n")+len("<body>\n") : strings.Index(got, "</body>")]
 			if body != tt.want {
 				t.Errorf("expected %q, got: %q", tt.want, body)
@@ -119,7 +119,7 @@ func TestText(t *testing.T) {
 		{"no language", []byte("text"), "<html>"},
 		{"japanese", []byte("吾輩は猫である。"), `<html lang="ja">`},
 		{"gutenberg", []byte("The Project Gutenberg eBook of 紅樓夢\n\nLanguage: Chinese\n\n*** START OF THE PROJECT GUTENBERG EBOOK ***\n\n此開卷第一回也"), `<html lang="zh-Hant">`},
-		{"chinese keeps its lines", []byte("　　此開卷第一回也．作者自云：因曾歷過一番\n夢幻之后，故將真事隱去．\n　　此回中凡用“夢”"), "<p>　　此開卷第一回也．作者自云：因曾歷過一番\n夢幻之后，故將真事隱去．\n　　此回中凡用“夢”</p>"},
+		{"chinese keeps its lines", []byte("　　此開卷第一回也．作者自云：因曾歷過一番\n夢幻之后，故將真事隱去．\n　　此回中凡用“夢”"), "<p>　　此開卷第一回也．作者自云：因曾歷過一番</p>\n<p>夢幻之后，故將真事隱去．</p>\n<p>　　此回中凡用“夢”</p>"},
 		{"english joins its lines", []byte("A line that\nwraps."), "<p>A line that wraps.</p>"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,6 +129,61 @@ func TestText(t *testing.T) {
 			}
 			if got := document(t, d); !strings.Contains(got, tt.want) {
 				t.Errorf("expected %q in %q", tt.want, got)
+			}
+		})
+	}
+}
+
+// body returns the body of the document of HTML doc.
+func body(doc []byte) string {
+	s := string(doc)
+	return s[strings.Index(s, "<body>\n")+len("<body>\n") : strings.Index(s, "</body>")]
+}
+
+// TestBlankLines checks the space of an empty paragraph that calibre leaves
+// where a text leaves more than one blank line, such as before a chapter of
+// a book of Project Gutenberg.
+func TestBlankLines(t *testing.T) {
+	for _, tt := range []struct {
+		name, text, want string
+	}{
+		{"one blank line", "a\n\nb", "<p>a</p>\n<p>b</p>\n"},
+		{"two blank lines", "a\n\n\nb", "<p>a</p>\n" + emptyParagraph + "<p>b</p>\n"},
+		{"four blank lines", "a\n\n \n\t\n\nb", "<p>a</p>\n" + emptyParagraph + "<p>b</p>\n"},
+		{"before a rule line", "a\n\n\n----\nb", "<p>a</p>\n" + emptyParagraph + "<p>----</p>\n<p>b</p>\n"},
+		{"at the start and the end", "\n\n\na\n\n\n", "<p>a</p>\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := body(toHTML(tt.text, "", "", joinLines)); got != tt.want {
+				t.Errorf("expected %q, got: %q", tt.want, got)
+			}
+		})
+	}
+	// a TXTZ file keeps its blank lines as one
+	if got, want := body(toHTML("a\n\n\nb", "", "", keepLines)), "<p>a</p>\n<p>b</p>\n"; got != want {
+		t.Errorf("expected %q, got: %q", want, got)
+	}
+}
+
+// TestWideLines checks that each line of a text in Chinese or Japanese is a
+// paragraph, as calibre makes it, and that the English lines of its header
+// join (D68).
+func TestWideLines(t *testing.T) {
+	for _, tt := range []struct {
+		name, text, want string
+	}{
+		{"lines", "此開卷第一回也，\n作者自云。", "<p>此開卷第一回也，</p>\n<p>作者自云。</p>\n"},
+		{"indent", "　　此回中凡用\n“夢”  \n", "<p>　　此回中凡用</p>\n<p>“夢”</p>\n"},
+		{"blank line", "第一回\n\n此開卷", "<p>第一回</p>\n" + emptyParagraph + "<p>此開卷</p>\n"},
+		{"blank lines", "第一回\n\n\n\n此開卷", "<p>第一回</p>\n" + emptyParagraph + "<p>此開卷</p>\n"},
+		{"english paragraph", "This eBook is for\nthe use of anyone.\n\nTitle: 紅樓夢", "<p>This eBook is for the use of anyone.</p>\n" + emptyParagraph + "<p>Title: 紅樓夢</p>\n"},
+		{"english indent", "Release date: 2008\n        Most recently updated", "<p>Release date: 2008</p>\n<p>        Most recently updated</p>\n"},
+		{"english and chinese", "Contents\n第一回\nEnd", "<p>Contents</p>\n<p>第一回</p>\n<p>End</p>\n"},
+		{"rule line", "第一回\n------\n此開卷", "<p>第一回</p>\n<p>------</p>\n<p>此開卷</p>\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := body(toHTML(tt.text, "", "", wideLines)); got != tt.want {
+				t.Errorf("expected %q, got: %q", tt.want, got)
 			}
 		})
 	}

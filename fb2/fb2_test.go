@@ -56,7 +56,7 @@ func book(encoding string) string {
 <title><p>Часть первая</p></title>
 <p>Текст с <strong>жирным</strong>, <strikethrough>зачёркнутым</strikethrough>, H<sub>2</sub>O и x<sup>2</sup> &amp; <code>код</code>.<a l:href="#n1" type="note">[1]</a></p>
 <empty-line/>
-<p>Ссылка на <a l:href="https://example.com/?a=1&amp;b=2">сайт</a> и <a l:href="javascript:alert(1)">скрипт</a>.</p>
+<p>Ссылка на <a l:href="https://example.com/?a=1&amp;b=2">сайт</a> и <a l:href="javascript:alert(1)">скрипт</a>, <a l:href="fbreader-action:library">книги</a> и <a l:href="#">пусто</a>.</p>
 <image l:href="#cover.png" alt="обложка"/>
 <poem><title><p>Стих</p></title><stanza><v>Строка один</v><v>Строка два</v></stanza><text-author>Поэт</text-author><date>1812</date></poem>
 <cite><p>Цитата</p></cite>
@@ -247,7 +247,7 @@ func TestSource(t *testing.T) {
 		`<strong>жирным</strong>, <s>зачёркнутым</s>, H<sub>2</sub>O и x<sup>2</sup> &amp; <code>код</code>.`,
 		`<a class="note" href="#n1">[1]</a>`,
 		"<p class=\"empty-line\"> </p>",
-		`<a href="https://example.com/?a=1&amp;b=2">сайт</a> и <span>скрипт</span>`,
+		`<a href="https://example.com/?a=1&amp;b=2">сайт</a> и <span class="link">скрипт</span>, <span class="link">книги</span> и <span>пусто</span>.`,
 		`<div class="image"><img src="images/0.png" alt="обложка"/></div>`,
 		`<div class="poem-title">` + "\n" + `<p>Стих</p>`,
 		`<div class="stanza">` + "\n" + `<p class="v">Строка один</p>`,
@@ -477,6 +477,19 @@ func TestPages(t *testing.T) {
 	}
 	if _, err := d.Page(t.Context(), n); !errors.Is(err, ivy.ErrPageRange) {
 		t.Errorf("expected ivy.ErrPageRange, got: %v", err)
+	}
+}
+
+// TestHeadingBreak checks that a heading does not stay with the text after
+// it. The style sheet of the layout keeps a heading with the next block, as
+// HTML suggests, but calibre ends a page with a heading when the next line
+// does not fit. The page 23 of testfb2book.fb2 of the review on US Letter
+// shows it.
+func TestHeadingBreak(t *testing.T) {
+	_, rule, ok := strings.Cut(styleSheet, "h1, h2, h3, h4, h5, h6 {")
+	rule, _, _ = strings.Cut(rule, "}")
+	if !ok || !strings.Contains(rule, "page-break-after: auto;") {
+		t.Errorf("expected the headings to break after them as calibre, got: %q", rule)
 	}
 }
 

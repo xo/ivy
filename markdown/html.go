@@ -57,9 +57,6 @@ const maxLangScan = 64 << 10
 // class markdown-body. Here the body of the document takes its place. The
 // rules differ from it in these ways, for pages and for the layout of ivy:
 //
-//   - The fonts are the generic families sans-serif and monospace, which
-//     the fonts of the configuration give. GitHub names the fonts of the
-//     systems first.
 //   - A block of code wraps its long lines, because a page cannot scroll.
 //     GitHub scrolls the block.
 //   - A table is a table. GitHub makes it a block that scrolls, as wide as
@@ -83,7 +80,8 @@ const maxLangScan = 64 << 10
 //
 // The layout reads the attributes of HTML, such as align and width, as
 // presentational hints.
-const styleSheet = `html { font-family: sans-serif; font-size: 16px; }
+const styleSheet = `html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif,
+  "Apple Color Emoji", "Segoe UI Emoji"; font-size: 16px; }
 body { color: #1f2328; background-color: #ffffff; line-height: 1.5; overflow-wrap: break-word; }
 body > :first-child { margin-top: 0 !important; }
 a { color: #0969da; text-decoration: none; }
@@ -119,14 +117,14 @@ li > input[type="checkbox"]:first-child { display: inline-block; margin: 0 .2em 
 dl { padding: 0; }
 dl dt { padding: 0; margin-top: 1rem; break-after: avoid; page-break-after: avoid; font-size: 1em; font-style: italic; font-weight: 600; }
 dl dd { margin-left: 0; padding: 0 1rem; margin-bottom: 1rem; }
-code, kbd, pre, samp, tt { font-family: monospace; }
+code, kbd, pre, samp, tt { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
 code, tt { padding: .2em .4em; margin: 0; font-size: 85%; background-color: #818b981f; border-radius: 6px; }
 samp { font-size: 85%; }
 pre { padding: 1rem; font-size: 85%; line-height: 1.45; color: #1f2328; background-color: #f6f8fa; border-radius: 6px;
   white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code, pre tt { display: inline; padding: 0; margin: 0; font-size: 100%; line-height: inherit;
   background-color: transparent; border: 0; }
-kbd { display: inline-block; padding: 0.25rem; font-family: monospace; font-size: 11px; line-height: 10px;
+kbd { display: inline-block; padding: 0.25rem; font-size: 11px; line-height: 10px;
   color: #1f2328; vertical-align: middle; background-color: #f6f8fa; border: solid 1px #d1d9e0b3; border-radius: 6px; }
 table { border-spacing: 0; border-collapse: collapse; max-width: 100%; }
 td, th { padding: 6px 13px; border: 1px solid #d1d9e0; }

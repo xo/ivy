@@ -44,7 +44,9 @@ const (
 //     margins above and below the box are 11.55pt for an h1 and an h2 at a
 //     font of 11.25pt, 1em of the heading for an h3, and 1.33em, 1.67em and
 //     2.33em for the deeper ones.
-//   - Each h1 and h2 starts a page.
+//   - Each h1 and h2 starts a page. A heading does not stay with the text
+//     after it: calibre ends a page with a heading when the next line does
+//     not fit.
 //   - An epigraph is italic, with a left margin of 25% of the column. A
 //     cite and a poem have a left margin of 4em and a right margin of 3px.
 //     These blocks have a margin of 1em above and below.
@@ -57,7 +59,9 @@ const (
 //     a line of the text. An empty line follows each stanza.
 //   - An empty-line is one line of the text.
 //   - An image is centered at its size, with no margin.
-//   - A note is a link in a superscript of 0.83em.
+//   - A note is a link in a superscript of 0.83em. A link that the book
+//     cannot follow, such as one to an action of a reader, looks like a
+//     link.
 //   - A table has no border, and no margin.
 //   - The table of contents is a list of links before the body, with a
 //     line of 4px above and below.
@@ -69,7 +73,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid #808080;
   background: #f4f4f4;
   padding: 0;
-  page-break-after: avoid;
+  page-break-after: auto;
 }
 h1 { font-size: 1.6em; margin: 0.642em 0; border-color: #000; background: #e7e7e7; }
 h2 { font-size: 1.3em; margin: 0.79em 0; background: #eee; }
@@ -113,6 +117,7 @@ div.poem-title {
 div.poem-title p, div.stanza-title p, p.v { text-indent: 0; }
 div.image { text-align: center; text-indent: 0; page-break-inside: avoid; }
 a.note { vertical-align: super; font-size: 0.83em; }
+span.link { color: blue; text-decoration: underline; }
 table { border-collapse: separate; border-spacing: 2px; margin: 0; }
 th, td { padding: 1px; text-indent: 0; }
 ul.toc { margin: 1em 0; }
@@ -659,6 +664,8 @@ func (c *converter) inlines(n roxmltree.Node, depth int) {
 // link converts a link. A link inside the book points to an id. A link of
 // the type note points to a note, and it is set in superscript. A link out
 // of the book keeps its URL if the scheme is http, https, ftp or mailto.
+// Another link, such as one to an action of FBReader, is a span that looks
+// like a link, as calibre draws it, and that a program cannot follow.
 func (c *converter) link(n roxmltree.Node, depth int) {
 	target := href(n)
 	ok := strings.HasPrefix(target, "#") && len(target) > 1
@@ -671,7 +678,11 @@ func (c *converter) link(n roxmltree.Node, depth int) {
 		}
 	}
 	if !ok {
-		c.b.WriteString("<span>")
+		if target != "" && target != "#" {
+			c.b.WriteString(`<span class="link">`)
+		} else {
+			c.b.WriteString("<span>")
+		}
 		c.inlines(n, depth+1)
 		c.b.WriteString("</span>")
 		return

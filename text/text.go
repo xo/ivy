@@ -13,8 +13,10 @@
 // such as a book of Project Gutenberg (D34). A line that starts with white
 // space, such as a space, a tab or an ideographic space, starts a new line,
 // so that a table, code, a poem with an indent and a paragraph with an
-// indent keep their lines. A text file in Chinese or Japanese, and a TXTZ
-// file, keep each break of a line, as calibre does (D68). The style sheet
+// indent keep their lines. A TXTZ file keeps each break of a line. A text
+// file in Chinese or Japanese keeps each line as a paragraph of its own, as
+// calibre does (D68). As in calibre, more than one blank line leaves the
+// space of an empty paragraph, such as before a chapter. The style sheet
 // keeps each run of spaces.
 //
 // The text is UTF-8 or UTF-16 with a byte order mark, or UTF-8 without one.
@@ -280,28 +282,61 @@ func (d *Document) convert(data []byte, title, lang string, join bool) ([]byte, 
 	if lang == "" {
 		lang = ebook.TextLanguage(text)
 	}
-	if join && wideText(text) {
-		join = false
+	mode := keepLines
+	switch {
+	case join && wideText(text):
+		mode = wideLines
+	case join:
+		mode = joinLines
 	}
-	doc := toHTML(text, title, lang, join)
+	doc := toHTML(text, title, lang, mode)
 	if int64(len(doc)) > d.lim.MaxMemory {
 		return nil, fmt.Errorf("document of html of %d bytes: %w", len(doc), ivy.ErrLimit)
 	}
 	return doc, nil
 }
 
+// lineMode is what toHTML does with the breaks of the lines of a text.
+type lineMode int
+
+// The modes of the lines.
+const (
+	// keepLines keeps each break of a line in its paragraph, as for the
+	// text of a TXTZ file.
+	keepLines lineMode = iota
+	// joinLines joins the lines of a paragraph, as for a text file (D34).
+	joinLines
+	// wideLines makes each line of Chinese or Japanese a paragraph, as for
+	// a text file in Chinese or Japanese (D68).
+	wideLines
+)
+
+// emptyParagraph is a paragraph that holds a space that does not break, so
+// that it has the height of a line.
+const emptyParagraph = "<p>\u00a0</p>\n"
+
 // toHTML converts text into a document of HTML. Each run of lines between
 // blank lines is a paragraph. A line that holds only white space is blank.
 // A zero byte becomes U+FFFD. An empty title or lang is left out.
 //
-// If join is not set, each paragraph keeps its breaks of lines. If join is
-// set, a line joins the line before it, with one space, and without the
-// space next to a letter of Chinese or Japanese, which does not separate
-// its words with spaces. A line that starts with white space keeps the
-// break before it (D34). A rule line, such as a line of dashes, is a
-// paragraph of its own, as it is in the file (D67).
-func toHTML(text, title, lang string, join bool) []byte {
-	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "�").Replace(text)
+// With keepLines, each paragraph keeps its breaks of lines. With joinLines,
+// a line joins the line before it, with one space, and without the space
+// next to a letter of Chinese or Japanese, which does not separate its
+// words with spaces. A line that starts with white space keeps the break
+// before it (D34). A rule line, such as a line of dashes, is a paragraph of
+// its own, as it is in the file (D67).
+//
+// With wideLines, each line that is mostly Chinese or Japanese is a
+// paragraph of its own, as calibre makes it. The other lines, such as the
+// English header and license of a book of Project Gutenberg, join as with
+// joinLines, and a line that starts with white space starts a paragraph.
+//
+// calibre leaves the space of an empty paragraph where the text leaves more
+// than one blank line, such as before a chapter, and where a text in
+// Chinese or Japanese leaves a blank line. toHTML does the same with
+// joinLines and wideLines.
+func toHTML(text, title, lang string, mode lineMode) []byte {
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\ufffd").Replace(text)
 	var b strings.Builder
 	b.Grow(len(text) + len(text)/8 + 256)
 	b.WriteString("<!DOCTYPE html>\n<html")
@@ -313,47 +348,58 @@ func toHTML(text, title, lang string, join bool) []byte {
 		b.WriteString("<title>" + html.EscapeString(title) + "</title>\n")
 	}
 	b.WriteString("</head>\n<body>\n")
-	open := false
-	// last is the line before, without the white space at its end, if join
-	// is set
+	// open is set while a paragraph is open, and started once a paragraph
+	// was written
+	open, started := false, false
+	closeParagraph := func() {
+		if open {
+			b.WriteString("</p>\n")
+			open = false
+		}
+	}
+	// blanks counts the blank lines before the line
+	blanks := 0
+	// last is the line before, without the white space at its end, if the
+	// lines join
 	var last string
 	for line := range strings.Lines(text) {
 		line = strings.TrimSuffix(line, "\n")
 		if strings.TrimSpace(line) == "" {
-			if open {
-				b.WriteString("</p>\n")
-				open = false
-			}
+			closeParagraph()
+			blanks++
 			continue
 		}
-		if join && ruleLine(line) {
-			if open {
-				b.WriteString("</p>\n")
-				open = false
-			}
-			b.WriteString("<p>" + html.EscapeString(strings.TrimRightFunc(line, unicode.IsSpace)) + "</p>\n")
+		if started && ((mode == joinLines && blanks > 1) || (mode == wideLines && blanks > 0)) {
+			b.WriteString(emptyParagraph)
+		}
+		blanks = 0
+		if mode != keepLines {
+			line = strings.TrimRightFunc(line, unicode.IsSpace)
+		}
+		if (mode != keepLines && ruleLine(line)) || (mode == wideLines && wideLine(line)) {
+			closeParagraph()
+			b.WriteString("<p>" + html.EscapeString(line) + "</p>\n")
+			started = true
 			continue
 		}
 		switch {
+		case open && mode == wideLines && startsWithSpace(line):
+			closeParagraph()
+			fallthrough
 		case !open:
 			b.WriteString("<p>")
-			open = true
-		case !join || startsWithSpace(line):
+			open, started = true, true
+		case mode == keepLines || startsWithSpace(line):
 			b.WriteByte('\n')
 		default:
 			if !noSpace(last, line) {
 				b.WriteByte(' ')
 			}
 		}
-		if join {
-			line = strings.TrimRightFunc(line, unicode.IsSpace)
-		}
 		b.WriteString(html.EscapeString(line))
 		last = line
 	}
-	if open {
-		b.WriteString("</p>\n")
-	}
+	closeParagraph()
 	b.WriteString("</body>\n</html>\n")
 	return []byte(b.String())
 }
@@ -378,32 +424,36 @@ func ruleLine(line string) bool {
 }
 
 // wideText reports whether text is in Chinese or Japanese: whether more
-// than half of its lines that are not blank are wide lines. A line is wide
-// when more than half of its characters that are not white space are wide
-// (D68).
+// than half of its lines that are not blank are wide lines (D68).
 func wideText(text string) bool {
-	lines, wideLines := 0, 0
+	lines, wides := 0, 0
 	for line := range strings.Lines(text) {
-		chars, wideChars := 0, 0
-		for _, r := range line {
-			switch {
-			case unicode.IsSpace(r):
-			case wide(r):
-				chars++
-				wideChars++
-			default:
-				chars++
-			}
-		}
-		if chars == 0 {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		lines++
-		if 2*wideChars > chars {
-			wideLines++
+		if wideLine(line) {
+			wides++
 		}
 	}
-	return 2*wideLines > lines
+	return 2*wides > lines
+}
+
+// wideLine reports whether line is a wide line: whether more than half of
+// its characters that are not white space are wide (D68).
+func wideLine(line string) bool {
+	chars, wideChars := 0, 0
+	for _, r := range line {
+		switch {
+		case unicode.IsSpace(r):
+		case wide(r):
+			chars++
+			wideChars++
+		default:
+			chars++
+		}
+	}
+	return 2*wideChars > chars
 }
 
 // startsWithSpace reports whether line starts with white space, such as a
