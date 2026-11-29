@@ -367,6 +367,44 @@ func TestPageBorders(t *testing.T) {
 	}
 }
 
+// TestPageBordersArt checks that a wide art border of a page, at a space
+// from the text, draws a line of 3 sevenths of its size in the middle of
+// the border outside that space, as Word draws it on page 1 of
+// poi/docx/stress004.docx.
+func TestPageBordersArt(t *testing.T) {
+	side := `w:val="basicWideMidline" w:sz="14" w:space="4" w:color="auto"`
+	body := `<w:p><w:r><w:t>Text</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="8391" w:h="11907"/>` +
+		`<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:pgBorders>` +
+		`<w:top ` + side + `/><w:left ` + side + `/><w:bottom ` + side + `/><w:right ` + side + `/></w:pgBorders></w:sectPr>`
+	d, err := Open(t.Context(), bytes.NewReader(fixture.DOCX(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, d, 0)
+	// The border is 14 points wide, from 54 to 68 points from the left
+	// edge, and its line of 6 points from 58 to 64 points.
+	dark := func(x, y int) bool {
+		c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+		return c.R < 60
+	}
+	for x, want := range map[int]bool{56: false, 59: true, 63: true, 66: false} {
+		if got := dark(x, 300); got != want {
+			t.Errorf("dark at (%d, 300) = %t, want %t", x, got, want)
+		}
+	}
+}
+
+// TestDropCap checks that the paragraph of a drop cap floats at the left
+// of the paragraph after it (tdf150200.docx of LibreOffice).
+func TestDropCap(t *testing.T) {
+	body := `<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text" w:hSpace="72"/></w:pPr>` +
+		`<w:r><w:rPr><w:sz w:val="96"/></w:rPr><w:t>D</w:t></w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	if !strings.Contains(html, `<div style="float: left; margin-right: 3.6pt"><p`) {
+		t.Errorf("expected the drop cap in a float:\n%s", html)
+	}
+}
+
 // TestFooterDrawingTop checks that a drawing that a paragraph of a footer
 // places starts at the top of the paragraph, with the height of the
 // paragraphs of the footer below it.
@@ -690,5 +728,112 @@ func TestHeaderDrawingPlace(t *testing.T) {
 	// of 72 points, whose content is 36 points from the bottom
 	if !strings.Contains(html, "position: absolute; left: 0pt; top: -36pt") {
 		t.Errorf("expected the drawing of the footer at the top of the bottom margin, got:\n%s", html)
+	}
+}
+
+// TestTableKeepsWithNext checks that a table whose last row holds only
+// paragraphs with w:keepNext stays on the page of the block after it, as in
+// Word, and that a table with another paragraph in its last row does not
+// (poi/docx/bug65649.docx).
+func TestTableKeepsWithNext(t *testing.T) {
+	table := func(second string) string {
+		return `<w:tbl><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>` +
+			`<w:tc><w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>One</w:t></w:r></w:p></w:tc>` +
+			`<w:tc><w:p>` + second + `<w:r><w:t>Two</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p>`
+	}
+	for _, tt := range []struct {
+		name, second string
+		keep         bool
+	}{
+		{"all", `<w:pPr><w:keepNext/></w:pPr>`, true},
+		{"one", ``, false},
+		{"off", `<w:pPr><w:keepNext w:val="0"/></w:pPr>`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, fixture.DOCX(table(tt.second)))
+			_, start, _ := strings.Cut(html, "<table")
+			start, _, _ = strings.Cut(start, ">")
+			if got := strings.Contains(start, "break-after: avoid"); got != tt.keep {
+				t.Errorf("keep = %t, want %t, in the xhtml:\n%s", got, tt.keep, html)
+			}
+		})
+	}
+}
+
+// TestGridBefore checks that a row with w:gridBefore starts with an empty
+// cell over the columns that it skips, so that its cells are in their
+// columns of the grid, and that a row whose paragraphs keep with the next
+// one stays with the next row (tdf104061-table-section-columns.docx of
+// LibreOffice).
+func TestGridBefore(t *testing.T) {
+	cell := func(span, keep string) string {
+		return `<w:tc><w:tcPr><w:gridSpan w:val="` + span + `"/></w:tcPr><w:p>` + keep + `<w:r><w:t>Cell</w:t></w:r></w:p></w:tc>`
+	}
+	body := `<w:tbl><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>` +
+		`<w:tr>` + cell("3", `<w:pPr><w:keepNext/></w:pPr>`) + `</w:tr>` +
+		`<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>` + cell("2", "") + `</w:tr></w:tbl><w:p/>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	for _, want := range []string{`<tr style="break-after: avoid"><td colspan="3"`, `<tr><td colspan="1"></td><td colspan="2"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+}
+
+// TestPageColor checks that the color of w:background fills the pages, as
+// Word fills them in its PDF (tdf139549.docx of LibreOffice).
+func TestPageColor(t *testing.T) {
+	doc := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ` + fixture.WordNamespaces + `>` +
+		`<w:background w:color="FFFFCC"/><w:body><w:p><w:r><w:t>Text</w:t></w:r></w:p></w:body></w:document>`
+	buf := fixture.Rezip(fixture.DOCX(""), fixture.Entry{Name: "word/document.xml", Data: []byte(doc)})
+	_, css := convertHTML(t, buf)
+	if !strings.Contains(css, "background-color: rgba(255,255,204,1.000)") {
+		t.Errorf("expected the color of the pages in the style sheet:\n%s", css)
+	}
+}
+
+// TestColumnDrawingNoWrap checks that a drawing without wrap at a position
+// from the column, in a section of two columns, starts at the start of the
+// lines of its paragraph, so that it is in the column of its paragraph,
+// and not at a place from the page area, which is the first column
+// (tdf104061-table-section-columns.docx of LibreOffice).
+func TestColumnDrawingNoWrap(t *testing.T) {
+	body := func(cols string) string {
+		return `<w:p><w:pPr><w:ind w:left="400"/></w:pPr><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0">` +
+			`<wp:positionH relativeFrom="column"><wp:posOffset>1270000</wp:posOffset></wp:positionH>` +
+			`<wp:positionV relativeFrom="paragraph"><wp:posOffset>127000</wp:posOffset></wp:positionV>` +
+			`<wp:extent cx="635000" cy="635000"/><wp:wrapNone/><wp:docPr id="1" name="Picture 1"/>` +
+			`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
+			`</wp:anchor></w:drawing></w:r><w:r><w:t>Text</w:t></w:r></w:p>` +
+			`<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
+			`<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>` +
+			`<w:cols w:num="` + cols + `" w:space="720"/></w:sectPr>`
+	}
+	for _, tt := range []struct {
+		name, cols, want string
+	}{
+		// 100 points from the column, less the indent of 20 points
+		{"columns", "2", "position: absolute; margin-left: 80pt; -ivy-static-top: block; margin-top: 10pt"},
+		{"one column", "1", "position: absolute; left: 100pt; margin-top: 10pt"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, fixture.DOCX(body(tt.cols)))
+			if !strings.Contains(html, tt.want) {
+				t.Errorf("expected %q in the xhtml:\n%s", tt.want, html)
+			}
+		})
+	}
+}
+
+// TestFooterDistance checks that a footer is at its distance from the
+// bottom of the paper, as in Word, also when the bottom margin is smaller,
+// so that the layout grows the margin for it (poi/docx/stress016.docx).
+func TestFooterDistance(t *testing.T) {
+	footer := fixture.WordXML("w:ftr", `<w:p><w:r><w:t>Footer</w:t></w:r></w:p>`)
+	body := `<w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="12240" w:h="15840"/>` +
+		`<w:pgMar w:top="1440" w:right="1440" w:bottom="240" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`
+	_, css := convertHTML(t, fixture.DOCX(body, fixture.WordPart{ID: "rIdF", Type: "footer", Name: "word/footer1.xml", Data: footer}))
+	if !strings.Contains(css, "padding-bottom: 36pt") {
+		t.Errorf("expected the footer 36 points from the bottom of the paper:\n%s", css)
 	}
 }

@@ -253,9 +253,9 @@ func TestFitEllipse(t *testing.T) {
 	}
 }
 
-// TestCellDrawingAbove tests a drawing in a table cell with layoutInCell
-// above its line or its paragraph, which floats there in Word, but not
-// above the top of the cell.
+// TestCellDrawingAbove tests a drawing above its line or its paragraph,
+// which floats there in Word. In a table cell, only a drawing with
+// layoutInCell does, and not above the top of the cell.
 func TestCellDrawingAbove(t *testing.T) {
 	drawing := func(relative, offset, inCell string) string {
 		return `<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" layoutInCell="` + inCell + `">` +
@@ -275,7 +275,8 @@ func TestCellDrawingAbove(t *testing.T) {
 		{"paragraph", cell(drawing("paragraph", "-1270000", "1")), "block -100pt"},
 		{"below", cell(drawing("line", "1270000", "1")), ""},
 		{"not in cell", cell(drawing("line", "-1270000", "0")), ""},
-		{"body", drawing("line", "-1270000", "1"), ""},
+		{"body", drawing("line", "-1270000", "1"), "line -100pt"},
+		{"body paragraph", drawing("paragraph", "-1270000", "0"), "block -100pt"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			html, _ := convertHTML(t, fixture.DOCX(tt.body))

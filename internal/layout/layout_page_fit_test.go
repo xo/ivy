@@ -46,6 +46,24 @@ func TestMarginBoxFit(t *testing.T) {
 	}
 }
 
+func TestMarginBoxFitPadding(t *testing.T) {
+	// The padding of the header of 30px is larger than the margin of 5px,
+	// as the distance of a header of Word from the top of the paper can be
+	// larger than the top margin. The margin grows to the padding and the
+	// header of 10px.
+	pages := renderPages(t, `
+      <style>
+        @page {
+          size: 200px 200px; margin: 5px 20px; -ivy-margin-box-fit: grow;
+          @top-center { content: element(header); vertical-align: top; padding-top: 30px }
+        }
+        body { margin: 0 }
+      </style>
+      <header style="display: block; position: running(header); height: 10px"></header>
+      <div style="height: 10px"></div>`)
+	assertApprox(t, "margin_top", pages[0].MarginTop, 40)
+}
+
 func TestMarginBoxFitPages(t *testing.T) {
 	// The pages after a grown page go on where it stops, and each page
 	// takes the height of its own header.

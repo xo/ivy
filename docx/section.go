@@ -445,8 +445,8 @@ func (c *converter) pageRules(s *section) {
 	}
 	// header returns the rules of the headers and the footers of the kind.
 	header := func(kind string) string {
-		return "@top-center { content: " + box("header."+kind) + "; padding-top: " + pt(min(s.header, s.top)) + " } " +
-			"@bottom-center { content: " + box("footer."+kind) + "; padding-bottom: " + pt(min(s.footer, s.bottom)) + " }"
+		return "@top-center { content: " + box("header."+kind) + "; padding-top: " + pt(s.header) + " } " +
+			"@bottom-center { content: " + box("footer."+kind) + "; padding-bottom: " + pt(s.footer) + " }"
 	}
 	// Word puts the text of a page below its header, and above its
 	// footer: the top of the text is the larger of the top margin and the
@@ -458,6 +458,9 @@ func (c *converter) pageRules(s *section) {
 	w.WriteString("@page " + s.name + " { size: " + pt(s.width) + " " + pt(s.height) +
 		"; margin: " + pt(s.top) + " " + pt(s.right) + " " + pt(s.bottom) + " " + pt(s.left+s.gutter) +
 		"; -ivy-margin-box-fit: grow; ")
+	if c.pageColor != "" {
+		w.WriteString("background-color: " + c.pageColor + "; ")
+	}
 	w.WriteString(header("default"))
 	if s.bordersName != "" && s.bordersOn != "firstPage" {
 		w.WriteString(" " + c.bordersBox(s.bordersName))
@@ -491,21 +494,36 @@ func (c *converter) pageRules(s *section) {
 // the corner of the paper.
 func (c *converter) pageBorders(s *section) {
 	var lines [4]string
-	var space [4]float64
+	// size is the size of the border of each side, and inset the distance
+	// from its outside to its line: the width of the line and 0, or the
+	// size of an art border, whose line is in its middle
+	var space, size, inset [4]float64
 	drawn := false
 	for i, v := range s.borders {
 		lines[i], space[i] = border(v)
-		drawn = drawn || lines[i] != ""
+		if lines[i] == "" {
+			continue
+		}
+		drawn = true
+		width, _ := borderLine(v)
+		size[i] = width
+		if f := strings.Fields(v); strings.HasPrefix(f[0], "basicWide") {
+			size[i] = max(min(number(f[1], 0), 31), width)
+			inset[i] = (size[i] - width) / 2
+		}
 	}
 	if !drawn {
 		return
 	}
-	left, top := space[3], space[0]
-	right, bottom := s.width-space[1], s.height-space[2]
+	// the space is from the edge of the paper to the outside of the border
+	left, top := space[3]+inset[3], space[0]+inset[0]
+	right, bottom := s.width-space[1]-inset[1], s.height-space[2]-inset[2]
 	if s.bordersFrom != "page" {
-		// the space is from the text, outside the margins
-		left, top = s.left+s.gutter-space[3], s.top-space[0]
-		right, bottom = s.width-s.right+space[1], s.height-s.bottom+space[2]
+		// the space is from the text to the inside of the border, outside
+		// the margins, as the wide border of page 1 of
+		// poi/docx/stress004.docx shows
+		left, top = s.left+s.gutter-space[3]-size[3]+inset[3], s.top-space[0]-size[0]+inset[0]
+		right, bottom = s.width-s.right+space[1]+size[1]-inset[1], s.height-s.bottom+space[2]+size[2]-inset[2]
 	}
 	if right-left < 1 || bottom-top < 1 {
 		return

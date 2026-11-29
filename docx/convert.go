@@ -83,6 +83,8 @@ type converter struct {
 	defaultTab float64
 	// evenOdd is set when the pages have even and odd headers.
 	evenOdd bool
+	// pageColor is the CSS color of the pages, from w:background, or "".
+	pageColor string
 	// addSpacing is set by w:doNotUseHTMLParagraphAutoSpacing of the
 	// compatibility settings: Word then adds the spacing after a paragraph
 	// and the spacing before the next one, where it else puts the larger
@@ -159,6 +161,8 @@ type converter struct {
 	open []tag
 	// para is the start tag of the current paragraph, or "".
 	para string
+	// paraLeft is the left indent of the current paragraph in points.
+	paraLeft float64
 	// breakAt is the place in w where the first page break of the current
 	// paragraph ends its first part, or -1. Word anchors a floating drawing
 	// to the first line of its paragraph, so a drawing after the break goes
@@ -228,6 +232,12 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		return layout.Source{}, fmt.Errorf("%s without a body: %w", main, ivy.ErrFormat)
 	}
 	c.part = main
+	if bg, ok := child(doc.RootElement(), "background"); ok {
+		// Word fills each page with the color of w:background in its
+		// PDF, also without w:displayBackgroundShape (tdf139549.docx of
+		// LibreOffice).
+		c.pageColor, _ = hexColor(ooxml.Attr(bg, "color"))
+	}
 	c.convertBody(body)
 	if c.err != nil {
 		return layout.Source{}, c.err

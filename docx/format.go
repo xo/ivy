@@ -442,6 +442,11 @@ func borderLine(v string) (float64, string) {
 		style = "dotted"
 	case strings.HasPrefix(f[0], "dash"):
 		style = "dashed"
+	case strings.HasPrefix(f[0], "basicWide"):
+		// The size of an art border of a page is in points. Word draws
+		// a wide line of 3 sevenths of the size in the border, as the
+		// first page of poi/docx/stress004.docx shows.
+		width = number(f[1], 0) * 3 / 7
 	}
 	return min(max(width, 0.25), 12), style
 }

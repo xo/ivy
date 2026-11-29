@@ -501,9 +501,12 @@ func anchorX(anchor, align string, x, w, colWidth float64, sec *section) float64
 // in a column (D60). A drawing above and below text then has a margin to
 // the right side of the column, so that no line fits beside it. Such a
 // drawing with allowOverlap off moves down below the floats of the page
-// that it covers. In a table cell, a drawing with layoutInCell above its
-// line or its paragraph floats there, but not above the top of the cell,
-// as in Word.
+// that it covers. A drawing above its line or its paragraph floats there,
+// but not above the top of the page area, as in Word, and the text before
+// its paragraph on the page wraps around it
+// (tdf153613-anchored-after-pg-break.docx of LibreOffice). In a table
+// cell, only a drawing with layoutInCell does so, and not above the top of
+// the cell.
 // The text wraps around a drawing on the sides of its wrapText, so that
 // the text is on both sides of a drawing in the middle of the column (D63).
 func (c *converter) anchorDrawing(n roxmltree.Node) {
@@ -564,9 +567,9 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	position := ""
 	if c.margin == "" {
 		position = floatPosition(pv.relative, pv.align, pv.offset)
-		if pv.offset < 0 && pv.align == "" && wrap != "wrapNone" && anchoredInCell(n) {
+		if pv.offset < 0 && pv.align == "" && wrap != "wrapNone" {
 			switch v := ooxml.Attr(n, "layoutInCell"); {
-			case v != "1" && v != "true":
+			case anchoredInCell(n) && v != "1" && v != "true":
 			case pv.relative == "line":
 				position = "line " + pt(pv.offset)
 			case pv.relative == "paragraph":
@@ -637,7 +640,19 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 			return
 		}
 		s.set("position", "absolute")
-		s.set("left", pt(x))
+		inCell := anchoredInCell(n) && (ooxml.Attr(n, "layoutInCell") == "1" || ooxml.Attr(n, "layoutInCell") == "true")
+		if (sec.cols > 1 || inCell) && ph.relative == "column" && pv.relative != "line" {
+			// The containing block of the box is the page area, and not
+			// the column or the cell of its paragraph. So the box starts
+			// at the start of the lines of its paragraph, on the top of
+			// the paragraph, and its margin moves it from the column or
+			// the cell (tdf104061-table-section-columns.docx of
+			// LibreOffice).
+			s.set("margin-left", pt(x-c.paraLeft))
+			s.set("-ivy-static-top", "block")
+		} else {
+			s.set("left", pt(x))
+		}
 		switch pv.relative {
 		case "page":
 			s.set("top", pt(pv.offset-sec.top))
@@ -819,9 +834,9 @@ func vmlLength(s string) float64 {
 func (c *converter) pageTop(y float64) float64 {
 	sec := c.sections[c.section]
 	if c.margin == "footer" {
-		return y + sec.top - (sec.height - min(sec.footer, sec.bottom))
+		return y + sec.top - (sec.height - sec.footer)
 	}
-	return y + sec.top - min(sec.header, sec.top)
+	return y + sec.top - sec.header
 }
 
 // marginDrawing writes a drawing of a header or a footer that does not take
@@ -875,9 +890,9 @@ func (c *converter) marginDrawing(g roxmltree.Node, w, h, x float64, pv position
 func (c *converter) paragraphTop() float64 {
 	sec := c.sections[c.section]
 	if c.margin == "footer" {
-		return sec.height - min(sec.footer, sec.bottom) - c.hf.height + c.hfTop - sec.top
+		return sec.height - sec.footer - c.hf.height + c.hfTop - sec.top
 	}
-	return min(sec.header, sec.top) + c.hfTop - sec.top
+	return sec.header + c.hfTop - sec.top
 }
 
 // vmlStyle returns the declarations of the style of a VML shape, with

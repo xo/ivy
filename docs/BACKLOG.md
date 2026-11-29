@@ -350,6 +350,27 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review, 2026-11-29.
 
+54. Lay out the text of Word as Word does in these cases:
+    - Word fits 0.3 to 1.2% more text on a justified line than the advances
+      of the font allow. A line of Arial of 351.8 points fits in 347.55
+      points in `libreoffice/docx/tdf130088.docx`, and a line of Times New
+      Roman of 469.1 points fits in 467.7 points in
+      `poi/docx/bug65649.docx`. Word probably shrinks the spaces between
+      words, by up to about 20%. The layout needs a property for it, so it
+      is a decision first. It drives tdf130088.docx (16.85), bug65649.docx
+      (29.23) and part of `libreoffice/docx/tdf164905.docx`.
+    - Word justifies a line that ends in a `w:br` of text wrapping, unless
+      `doNotExpandShiftReturn` is set. ivy leaves the line ragged
+      (bug65649.docx).
+    - Word moves the row "Tonight's Meeting" of page 2 of
+      `libreoffice/docx/tdf104061-table-section-columns.docx` and the next
+      row, whose height is at least a value, to column 2. ivy splits the
+      next row.
+    - Find whether `msdoc`, `rtf` and `odf` also cap the distance of the
+      header at the margin, as `docx` did before 2026-11-29.
+
+    Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

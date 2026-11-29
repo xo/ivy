@@ -133,6 +133,9 @@ func (c *converter) table(t roxmltree.Node) {
 	if v, ok := hexColor(tp["shd"]); ok {
 		s.set("background-color", v)
 	}
+	if c.keepsWithNext(rows[len(rows)-1]) {
+		s.set("break-after", "avoid")
+	}
 	c.w.WriteString(`<table style="` + attrText(s.String()) + `">`)
 	if total > 0 {
 		c.w.WriteString("<colgroup>")
@@ -177,6 +180,26 @@ func (c *converter) table(t roxmltree.Node) {
 			c.floatSeq = c.paraSeq
 		}
 	}
+}
+
+// keepsWithNext reports whether each paragraph of the cells of the row has
+// w:keepNext. Word then keeps the table on the page of the block after it,
+// as on page 2 of poi/docx/bug65649.docx, where the table joins a chain of
+// such paragraphs that is longer than a page.
+func (c *converter) keepsWithNext(row *tableRow) bool {
+	n := 0
+	for _, cell := range row.cells {
+		for p := range cell.node.Children() {
+			if !p.IsElement() || p.TagName().Name() != "p" {
+				continue
+			}
+			if !c.paraProps(p).on("keepNext") {
+				return false
+			}
+			n++
+		}
+	}
+	return n > 0
 }
 
 // alignTable sets the alignment of a table of the properties tp in its
@@ -442,12 +465,26 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 	if row.tr["cantSplit"] != "" {
 		s.set("break-inside", "avoid")
 	}
+	if r+1 < len(rows) && c.keepsWithNext(row) {
+		// Word keeps the row on the page of the row after it, as the
+		// row of a heading on page 2 of
+		// tdf104061-table-section-columns.docx of LibreOffice.
+		s.set("break-after", "avoid")
+	}
 	if s.b.Len() > 0 {
 		c.w.WriteString(`<tr style="` + attrText(s.String()) + `">`)
 	} else {
 		c.w.WriteString("<tr>")
 	}
+	next := 0
 	for _, cell := range row.cells {
+		if cell.col > next {
+			// The columns of w:gridBefore, or of a gap in the row, hold
+			// no cell, so that each cell is in its columns of the grid
+			// (tdf104061-table-section-columns.docx of LibreOffice).
+			c.w.WriteString(`<td colspan="` + strconv.Itoa(cell.col-next) + `"></td>`)
+		}
+		next = cell.col + cell.span
 		if cell.rowSpan == 0 {
 			continue
 		}

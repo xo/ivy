@@ -196,7 +196,12 @@ func marginBoxGrowth(lc *layoutContext, page *Box, index int) pageGrowth {
 		if minY > maxY {
 			continue
 		}
-		need := box.MarginHeight() - box.Height + maxY - minY
+		// The padding of the box can be larger than the margin of the
+		// page, as the distance of a header from the top of the paper can
+		// be larger than the top margin. Then the box has no height, and
+		// its margin height is not its padding.
+		need := max(box.MarginHeight()-box.Height,
+			box.PaddingTop+box.PaddingBottom+box.BorderTopWidth+box.BorderBottomWidth) + maxY - minY
 		if isTop {
 			top = max(top, need)
 		} else {

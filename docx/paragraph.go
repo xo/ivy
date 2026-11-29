@@ -99,7 +99,8 @@ func (c *converter) closeFrame(frame *string) {
 // it or above and below it, in the body of a section of one column, is a
 // frame here. It floats at its position, see pageFloatCSS (D60). A frame
 // of the width of its text takes the width of the column. A frame of a
-// drop cap stays a paragraph.
+// drop cap in the text floats at the left, and a drop cap in the margin
+// stays a paragraph.
 func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 	ppr, ok := child(p, "pPr")
 	if !ok || c.margin != "" {
@@ -110,6 +111,15 @@ func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 		return "", ""
 	}
 	attr := func(name string) string { return attrOf(fp, name) }
+	if attr("dropCap") == "drop" {
+		// A drop cap floats at the left of the paragraph after it, which
+		// wraps around it for the lines of its height, as in Word
+		// (tdf150200.docx of LibreOffice).
+		var s css
+		s.set("float", "left")
+		s.set("margin-right", pt(min(max(number(attr("hSpace"), 0)/20, 0), 720)))
+		return "dropCap " + strconv.Itoa(c.paraSeq), s.String()
+	}
 	if d := attr("dropCap"); d != "" && d != "none" || attr("wrap") == "none" {
 		return "", ""
 	}
@@ -335,10 +345,10 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	if pictures {
 		start = `<p class="pictures" style="` + attrText(style) + `">`
 	}
-	para, open, breakAt := c.para, c.open, c.breakAt
-	c.para, c.open, c.breakAt = start, nil, -1
+	para, open, breakAt, paraLeft := c.para, c.open, c.breakAt, c.paraLeft
+	c.para, c.open, c.breakAt, c.paraLeft = start, nil, -1, ppr.num("ind.left", 0)/20
 	c.paraSeq++
-	defer func() { c.para, c.open, c.breakAt = para, open, breakAt }()
+	defer func() { c.para, c.open, c.breakAt, c.paraLeft = para, open, breakAt, paraLeft }()
 	c.w.WriteString(start)
 	mark0 := c.w.Len()
 	if lvl != nil && marker != "" {
