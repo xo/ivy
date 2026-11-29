@@ -444,12 +444,13 @@ func (s *slide) drawChart(frame roxmltree.Node, pics *partPictures, m okage.Tran
 	var ch *chart.Chart
 	if err == nil {
 		ch, err = chart.Parse(buf, chart.Options{
-			Theme:  s.colors.Theme,
-			Config: s.cfg,
-			Fonts:  fontdb.Of(s.cfg),
-			Style:  func() []byte { return chart.StylePart(s.p.d.doc, r.Target, s.p.d.lim) },
-			Width:  w,
-			Height: h,
+			Theme:    s.colors.Theme,
+			Config:   s.cfg,
+			Fonts:    fontdb.Of(s.cfg),
+			Style:    func() []byte { return chart.StylePart(s.p.d.doc, r.Target, s.p.d.lim) },
+			Pictures: s.p.picturesOf(r.Target),
+			Width:    w,
+			Height:   h,
 		})
 	}
 	if err != nil {

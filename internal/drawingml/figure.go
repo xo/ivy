@@ -39,6 +39,8 @@ type Figure struct {
 	SoftEdge float64
 	// Reflection is the reflection of the shape and its text, or nil.
 	Reflection *Reflection
+	// Overlay is the fill over the fill of the shape, or nil.
+	Overlay *Overlay
 	// Text is the text of the shape, or nil.
 	Text *TextBody
 	// TextRect is the box of the text in the box of the shape. An empty
@@ -167,6 +169,15 @@ func (s *Scene) AddFigure(f *Figure) {
 				pt := shadeFill(f.Fill, p.Fill)
 				if err := pt.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, box, scale); err != nil {
 					errs = append(errs, err)
+				}
+				if f.Overlay != nil {
+					// the overlay blends with the fill under it
+					dev.BeginGroup(display.Group{Opacity: 1, Blend: f.Overlay.Blend})
+					ov := shadeFill(f.Overlay.Fill, p.Fill)
+					if err := ov.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, box, scale); err != nil {
+						errs = append(errs, err)
+					}
+					dev.EndGroup()
 				}
 			}
 			if f.InnerShadow != nil && f.InnerShadow.Color.A > 0 {

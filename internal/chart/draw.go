@@ -72,7 +72,7 @@ func (c *Chart) Draw(ctx context.Context, dev display.Device, rect okage.Rect) (
 	}
 	w, h = max(w, minSize), max(h, minSize)
 	db := c.fontDatabase()
-	cv := &canvas{c: c, dev: dev, t: newTexter(db, c.font), w: w, h: h}
+	cv := &canvas{ctx: ctx, c: c, dev: dev, t: newTexter(db, c.font), w: w, h: h}
 	dev.Save()
 	defer dev.Restore()
 	dev.Concat(okage.TransformFromRow(float32(rw/w), 0, 0, float32(rh/h), rect.X(), rect.Y()))
@@ -117,6 +117,7 @@ func (b box) ok() bool {
 
 // canvas holds the state of one drawing of a chart.
 type canvas struct {
+	ctx context.Context
 	c   *Chart
 	dev display.Device
 	t   *texter
@@ -127,7 +128,21 @@ type canvas struct {
 // draw draws the whole chart.
 func (cv *canvas) draw() {
 	c := cv.c
-	cv.rect(box{0, 0, cv.w, cv.h}, c.fill, c.border, thin)
+	fill := c.fill
+	if c.picture != nil {
+		// a picture or a texture fills the chart area, such as the texture
+		// of chart-texture-bg.pptx of Apache POI
+		if r, ok := okage.RectFromXYWH(0, 0, float32(cv.w), float32(cv.h)); ok {
+			if err := c.picture.FillPath(cv.ctx, cv.dev, okage.PathFromRect(r), okage.FillRuleWinding, r, 1); err == nil {
+				fill = color.NRGBA{}
+			}
+		}
+	}
+	width := thin
+	if c.borderWidth > 0 {
+		width = c.borderWidth
+	}
+	cv.rect(box{0, 0, cv.w, cv.h}, fill, c.border, width)
 	area := box{pad, pad, cv.w - pad, cv.h - pad}
 	area = cv.title(area)
 	area = cv.legend(area)

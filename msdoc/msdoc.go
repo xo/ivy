@@ -237,10 +237,8 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	}
 	firstPages(secs, sl, func(i int) bool { return used[i] })
 	cur := -1
-	written := map[string]bool{}
 	// section starts the element of the section of each paragraph, with
-	// the running elements of its headers and its footers that no section
-	// before it wrote
+	// the running elements of its headers and its footers
 	section := func(b *strings.Builder, para paragraph, closeTable func()) {
 		i := sectionOf(secs, para.cp)
 		if i == cur {
@@ -269,7 +267,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 			}
 		}
 		b.WriteString(`<div class="section" style="` + attr(style) + `">`)
-		writeRunning(b, secs[i], running, written)
+		writeRunning(b, secs[i], running)
 	}
 	body := d.parser.body(paras, section)
 	if d.parser.endnotes.Len() > 0 {

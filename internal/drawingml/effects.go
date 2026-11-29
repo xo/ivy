@@ -23,6 +23,25 @@ type Effects struct {
 	SoftEdge float64
 	// Reflection is the reflection, or nil.
 	Reflection *Reflection
+	// Overlay is the fill over the fill of the shape, or nil.
+	Overlay *Overlay
+}
+
+// Overlay is a fill that a shape draws over its own fill (a:fillOverlay),
+// in a blend mode, such as the gradient that multiplies the texture of the
+// themes Flow and Opulent of Office.
+type Overlay struct {
+	Fill  Paint
+	Blend okage.BlendMode
+}
+
+// overlayBlends maps the blend of a:fillOverlay to the blend mode.
+var overlayBlends = map[string]okage.BlendMode{
+	"over":    okage.BlendModeSourceOver,
+	"mult":    okage.BlendModeMultiply,
+	"screen":  okage.BlendModeScreen,
+	"darken":  okage.BlendModeDarken,
+	"lighten": okage.BlendModeLighten,
 }
 
 // Glow is the glow of a shape (a:glow): its color spreads out of the
@@ -97,6 +116,12 @@ func (c *Colors) ParseEffects(n roxmltree.Node) (Effects, bool) {
 	}
 	if e, ok := child(n, "reflection"); ok {
 		fx.Reflection = parseReflection(e)
+	}
+	if e, ok := child(n, "fillOverlay"); ok {
+		mode, known := overlayBlends[attr(e, "blend", "over")]
+		if pt, ok := c.PaintIn(e, nil); ok && known && pt.Visible() {
+			fx.Overlay = &Overlay{Fill: pt, Blend: mode}
+		}
 	}
 	return fx, true
 }
@@ -173,7 +198,7 @@ func LeftOut(n roxmltree.Node) []string {
 			continue
 		}
 		switch name := e.TagName().Name(); name {
-		case "outerShdw", "innerShdw", "glow", "softEdge", "reflection":
+		case "outerShdw", "innerShdw", "glow", "softEdge", "reflection", "fillOverlay":
 		default:
 			names = append(names, name)
 		}
@@ -183,6 +208,7 @@ func LeftOut(n roxmltree.Node) []string {
 
 // SetEffects gives the figure the effects fx.
 func (f *Figure) SetEffects(fx Effects) {
+	f.Overlay = fx.Overlay
 	f.Shadow = fx.Shadow
 	f.InnerShadow = fx.InnerShadow
 	f.Glow = fx.Glow

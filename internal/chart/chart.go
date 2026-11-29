@@ -94,6 +94,9 @@ type Options struct {
 	// then draw the fill and the line of the chart area of the style. It
 	// is nil for a chart without a style part.
 	Style func() []byte
+	// Pictures gives the pictures of the relationships of the chart part,
+	// for a chart area that a picture fills, or is nil.
+	Pictures drawingml.Pictures
 	// Width and Height are the size of the frame of the chart in points,
 	// or zero. A chart of DrawingML has no size of its own, and the frame
 	// that holds it gives the size.
@@ -173,6 +176,11 @@ type Chart struct {
 	// plotFill and plotBorder the ones of the plot area, or transparent.
 	fill, border         color.NRGBA
 	plotFill, plotBorder color.NRGBA
+	// picture is the picture or the texture that fills the chart area, or
+	// nil, and borderWidth the width of its border in points, or 0 for a
+	// thin one.
+	picture     *drawingml.Paint
+	borderWidth float64
 	// colors are the default colors of the series and of the points, in
 	// order.
 	colors []color.NRGBA

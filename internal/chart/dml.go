@@ -57,6 +57,16 @@ func Parse(buf []byte, opts Options) (c *Chart, err error) {
 	ns, _ := root.TagName().Namespace()
 	if spPr, ok := child(root, "spPr"); ok {
 		c.fill, c.border = p.shapeColors(spPr)
+		if ln, ok := child(spPr, "ln"); ok {
+			if w, ok := parseNumber(ooxml.Attr(ln, "w")); ok && w > 0 && w <= 20116800 {
+				c.borderWidth = w / 12700
+			}
+		}
+		if e, ok := child(spPr, "blipFill"); ok && opts.Pictures != nil {
+			if pt, ok := p.colors.PaintOf(e, opts.Pictures); ok && pt.Kind == drawingml.PaintPicture && pt.Picture != nil {
+				c.picture = &pt
+			}
+		}
 	} else if ns == nsChartEx && opts.Style != nil {
 		// Word and Excel draw the chart area of the style part.
 		c.fill, c.border = p.styleArea(opts.Style(), lim)

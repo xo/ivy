@@ -29,13 +29,26 @@ const (
 // notes at the start of the PlcfHdd.
 const storySeparators = 6
 
+// storyNames are the names of the running elements of the stories of the
+// headers and the footers, by story. Each section writes its stories under
+// these names at its start. A page shows the element that the page sets
+// first, or else the one that the pages before set last, so a continuous
+// section goes on with the headers of the page that it starts on, and the
+// next page shows its own, as Word shows them.
+var storyNames = [storyCount]string{"hdr-even", "hdr-odd", "ftr-even", "ftr-odd", "hdr-first", "ftr-first"}
+
 // docSection is a section of the document: where it starts, its page, and
 // the running elements of its headers and footers, by story, or "".
 type docSection struct {
-	cp      uint32
-	name    string
-	page    sectionPage
+	cp   uint32
+	name string
+	page sectionPage
+	// running holds the name of the running element of each story of the
+	// section, from storyNames, and stories holds the key of the HTML of
+	// each story, or "" for a story that the section does not have, whose
+	// element is empty.
 	running [storyCount]string
+	stories [storyCount]string
 	// first is 1 plus the index of the section whose page the first page
 	// of the section takes, or 0: a continuous section after a section that
 	// holds no paragraph goes on with the page of that section.
@@ -43,10 +56,8 @@ type docSection struct {
 }
 
 // docSections reads the sections of the document, with their pages and
-// their headers and footers, and returns them with the HTML of the running
-// elements of their headers and footers, by the name of the element. A
-// section writes each element that it uses and that no section before it
-// wrote, as a section that holds no paragraph writes nothing.
+// their headers and footers, and returns them with the HTML of the stories
+// of their headers and footers, by the key of the story.
 func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection, map[string]string, error) {
 	plc, n := p.sedPlc()
 	if n == 0 {
@@ -54,7 +65,7 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 	}
 	secs := make([]docSection, n)
 	for i := range secs {
-		secs[i] = docSection{cp: u32(plc, 4*i), page: p.sectionPage(i, paper), name: "s" + strconv.Itoa(i+1)}
+		secs[i] = docSection{cp: u32(plc, 4*i), page: p.sectionPage(i, paper), name: "s" + strconv.Itoa(i+1), running: storyNames}
 	}
 	stories := p.headerStories(n)
 	running := map[string]string{}
@@ -67,7 +78,7 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 				continue
 			}
 			if name, ok := names[st]; ok {
-				secs[i].running[k] = name
+				secs[i].stories[k] = name
 				continue
 			}
 			paras, err := p.paragraphsIn(ctx, st[0], st[1])
@@ -80,25 +91,23 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 			}
 			name := "h" + strconv.Itoa(len(names)+1)
 			names[st] = name
-			secs[i].running[k] = name
-			// the element is a flow root, so that the space before its
-			// first paragraph stays in it. Otherwise the layout aligns a
-			// footer at the bottom without that space, and then adds it
-			// above the paragraph, so that the footer is that much lower
-			running[name] = `<div style="position: running(` + name + `); display: flow-root">` + p.body(paras, nil) + "</div>\n"
+			secs[i].stories[k] = name
+			running[name] = p.body(paras, nil)
 		}
 	}
 	return secs, running, nil
 }
 
 // writeRunning writes the running elements of the headers and the footers
-// of the section sec, from running, that written does not hold, and adds
-// them to written.
-func writeRunning(b *strings.Builder, sec docSection, running map[string]string, written map[string]bool) {
-	for _, name := range sec.running {
-		if name != "" && !written[name] {
-			written[name] = true
-			b.WriteString(running[name])
+// of the section sec, with the HTML of their stories from running. Each
+// element is a flow root, so that the space before its first paragraph
+// stays in it. Otherwise the layout aligns a footer at the bottom without
+// that space, and then adds it above the paragraph, so that the footer is
+// that much lower.
+func writeRunning(b *strings.Builder, sec docSection, running map[string]string) {
+	for k, name := range sec.running {
+		if name != "" {
+			b.WriteString(`<div style="position: running(` + name + `); display: flow-root">` + running[sec.stories[k]] + "</div>\n")
 		}
 	}
 }
@@ -212,10 +221,19 @@ func firstPages(secs []docSection, sl sectionList, used func(int) bool) {
 func nameSections(secs []docSection, sl sectionList) {
 	for i := 1; i < len(secs); i++ {
 		prev, s := secs[i-1], secs[i]
-		if sl.continuous(s.cp) && prev.page.page == s.page.page && prev.running == s.running {
+		if sl.continuous(s.cp) && samePage(prev.page, s.page) && prev.running == s.running {
 			secs[i].name = prev.name
 		}
 	}
+}
+
+// samePage reports whether the pages of two sections have the same size
+// and margins, so that a continuous section can go on with the page of the
+// section before it. The places of its headers and footers and its title
+// page are those of the section before, as Word keeps the page that the
+// section starts on.
+func samePage(a, b sectionPage) bool {
+	return a.page == b.page
 }
 
 // sectionOf returns the index of the section that holds the character cp.

@@ -16,6 +16,7 @@ import (
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/drawingml"
+	"github.com/xo/ivy/internal/fixture"
 )
 
 // The namespaces of the charts of the tests.
@@ -416,5 +417,33 @@ func TestFormatValue(t *testing.T) {
 		if got := formatValue(test.v, test.code); got != test.exp {
 			t.Errorf("formatValue(%g, %q): expected %q, got %q", test.v, test.code, test.exp, got)
 		}
+	}
+}
+
+// pictureMap gives the pictures of a part by the id of their relationship.
+type pictureMap map[string]*drawingml.Picture
+
+// Picture satisfies the drawingml.Pictures interface.
+func (m pictureMap) Picture(id string) *drawingml.Picture { return m[id] }
+
+// TestAreaPicture checks that a picture fills the chart area, with the
+// width of the line of the chart area for its border
+// (poi/pptx/chart-texture-bg.pptx).
+func TestAreaPicture(t *testing.T) {
+	buf := strings.Replace(string(chartXML("", "", "", "")), `</c:chart></c:chartSpace>`,
+		`</c:chart><c:spPr><a:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId3"/><a:tile tx="0" ty="0" sx="100000" sy="100000" algn="tl"/></a:blipFill>`+
+			`<a:ln w="38100"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln></c:spPr></c:chartSpace>`, 1)
+	red := color.NRGBA{255, 0, 0, 255}
+	pics := pictureMap{"rId3": drawingml.NewPicture(fixture.PNG(4, 4, red), ivy.Config{})}
+	c, err := Parse([]byte(buf), Options{Pictures: pics})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.borderWidth != 3 {
+		t.Errorf("expected a border of 3 points, got %g", c.borderWidth)
+	}
+	pm := render(t, c, 200, 100)
+	if got := at(pm, 8, 8); got != red {
+		t.Errorf("expected the picture in the chart area, got %v", got)
 	}
 }

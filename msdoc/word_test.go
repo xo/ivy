@@ -123,28 +123,31 @@ func TestMergeOtherCells(t *testing.T) {
 	}
 }
 
-// TestRunningOnce checks that a section writes the running elements of its
-// headers and footers that no section before it wrote, so that a header of
-// a first section without paragraphs shows on the pages of the next one
-// (poi/doc/bug47958.doc).
-func TestRunningOnce(t *testing.T) {
+// TestRunningSections checks that each section writes its headers and
+// footers under the names of storyNames, so that a continuous section can
+// go on with the page of the section before it, and that a section without
+// a story writes nothing for it (poi/doc/bug47958.doc,
+// cap-stanford-edu-profiles-viewbiosketch-facultyid-4009-name-.doc).
+func TestRunningSections(t *testing.T) {
 	running := map[string]string{"h1": "<header>", "h2": "<footer>"}
-	var first, second docSection
-	first.running[storyOddHeader] = "h1"
-	second.running[storyOddHeader] = "h1"
-	second.running[storyOddFooter] = "h2"
-	written := map[string]bool{}
+	var sec docSection
+	sec.running[storyOddHeader], sec.stories[storyOddHeader] = storyNames[storyOddHeader], "h1"
+	sec.running[storyOddFooter], sec.stories[storyOddFooter] = storyNames[storyOddFooter], "h2"
 	var b strings.Builder
-	// the first section holds no paragraph, so it writes nothing
-	writeRunning(&b, second, running, written)
-	writeRunning(&b, second, running, written)
-	if got := b.String(); got != "<header><footer>" {
-		t.Errorf("expected the header and the footer once, got %q", got)
+	writeRunning(&b, sec, running)
+	want := `<div style="position: running(hdr-odd); display: flow-root"><header></div>` + "\n" +
+		`<div style="position: running(ftr-odd); display: flow-root"><footer></div>` + "\n"
+	if got := b.String(); got != want {
+		t.Errorf("expected %q, got %q", want, got)
 	}
-	b.Reset()
-	writeRunning(&b, first, running, written)
-	if b.Len() != 0 {
-		t.Errorf("expected nothing for a header that is written, got %q", b.String())
+	// a continuous section of the same page shares its name, also with
+	// other stories
+	secs := []docSection{{cp: 0, name: "s1"}, {cp: 5, name: "s2"}}
+	secs[0].running, secs[1].running = sec.running, sec.running
+	secs[1].stories[storyOddHeader] = "h3"
+	nameSections(secs, sectionList{{cp: 0, bkc: bkcNewPage}, {cp: 5, bkc: bkcContinuous}})
+	if secs[1].name != "s1" {
+		t.Errorf("expected the continuous section on the page s1, got %s", secs[1].name)
 	}
 }
 
