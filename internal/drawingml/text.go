@@ -271,6 +271,10 @@ type BodyStyle struct {
 	// between them in points.
 	Columns   Opt[int]
 	ColumnGap Opt[float64]
+	// FillColumns fills each column to the bottom of the text area
+	// before the next column, as LibreOffice does. Without it, the
+	// columns have the same height.
+	FillColumns Opt[bool]
 	// Warp is the preset text warp of the text, from a:prstTxWarp. The text
 	// of a warp other than textNoShape draws as the outlines of its glyphs
 	// (wordart.go).
@@ -292,6 +296,7 @@ func (s *BodyStyle) Over(o *BodyStyle) {
 	s.LineReduction.over(o.LineReduction)
 	s.Columns.over(o.Columns)
 	s.ColumnGap.over(o.ColumnGap)
+	s.FillColumns.over(o.FillColumns)
 	s.Warp.over(o.Warp)
 }
 

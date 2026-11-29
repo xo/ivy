@@ -122,6 +122,20 @@ func odtParagraph(t *testing.T, html, text string) string {
 	return html[strings.LastIndex(html[:i], "<p "):i]
 }
 
+// odtAfter returns the html from the text from to the text to after it.
+func odtAfter(t *testing.T, html, from, to string) string {
+	t.Helper()
+	i := strings.Index(html, from)
+	if i < 0 {
+		t.Fatalf("expected %q in the html:\n%s", from, html)
+	}
+	j := strings.Index(html[i:], to)
+	if j < 0 {
+		t.Fatalf("expected %q after %q in the html:\n%s", to, from, html)
+	}
+	return html[i : i+j]
+}
+
 // TestTextStylesPart checks that a header takes the automatic styles of
 // styles.xml, apart from the automatic styles of content.xml of the same
 // names (libreoffice/odt/ooo96040-2.odt).
@@ -219,14 +233,15 @@ func TestTextCellLineSpacing(t *testing.T) {
 // (libreoffice/odt/ooo96040-2.odt).
 // TestTextPercentSize checks that a font size in percent of a text style,
 // and of its parent, is a percent of the size of its paragraph, as in
-// LibreOffice, and not of 12 points.
+// LibreOffice, and not of 12 points. The paragraph takes the size of its
+// first span, which has the most characters, see lineFont.
 func TestTextPercentSize(t *testing.T) {
 	auto := `<style:style style:name="P9" style:family="paragraph"><style:text-properties fo:font-size="20pt"/></style:style>` +
 		`<style:style style:name="T8" style:family="text"><style:text-properties fo:font-size="80%"/></style:style>` +
 		`<style:style style:name="T9" style:family="text" style:parent-style-name="T8"><style:text-properties fo:font-size="50%"/></style:style>`
 	body := `<text:p text:style-name="P9"><text:span text:style-name="T8">Large</text:span> <text:span text:style-name="T9">Small</text:span></text:p>`
 	html, _ := odtHTML(t, odtWith(body, auto, nil))
-	for _, want := range []string{`font-size: 16pt">Large`, `font-size: 8pt">Small`} {
+	for _, want := range []string{`<p style="font-size: 16pt;`, `font-size: 8pt">Small`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the html:\n%s", want, html)
 		}
@@ -392,5 +407,160 @@ func TestTextFrameSpacing(t *testing.T) {
 	// below the picture.
 	if !strings.Contains(html, `<span><img src="media/1.png" alt="" style="vertical-align: top; margin-bottom: 2.06pt; width: 72pt; height: 36pt"/></span></p>`) {
 		t.Errorf("expected the picture at the top of its line, got:\n%s", html)
+	}
+}
+
+// TestTextLineFont checks that a paragraph takes the font of most of its
+// text, so that the strut of its lines has the height of a line of that
+// font, as the lines of LibreOffice have. The text in the font of the
+// paragraph, and its tab, write that font, with the line-height of that
+// font (repo/odt/float-f-late.odt, libreoffice/odt/tdf116501.odt and
+// libreoffice/odt/tox-update-wrong-pages.odt).
+func TestTextLineFont(t *testing.T) {
+	const auto = `<style:style style:name="PC" style:family="paragraph" style:parent-style-name="Standard">` +
+		`<style:paragraph-properties fo:line-height="100%"/><style:text-properties fo:font-family="Calibri" fo:font-size="11pt"/></style:style>` +
+		`<style:style style:name="T1" style:family="text"><style:text-properties fo:font-family="'Liberation Serif'" fo:font-size="12pt"/></style:style>`
+	body := `<text:p text:style-name="PC"><text:span text:style-name="T1">Serif text of the line</text:span><text:tab/>7</text:p>`
+	html, _ := odtHTML(t, odtWith(body, auto, nil))
+	p := odtParagraph(t, html, "Serif text")
+	// A line of Liberation Serif of 12 points is 13.8 points high.
+	if !strings.Contains(p, `<p style="font-family: &quot;Liberation Serif&quot;, serif; font-size: 12pt;`) ||
+		!strings.Contains(p, "line-height: 1.15;") {
+		t.Errorf("expected the paragraph in the font of its span, got: %s", p)
+	}
+	// A line of Calibri of 11 points is 13.4 points high.
+	for _, want := range []string{
+		`<span style="font-family: &quot;Calibri&quot;, sans-serif; font-size: 11pt; line-height: 1.2182">` + "\t</span>",
+		`<span style="font-family: &quot;Calibri&quot;, sans-serif; font-size: 11pt; line-height: 1.2182">7</span>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the html:\n%s", want, html)
+		}
+	}
+}
+
+// TestTextPageColor checks that the color of a page layout fills its
+// pages, from draw:fill or from fo:background-color, and that draw:fill
+// none fills nothing (libreoffice/odt/tdf92714-toc-page-break.odt).
+func TestTextPageColor(t *testing.T) {
+	for _, tt := range []struct {
+		name, props, want string
+	}{
+		{"fill", `draw:fill="solid" draw:fill-color="#ffdbb6" fo:background-color="#ffdbb6"`, "background-color: #ffdbb6; "},
+		{"background", `fo:background-color="#ffdbb6"`, "background-color: #ffdbb6; "},
+		{"none", `draw:fill="none" fo:background-color="#ffdbb6"`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			edit := func(s string) string {
+				return strings.Replace(s, `fo:page-width="5in"`, `fo:page-width="5in" `+tt.props, 1)
+			}
+			_, rules := odtHTML(t, odtWith(`<text:p text:style-name="Body">Text</text:p>`, "", edit))
+			if got := strings.Contains(rules, "background-color"); got != (tt.want != "") || !strings.Contains(rules, tt.want) {
+				t.Errorf("expected %q in the rules of the page, got:\n%s", tt.want, rules)
+			}
+		})
+	}
+}
+
+// TestTextShortRow checks that a row with fewer cells than the columns of
+// its table, counting the columns that a cell spans, ends with empty cells
+// that hold an empty paragraph of the default paragraph style, as in
+// LibreOffice (libreoffice/odt/birt-min.odt).
+func TestTextShortRow(t *testing.T) {
+	body := `<table:table><table:table-column table:number-columns-repeated="4"/>` +
+		`<table:table-row><table:table-cell table:number-columns-spanned="2"><text:p>Wide</text:p></table:table-cell><table:covered-table-cell/></table:table-row>` +
+		`<table:table-row><table:table-cell><text:p>A</text:p></table:table-cell><table:table-cell><text:p>B</text:p></table:table-cell>` +
+		`<table:table-cell><text:p>C</text:p></table:table-cell><table:table-cell><text:p>D</text:p></table:table-cell></table:table-row></table:table>`
+	html, _ := odtHTML(t, odtWith(body, "", nil))
+	rows := strings.Split(html, "<tr")
+	if len(rows) != 3 {
+		t.Fatalf("expected 2 rows, got:\n%s", html)
+	}
+	if n := strings.Count(rows[1], "<td"); n != 3 || strings.Count(rows[1], "<td><p style=") != 2 {
+		t.Errorf("expected the wide cell and 2 empty cells, got %d cells: %s", n, rows[1])
+	}
+	if n := strings.Count(rows[2], "<td"); n != 4 {
+		t.Errorf("expected 4 cells in the full row, got %d: %s", n, rows[2])
+	}
+}
+
+// TestTextFrameSize checks the sizes of the text boxes: a text box without
+// fo:min-height has a fixed height and does not show its text below it, a
+// text box without a width shrinks to fit its text, and a frame with
+// style:rel-width takes its percentage of the width of the paragraph area,
+// with its ratio (libreoffice/odt/tdf123898.odt, tdf135035.odt and
+// tdf148897.odt).
+func TestTextFrameSize(t *testing.T) {
+	box := func(attrs, boxAttrs string) string {
+		return `<draw:frame text:anchor-type="as-char" ` + attrs + `><draw:text-box ` + boxAttrs + `><text:p>Boxed</text:p></draw:text-box></draw:frame>`
+	}
+	body := `<text:p text:style-name="Body">` + box(`svg:width="2in" svg:height="0.5in"`, "") + `</text:p>` +
+		`<text:p text:style-name="Body">` + box(`svg:width="2in" svg:height="0.5in"`, `fo:min-height="0.5in"`) + `</text:p>` +
+		`<text:p text:style-name="Body"><draw:frame text:anchor-type="paragraph" svg:x="1in">` +
+		`<draw:text-box fo:min-height="0.1in" fo:min-width="0.1in"><text:p>Auto</text:p></draw:text-box></draw:frame>Text</text:p>` +
+		`<text:p text:style-name="Body"><draw:frame text:anchor-type="paragraph" svg:width="4in" svg:height="2in" style:rel-width="50%" style:rel-height="scale">` +
+		`<draw:image xlink:href="Pictures/red.png"/></draw:frame>Picture</text:p>`
+	red := fixture.Entry{Name: "Pictures/red.png", Data: fixture.PNG(40, 20, color.NRGBA{R: 255, A: 255})}
+	html, _ := odtHTML(t, odtWith(body, "", nil, red))
+	if !strings.Contains(html, "width: 144pt; height: 36pt; overflow: hidden") {
+		t.Errorf("expected a text box of a fixed height, got:\n%s", html)
+	}
+	if !strings.Contains(html, "width: 144pt; min-height: 36pt") {
+		t.Errorf("expected a text box that grows, got:\n%s", html)
+	}
+	if p := odtAfter(t, html, "</p>", "Auto"); strings.Contains(p, "width: 0pt") || !strings.Contains(p, "min-width: 7.2pt") {
+		t.Errorf("expected a text box that fits its text, got: %s", p)
+	}
+	// The page area of the master page Standard is 4 inches wide, and half
+	// of it is 2 inches, with the height in the ratio of the frame.
+	if !strings.Contains(html, "width: 144pt; height: 72pt") {
+		t.Errorf("expected the picture at half the width of the page area, got:\n%s", html)
+	}
+}
+
+// TestTextFramePlace checks the places of the frames that LibreOffice puts
+// at their svg:y below the top of their paragraph, and on the page: a
+// frame with a wrap below the top of its paragraph floats at its position
+// from the block, and a picture with the wrap run-through at the middle of
+// the page is an absolute box at that place, behind the text
+// (libreoffice/odt/tdf148897.odt and tdf152106.odt).
+func TestTextFramePlace(t *testing.T) {
+	const auto = `<style:style style:name="fr1" style:family="graphic"><style:graphic-properties style:wrap="left" ` +
+		`style:vertical-pos="from-top" style:vertical-rel="paragraph" style:horizontal-pos="from-left" style:horizontal-rel="paragraph"/></style:style>` +
+		`<style:style style:name="fr2" style:family="graphic"><style:graphic-properties style:wrap="run-through" style:run-through="background" ` +
+		`style:vertical-pos="middle" style:vertical-rel="page" style:horizontal-pos="center" style:horizontal-rel="page"/></style:style>`
+	img := func(style, attrs string) string {
+		return `<draw:frame draw:style-name="` + style + `" text:anchor-type="char" ` + attrs + `><draw:image xlink:href="Pictures/red.png"/></draw:frame>`
+	}
+	body := `<text:p text:style-name="Body">Wrapped` + img("fr1", `svg:y="1in" svg:width="1in" svg:height="1in"`) + `</text:p>` +
+		`<text:p text:style-name="Body">Behind` + img("fr2", `svg:width="5in" svg:height="4in"`) + `</text:p>`
+	red := fixture.Entry{Name: "Pictures/red.png", Data: fixture.PNG(40, 20, color.NRGBA{R: 255, A: 255})}
+	html, _ := odtHTML(t, odtWith(body, auto, nil, red))
+	if p := odtAfter(t, html, "Wrapped", "</p>"); !strings.Contains(p, "-ivy-float-position: block 72pt") {
+		t.Errorf("expected the frame at 1 inch from its block, got: %s", p)
+	}
+	// The page of Standard is 5 by 4 inches, with its page area 0.5 inch
+	// from the left edge, and below its header, 36.9 points from the top.
+	if p := odtAfter(t, html, "Behind", "</p>"); !strings.Contains(p, "position: absolute; top: -36.9pt; left: -36pt; z-index: -1") {
+		t.Errorf("expected the picture on the whole page, behind the text, got: %s", p)
+	}
+}
+
+// TestTextNoteBreak checks that a paragraph of a note does not break the
+// page, as in LibreOffice, and that a long word breaks at the end of its
+// line (libreoffice/odt/tdf148897.odt and tdf145826.odt).
+func TestTextNoteBreak(t *testing.T) {
+	const auto = `<style:style style:name="PB" style:family="paragraph" style:parent-style-name="Body"><style:paragraph-properties fo:break-before="page"/></style:style>`
+	body := `<text:p text:style-name="Body">Text<text:note text:note-class="footnote"><text:note-body>` +
+		`<text:p text:style-name="PB">Note</text:p></text:note-body></text:note></text:p><text:p text:style-name="PB">Second</text:p>`
+	html, _ := odtHTML(t, odtWith(body, auto, nil))
+	if p := odtParagraph(t, html, "Note"); strings.Contains(p, "break-before") {
+		t.Errorf("expected no page break in the note, got: %s", p)
+	}
+	if p := odtParagraph(t, html, "Second"); !strings.Contains(p, "break-before: page") {
+		t.Errorf("expected the page break of the paragraph, got: %s", p)
+	}
+	if !strings.Contains(odtStyleSheet, "overflow-wrap: break-word") {
+		t.Error("expected the long words to break")
 	}
 }

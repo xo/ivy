@@ -132,7 +132,9 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 		align = "bottom"
 	}
 	fmt.Fprintf(&sb, `<table><tr style="height:%spt"><td style="vertical-align:%s">`, num(h), align)
-	if cols := b.Columns.Or(1); cols > 1 {
+	if cols := b.Columns.Or(1); cols > 1 && b.FillColumns.Or(false) {
+		fmt.Fprintf(&sb, `<div style="column-count:%d;column-gap:%spt;column-fill:auto;height:%spt">`, cols, num(b.ColumnGap.Or(0)), num(h))
+	} else if cols > 1 {
 		fmt.Fprintf(&sb, `<div style="column-count:%d;column-gap:%spt">`, cols, num(b.ColumnGap.Or(0)))
 	} else {
 		sb.WriteString("<div>")

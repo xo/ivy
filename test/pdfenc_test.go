@@ -319,9 +319,11 @@ var pdfencDiffers = map[string]string{
 	"libreoffice/odt/tables-move-backwards.odt":       thinStrokes,
 	"libreoffice/odt/tdf122800.odt":                   mupdfTurned,
 	"libreoffice/odt/tdf127304.odt":                   mupdfTurned,
-	"libreoffice/pptx/tdf128206.pptx":                 mupdfTurned,
-	"pdfjs/pdf/copy-paste-ligatures.pdf":              textDiffers,
-	"pdfjs/pdf/issue16316.pdf":                        textDiffers,
+	"libreoffice/odt/tdf152106.odt": "page 4 is a picture of a gradient over the whole page, which Poppler scales " +
+		"with another filter than ivy and MuPDF",
+	"libreoffice/pptx/tdf128206.pptx":    mupdfTurned,
+	"pdfjs/pdf/copy-paste-ligatures.pdf": textDiffers,
+	"pdfjs/pdf/issue16316.pdf":           textDiffers,
 	"pdfjs/pdf/issue7454.pdf": "the lines of the table are strokes of 0.25 points, which ivy widens to a pixel on the " +
 		"screen, and which the written file holds as fills that no viewer widens (BACKLOG.md item 49)",
 	"pdfjs/pdf/perf-patterns-tiling-colored.pdf":                               "Poppler draws the tiles of the fine patterns at another phase than ivy and MuPDF",

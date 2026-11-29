@@ -25,10 +25,11 @@ const odtDocumentName = "index.xhtml"
 
 // odtStyleSheet is the style sheet of the texts. The conversion writes the
 // formatting of each element in its style attribute, and the rules of each
-// master page after this style sheet.
+// master page after this style sheet. As in LibreOffice, a word that is
+// longer than its line breaks after the last letter that fits.
 const odtStyleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard }
 body { margin: 0; counter-reset: note }
-p { margin: 0; white-space: pre-wrap; orphans: 2; widows: 2; margin-break: discard }
+p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; widows: 2; margin-break: discard }
 table { border-collapse: collapse; border-spacing: 0; margin-break: discard; box-decoration-break: clone }
 td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone }
 a { color: inherit; text-decoration: none }
@@ -144,6 +145,10 @@ type odtConverter struct {
 	// the baseline without making its line taller. See takeRaise.
 	lineFixed bool
 	raise     bool
+	// lineMultiple is the multiple of the proportional line spacing of the
+	// last paragraph, 1 for a single line, or 0 for a line spacing of a
+	// length. See spanLineHeight.
+	lineMultiple float64
 
 	// counters holds the counters of each list style, by level.
 	counters map[string]*[10]int
@@ -669,9 +674,15 @@ func (c *odtConverter) pageRules(sel string, mp *odtMasterPage, first bool) floa
 	if fOK && !pl.footerFixed && !pl.footerDynamic {
 		bottomBox += "; padding-top: " + odtPt(fSpace)
 	}
+	// The color of the page fills the whole page, as in LibreOffice with
+	// draw:background-size full, its default.
+	background := ""
+	if pl.color != "" {
+		background = "background-color: " + pl.color + "; "
+	}
 	c.sheet.WriteString(sel + " { size: " + odtPt(pl.width) + " " + odtPt(pl.height) +
 		"; margin: " + odtPt(top) + " " + odtPt(marginRight) + " " + odtPt(bottom) + " " + odtPt(marginLeft) + "; " +
-		"-ivy-margin-box-fit: " + fit + "; " +
+		"-ivy-margin-box-fit: " + fit + "; " + background +
 		"@top-center { " + topBox + " } " +
 		"@bottom-center { " + bottomBox + " } " +
 		"@footnote { " + pl.footnoteSep.css() + " } }\n")

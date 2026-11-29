@@ -470,6 +470,25 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review, 2026-11-29.
 
+60. Lay out OpenDocument as LibreOffice does in these cases:
+    - The footnotes of a paragraph vanish when the paragraph holds a float
+      with `-ivy-wrap-flow` at a block position (page 3 of
+      `libreoffice/odt/tdf148897.odt`). The fault is in the layout, in
+      `layout_page_float.go` or `layout_wrap_flow.go`.
+    - A face without small capitals (OpenType `smcp`) draws the text in
+      lower case. LibreOffice draws smaller capitals
+      (`libreoffice/odt/tdf116501.odt`).
+    - Put the footnotes of a page with columns in their columns
+      (`libreoffice/odt/tdf145826.odt`).
+    - A frame placed from the page in a section with columns stays in its
+      column (page 1 of `libreoffice/odt/tdf152106.odt`, D60).
+    - The text of a shape of odp and odg takes the line height of its font
+      in LibreOffice, and drawingml takes the factor 1.2 of PowerPoint
+      (`libreoffice/odg/two-columns.odg`).
+
+    The MuPDF reference of `libreoffice/odt/tdf122800.odt` is wrong (the
+    Chrome reference scores 2.6). Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

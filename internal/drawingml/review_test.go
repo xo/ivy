@@ -687,3 +687,20 @@ func TestTableRTL(t *testing.T) {
 		t.Errorf("expected a table from left to right, got %s", doc)
 	}
 }
+
+// TestFillColumns checks that the columns of a text body with FillColumns
+// fill in order to the height of the text, as LibreOffice fills the
+// columns of a text box, and that the other columns keep the same height
+// (libreoffice/odg/two-columns.odg).
+func TestFillColumns(t *testing.T) {
+	tb := &TextBody{Paragraphs: []Paragraph{{Runs: []Run{{Text: "Text"}}}}}
+	tb.Body.Columns.Set(2)
+	tb.Body.ColumnGap.Set(10)
+	if doc := tb.html(nil, 200, 80, 100); !strings.Contains(doc, `<div style="column-count:2;column-gap:10pt">`) {
+		t.Errorf("expected balanced columns, got %s", doc)
+	}
+	tb.Body.FillColumns.Set(true)
+	if doc := tb.html(nil, 200, 80, 100); !strings.Contains(doc, `<div style="column-count:2;column-gap:10pt;column-fill:auto;height:80pt">`) {
+		t.Errorf("expected columns that fill in order, got %s", doc)
+	}
+}

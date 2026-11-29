@@ -28,6 +28,7 @@ import (
 	"log/slog"
 	"math"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -510,6 +511,7 @@ func (b *builder) textOf(n, holder roxmltree.Node, chain []roxmltree.Node, gp pr
 		return nil
 	}
 	base := &textBase{chain: chain, body: bodyStyle(gp)}
+	columns(&base.body, chain)
 	if name := at(n, nsDraw, "text-style-name"); name != "" {
 		base.chain = append(append([]roxmltree.Node(nil), chain...), b.st.chain("paragraph", name)...)
 	}
@@ -554,6 +556,31 @@ func bodyStyle(gp props) drawingml.BodyStyle {
 		s.Vert.Set("vert")
 	}
 	return s
+}
+
+// columns sets the columns of the text body style s from style:columns of
+// the graphic properties of the style chain, as LibreOffice puts the text
+// of a text box in columns, and fills each column before the next
+// (libreoffice/odg/two-columns.odg). A later style of the chain wins.
+func columns(s *drawingml.BodyStyle, chain []roxmltree.Node) {
+	for _, st := range chain {
+		gp, ok := firstChild(st, nsStyle, "graphic-properties")
+		if !ok {
+			continue
+		}
+		cols, ok := firstChild(gp, nsStyle, "columns")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(at(cols, nsFO, "column-count"))
+		if err != nil || n < 1 {
+			continue
+		}
+		s.Columns.Set(min(n, 16))
+		gap, _ := length(at(cols, nsFO, "column-gap"))
+		s.ColumnGap.Set(min(max(gap, 0), 1e4))
+		s.FillColumns.Set(true)
+	}
 }
 
 // geometric adds a shape whose geometry is a preset of DrawingML, such as

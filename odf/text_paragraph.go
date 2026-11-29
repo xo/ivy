@@ -180,6 +180,20 @@ func odtOwn(p odtProps) []odtDecl {
 // a parent with the properties parent.
 func (c *odtConverter) spanStyle(p, parent odtProps) string {
 	var s odtCSS
+	s.b.WriteString(c.textStyle(p, parent))
+	for _, d := range odtOwn(p) {
+		s.set(d.name, d.value)
+	}
+	return s.String()
+}
+
+// textStyle returns the style attribute of the span of a text with the
+// properties p in an element whose style has the text properties parent,
+// or "" when the text needs no span. The element has the properties of
+// the text that its own style does not give, such as an underline, so the
+// span holds only the font of the text and its line-height.
+func (c *odtConverter) textStyle(p, parent odtProps) string {
+	var s odtCSS
 	have := map[string]string{}
 	for _, d := range c.inherited(parent) {
 		have[d.name] = d.value
@@ -189,10 +203,123 @@ func (c *odtConverter) spanStyle(p, parent odtProps) string {
 			s.set(d.name, d.value)
 		}
 	}
-	for _, d := range odtOwn(p) {
-		s.set(d.name, d.value)
+	if v := c.spanLineHeight(p, parent); v != "" {
+		s.set("line-height", v)
 	}
 	return s.String()
+}
+
+// spanLineHeight returns the line-height of a span with the properties p
+// in a parent with the properties parent, or "" when the span keeps the
+// line-height of its parent. LibreOffice gives a line the height of the
+// highest line of the fonts of its text, times the multiple of a
+// proportional line spacing. The line-height of CSS is a multiple of the
+// size of the font of the paragraph, and a span of another font family
+// takes the multiple of its own font.
+func (c *odtConverter) spanLineHeight(p, parent odtProps) string {
+	if c.lineMultiple <= 0 {
+		return ""
+	}
+	family, _ := c.st.font(p)
+	if f, _ := c.st.font(parent); strings.EqualFold(f, family) {
+		return ""
+	}
+	size := odtFontSize(p)
+	if va, scale := odtTextPosition(p["text-position"]); va != "" {
+		size *= scale
+	}
+	// As in paragraphStyle, LibreOffice drops the fraction of a twip.
+	h := math.Floor(odtLineRatio(family, size, c.tight)*size*20*c.lineMultiple+1e-6) / 20
+	return odtRatio(h / size)
+}
+
+// odtFontKeys are the properties of the font of a text, which lineFont
+// takes from a run.
+var odtFontKeys = [...]string{
+	"font-name", "font-family", "font-family-generic", "font-size",
+	"font-name-asian", "font-family-asian", "font-family-generic-asian", "font-size-asian",
+}
+
+// lineFont returns the properties p of the paragraph n with the font of its
+// text that has the most characters. LibreOffice gives a line the height
+// of the fonts of its text, and the font of the paragraph counts only when
+// the line holds text in that font. In CSS, the font of the paragraph
+// gives each line a strut, so the paragraph takes the font of most of its
+// text, and a strut of another font does not make the lines higher. The
+// text and the spans of the paragraph write the font of their own when it
+// is not that font. A paragraph without text keeps p.
+func (c *odtConverter) lineFont(n roxmltree.Node, p odtProps) odtProps {
+	type font struct{ family, asian, size, asianSize string }
+	count := map[font]int{}
+	runs := map[font]odtProps{}
+	var best odtProps
+	most, nodes := 0, 0
+	var walk func(n roxmltree.Node, p odtProps, depth int)
+	walk = func(n roxmltree.Node, p odtProps, depth int) {
+		if depth > 32 {
+			return
+		}
+		for e := range n.Children() {
+			if nodes++; nodes > 1024 {
+				return
+			}
+			if e.IsText() {
+				s, _ := e.Text()
+				chars := len(strings.TrimSpace(s))
+				if chars == 0 {
+					continue
+				}
+				family, _ := c.st.font(p)
+				k := font{strings.ToLower(family), strings.ToLower(c.st.asianFont(p)),
+					odtPt(odtFontSize(p)), odtPt(odtSizeOf(p, "-asian"))}
+				if _, ok := runs[k]; !ok {
+					runs[k] = p
+				}
+				count[k] += chars
+				if count[k] > most {
+					best, most = runs[k], count[k]
+				}
+				continue
+			}
+			if !e.IsElement() {
+				continue
+			}
+			switch name := e.TagName().Name(); {
+			case name == "span":
+				// a superscript or a subscript does not set the height
+				// of its line
+				sp := c.st.textOver(p, c.styleName(e))
+				if va, _ := odtTextPosition(sp["text-position"]); sp["display"] != "none" && va == "" {
+					walk(e, sp, depth+1)
+				}
+			case name == "note", name == "annotation", name == "frame", name == "number",
+				name == "placeholder", name == "ruby-text", odtIsShape(e):
+				// the text of a note, of a frame or of a comment is not
+				// in the lines of the paragraph
+			case name == "hidden-text" || name == "hidden-paragraph":
+				if odtAttr(e, "is-hidden") != "true" {
+					walk(e, p, depth+1)
+				}
+			default:
+				// a link, or a field, which shows the text that the
+				// file holds
+				walk(e, p, depth+1)
+			}
+		}
+	}
+	walk(n, p, 0)
+	if best == nil {
+		return p
+	}
+	out := p.over(odtProps{})
+	for _, k := range odtFontKeys {
+		if v, ok := best[k]; ok {
+			out[k] = v
+		} else {
+			delete(out, k)
+		}
+	}
+	return out
 }
 
 // odtBox writes the borders, the paddings and the background of the
@@ -305,10 +432,11 @@ func (c *odtConverter) paragraphStyle(p odtProps, left, indent, cellTop float64)
 	family, _ := c.st.font(p)
 	size := odtFontSize(p)
 	ratio := odtLineRatio(family, size, c.tight)
-	c.aloneOK, c.aloneBottom, c.lineFixed = false, 0, false
+	c.aloneOK, c.aloneBottom, c.lineFixed, c.lineMultiple = false, 0, false, 0
 	switch lh := p["line-height"]; {
 	case strings.HasSuffix(lh, "%"):
 		if pct, err := strconv.ParseFloat(strings.TrimSuffix(lh, "%"), 64); err == nil && pct > 0 {
+			c.lineMultiple = min(pct/100, 10)
 			// LibreOffice takes the percent of the height of a line in
 			// twips, and drops the fraction of a twip
 			h := math.Floor(ratio*size*20*min(pct/100, 10)+1e-6) / 20
@@ -337,7 +465,7 @@ func (c *odtConverter) paragraphStyle(p odtProps, left, indent, cellTop float64)
 		} else {
 			s.set("line-height", odtRatio(ratio))
 			s.set("-ivy-line-multiple", "1")
-			c.aloneOK = true
+			c.aloneOK, c.lineMultiple = true, 1
 		}
 	}
 	if p["number-lines"] == "false" {
@@ -357,8 +485,10 @@ func (c *odtConverter) paragraphStyle(p odtProps, left, indent, cellTop float64)
 	default:
 		s.set("text-align", "left")
 	}
+	// LibreOffice breaks no page in a note, a frame, a header or a
+	// footer (libreoffice/odt/tdf148897.odt).
 	for _, b := range [...]string{"break-before", "break-after"} {
-		if v := p[b]; v == "page" || v == "column" {
+		if v := p[b]; (v == "page" || v == "column") && c.nested == 0 && !c.part {
 			s.set(b, v)
 		}
 	}
@@ -452,7 +582,11 @@ func (c *odtConverter) paragraph(n roxmltree.Node) {
 			p = p.over(zero)
 		}
 	}
-	c.w.WriteString(`<p style="` + odtAttrText(c.paragraphStyle(p, left, indent, cellTop)) + `">`)
+	// The paragraph of a note or of a frame in the text of the paragraph
+	// sets the line spacing of its own, see spanLineHeight.
+	defer func(m float64) { c.lineMultiple = m }(c.lineMultiple)
+	line := c.lineFont(n, p)
+	c.w.WriteString(`<p style="` + odtAttrText(c.paragraphStyle(line, left, indent, cellTop)) + `">`)
 	mark := c.w.Len()
 	c.paraW, c.paraMark = c.w, mark
 	c.paraTop, _ = odtLength(p["margin-top"])
@@ -474,7 +608,7 @@ func (c *odtConverter) paragraph(n roxmltree.Node) {
 	defer func() { c.atTop = atTop }()
 	c.atTop = top
 	if item != nil && item.marker != "" {
-		c.marker(item, p, left, indent)
+		c.marker(item, p, line, left, indent)
 		item.marker = ""
 	}
 	c.space = true
@@ -484,13 +618,13 @@ func (c *odtConverter) paragraph(n roxmltree.Node) {
 		var inner strings.Builder
 		w := c.w
 		c.w = &inner
-		c.inlines(n, p)
+		c.inlines(n, p, line)
 		c.w = w
 		if inner.Len() > 0 {
 			c.w.WriteString(`<span style="background-color: ` + bg + `">` + inner.String() + "</span>")
 		}
 	} else {
-		c.inlines(n, p)
+		c.inlines(n, p, line)
 	}
 	// A paragraph without text has the height of one line, also when it
 	// holds frames anchored to it or to a character, as in LibreOffice:
@@ -696,10 +830,10 @@ func (c *odtConverter) outlineItem(n roxmltree.Node) *odtList {
 }
 
 // marker writes the marker of the first paragraph of an item of a list,
-// whose paragraph has the margin left and the indent of its first line
-// indent. A label that follows a tab ends at the tab stop of the level when
+// whose paragraph has the properties p, the text properties parent in its
+// style, the margin left and the indent of its first line indent. A label that follows a tab ends at the tab stop of the level when
 // the stop is after the start of the line, else at the margin.
-func (c *odtConverter) marker(list *odtList, p odtProps, left, indent float64) {
+func (c *odtConverter) marker(list *odtList, p, parent odtProps, left, indent float64) {
 	var s odtCSS
 	text := list.marker
 	// space is the width from the start of the line to the text after
@@ -732,7 +866,7 @@ func (c *odtConverter) marker(list *odtList, p odtProps, left, indent float64) {
 		// has no width, and the label moves to the left as it is drawn.
 		mp := c.markerProps(list, p)
 		c.w.WriteString(`<span style="display: inline-block; width: 0; text-indent: 0"><span style="` +
-			odtAttrText("display: inline-block; transform: translateX("+shift+")"+joinStyle(c.spanStyle(mp, p))) + `">`)
+			odtAttrText("display: inline-block; transform: translateX("+shift+")"+joinStyle(c.spanStyle(mp, parent))) + `">`)
 		odtEscape(c.w, text, false)
 		c.w.WriteString(`</span></span><span style="display: inline-block; width: ` + odtPt(space) + `"></span>`)
 		return
@@ -744,7 +878,7 @@ func (c *odtConverter) marker(list *odtList, p odtProps, left, indent float64) {
 	}
 	mp := c.markerProps(list, p)
 	style := s.String()
-	if span := c.spanStyle(mp, p); span != "" {
+	if span := c.spanStyle(mp, parent); span != "" {
 		if style != "" {
 			style += "; "
 		}
@@ -835,6 +969,16 @@ func (c *odtConverter) text(s string, p odtProps) {
 	}
 }
 
+// spaced writes the spaces or the tab s, with the properties p, in an
+// element whose style has the text properties parent.
+func (c *odtConverter) spaced(s string, p, parent odtProps) {
+	if style := c.textStyle(p, parent); style != "" {
+		c.w.WriteString(`<span style="` + odtAttrText(style) + `">` + s + "</span>")
+		return
+	}
+	c.w.WriteString(s)
+}
+
 // odtSafeLink reports whether a link of a document can be a link of the
 // layout: a URL of the web or of mail.
 func odtSafeLink(href string) bool {
@@ -843,8 +987,8 @@ func odtSafeLink(href string) bool {
 }
 
 // inlines converts the inline content of n, whose text has the properties
-// p.
-func (c *odtConverter) inlines(n roxmltree.Node, p odtProps) {
+// p, in an element whose style has the text properties parent.
+func (c *odtConverter) inlines(n roxmltree.Node, p, parent odtProps) {
 	if !c.enter() {
 		return
 	}
@@ -852,7 +996,13 @@ func (c *odtConverter) inlines(n roxmltree.Node, p odtProps) {
 	for e := range n.Children() {
 		if e.IsText() {
 			s, _ := e.Text()
-			c.text(s, p)
+			if style := c.textStyle(p, parent); style != "" && strings.TrimSpace(s) != "" {
+				c.w.WriteString(`<span style="` + odtAttrText(style) + `">`)
+				c.text(s, p)
+				c.w.WriteString("</span>")
+			} else {
+				c.text(s, p)
+			}
 			continue
 		}
 		if !e.IsElement() {
@@ -864,22 +1014,23 @@ func (c *odtConverter) inlines(n roxmltree.Node, p odtProps) {
 			if sp["display"] == "none" {
 				continue
 			}
-			if style := c.spanStyle(sp, p); style != "" {
+			if style := c.spanStyle(sp, parent); style != "" {
 				c.w.WriteString(`<span style="` + odtAttrText(style) + `">`)
-				c.inlines(e, sp)
+				c.inlines(e, sp, sp)
 				c.w.WriteString("</span>")
 			} else {
-				c.inlines(e, sp)
+				c.inlines(e, sp, parent)
 			}
 		case "s":
 			count := 1
 			if v, err := strconv.Atoi(odtAttr(e, "c")); err == nil && v > 1 {
 				count = min(v, 1024)
 			}
-			c.w.WriteString(strings.Repeat(" ", count))
+			c.spaced(strings.Repeat(" ", count), p, parent)
 			c.space = false
 		case "tab":
-			c.w.WriteString("\t")
+			// the leader of a tab takes the font of the tab
+			c.spaced("\t", p, parent)
 			c.space = true
 		case "line-break":
 			c.w.WriteString("<br/>")
@@ -887,10 +1038,10 @@ func (c *odtConverter) inlines(n roxmltree.Node, p odtProps) {
 		case "a":
 			if href := odtAttr(e, "href"); odtSafeLink(href) {
 				c.w.WriteString(`<a href="` + odtAttrText(href) + `">`)
-				c.inlines(e, p)
+				c.inlines(e, p, parent)
 				c.w.WriteString("</a>")
 			} else {
-				c.inlines(e, p)
+				c.inlines(e, p, parent)
 			}
 		case "note":
 			c.note(e)
@@ -906,7 +1057,7 @@ func (c *odtConverter) inlines(n roxmltree.Node, p odtProps) {
 			}
 		case "ruby":
 			if base, ok := odtChild(e, "ruby-base"); ok {
-				c.inlines(base, p)
+				c.inlines(base, p, parent)
 			}
 		case "bookmark", "bookmark-start", "bookmark-end", "reference-mark", "reference-mark-start",
 			"reference-mark-end", "soft-page-break", "change", "change-start", "change-end",
@@ -919,7 +1070,7 @@ func (c *odtConverter) inlines(n roxmltree.Node, p odtProps) {
 			// and does not print it.
 		case "hidden-text", "hidden-paragraph":
 			if odtAttr(e, "is-hidden") != "true" {
-				c.inlines(e, p)
+				c.inlines(e, p, parent)
 			}
 		default:
 			if odtIsShape(e) {
@@ -929,7 +1080,7 @@ func (c *odtConverter) inlines(n roxmltree.Node, p odtProps) {
 			// A field, such as text:date or text:sequence, shows the text
 			// that the file holds. A link around a frame, draw:a, shows its
 			// frame.
-			c.inlines(e, p)
+			c.inlines(e, p, parent)
 		}
 	}
 }
@@ -1196,7 +1347,7 @@ func (c *odtConverter) table(n roxmltree.Node) {
 		if i == headerRows && headerRows > 0 {
 			c.w.WriteString("</thead><tbody>")
 		}
-		c.row(row)
+		c.row(row, len(columns))
 	}
 	if headerRows > 0 && headerRows >= len(rows) {
 		// a table of header rows only, as tdf141079.odt of LibreOffice
@@ -1288,7 +1439,7 @@ func (c *odtConverter) tableParts(n roxmltree.Node, columns *[]odtColumn, rows *
 }
 
 // row converts a table:table-row.
-func (c *odtConverter) row(n roxmltree.Node) {
+func (c *odtConverter) row(n roxmltree.Node, columns int) {
 	p := c.st.props("table-row", c.styleName(n))
 	var s odtCSS
 	if v, ok := odtLength(p["row-height"]); ok && v > 0 {
@@ -1297,19 +1448,55 @@ func (c *odtConverter) row(n roxmltree.Node) {
 		s.set("height", odtPt(v))
 	}
 	c.w.WriteString(`<tr style="` + odtAttrText(s.String()) + `">`)
-	cells := 0
+	// cells counts the columns of the cells of the row, and of the
+	// covered cells that are not in the columns of a cell before them.
+	// spanned counts the covered cells that a cell before them spans.
+	cells, spanned := 0, 0
 	for e := range n.Children() {
-		if !e.IsElement() || e.TagName().Name() != "table-cell" {
+		if !e.IsElement() {
+			continue
+		}
+		name := e.TagName().Name()
+		if name != "table-cell" && name != "covered-table-cell" {
 			continue
 		}
 		repeat := 1
 		if v, err := strconv.Atoi(odtAttr(e, "number-columns-repeated")); err == nil && v > 1 {
 			repeat = v
 		}
-		for range min(repeat, maxTableColumns-cells) {
-			cells++
+		for range repeat {
+			if cells >= maxTableColumns {
+				break
+			}
+			if name == "covered-table-cell" {
+				if spanned > 0 {
+					spanned--
+				} else {
+					cells++
+				}
+				continue
+			}
+			span := 1
+			if v, err := strconv.Atoi(odtAttr(e, "number-columns-spanned")); err == nil && v > 1 {
+				span = min(v, maxTableColumns)
+			}
+			cells += span
+			spanned = span - 1
 			c.cell(e)
 		}
+	}
+	if cells > 0 && cells < columns {
+		// LibreOffice fills a row that has fewer cells than the table
+		// has columns with empty cells. Each holds an empty paragraph of
+		// the default paragraph style, whose line can make the row
+		// higher (libreoffice/odt/birt-min.odt).
+		multiple := c.lineMultiple
+		c.cells++
+		c.lastBottom = 0
+		style := odtAttrText(c.paragraphStyle(c.st.props("paragraph", "Standard"), 0, 0, 0))
+		c.cells--
+		c.lineMultiple = multiple
+		c.w.WriteString(strings.Repeat(`<td><p style="`+style+`"><br/></p></td>`, min(columns, maxTableColumns)-cells))
 	}
 	c.w.WriteString("</tr>")
 }
@@ -1355,7 +1542,36 @@ func (c *odtConverter) frame(n roxmltree.Node) {
 	x, _ := odtLength(odtAttr(n, "x"))
 	y, _ := odtLength(odtAttr(n, "y"))
 	g := c.graphic(n)
+	w, h = c.relativeSize(n, g, w, h)
 	c.place(n, x, y, w, g, func() { c.frameContent(n, w, h, g) })
+}
+
+// relativeSize returns the width and the height of the frame n of the
+// width w and the height h, with the graphic properties g. LibreOffice
+// gives a frame with style:rel-width a percentage of the width of its
+// area: the paragraph area, or the page with loext:rel-width-rel page. With
+// style:rel-height scale, the height keeps the ratio of the frame
+// (libreoffice/odt/tdf148897.odt). The frame keeps its size when the
+// converter does not know the width of the area, see floatLeft.
+func (c *odtConverter) relativeSize(n roxmltree.Node, g odtProps, w, h float64) (float64, float64) {
+	v, ok := strings.CutSuffix(odtAttr(n, "rel-width"), "%")
+	pct, err := strconv.ParseFloat(v, 64)
+	if !ok || err != nil || pct <= 0 || pct > 100 {
+		return w, h
+	}
+	pg := c.layout
+	if pg == nil || pg.columns > 1 || c.columns > 0 || c.cells > 0 || c.nested > 0 || c.part {
+		return w, h
+	}
+	area := pg.width - pg.left - pg.right
+	if g["rel-width-rel"] == "page" {
+		area = pg.width
+	}
+	rw := min(max(area*pct/100, 0), 14400)
+	if odtAttr(n, "rel-height") == "scale" && w > 0 {
+		h = min(h*rw/w, 14400)
+	}
+	return rw, h
 }
 
 // graphic returns the graphic properties of the frame or the shape n. A
@@ -1707,6 +1923,7 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 	// carrier is set for a frame anchored to a later page with the wrap
 	// run-through. See floatCarrier.
 	carrier := false
+	onPage := !inline && anchor != "page" && anchor != "frame" && g["wrap"] == "run-through" && c.pagePlace(&s, n, g, x, y, w)
 	switch {
 	case inline:
 	case position != "":
@@ -1716,6 +1933,7 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		if page > 1 {
 			s.set("-ivy-float-page", strconv.Itoa(page))
 		}
+	case onPage:
 	case anchor == "page" || anchor == "frame" || g["wrap"] == "run-through":
 		s.set("position", "absolute")
 		if anchor == "page" && c.layout != nil {
@@ -1765,6 +1983,15 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		c.floatSide(&s, anchor, g, x, w)
 		if p := odtFloatPosition(g, y); p != "" {
 			s.set("-ivy-float-position", p)
+		} else if c.belowTop(anchor, g, y) {
+			// As with the wrap none, LibreOffice puts a frame below the
+			// top of its paragraph at its svg:y, and the lines of the
+			// paragraph above it stay in place (tdf148897.odt).
+			top := y
+			if g["vertical-rel"] == "paragraph" {
+				top -= c.paraTop
+			}
+			s.set("-ivy-float-position", "block "+odtPt(min(max(top, -14400), 14400)))
 		}
 		s.set("-ivy-wrap-flow", odtWrapFlow(g))
 	}
@@ -1780,7 +2007,9 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		// CSS gives that line the inherited text-indent of the paragraph.
 		// LibreOffice does not indent the content of a frame.
 		s.set("text-indent", "0")
-		s.set("width", odtPt(w))
+		if w > 0 || !odtAutoWidth(n) {
+			s.set("width", odtPt(w))
+		}
 	}
 	if inline {
 		c.w.WriteString(`<span>`)
@@ -1807,6 +2036,69 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		c.w.WriteString("</span>")
 	}
 	c.space = false
+}
+
+// pagePlace sets the style s of the frame or the shape n of the width w, at
+// svg:x x and svg:y y, with the graphic properties g, to an absolute place
+// on the page, and reports whether it did. LibreOffice places a frame with
+// the wrap run-through and a style:vertical-rel of the page or of the page
+// area there, whatever the place of its paragraph, as the picture behind
+// the text of libreoffice/odt/tdf152106.odt. The containing block of the
+// box is the page area. The style:horizontal-rel is the page, the page
+// area or the paragraph, whose left edge the converter takes as the edge
+// of the page area. It does not place a frame of a header or a footer.
+func (c *odtConverter) pagePlace(s *odtCSS, n roxmltree.Node, g odtProps, x, y, w float64) bool {
+	pl := c.layout
+	if pl == nil || c.part || c.nested > 0 {
+		return false
+	}
+	h, _ := odtLength(odtAttr(n, "height"))
+	h = min(max(h, 0), 14400)
+	// the top and the height of the area of style:vertical-rel, from the
+	// top of the page area
+	var top, height float64
+	switch g["vertical-rel"] {
+	case "page":
+		top, height = -c.pageTop, pl.height
+	case "page-content":
+		top, height = 0, pl.height-c.pageTop-pl.bottom
+	default:
+		return false
+	}
+	switch g["vertical-pos"] {
+	case "top":
+	case "middle":
+		top += (height - h) / 2
+	case "bottom":
+		top += height - h
+	default:
+		top += y
+	}
+	var left, width float64
+	switch g["horizontal-rel"] {
+	case "page":
+		left, width = -pl.left, pl.width
+	case "page-content", "paragraph", "":
+		left, width = 0, pl.width-pl.left-pl.right
+	default:
+		return false
+	}
+	switch g["horizontal-pos"] {
+	case "left":
+	case "center":
+		left += (width - w) / 2
+	case "right":
+		left += width - w
+	default:
+		left += x
+	}
+	s.set("position", "absolute")
+	s.set("top", odtPt(min(max(top, -14400), 14400)))
+	s.set("left", odtPt(min(max(left, -14400), 14400)))
+	if g["run-through"] == "background" {
+		s.set("z-index", "-1")
+	}
+	return true
 }
 
 // odtAloneElements are the elements of a paragraph that show nothing.
@@ -2019,8 +2311,20 @@ func (c *odtConverter) frameContent(n roxmltree.Node, w, h float64, g odtProps) 
 				s.set("margin-bottom", odtPt(c.aloneBottom))
 			}
 			s.set("box-sizing", "border-box")
-			s.set("width", odtPt(w))
-			s.set("min-height", odtPt(h))
+			if w > 0 {
+				s.set("width", odtPt(w))
+			} else if v, ok := odtLength(odtAttr(e, "min-width")); ok && v > 0 {
+				s.set("min-width", odtPt(min(v, 14400)))
+			}
+			if odtFixedBox(n, e) && h > 0 {
+				// LibreOffice does not show the text of a frame of a
+				// fixed height that is below the frame
+				// (libreoffice/odt/tdf123898.odt)
+				s.set("height", odtPt(h))
+				s.set("overflow", "hidden")
+			} else {
+				s.set("min-height", odtPt(h))
+			}
 			if odtAttr(n, "anchor-type") == "as-char" {
 				// The paragraphs of the frame do not take the indent of
 				// the paragraph of the frame. See place.
@@ -2045,6 +2349,24 @@ func (c *odtConverter) frameContent(n roxmltree.Node, w, h float64, g odtProps) 
 			}
 		}
 	}
+}
+
+// odtAutoWidth reports whether the frame n is a text box without a width,
+// whose width LibreOffice makes grow with its text, up to the width of
+// its area. The box then shrinks to fit its text, as a float of CSS of the
+// width auto does (libreoffice/odt/tdf135035.odt).
+func odtAutoWidth(n roxmltree.Node) bool {
+	_, ok := odtChild(n, "text-box")
+	return ok && n.TagName().Name() == "frame"
+}
+
+// odtFixedBox reports whether the text box box of the frame n has a fixed
+// height: neither has fo:min-height, so the frame does not grow with its
+// text. A text box that goes on in the next frame of its chain,
+// draw:chain-next-name, is not fixed, since its text does not flow into
+// that frame here.
+func odtFixedBox(n, box roxmltree.Node) bool {
+	return odtAttr(n, "min-height") == "" && odtAttr(box, "min-height") == "" && odtAttr(box, "chain-next-name") == ""
 }
 
 // drawShapes returns the shapes of the text, which draw the shapes and

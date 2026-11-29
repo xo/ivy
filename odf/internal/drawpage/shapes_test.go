@@ -194,3 +194,31 @@ func TestClip(t *testing.T) {
 		t.Errorf("expected no clip of a picture without a size, got: %+v", got)
 	}
 }
+
+// TestColumns checks that the text of a shape takes the columns of
+// style:columns of its style chain, and fills each column before the next,
+// as LibreOffice does (libreoffice/odg/two-columns.odg).
+func TestColumns(t *testing.T) {
+	doc, err := roxmltree.Parse(`<office:styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ` +
+		`xmlns:style="` + nsStyle + `" xmlns:fo="` + nsFO + `">` +
+		`<style:style style:name="standard"><style:graphic-properties/></style:style>` +
+		`<style:style style:name="gr1"><style:graphic-properties><style:columns fo:column-count="2" fo:column-gap="0.7cm"/></style:graphic-properties></style:style>` +
+		`</office:styles>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chain []roxmltree.Node
+	for st := range doc.RootElement().Children() {
+		if st.IsElement() {
+			chain = append(chain, st)
+		}
+	}
+	var s drawingml.BodyStyle
+	columns(&s, chain)
+	if s.Columns.Or(1) != 2 || !s.FillColumns.Or(false) {
+		t.Errorf("expected 2 columns that fill in order, got %d, %t", s.Columns.Or(1), s.FillColumns.Or(false))
+	}
+	if gap := s.ColumnGap.Or(0); gap < 19.8 || gap > 19.9 {
+		t.Errorf("expected a gap of 0.7cm, 19.84pt, got: %g", gap)
+	}
+}

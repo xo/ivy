@@ -150,6 +150,8 @@ type odtPageLayout struct {
 	// mirrored is set by style:page-usage mirrored: the left pages swap
 	// the margins at their left and at their right.
 	mirrored bool
+	// color is the color that fills the page, "#rrggbb", or "".
+	color string
 }
 
 // odtFootnoteSep is a style:footnote-sep: the line above the footnotes of a
@@ -627,6 +629,18 @@ func readODTPageLayout(n roxmltree.Node) *odtPageLayout {
 		}
 		if sep, ok := odtChild(pr, "footnote-sep"); ok {
 			pl.footnoteSep = readODTFootnoteSep(sep)
+		}
+		// LibreOffice writes the fill of a page as draw:fill, and as
+		// fo:background-color for the programs that read ODF 1.2. A
+		// gradient or a bitmap does not fill the page here.
+		switch odtAttr(pr, "fill") {
+		case "solid":
+			pl.color = odtColor(odtAttr(pr, "fill-color"))
+			if pl.color == "" {
+				pl.color = odtColor(odtAttr(pr, "background-color"))
+			}
+		case "":
+			pl.color = odtColor(odtAttr(pr, "background-color"))
 		}
 	}
 	for _, part := range [...]string{"header-style", "footer-style"} {
