@@ -102,10 +102,6 @@ func (c *Colors) ParseRecolor(n roxmltree.Node) Recolor {
 	return r
 }
 
-// half is half a level of 8 bits. The functions of filter truncate each
-// channel to 8 bits, and half added to each constant makes them round it.
-const half = 0.5 / 255
-
 // transfer returns the change of each channel for the contrast and the
 // brightness, a linear function from 0 to 1. It returns false when r changes
 // neither. Office keeps the middle gray for the contrast alone. With a
@@ -118,7 +114,7 @@ func (r Recolor) transfer() (filter.TransferFunction, bool) {
 	}
 	k := r.factor()
 	b := r.Bright * (1 + min(k, 1)) / 2
-	return filter.TransferLinear(float32(k), float32(0.5-k/2+b+half)), true
+	return filter.TransferLinear(float32(k), float32(0.5-k/2+b)), true
 }
 
 // matrix returns the color matrix of the gray or of the duotone of r. Each
@@ -138,9 +134,9 @@ func (r Recolor) matrix() (filter.ColorMatrix, bool) {
 	var m [20]float32
 	for i, c := range [3][2]float64{{from.R, to.R}, {from.G, to.G}, {from.B, to.B}} {
 		d := c[1] - c[0]
-		m[5*i], m[5*i+1], m[5*i+2], m[5*i+4] = float32(d*lumR), float32(d*lumG), float32(d*lumB), float32(c[0]+half)
+		m[5*i], m[5*i+1], m[5*i+2], m[5*i+4] = float32(d*lumR), float32(d*lumG), float32(d*lumB), float32(c[0])
 	}
-	m[18], m[19] = 1, half
+	m[18] = 1
 	return filter.NewColorMatrix(m), true
 }
 

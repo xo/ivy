@@ -30,7 +30,8 @@ func TestRecolorTransfer(t *testing.T) {
 		{"contrast 2", Recolor{Contrast: ContrastOf(2)}, []int{0, 64, 128, 192, 255}, []int{0, 1, 129, 255, 255}},
 		{"contrast 0", Recolor{Contrast: ContrastOf(0)}, []int{0, 255}, []int{128, 128}},
 		{"brightness 0.5", Recolor{Bright: 0.5}, []int{0, 100, 200}, []int{128, 228, 255}},
-		{"darker", Recolor{Bright: -0.5}, []int{0, 200, 255}, []int{0, 73, 127}},
+		// 255 gives 127.5, which the kernel rounds up
+		{"darker", Recolor{Bright: -0.5}, []int{0, 200, 255}, []int{0, 73, 128}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			img := image.NewNRGBA(image.Rect(0, 0, len(c.in), 1))

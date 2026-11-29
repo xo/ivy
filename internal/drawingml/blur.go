@@ -121,9 +121,10 @@ func (s silhouette) mask(f maskFrame, dx, dy, grow, sigma float64) *image.Alpha 
 		}
 	}
 	if px := sigma * f.res; px > 0.25 {
-		// the box blur of resvg, five box blurs in each direction, close
-		// to a Gaussian blur of the standard deviation px in pixels
-		filter.BlurMask(m, px, px, filter.WithBoxBlur())
+		// the Gaussian blur of filtra, of the standard deviation px in
+		// pixels, which blurs a smaller copy of the mask for a large
+		// deviation
+		filter.BlurMask(m, px, px)
 	}
 	return &image.Alpha{Pix: m.DataMut(), Stride: f.w, Rect: image.Rect(0, 0, f.w, f.h)}
 }
