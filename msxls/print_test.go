@@ -66,6 +66,17 @@ func bookOf(t *testing.T, buf []byte) *sheet.Workbook {
 	return book
 }
 
+// TestDefaultHeaderMargins checks the margins of a sheet without the
+// records of the margins and without the record SETUP: the margins of the
+// old versions of Excel, with the header and the footer 0.5 inch from the
+// edge of the paper, as poi/xls/28772.xls prints.
+func TestDefaultHeaderMargins(t *testing.T) {
+	p := bookOf(t, printWorkbook(nil)).Sheets[0].Page
+	if p.Top != 72 || p.Bottom != 72 || p.Left != 54 || p.Right != 54 || p.Header != 36 || p.Footer != 36 {
+		t.Errorf("expected the margins 1, 0.75 and 0.5 inch, got: %+v", p)
+	}
+}
+
 // TestPrintNames checks the print area and the print titles of the second
 // sheet: two areas in a PtgMemFunc with a union, the rows 1 to 2 and the
 // column A.

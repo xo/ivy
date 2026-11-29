@@ -157,13 +157,11 @@ found these faults. Each item names a file of the corpus.
     give to Century Gothic and to URW Gothic. It is not read from the font.
     Page 1 of `poi/doc/floating-pictures.doc` matches Word with it. Source:
     `docx` and `msdoc`, 2026-11-25.
-23. Draw the table styles of `xlsx`, such as TableStyleMedium2 of
-    `tableStyleInfo`, and the fills and the borders of the pivot styles. It
-    needs the preset styles of ECMA-376. See `poi/xlsx/pivot-table.xlsx`.
-    Source: `xlsx`, 2026-11-25. It needs `presetTableStyles.xml` of the
-    SpreadsheetML styles of ECMA-376 Part 1, which is not on the machine of
-    the agents. A maintainer must put it in `upstream/` or in
-    `xlsx/testdata/ecma` first.
+23. Draw the fills and the borders of the pivot styles of `xlsx`, such as
+    PivotStyleLight16. See `poi/xlsx/pivot-table.xlsx`. `xlsx` draws the
+    table styles from `xlsx/testdata/ecma/presetTableStyles.xml`, and the
+    file also holds the pivot styles. Its generator must take them too.
+    Source: `xlsx`, 2026-11-25 and 2026-11-29.
 24. Measure the step of the indent of Excel with more fonts.
     `sheet.IndentStep` is 8.25 points, which fits Arial 10, and Excel does not
     scale it with the page. Century Gothic 9 gives about 9 points. Source:
@@ -333,10 +331,23 @@ found these faults. Each item names a file of the corpus.
     not go on to the next page as in Word, and goes to the wrong place.
     Source: the layout, 2026-11-29.
 
-52. Draw the tables of a sheet of `xlsx` with their table style
-    (`tableStyleInfo`), such as the banded rows of TableStyleMedium9 of
-    `libreoffice/xlsx/forum-mso-en4-134670.xlsx`. The file does not hold
-    the built-in table styles of Excel, so ivy needs a table of them.
+53. Print the sheets as Excel does in these cases:
+    - The title rows of `poi/xls/59830.xls` are below the first rows.
+      Excel prints them in place on page 1 and repeats them on the later
+      pages. ivy prints them first on page 1.
+    - A text box of `poi/xls/external-name.xls` runs past the page, and
+      Excel prints a second band for it.
+    - The bottom edge of the chart of `poi/xlsx/45540-classic-header.xlsx`
+      falls onto a second page, and Excel prints an empty band. ivy gives
+      9 pages where Excel gives 11.
+    - The rows of Arial 10 and MS Sans Serif of `poi/xls/28772.xls` and
+      `poi/xls/59830.xls` are about 1% higher than in Excel.
+    - The superscript runs of `poi/xls/59830.xls` are lower than in Excel.
+    - ivy extends the print range for a text that overflows the last
+      column, as `poi/xls/28772.xls` and
+      `poi/xls/basic-expense-template-2011.xls` show. Find the rule of
+      Excel with more files.
+
     Source: the review, 2026-11-29.
 
 ## Left by the package icc

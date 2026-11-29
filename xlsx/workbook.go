@@ -35,6 +35,9 @@ type book struct {
 	// bold holds the index of the bold copy of each style that a pivot
 	// table makes bold.
 	bold map[int]int
+	// tableCells holds the index of each style of a cell with the format of
+	// a table style.
+	tableCells map[tableStyleKey]int
 	// names holds the defined names of each sheet, by the index of the
 	// sheet in the workbook, for the print areas and the print titles.
 	printAreas  map[int]string

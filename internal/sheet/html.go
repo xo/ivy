@@ -146,6 +146,9 @@ type writer struct {
 	used map[int]bool
 	// scale is the scale of the cells.
 	scale float64
+	// moreBands is set while the writer writes a band of columns that
+	// another band follows, which cuts a text at its right edge.
+	moreBands bool
 	// nodes counts the elements and the texts of the document, and max
 	// bounds them.
 	nodes, max int
@@ -274,6 +277,14 @@ func (w *writer) usedRange() (Range, bool) {
 	}
 	for i, img := range w.images {
 		add(img.Row, img.Col, w.ends[i][0], w.ends[i][1])
+	}
+	if w.wb.Excel && r.Row1 >= 0 {
+		// Excel prints the columns that a text goes into past its cell
+		for i := range w.sh.Rows {
+			if c := w.spillEnd(&w.sh.Rows[i], r.Col1); c > r.Col1 {
+				r.Col1 = c
+			}
+		}
 	}
 	return r, r.Row1 >= 0
 }
@@ -502,6 +513,7 @@ func (w *writer) printRange(r Range) error {
 		if last := w.lastRow(r, own); last >= r.Row0 {
 			br.Row1 = last
 		}
+		w.moreBands = i+1 < len(bands)
 		if err := w.table(br, band); err != nil {
 			return err
 		}
@@ -517,7 +529,7 @@ func (w *writer) printRange(r Range) error {
 // writer finds the rows of each page from their heights, which the rows of
 // Excel keep. A table that shows nothing has no page.
 func (w *writer) overThenDown(r Range, bands [][]int, titleCols []int) error {
-	for _, rows := range w.rowPages(r) {
+	for _, rows := range w.rowPages(r, true) {
 		for i, band := range bands {
 			own := band
 			if i > 0 && len(titleCols) > 0 {
@@ -527,6 +539,7 @@ func (w *writer) overThenDown(r Range, bands [][]int, titleCols []int) error {
 			if last < rows.Row0 {
 				continue
 			}
+			w.moreBands = i+1 < len(bands)
 			if err := w.table(rows, band); err != nil {
 				return err
 			}
@@ -540,8 +553,9 @@ func (w *writer) overThenDown(r Range, bands [][]int, titleCols []int) error {
 
 // rowPages cuts the rows of the range r into the runs of rows that fit on
 // a page, below the rows of the print titles. A manual break starts a
-// run. A run leaves 2 points free for the borders of the table.
-func (w *writer) rowPages(r Range) []Range {
+// run when breaks is set. A run leaves 2 points free for the borders of
+// the table.
+func (w *writer) rowPages(r Range, breaks bool) []Range {
 	sh := w.sh
 	_, ph := w.printable()
 	avail := ph/w.scale - 2
@@ -567,7 +581,7 @@ func (w *writer) rowPages(r Range) []Range {
 		if w.isTitle(i) {
 			h = 0
 		}
-		if i > run.Row0 && ((used > 0 && used+h > avail) || (w.rowBreaks[i] && h > 0)) {
+		if i > run.Row0 && ((used > 0 && used+h > avail) || (breaks && w.rowBreaks[i] && h > 0)) {
 			run.Row1 = i - 1
 			out = append(out, run)
 			run.Row0, used = i, 0
@@ -615,6 +629,11 @@ func (w *writer) lastRow(r Range, band []int) int {
 				return row.Index
 			}
 		}
+		if w.wb.Excel {
+			if cell, _ := w.carry(row, r.Col0, band[0]); cell != nil {
+				return row.Index
+			}
+		}
 	}
 	return last
 }
@@ -635,6 +654,9 @@ func (w *writer) scaleFor(r Range, width float64) (s float64) {
 	defer func() {
 		// Excel fits the cells at a whole percent
 		s = max(0.1, math.Floor(s*100+1e-9)/100)
+		if p.FitHeight > 0 {
+			s = w.fitRows(r, s, p.FitHeight)
+		}
 	}()
 	s = 1.0
 	if p.FitWidth > 0 && width > 0 {
@@ -652,6 +674,40 @@ func (w *writer) scaleFor(r Range, width float64) (s float64) {
 		}
 	}
 	return s
+}
+
+// maxFitRows bounds the rows that fitRows cuts into pages.
+const maxFitRows = 1 << 16
+
+// fitRows returns the largest scale, in whole percents up to s, at which
+// the rows of the range r print on n pages. The rows of the print titles
+// repeat on each page and a row does not break, so the scale that fits the
+// height of the rows can need a page more. Excel ignores the manual breaks
+// when it fits the cells to pages.
+func (w *writer) fitRows(r Range, s float64, n int) float64 {
+	if r.Row1-r.Row0 >= maxFitRows {
+		return s
+	}
+	fits := func(pct int) bool {
+		w.scale = float64(pct) / 100
+		return len(w.rowPages(r, false)) <= n
+	}
+	defer func(old float64) { w.scale = old }(w.scale)
+	hi := int(math.Round(s * 100))
+	if hi <= 10 || fits(hi) {
+		return s
+	}
+	// the largest percent that fits, between 10 and hi
+	lo := 10
+	for lo+1 < hi {
+		mid := (lo + hi) / 2
+		if fits(mid) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return float64(lo) / 100
 }
 
 // height returns the height of the rows of r in points.
@@ -835,7 +891,7 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("td.c{overflow:hidden}\ntd.a{position:relative}\n")
 	b.WriteString("div.cl{position:absolute;left:0;top:0;overflow:hidden}\ndiv.wc{overflow:hidden}\n")
 	b.WriteString("div.db,img.ic{position:absolute}\nspan.t{position:relative}\n")
-	b.WriteString("span.r{display:inline-block}\n")
+	b.WriteString("span.r{display:inline-block}\nspan.cr{display:inline-block}\n")
 	b.WriteString("span.sl,span.sb{display:inline-block;width:0}\nspan.sl>span,span.sb>span{display:inline-block}\n")
 	b.WriteString("span.sl>span{transform:translateX(-100%)}\nspan.sb>span{transform:translateX(-50%)}\n")
 	b.WriteString("div.ph{position:absolute;border:0.75pt solid #808080;background:#f2f2f2;color:#404040;font-size:9pt;white-space:normal;text-align:center;overflow:hidden}\ndiv.pl{border-color:transparent;background:none}\n")
@@ -1201,6 +1257,12 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 	next := 0
 	cover := make([]*mergeState, len(band))
 	text := make([]bool, len(band))
+	// own is the index of the first column of the band that is not a
+	// column of the print titles, where the text of an earlier band goes on
+	own := -1
+	if w.wb.Excel {
+		own = w.ownFirst(band)
+	}
 	// The rows of the sheet from r.Row0.
 	ri := sort.Search(len(sh.Rows), func(i int) bool { return sh.Rows[i].Index >= r.Row0 })
 	firstRow := true
@@ -1267,7 +1329,14 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 				text[k] = true
 			}
 		}
-		ok := w.cells(i, row, band, cover, text, skipTitles)
+		var cr *carried
+		if own >= 0 && cover[own] == nil {
+			if cell, src := w.carry(row, r.Col0, band[own]); cell != nil {
+				cr = &carried{cell: cell, src: src, k: own}
+				text[own] = true
+			}
+		}
+		ok := w.cells(i, row, band, cover, text, skipTitles, cr)
 		w.body.WriteString("</tr>")
 		if rec := w.rec; rec != nil {
 			last := &rec.rows[len(rec.rows)-1]
@@ -1295,9 +1364,16 @@ func (w *writer) cellStyle(row *Row, cell *Cell, c int) int {
 	return 0
 }
 
-// cells writes the cells of the row i. It returns false when the sheet
-// stops at its limit.
-func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []bool, skipTitles bool) bool {
+// carried is the text of a cell of an earlier band that goes on in the
+// column of the index k of a band: the cell and its column.
+type carried struct {
+	cell   *Cell
+	src, k int
+}
+
+// cells writes the cells of the row i, with the text cr of an earlier
+// band, or nil. It returns false when the sheet stops at its limit.
+func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []bool, skipTitles bool, cr *carried) bool {
 	b := &w.body
 	// empty counts the empty cells that the row has not written yet. gap
 	// is set when a merged cell of an earlier row is among their columns.
@@ -1323,6 +1399,14 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 	for k := 0; k < len(band); k++ {
 		c := band[k]
 		m := cover[k]
+		if cr != nil && k == cr.k && m == nil && w.plain(i, row, band, k) {
+			if !flush() || !w.spend(1) {
+				return false
+			}
+			wrote = true
+			k += w.writeCarry(cr.cell, cr.src, band, k, row) - 1
+			continue
+		}
 		srcRow, srcCol := i, c
 		colspan, rowspan := 1, 1
 		if m != nil {
@@ -1382,9 +1466,19 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			}
 		}
 		spill := w.spill(cell, st, m, k, text)
-		clipped := m != nil || st.Wrap || (hasText && cell.Kind != KindText) ||
+		// Excel cuts a text at the right edge of a band that another band
+		// follows: the cell takes the empty cells up to the edge, and cuts
+		// its text
+		cut := w.wb.Excel && w.moreBands && hasText && m == nil && spill == "right" && len(imgs) == 0 && !marksOf(res) && w.cutAtBand(i, row, cell, st, band, k)
+		if cut {
+			colspan = len(band) - k
+		}
+		clipped := cut || m != nil || st.Wrap || (hasText && cell.Kind != KindText) ||
 			(k+1 < len(band) && text[k+1] && spill != "left") ||
-			(hasText && st.HAlign != "" && st.HAlign != "left" && st.HAlign != "general" && spill == "")
+			(hasText && st.HAlign != "" && st.HAlign != "left" && st.HAlign != "general" && spill == "") ||
+			// Excel cuts a text at the right edge of a band that another
+			// band follows
+			(w.wb.Excel && w.moreBands && hasText && k+colspan == len(band) && spillsRight(cell, st) && w.mayOverflow(cell, st, band[k:k+colspan]))
 		marks := res != nil && hasText && (res.bar != nil || res.icon != nil)
 		if len(imgs) > 0 || marks {
 			class = append(class, "a")

@@ -66,11 +66,14 @@ func (b *book) readWorksheet(sh *sheet.Sheet, part string, index int) error {
 	var drawing string
 	// the thresholds of the conditional formats can name the tables, which
 	// the worksheet lists at its end
+	var tables []table
 	for n := range root.Children() {
 		if local(n) == "tableParts" {
 			for tp := range children(n, "tablePart") {
 				if r, ok := b.sheetRel(part, attr(tp, "id")); ok {
-					b.readTable(sh, r)
+					if t, ok := b.readTable(sh, r); ok {
+						tables = append(tables, t)
+					}
 				}
 			}
 		}
@@ -171,6 +174,7 @@ func (b *book) readWorksheet(sh *sheet.Sheet, part string, index int) error {
 	sh.Page.Fit = fit
 	sh.Sort()
 	b.readPivotTables(sh, part)
+	b.applyTableStyles(sh, tables)
 	rows.Fit(sh, b.styles.cells)
 	b.printSetup(sh, index)
 	if drawing != "" {

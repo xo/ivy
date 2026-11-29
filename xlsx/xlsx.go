@@ -36,6 +36,15 @@
 // is left out. The comments of the cells show on pages after the cells
 // when the page setup asks for it. The sparklines are left out.
 //
+// The tables of a sheet show with their table styles: the whole table, the
+// header row, the total row, the stripes of the rows and of the columns,
+// and the first and the last column, with the colors of the theme. The
+// built-in table styles of Excel in tablestyle_table.go come from
+// presetTableStyles.xml of ECMA-376 Part 1. The file is in testdata/ecma,
+// with the copyright notice of Ecma (D24). The test TestTableStyleTable
+// generates the table. Run "go generate ./xlsx" after a change to the file
+// or to the generator.
+//
 // A document describes the core properties of the file: its title, its
 // creator and its dates.
 //
@@ -46,6 +55,8 @@
 // A file that a password protects opens with the password of ivy.Config
 // (D12).
 package xlsx
+
+//go:generate go test -run ^TestTableStyleTable$ -update .
 
 import (
 	"context"

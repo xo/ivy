@@ -96,8 +96,10 @@ ivy also keeps files that are data, not code:
    its name, so ivy does not change them.
 2. `internal/drawingml/testdata/ecma` keeps `presetShapeDefinitions.xml`
    and `presetTextWarpDefinitions.xml` of ECMA-376, with the copyright
-   notice of Ecma, and the package generates its tables from them (D24). A
-   standard is not a project, so it has no row in `upstream/upstreams.tsv`.
+   notice of Ecma, and the package generates its tables from them (D24).
+   `xlsx/testdata/ecma` keeps `presetTableStyles.xml` of ECMA-376 in the
+   same way, for the built-in table styles of Excel. A standard is not a
+   project, so it has no row in `upstream/upstreams.tsv`.
 3. `pptx/tablestyles` keeps the default table style of PowerPoint, "Medium
    Style 2 - Accent 1". It is a copy from a test file of Apache POI, which
    PowerPoint wrote. The folder keeps the `LICENSE` and the `NOTICE` of

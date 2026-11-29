@@ -395,9 +395,12 @@ func (w *workbook) readSheet(ctx context.Context, bs boundSheet, lim ivy.Limits)
 	// of its old versions: 1 inch at the top and the bottom, and 0.75 inch
 	// at the left and the right, as page 45 of
 	// poi/xls/basic-expense-template-2011.xls shows. A record replaces its
-	// margin.
+	// margin. A sheet without the record SETUP has the header and the
+	// footer 0.5 inch from the edge of the paper, as poi/xls/28772.xls
+	// shows.
 	sh.page.Top, sh.page.Bottom = 72, 72
 	sh.page.Left, sh.page.Right = 54, 54
+	sh.page.Header, sh.page.Footer = 36, 36
 	if bs.pos < 0 || bs.pos+4 > len(w.wb) || le.Uint16(w.wb[bs.pos:]) != recBOF {
 		return sh, nil
 	}

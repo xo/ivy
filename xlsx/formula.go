@@ -40,21 +40,27 @@ type table struct {
 	header, totals int
 	// cols are the names of the columns, in lower case.
 	cols []string
+	// style is the name of the table style, and showFirst, showLast,
+	// rowStripes and colStripes tell which areas of the style apply
+	// (tableStyleInfo).
+	style                                       string
+	showFirst, showLast, rowStripes, colStripes bool
 }
 
-// readTable reads a table part of the worksheet sh.
-func (b *book) readTable(sh *sheet.Sheet, part string) {
+// readTable reads a table part of the worksheet sh. It returns false for a
+// table that it cannot read.
+func (b *book) readTable(sh *sheet.Sheet, part string) (table, bool) {
 	if len(b.tables) >= b.lim.MaxObjects {
-		return
+		return table{}, false
 	}
 	doc, err := b.parsePart(part)
 	if err != nil {
-		return
+		return table{}, false
 	}
 	root := doc.RootElement()
 	ref, ok := parseRange(attr(root, "ref"))
 	if !ok {
-		return
+		return table{}, false
 	}
 	t := table{
 		sheet:  sh.Name,
@@ -70,6 +76,13 @@ func (b *book) readTable(sh *sheet.Sheet, part string) {
 			t.cols = append(t.cols, strings.ToLower(attr(tc, "name")))
 		}
 	}
+	if info, ok := child(root, "tableStyleInfo"); ok {
+		t.style = attr(info, "name")
+		t.showFirst = flag(info, "showFirstColumn", false)
+		t.showLast = flag(info, "showLastColumn", false)
+		t.rowStripes = flag(info, "showRowStripes", false)
+		t.colStripes = flag(info, "showColumnStripes", false)
+	}
 	if b.tables == nil {
 		b.tables = make(map[string]table)
 	}
@@ -78,6 +91,7 @@ func (b *book) readTable(sh *sheet.Sheet, part string) {
 			b.tables[strings.ToLower(name)] = t
 		}
 	}
+	return t, true
 }
 
 // evalNumber computes the formula f of the sheet sh of the index index. It

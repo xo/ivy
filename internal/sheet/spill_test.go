@@ -1,0 +1,87 @@
+package sheet
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/xo/ivy"
+)
+
+// spillSheet returns a sheet of Excel whose cell A1 holds a text of about
+// 230 points, which goes past its column of 48 points, on a page that
+// holds two columns.
+func spillSheet() *Sheet {
+	page := DefaultPage
+	page.Width = 2*48 + page.Left + page.Right + 10
+	return &Sheet{
+		Name: "Spill", DefaultColWidth: 48, DefaultRowHeight: 15, Page: page,
+		Rows: []Row{
+			{Index: 0, Cells: []Cell{{Col: 0, Text: strings.Repeat("abcdefgh ", 7)}}},
+			{Index: 1, Cells: []Cell{{Col: 0, Text: "x"}}},
+		},
+	}
+}
+
+// TestSpillColumns checks that Excel prints the columns that a text goes
+// into past its cell, cuts the text at the edge of each band of columns,
+// and shows the rest of the text in the next band, as page 3 of
+// poi/xls/28772.xls shows.
+func TestSpillColumns(t *testing.T) {
+	sh := spillSheet()
+	w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: true}, sh, ivy.Limits{}.WithDefaults())
+	r, ok := w.usedRange()
+	if !ok || r.Col1 < 4 {
+		t.Fatalf("expected the used range to reach column E, got: %+v", r)
+	}
+	src, err := (&Workbook{Sheets: []*Sheet{sh}, Excel: true}).Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	for _, want := range []string{
+		// the first band cuts the text at its edge
+		`<td class="c" colspan="2">abcdefgh`,
+		// the second band shows the text from its second band of columns
+		`<span class="cr" style="transform:translateX(-96pt)">abcdefgh`,
+		`<span class="cr" style="transform:translateX(-192pt)">abcdefgh`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("expected %q in the document:\n%s", want, doc)
+		}
+	}
+	// the bands of the text end at its row
+	if n := strings.Count(doc, "<table "); n < 3 || strings.Count(doc, `<span class="cr"`) != n-1 {
+		t.Errorf("expected the rest of the text in each band after the first, got %d tables:\n%s", n, doc)
+	}
+	// a sheet that is not of Excel keeps its used range
+	w = newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}}, sh, ivy.Limits{}.WithDefaults())
+	if r, _ := w.usedRange(); r.Col1 != 0 {
+		t.Errorf("expected the used range to end at column A, got: %+v", r)
+	}
+}
+
+// TestFitRowsToPages checks that the rows fit on the pages that the fit
+// to pages asks for, with the rows of the print titles on each page, as
+// libreoffice/xlsx/tdf58243.xlsx shows.
+func TestFitRowsToPages(t *testing.T) {
+	sh := &Sheet{Name: "Fit", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+		TitleRows: &Span{First: 0, Last: 0}}
+	sh.Page.Fit, sh.Page.FitWidth, sh.Page.FitHeight = true, 1, 2
+	sh.Rows = append(sh.Rows, Row{Index: 0, Height: 200, Cells: []Cell{{Col: 0, Text: "Title"}}})
+	for i := 1; i <= 80; i++ {
+		sh.Rows = append(sh.Rows, Row{Index: i, Cells: []Cell{{Col: 0, Text: "x"}}})
+	}
+	w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: true}, sh, ivy.Limits{}.WithDefaults())
+	r := Range{Row0: 0, Col0: 0, Row1: 80, Col1: 0}
+	w.scale = w.scaleFor(r, 48)
+	if n := len(w.rowPages(r, false)); n > 2 {
+		t.Errorf("expected the rows on 2 pages at the scale %v, got %d pages", w.scale, n)
+	}
+	// the height of the rows alone gives a scale at which the titles of
+	// the second page push the last rows to a third page
+	_, ph := w.paper()
+	ph -= sh.Page.Top + sh.Page.Bottom
+	if s := 2 * ph / w.height(r); w.scale >= s {
+		t.Errorf("expected a scale below %v, got %v", s, w.scale)
+	}
+}

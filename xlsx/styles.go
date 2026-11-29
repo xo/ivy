@@ -31,8 +31,14 @@ type styles struct {
 	// formats their format codes.
 	cells   []sheet.Style
 	formats []*numfmt.Format
-	// dxfs are the differential formats of the conditional formats.
-	dxfs []sheet.Diff
+	// dxfs are the differential formats of the conditional formats and of
+	// the table styles, and dxfInner the borders vertical and horizontal of
+	// each one, which only a table style uses.
+	dxfs     []sheet.Diff
+	dxfInner [][2]sheet.Border
+	// tableStyles holds the table styles of the workbook and the built-in
+	// styles that its tables use, by name.
+	tableStyles map[string]*tableStyle
 }
 
 // defaultPalette is the palette of the indexed colors of Excel. The index
@@ -113,6 +119,7 @@ func (s *styles) read(doc *roxmltree.Document) {
 			for d := range children(n, "dxf") {
 				if len(s.dxfs) < maxCondRules {
 					s.dxfs = append(s.dxfs, s.dxf(d))
+					s.dxfInner = append(s.dxfInner, s.innerBorders(d))
 				}
 			}
 		}
@@ -121,6 +128,9 @@ func (s *styles) read(doc *roxmltree.Document) {
 		for xf := range children(xfs, "xf") {
 			s.addXf(xf)
 		}
+	}
+	if ts, ok := child(root, "tableStyles"); ok {
+		s.readTableStyles(ts)
 	}
 }
 
@@ -374,18 +384,7 @@ func (s *styles) color(n roxmltree.Node) (color.NRGBA, bool) {
 		}
 		c = v
 	case attr(n, "theme") != "":
-		i := integer(n, "theme", -1)
-		if i < 0 || i >= len(themeNames) {
-			return color.NRGBA{}, false
-		}
-		v, ok := s.theme.Color(themeNames[i])
-		if !ok {
-			v, ok = defaultThemeColor(themeNames[i])
-		}
-		if !ok {
-			return color.NRGBA{}, false
-		}
-		c = v
+		return s.themeColor(integer(n, "theme", -1), number(n, "tint", 0))
 	case attr(n, "indexed") != "":
 		i := integer(n, "indexed", -1)
 		if i < 0 || i >= len(s.palette) {
@@ -397,6 +396,26 @@ func (s *styles) color(n roxmltree.Node) (color.NRGBA, bool) {
 	}
 	if t := number(n, "tint", 0); t != 0 {
 		c = sheet.Tint(c, t)
+	}
+	return c, true
+}
+
+// themeColor returns the color of the index i of the theme in
+// SpreadsheetML, with the tint. It returns false for an index that it does
+// not know.
+func (s *styles) themeColor(i int, tint float64) (color.NRGBA, bool) {
+	if i < 0 || i >= len(themeNames) {
+		return color.NRGBA{}, false
+	}
+	c, ok := s.theme.Color(themeNames[i])
+	if !ok {
+		c, ok = defaultThemeColor(themeNames[i])
+	}
+	if !ok {
+		return color.NRGBA{}, false
+	}
+	if tint != 0 {
+		c = sheet.Tint(c, tint)
 	}
 	return c, true
 }
