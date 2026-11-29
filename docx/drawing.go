@@ -576,6 +576,13 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	}
 	overlap := ooxml.Attr(n, "allowOverlap")
 	avoid := position != "" && (overlap == "0" || overlap == "false")
+	if c.margin != "" {
+		// a drawing of a header or a footer has its place on the page,
+		// whatever its wrap: the text of the header does not move it
+		// (tdf124600b.docx of LibreOffice)
+		c.marginDrawing(g, w, h, x, pv, docAlt(n))
+		return
+	}
 	var s css
 	switch {
 	case wrap == "wrapTopAndBottom" && position != "":
@@ -823,21 +830,27 @@ func (c *converter) pageTop(y float64) float64 {
 func (c *converter) marginDrawing(g roxmltree.Node, w, h, x float64, pv position, alt string) {
 	sec := c.sections[c.section]
 	areaH := sec.height - sec.top - sec.bottom
-	y := pv.offset
+	// the frame that the position is from, from the top of the page area
+	top, height := 0.0, areaH
 	switch pv.relative {
 	case "page":
-		y -= sec.top
-	case "margin", "topMargin":
+		top, height = -sec.top, sec.height
+	case "margin":
+	case "topMargin":
+		top, height = -sec.top, sec.top
+	case "bottomMargin":
+		top, height = areaH, sec.bottom
 	default:
-		y += c.paragraphTop()
+		top = c.paragraphTop()
 	}
+	y := top + pv.offset
 	switch pv.align {
 	case "top":
-		y = 0
+		y = top
 	case "bottom":
-		y = areaH - h
+		y = top + height - h
 	case "center":
-		y = (areaH - h) / 2
+		y = top + (height-h)/2
 	}
 	var s css
 	s.set("position", "absolute")

@@ -632,3 +632,63 @@ func TestAnchorAfterBreak(t *testing.T) {
 		t.Errorf("expected the drawing to end at the edge of the page, got:\n%s", html)
 	}
 }
+
+// TestContinuousHeaders checks that a continuous section with a header of
+// its own stays on the page of the section before, and writes its header
+// under the name of the default header at its start, so that the pages
+// that it starts show it, as Word shows them.
+func TestContinuousHeaders(t *testing.T) {
+	header := func(text string) []byte {
+		return fixture.WordXML("w:hdr", `<w:p><w:r><w:t>`+text+`</w:t></w:r></w:p>`)
+	}
+	sect := func(typ, rid string) string {
+		return `<w:sectPr>` + typ + `<w:headerReference w:type="default" r:id="` + rid + `"/><w:pgSz w:w="12240" w:h="15840"/>` +
+			`<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`
+	}
+	body := `<w:p><w:pPr>` + sect("", "rIdH1") + `</w:pPr><w:r><w:t>One</w:t></w:r></w:p>` +
+		`<w:p><w:r><w:t>Two</w:t></w:r></w:p>` + sect(`<w:type w:val="continuous"/>`, "rIdH2")
+	html, css := convertHTML(t, fixture.DOCX(body,
+		fixture.WordPart{ID: "rIdH1", Type: "header", Name: "word/header1.xml", Data: header("First header")},
+		fixture.WordPart{ID: "rIdH2", Type: "header", Name: "word/header2.xml", Data: header("Second header")}))
+	if strings.Count(html, `style="page: s1"`) != 2 {
+		t.Errorf("expected both sections on the page s1, got:\n%s", html)
+	}
+	if strings.Count(html, `running(header-default)`) != 2 || !strings.Contains(html, "Second header") {
+		t.Errorf("expected each section to write its default header, got:\n%s", html)
+	}
+	if !strings.Contains(css, "element(header-default)") {
+		t.Errorf("expected the page to show the default header, got:\n%s", css)
+	}
+}
+
+// TestHeaderDrawingPlace checks that a drawing of a header with square wrap
+// has its place on the page, and that a drawing of a footer placed at the
+// top of the bottom margin goes there (tdf124600b.docx and tdf164905.docx of
+// LibreOffice).
+func TestHeaderDrawingPlace(t *testing.T) {
+	anchor := func(posV string) string {
+		return `<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0">` +
+			`<wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH>` + posV +
+			`<wp:extent cx="1270000" cy="127000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Box"/>` +
+			`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
+			`</wp:anchor></w:drawing></w:r></w:p>`
+	}
+	part := func(root, posV string) []byte { return fixture.WordXML(root, anchor(posV)) }
+	body := `<w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdH"/>` +
+		`<w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="12240" w:h="15840"/>` +
+		`<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="0" w:footer="720" w:gutter="0"/></w:sectPr>`
+	html, _ := convertHTML(t, fixture.DOCX(body,
+		fixture.WordPart{ID: "rIdH", Type: "header", Name: "word/header1.xml",
+			Data: part("w:hdr", `<wp:positionV relativeFrom="page"><wp:posOffset>1270000</wp:posOffset></wp:positionV>`)},
+		fixture.WordPart{ID: "rIdF", Type: "footer", Name: "word/footer1.xml",
+			Data: part("w:ftr", `<wp:positionV relativeFrom="bottomMargin"><wp:align>top</wp:align></wp:positionV>`)}))
+	// 100 points from the top of the paper, with the header at its top
+	if !strings.Contains(html, "position: absolute; left: 0pt; top: 100pt") {
+		t.Errorf("expected the drawing of the header 100 points from the top of the paper, got:\n%s", html)
+	}
+	// at the top of the bottom margin, which is the top of the footer box
+	// of 72 points, whose content is 36 points from the bottom
+	if !strings.Contains(html, "position: absolute; left: 0pt; top: -36pt") {
+		t.Errorf("expected the drawing of the footer at the top of the bottom margin, got:\n%s", html)
+	}
+}

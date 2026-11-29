@@ -333,14 +333,6 @@ found these faults. Each item names a file of the corpus.
     not go on to the next page as in Word, and goes to the wrong place.
     Source: the layout, 2026-11-29.
 
-51. Show the headers and the footers of a continuous section of `docx` on
-    the pages that it starts. `docx` gives a continuous section the page
-    and the running elements of the section before it, also on its later
-    pages, where Word shows the headers and the footers of the section.
-    `msdoc` writes the stories of each section under one running name for
-    each kind of story, which gives the rule of Word. Source: `docx`,
-    2026-11-29.
-
 52. Draw the tables of a sheet of `xlsx` with their table style
     (`tableStyleInfo`), such as the banded rows of TableStyleMedium9 of
     `libreoffice/xlsx/forum-mso-en4-134670.xlsx`. The file does not hold

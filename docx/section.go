@@ -264,7 +264,6 @@ func (c *converter) startSection(i int) {
 		// section before. It names that page too, so that a page that it
 		// starts has the size and the headers of the section before.
 		s.name = prev.name
-		s.running = prev.running
 		s.page = prev.page
 		style.set("page", s.name)
 		// Word gives the text of a continuous section its own left and
@@ -322,9 +321,6 @@ func (c *converter) startSection(i int) {
 		c.w.WriteString(`"`)
 	}
 	c.w.WriteString(">")
-	if prev != nil && s.typ == "continuous" {
-		return
-	}
 	// The headers and the footers of a section that does not give its own
 	// come from the section before.
 	running := map[string]string{}
@@ -333,10 +329,7 @@ func (c *converter) startSection(i int) {
 			running[k] = v
 		}
 	}
-	for _, key := range [...]string{
-		"header.default", "header.first", "header.even",
-		"footer.default", "footer.first", "footer.even",
-	} {
+	for _, key := range hfKeys {
 		id, ok := s.refs[key]
 		if !ok {
 			continue
@@ -348,12 +341,49 @@ func (c *converter) startSection(i int) {
 		}
 	}
 	s.running = running
+	c.writeRunning(running)
+	if prev != nil && s.typ == "continuous" {
+		// the section goes on with the page of the section before, and the
+		// pages that it starts show its own headers and footers
+		return
+	}
 	c.pageBorders(s)
 	c.pageRules(s)
 }
 
-// headerFooter converts the part of a header or a footer into a running
-// element, and returns its name. margin is "header" or "footer".
+// hfKeys are the keys of the headers and the footers of a section.
+var hfKeys = [...]string{
+	"header.default", "header.first", "header.even",
+	"footer.default", "footer.first", "footer.even",
+}
+
+// hfSlot returns the name of the running element of the header or the
+// footer of the key, such as "header-default" for "header.default".
+func hfSlot(key string) string {
+	return strings.Replace(key, ".", "-", 1)
+}
+
+// writeRunning writes the running elements of the headers and the footers
+// of a section, from running, under the name of each kind, and an empty
+// element for a kind that the section does not have. Each section writes
+// them at its start, and a page shows the element that it sets first, or
+// else the one that the pages before set last. So a continuous section goes
+// on with the headers of the page that it starts on, and the next page
+// shows its own, as Word shows them. Each element is a flow root, so that
+// the space before its first paragraph stays in it. Otherwise a footer
+// that the layout aligns at the bottom of its box moves down by that space.
+func (c *converter) writeRunning(running map[string]string) {
+	for _, key := range hfKeys {
+		c.w.WriteString(`<div style="position: running(` + hfSlot(key) + `); display: flow-root">`)
+		if name, ok := running[key]; ok {
+			c.w.WriteString(c.hfHTML[name])
+		}
+		c.w.WriteString("</div>")
+	}
+}
+
+// headerFooter converts the part of a header or a footer, keeps its HTML in
+// hfHTML, and returns its name. margin is "header" or "footer".
 func (c *converter) headerFooter(id, margin string) (string, bool) {
 	r, ok := c.relationship(id)
 	if !ok || r.External {
@@ -397,29 +427,21 @@ func (c *converter) headerFooter(id, margin string) (string, bool) {
 	if c.floats.Len() > 0 {
 		floats = `<div style="position: relative; height: 0">` + c.floats.String() + "</div>"
 	}
-	// The element is a flow root, so that the space before its first
-	// paragraph stays in it. Otherwise a footer that the layout aligns at the
-	// bottom of its box moves down by that space.
-	c.w.WriteString(`<div style="position: running(` + name + `); display: flow-root">`)
 	if margin == "header" {
-		c.w.WriteString(floats)
+		c.hfHTML[name] = floats + body.String()
+	} else {
+		c.hfHTML[name] = body.String() + floats
 	}
-	c.w.WriteString(body.String())
-	if margin != "header" {
-		c.w.WriteString(floats)
-	}
-	c.w.WriteString("</div>")
 	return name, true
 }
 
 // pageRules writes the rules of the page of a section.
 func (c *converter) pageRules(s *section) {
 	box := func(key string) string {
-		name, ok := s.running[key]
-		if !ok {
+		if _, ok := s.running[key]; !ok {
 			return "none"
 		}
-		return "element(" + name + ")"
+		return "element(" + hfSlot(key) + ")"
 	}
 	// header returns the rules of the headers and the footers of the kind.
 	header := func(kind string) string {

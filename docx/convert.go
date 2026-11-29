@@ -141,6 +141,8 @@ type converter struct {
 	// hfHeights holds the estimate of the height of each header and each
 	// footer, by the name of its running element.
 	hfHeights map[string]hfHeight
+	// hfHTML holds the HTML of each header and each footer, by its name.
+	hfHTML map[string]string
 	// hf is the estimate of the header or the footer that the conversion
 	// reads, and hfTop the top of its current paragraph in it.
 	hf    hfHeight
@@ -209,6 +211,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		running:    map[string]string{},
 		charts:     map[string]layout.Object{},
 		hfHeights:  map[string]hfHeight{},
+		hfHTML:     map[string]string{},
 	}
 	c.w = &c.body
 	main, err := d.doc.MainPart(d.lim)

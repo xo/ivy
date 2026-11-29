@@ -151,7 +151,7 @@ func TestConvert(t *testing.T) {
 		`<img src="media/1.png" alt="A red box" style="width: 72pt; height: 36pt"/>`,
 		`<p style="break-before: page; `,
 		`<span class="pg"></span> of <span class="pgs"></span>`,
-		`<div style="position: running(hf1); display: flow-root">`,
+		`<div style="position: running(header-default); display: flow-root">`,
 		`text-transform: uppercase`,
 		`<span style="text-decoration-line: underline">loop</span>`,
 	} {
@@ -170,7 +170,7 @@ func TestConvert(t *testing.T) {
 	for _, want := range []string{
 		// The header at 18 points from the top of the paper can take more
 		// than the margin of 36 points, which then grows to hold it.
-		`@page s1 { size: 419.6pt 595.35pt; margin: 36pt 36pt 36pt 36pt; -ivy-margin-box-fit: grow; @top-center { content: element(hf1); padding-top: 18pt }`,
+		`@page s1 { size: 419.6pt 595.35pt; margin: 36pt 36pt 36pt 36pt; -ivy-margin-box-fit: grow; @top-center { content: element(header-default); padding-top: 18pt }`,
 	} {
 		if !strings.Contains(sheet, want) {
 			t.Errorf("expected the style sheet to hold %q, got:\n%s", want, sheet)
