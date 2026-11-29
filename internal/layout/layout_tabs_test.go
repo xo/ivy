@@ -166,3 +166,14 @@ func TestTabHangingSpaces(t *testing.T) {
 	checkTabs(t, lines[0], []string{"\t", "abcde  "}, []float64{0, 40})
 	checkTabs(t, lines[1], []string{"fg hij"}, []float64{0})
 }
+
+func TestTabStopsWrap(t *testing.T) {
+	// A tab that passes the end of the line goes to the next line, even
+	// after another tab, as in a word processor.
+	body := inlineBody(t, tabsStyle+`
+      <p style="width: 125px; tab-size: 40px; -ivy-tab-stops: auto"><span>aaaaaaa </span><span>`+"\t\t\t\t"+`</span>b</p>`)
+	lines := unpack(t, only(t, body), 3)
+	checkTabs(t, lines[0], []string{"aaaaaaa ", "\t"}, []float64{0, 80})
+	checkTabs(t, lines[1], []string{"\t", "\t", "\t"}, []float64{0, 40, 80})
+	checkTabs(t, lines[2], []string{"b"}, []float64{0})
+}

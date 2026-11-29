@@ -56,9 +56,9 @@ type text struct {
 	style []byte
 	// fields are the offsets of the slide numbers in text.
 	fields []int
-	// ruler holds the left margins and the indents of the levels of the
+	// ruler holds the left margins, the indents and the tab stops of the
 	// TextRulerAtom, which go over the styles of the master.
-	ruler [masterLevels]rulerLevel
+	ruler ruler
 	// links are the ranges of the characters of the hyperlinks, from the
 	// TxInteractiveInfoAtom records: the first and the end after the last.
 	links [][2]int
@@ -93,10 +93,53 @@ func (t *text) linkAt(i int) (bool, int) {
 	return false, end
 }
 
+// ruler is a TextRulerAtom: the left margins and the indents of the
+// levels of a text, and the tab stops of all its levels, in master units.
+type ruler struct {
+	levels     [masterLevels]rulerLevel
+	defaultTab opt[int]
+	tabs       opt[[]tabStop]
+}
+
+// over sets each field of r that o sets.
+func (r *ruler) over(o *ruler) {
+	for i, l := range o.levels {
+		r.levels[i].margin.over(l.margin)
+		r.levels[i].indent.over(l.indent)
+	}
+	r.defaultTab.over(o.defaultTab)
+	r.tabs.over(o.tabs)
+}
+
 // rulerLevel is the left margin and the indent of a level of a
 // TextRulerAtom, in master units.
 type rulerLevel struct {
 	margin, indent opt[int]
+}
+
+// tabStop is a TabStop of MS-PPT: a position in master units and a
+// TabStopTypeEnum.
+type tabStop struct {
+	pos, kind int
+}
+
+// maxTabs is the number of the tab stops of a TabStops that the package
+// reads.
+const maxTabs = 1024
+
+// readTabs reads a TabStops of MS-PPT: a count, then the stops.
+func readTabs(r *reader) ([]tabStop, bool) {
+	n := int(r.u16())
+	if n > maxTabs {
+		return nil, false
+	}
+	tabs := make([]tabStop, 0, n)
+	for range n {
+		pos := r.i16()
+		kind := int(r.u16())
+		tabs = append(tabs, tabStop{pos, kind})
+	}
+	return tabs, !r.bad
 }
 
 // The bits of the rulerMask of a TextRulerAtom (MS-PPT 2.9.57).
@@ -108,38 +151,38 @@ const (
 	rulerIndent1    = 0x0100
 )
 
-// readRuler reads the left margins and the indents of a TextRulerAtom:
-// rulerMask, cLevels, defaultTabSize, the tab stops, then leftMargin1,
-// indent1, leftMargin2 and so on to the fifth level.
-func readRuler(b []byte) [masterLevels]rulerLevel {
-	var levels [masterLevels]rulerLevel
+// readRuler reads a TextRulerAtom: rulerMask, cLevels, defaultTabSize,
+// the tab stops, then leftMargin1, indent1, leftMargin2 and so on to the
+// fifth level.
+func readRuler(b []byte) ruler {
+	var ru ruler
 	r := reader{b: b}
 	m := r.u32()
 	if m&rulerLevels != 0 {
 		r.u16()
 	}
 	if m&rulerDefaultTab != 0 {
-		r.u16()
+		ru.defaultTab.set(int(r.u16()))
 	}
 	if m&rulerTabs != 0 {
-		n := int(r.u16())
-		if n > 1024 {
-			return levels
+		tabs, ok := readTabs(&r)
+		if !ok {
+			return ruler{}
 		}
-		r.off += 4 * n
+		ru.tabs.set(tabs)
 	}
-	for i := range levels {
+	for i := range ru.levels {
 		if m&(rulerMargin1<<i) != 0 {
-			levels[i].margin.set(int(r.u16()))
+			ru.levels[i].margin.set(int(r.u16()))
 		}
 		if m&(rulerIndent1<<i) != 0 {
-			levels[i].indent.set(int(r.u16()))
+			ru.levels[i].indent.set(int(r.u16()))
 		}
 	}
 	if r.bad {
-		return [masterLevels]rulerLevel{}
+		return ruler{}
 	}
-	return levels
+	return ru
 }
 
 // slideRef is a slide of the slide list: its persist object and its texts.

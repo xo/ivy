@@ -200,7 +200,7 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	if v := s.Indent.Or(0); v != 0 {
 		fmt.Fprintf(sb, "text-indent:%spt;", num(v))
 	}
-	writeTabs(sb)
+	writeTabs(sb, s)
 	// a:pPr algn names the side of the box, and not the start or the end
 	// of the direction of the paragraph
 	switch s.Align.Or("l") {
@@ -218,18 +218,23 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	if s.RTL.Or(false) {
 		sb.WriteString("direction:rtl;")
 	}
+	// The space after a paragraph and the space before the next one add
+	// up in PowerPoint, so they are paddings, which do not collapse as
+	// margins do (poi/pptx/pptx2svg.pptx).
 	if v, ok := spacing(s.SpaceBefore, size); ok && !first {
-		fmt.Fprintf(sb, "margin-top:%spt;", num(v))
+		fmt.Fprintf(sb, "padding-top:%spt;", num(v))
 	}
 	if v, ok := spacing(s.SpaceAfter, size); ok && !last {
-		fmt.Fprintf(sb, "margin-bottom:%spt;", num(v))
+		fmt.Fprintf(sb, "padding-bottom:%spt;", num(v))
 	}
 	// a line of single spacing is 1.2 times the size of its text in
 	// PowerPoint, whatever the font. The line of the layout follows the
-	// metrics of the font, which can be shorter, as for Carlito.
+	// metrics of the font, which can be shorter, as for Carlito. The font
+	// scale and the line reduction of an autofit leave a spacing in points
+	// as it is (poi/pptx/pptx2svg.pptx).
 	switch ls := s.LineSpacing; {
 	case ls.OK && ls.V.Points:
-		fmt.Fprintf(sb, "line-height:%spt;", num(ls.V.Pt*scale))
+		fmt.Fprintf(sb, "line-height:%spt;", num(ls.V.Pt))
 	case ls.OK:
 		fmt.Fprintf(sb, "line-height:%s;", num(max(ls.V.Pct-reduction, 0.1)*lineFactor))
 	default:
@@ -307,12 +312,55 @@ func strutSize(p *Paragraph, size, scale float64) float64 {
 // defaultTabSize of a .ppt file.
 const defaultTab = 72.0
 
-// writeTabs writes the tab stops of a paragraph: the default stops every
-// inch from the left of the box, as PowerPoint places them. Each tab is a
+// tabAligns maps the alignments of the tab stops to the keywords of
+// -ivy-tab-stops.
+var tabAligns = map[string]string{"l": "left", "ctr": "center", "r": "right", "dec": "decimal"}
+
+// writeTabs writes the tab stops of a paragraph with the style s: its
+// custom stops, then the default stops, every inch from the left of the
+// box unless defTabSz says otherwise, as PowerPoint places them. The left
+// margin of a paragraph with a hanging indent is a stop too, so that a tab
+// at the start of a line without a bullet goes to the text of the lines
+// with bullets (page 20 of
+// poi/ppt/62d2ecd89aeb715b07072d4f8a8734f4dbeb5c10.ppt). Each tab is a
 // box of its own, so a tab at the end of a line does not take the word
-// before it to the next line (page 28 of poi/ppt/bug61881.ppt).
-func writeTabs(sb *strings.Builder) {
-	fmt.Fprintf(sb, "tab-size:%spt;-ivy-tab-stops:auto;", num(defaultTab))
+// before it to the next line, and a tab that passes the end of the line
+// goes to the next one (page 28 of poi/ppt/bug61881.ppt).
+func writeTabs(sb *strings.Builder, s *ParaStyle) {
+	tab := s.DefTab.Or(defaultTab)
+	if !(tab > 0) {
+		tab = defaultTab
+	}
+	fmt.Fprintf(sb, "tab-size:%spt;-ivy-tab-stops:", num(tab))
+	n := 0
+	stop := func(pos float64, align string) {
+		if n > 0 {
+			sb.WriteByte(',')
+		}
+		fmt.Fprintf(sb, "%spt %s", num(pos), align)
+		n++
+	}
+	hanging := s.MarL.Or(0) > 0 && s.Indent.Or(0) < 0
+	for _, t := range s.Tabs.V {
+		if t.Pos < 0 {
+			continue
+		}
+		align, ok := tabAligns[t.Align]
+		if !ok {
+			align = "left"
+		}
+		stop(t.Pos, align)
+		if t.Pos == s.MarL.V {
+			hanging = false
+		}
+	}
+	if hanging {
+		stop(s.MarL.V, "left")
+	}
+	if n == 0 {
+		sb.WriteString("auto")
+	}
+	sb.WriteByte(';')
 }
 
 // writeBreak writes a break with the style s that ends an empty line, in
@@ -349,7 +397,7 @@ func (tb *TextBody) lineHeights() float64 {
 		size = scaledSize(size, scale)
 		line := size * lineFactor
 		if ls := p.Style.LineSpacing; ls.OK && ls.V.Points {
-			line = ls.V.Pt * scale
+			line = ls.V.Pt
 		} else if ls.OK {
 			line *= ls.V.Pct
 		}
@@ -446,7 +494,12 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 	size := scaledSize(s.Size.Or(defaultSize), scale)
 	kern := s.Kern.Or(0) > 0 && size >= s.Kern.Or(0)
 	if b := s.Baseline.Or(0); b != 0 {
-		fmt.Fprintf(sb, "vertical-align:%spt;", num(b*size))
+		// PowerPoint moves a superscript or a subscript off the baseline
+		// and does not make its line higher (page 20 of
+		// poi/ppt/bug58733-671884.ppt). A relative position moves the run
+		// without the layout of the line, and a line height of 0 keeps its
+		// size out of the line.
+		fmt.Fprintf(sb, "position:relative;top:%spt;line-height:0;", num(-b*size))
 		size *= 2.0 / 3
 	}
 	fmt.Fprintf(sb, "font-size:%spt;", num(size))

@@ -93,22 +93,31 @@ func TestShapeDefaults(t *testing.T) {
 // give the text of page 5 of custom-geometry.ppt its left margin.
 func TestRuler(t *testing.T) {
 	le := binary.LittleEndian
-	b := le.AppendUint32(nil, rulerLevels|rulerTabs|rulerMargin1|rulerIndent1|rulerIndent1<<1)
+	b := le.AppendUint32(nil, rulerLevels|rulerDefaultTab|rulerTabs|rulerMargin1|rulerIndent1|rulerIndent1<<1)
 	b = le.AppendUint16(b, 2)
-	// one tab stop
+	b = le.AppendUint16(b, 288)
+	// one tab stop, at an inch, that aligns right
 	b = le.AppendUint16(b, 1)
-	b = le.AppendUint32(b, 0)
+	b = le.AppendUint16(b, 576)
+	b = le.AppendUint16(b, 2)
 	b = le.AppendUint16(b, 2)
 	b = le.AppendUint16(b, 0)
 	b = le.AppendUint16(b, 288)
-	r := readRuler(b)
+	ru := readRuler(b)
+	if ru.defaultTab.v != 288 || len(ru.tabs.v) != 1 || ru.tabs.v[0] != (tabStop{576, 2}) {
+		t.Errorf("expected the default stops of 288 and a stop at 576, got %+v %+v", ru.defaultTab, ru.tabs)
+	}
+	if got := tabStops(ru.tabs.v); len(got) != 1 || got[0] != (drawingml.TabStop{Pos: 72, Align: "r"}) {
+		t.Errorf("expected a stop at 72 points that aligns right, got %+v", got)
+	}
+	r := ru.levels
 	if !r[0].margin.ok || r[0].margin.v != 2 || !r[0].indent.ok || r[0].indent.v != 0 {
 		t.Errorf("expected the margin 2 and the indent 0, got %+v", r[0])
 	}
 	if r[1].margin.ok || !r[1].indent.ok || r[1].indent.v != 288 {
 		t.Errorf("expected the indent 288 of the second level, got %+v", r[1])
 	}
-	if r := readRuler(b[:10]); r[0].margin.ok {
+	if r := readRuler(b[:10]); r.levels[0].margin.ok {
 		t.Errorf("expected nothing of a short ruler, got %+v", r)
 	}
 }
@@ -134,10 +143,10 @@ func TestRefRuler(t *testing.T) {
 	b := testBuilder(nil, nil)
 	b.texts = []text{{kind: txCenterBody, units: []uint16{'A'}}}
 	tx := b.textOf(sh)
-	if tx == nil || !tx.ruler[0].margin.ok || tx.ruler[0].margin.v != 286 {
+	if tx == nil || !tx.ruler.levels[0].margin.ok || tx.ruler.levels[0].margin.v != 286 {
 		t.Fatalf("expected the margin 286 of the ruler of the shape, got %+v", tx)
 	}
-	if b.texts[0].ruler[0].margin.ok {
+	if b.texts[0].ruler.levels[0].margin.ok {
 		t.Error("expected the text of the slide list to keep its margins")
 	}
 }

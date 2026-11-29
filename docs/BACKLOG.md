@@ -405,23 +405,23 @@ found these faults. Each item names a file of the corpus.
 
 56. Draw PowerPoint as PowerPoint does in these cases:
     - The text of `poi/ppt/npe.ppt`, with a line spacing of 110%, is 3 to 4
-      pixels lower than in PowerPoint. Without the extra space above the
-      first line, npe.ppt matches, but the files with 116%, 120% and 174%
-      get worse, such as `poi/ppt/42474-2.ppt`. Find the rule of
+      pixels lower than in PowerPoint. A space below the line fits npe.ppt
+      but breaks `poi/pptx/60810.pptx` at 150%. Find the rule of
       PowerPoint for a spacing in percent.
-    - Read the tab stops of `a:tabLst`, `defTabSz` and the ruler of a
-      `.ppt` file. ivy takes only the default stops of one inch.
-      PowerPoint also wraps a tab that overflows the line, and the layout
-      lets it hang at the end (page 28 of `poi/ppt/bug61881.ppt`).
-    - Office seems to ignore the stored `fontScale="85000"` of
-      `normAutofit` in `poi/pptx/pptx2svg.pptx`, and a bullet of Wingdings
-      U+272D seems to take its low byte, 0x2D. Confirm both first.
+    - PowerPoint draws Wingdings 0x2D, a mailbox, for a bullet of U+272D.
+      ivy has no font for it.
+    - A run with a line (`a:ln`) gets a fill and a stroke in PowerPoint
+      (`libreoffice/pptx/tdf114848.pptx`). A stroke in its own color needs
+      a property of the layout, so it is a decision first.
+    - The warps `textArch*` with an `adj` value differ from PowerPoint
+      (`libreoffice/pptx/tdf116350.pptx`, 9.58).
+    - A 3D bar chart with `barDir="bar"`, `crossBetween="midCat"` and one
+      category draws no bars (`internal/chart`,
+      `libreoffice/pptx/libre-office-100610-0.pptx`, 13.54).
     - The shading of `fillShadeScale` on page 1 of `poi/ppt/41246-2.ppt`
       differs from LibreOffice, which shades in a line. The file has no
       Office reference.
 
-    `poi/pptx/stress022.pptx` (37.19) holds 24 drawings of SmartArt with
-    an empty `spTree`, so it waits for question 33 of `docs/PLAN.md`.
     Source: the review, 2026-11-29.
 
 57. Score the pages of PDF in a way that one reference cannot rule. The

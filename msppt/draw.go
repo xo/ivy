@@ -386,10 +386,7 @@ func (b *builder) textOf(sh *shape) *text {
 		t := &b.texts[sh.textRef]
 		if sh.ruler != nil {
 			c := *t
-			for i, l := range sh.ruler {
-				c.ruler[i].margin.over(l.margin)
-				c.ruler[i].indent.over(l.indent)
-			}
+			c.ruler.over(sh.ruler)
 			t = &c
 		}
 		return t

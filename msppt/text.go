@@ -131,6 +131,23 @@ func spacing(v int) (drawingml.Spacing, bool) {
 	return drawingml.Spacing{}, false
 }
 
+// tabAligns are the alignments of TabStopTypeEnum of MS-PPT in
+// DrawingML.
+var tabAligns = []string{"l", "ctr", "r", "dec"}
+
+// tabStops converts the tab stops of a TabStops.
+func tabStops(tabs []tabStop) []drawingml.TabStop {
+	stops := make([]drawingml.TabStop, 0, len(tabs))
+	for _, t := range tabs {
+		align := "l"
+		if t.kind >= 0 && t.kind < len(tabAligns) {
+			align = tabAligns[t.kind]
+		}
+		stops = append(stops, drawingml.TabStop{Pos: float64(t.pos) / unitsPerPoint, Align: align})
+	}
+	return stops
+}
+
 // The alignments of TextAlignmentEnum (MS-PPT 2.13.31).
 var aligns = []string{"l", "ctr", "r", "just", "dist", "dist", "justLow"}
 
@@ -162,6 +179,12 @@ func (b *builder) paraStyle(p *pf, c *cf) drawingml.ParaStyle {
 	}
 	if p.indent.ok {
 		ps.Indent.Set(float64(p.indent.v)/unitsPerPoint - margin)
+	}
+	if p.defaultTab.ok && p.defaultTab.v > 0 {
+		ps.DefTab.Set(float64(p.defaultTab.v) / unitsPerPoint)
+	}
+	if p.tabs.ok {
+		ps.Tabs.Set(tabStops(p.tabs.v))
 	}
 	switch {
 	case p.hasBullet.ok && p.hasBullet.v:
@@ -281,11 +304,14 @@ func (b *builder) textBody(t *text, c odraw.Chain, props9 []pf9) *drawingml.Text
 		}
 		ls := b.levelStyle(t.kind, level)
 		p := ls.pf
-		// the ruler of the text gives the margins of its levels
-		if r := t.ruler[max(0, min(level, masterLevels-1))]; r.margin.ok || r.indent.ok {
+		// the ruler of the text gives the margins of its levels, and its
+		// tab stops
+		if r := t.ruler.levels[max(0, min(level, masterLevels-1))]; r.margin.ok || r.indent.ok {
 			p.leftMargin.over(r.margin)
 			p.indent.over(r.indent)
 		}
+		p.defaultTab.over(t.ruler.defaultTab)
+		p.tabs.over(t.ruler.tabs)
 		p.over(&own)
 		para := drawingml.Paragraph{Level: max(0, min(level, masterLevels-1)), Style: b.paraStyle(&p, &ls.cf)}
 		if p.hasBullet.ok && p.hasBullet.v && len(props9) > 0 {

@@ -29,6 +29,8 @@ type pf struct {
 	align                                                   opt[int]
 	lineSpacing, spaceBefore, spaceAfter                    opt[int]
 	leftMargin, indent                                      opt[int]
+	defaultTab                                              opt[int]
+	tabs                                                    opt[[]tabStop]
 }
 
 // over sets each field of p that o sets.
@@ -47,6 +49,8 @@ func (p *pf) over(o *pf) {
 	p.spaceAfter.over(o.spaceAfter)
 	p.leftMargin.over(o.leftMargin)
 	p.indent.over(o.indent)
+	p.defaultTab.over(o.defaultTab)
+	p.tabs.over(o.tabs)
 }
 
 // cf is a TextCFException: the style of a run of characters (MS-PPT
@@ -204,14 +208,14 @@ func readPF(b []byte) (pf, int, bool) {
 		p.indent.set(r.i16())
 	}
 	if m&pfDefaultTabSize != 0 {
-		r.u16()
+		p.defaultTab.set(int(r.u16()))
 	}
 	if m&pfTabStops != 0 {
-		n := int(r.u16())
-		if n > 1024 {
+		tabs, ok := readTabs(&r)
+		if !ok {
 			return p, 0, false
 		}
-		r.off += 4 * n
+		p.tabs.set(tabs)
 	}
 	if m&pfFontAlign != 0 {
 		r.u16()

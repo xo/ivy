@@ -68,6 +68,9 @@ const (
 type edgeLetter struct {
 	kind letterKind
 	text string
+	// tab marks the character of the text box of a tab of -ivy-tab-stops.
+	// Upstream has no tab stops.
+	tab bool
 }
 
 // textLetter returns the edgeLetter of a character.
@@ -787,6 +790,8 @@ func splitInlineLevel(lc *layoutContext, box *Box, positionX, maxX, bottomSpace 
 				// empty text.
 				result.lastLetter = edgeLetter{}
 			}
+			result.firstLetter.tab = box.isTab
+			result.lastLetter.tab = box.isTab
 		}
 	case box.Kind == KindInline:
 		if box.MarginLeft == Auto {
@@ -1180,6 +1185,12 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 					canBreak = false
 				case first.kind == letterTrue || first.kind == letterFalse:
 					canBreak = first.kind == letterTrue
+				case lastLetter.tab && first.tab:
+					// Port: upstream has no tab stops. The line can break
+					// between two tabs, as a word processor puts a tab
+					// that passes the end of the line on the next line.
+					// Unicode does not break before a tab (UAX #14, LB21).
+					canBreak = true
 				default:
 					canBreak = CanBreakText(lastLetter.text+first.text, str(child.Style.Get("lang")))
 				}

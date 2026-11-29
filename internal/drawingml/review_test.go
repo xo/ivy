@@ -167,7 +167,7 @@ func TestTextSpacing(t *testing.T) {
 	}
 	for _, want := range []string{
 		`line-height:1.2;`,
-		`margin-top:7.68pt;`,
+		`padding-top:7.68pt;`,
 		`two</span><br><span style="font-size:18pt;`,
 		`<br></span></p>`,
 	} {
@@ -176,7 +176,7 @@ func TestTextSpacing(t *testing.T) {
 		}
 	}
 	// the first paragraph has no space before
-	if n := strings.Count(box.HTML, "margin-top"); n != 1 {
+	if n := strings.Count(box.HTML, "padding-top"); n != 1 {
 		t.Errorf("expected one space before a paragraph, got %d", n)
 	}
 }
@@ -320,7 +320,7 @@ func TestTextLink(t *testing.T) {
 			t.Errorf("expected the document to hold %q:\n%s", want, box.HTML)
 		}
 	}
-	if strings.Contains(box.HTML, "margin-bottom") {
+	if strings.Contains(box.HTML, "padding-bottom") {
 		t.Errorf("expected no space after the last paragraph:\n%s", box.HTML)
 	}
 }
@@ -635,6 +635,51 @@ func TestTabStops(t *testing.T) {
 	writeParagraph(&sb, &Paragraph{Runs: []Run{{Text: "7% valproate \t\t"}}}, nil, 1, 0, true, true, false)
 	if s := sb.String(); !strings.Contains(s, "tab-size:72pt;-ivy-tab-stops:auto;") {
 		t.Errorf("expected tab stops of 72 points, got %s", s)
+	}
+}
+
+// TestCustomTabStops checks that a:tabLst and defTabSz of a:pPr give the
+// tab stops of a paragraph, and that a negative stop is left out.
+func TestCustomTabStops(t *testing.T) {
+	var c Colors
+	s := c.ParseParaStyle(parse(t, `<a:pPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" defTabSz="457200">`+
+		`<a:tabLst><a:tab pos="914400" algn="r"/><a:tab pos="-12700"/><a:tab pos="304800" algn="dec"/><a:tab pos="1828800" algn="bad"/></a:tabLst></a:pPr>`))
+	if s.DefTab.V != 36 || len(s.Tabs.V) != 4 || s.Tabs.V[0] != (TabStop{72, "r"}) || s.Tabs.V[3].Align != "l" {
+		t.Fatalf("expected the default stops of 36 points and four stops, got %v %+v", s.DefTab, s.Tabs)
+	}
+	var sb strings.Builder
+	writeParagraph(&sb, &Paragraph{Style: s, Runs: []Run{{Text: "a\tb"}}}, nil, 1, 0, true, true, false)
+	if got := sb.String(); !strings.Contains(got, "tab-size:36pt;-ivy-tab-stops:72pt right,24pt decimal,144pt left;") {
+		t.Errorf("expected the custom tab stops, got %s", got)
+	}
+	// the left margin of a hanging indent is a stop, once
+	var h ParaStyle
+	h.MarL.Set(22.5)
+	h.Indent.Set(-22.5)
+	sb.Reset()
+	writeTabs(&sb, &h)
+	if got := sb.String(); got != "tab-size:72pt;-ivy-tab-stops:22.5pt left;" {
+		t.Errorf("expected a stop at the left margin, got %s", got)
+	}
+	h.Tabs.Set([]TabStop{{Pos: 22.5, Align: "r"}})
+	sb.Reset()
+	writeTabs(&sb, &h)
+	if got := sb.String(); got != "tab-size:72pt;-ivy-tab-stops:22.5pt right;" {
+		t.Errorf("expected the custom stop at the left margin, got %s", got)
+	}
+}
+
+// TestAutofitPointSpacing checks that the font scale of an autofit leaves
+// a line spacing in points as it is, as PowerPoint draws
+// poi/pptx/pptx2svg.pptx.
+func TestAutofitPointSpacing(t *testing.T) {
+	var p Paragraph
+	p.Style.LineSpacing.Set(Spacing{Points: true, Pt: 30})
+	p.Runs = []Run{{Text: "text"}}
+	var sb strings.Builder
+	writeParagraph(&sb, &p, nil, 0.85, 0.1, true, true, false)
+	if s := sb.String(); !strings.Contains(s, "line-height:30pt;") {
+		t.Errorf("expected a line of 30 points, got %s", s)
 	}
 }
 

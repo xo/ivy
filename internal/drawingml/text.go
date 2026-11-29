@@ -190,9 +190,29 @@ type ParaStyle struct {
 	// BulletFont is the typeface of the bullet. An unset value or an empty
 	// one takes the typeface of the text.
 	BulletFont Opt[string]
+	// DefTab is the distance between two default tab stops, in points
+	// (a:pPr defTabSz).
+	DefTab Opt[float64]
+	// Tabs are the custom tab stops (a:tabLst), before the default ones.
+	Tabs Opt[[]TabStop]
 	// Run is the style of the runs of the paragraph (a:defRPr).
 	Run RunStyle
 }
+
+// TabStop is a custom tab stop of a paragraph.
+type TabStop struct {
+	// Pos is the position of the stop from the left of the text, in
+	// points.
+	Pos float64
+	// Align is "l", "ctr", "r" or "dec": the text after the tab starts at
+	// the stop, has its center there, ends there, or has its decimal point
+	// there.
+	Align string
+}
+
+// maxTabStops is the number of the custom tab stops of a paragraph that
+// the package reads.
+const maxTabStops = 64
 
 // Over sets each field of s that o sets.
 func (s *ParaStyle) Over(o *ParaStyle) {
@@ -208,6 +228,8 @@ func (s *ParaStyle) Over(o *ParaStyle) {
 	s.BulletColor.over(o.BulletColor)
 	s.BulletSize.over(o.BulletSize)
 	s.BulletFont.over(o.BulletFont)
+	s.DefTab.over(o.DefTab)
+	s.Tabs.over(o.Tabs)
 	s.Run.Over(&o.Run)
 }
 
@@ -492,11 +514,16 @@ func (c *Colors) ParseParaStyle(n roxmltree.Node) ParaStyle {
 	if v, ok := boolAttr(n, "rtl"); ok {
 		s.RTL.Set(v)
 	}
+	if v, ok := number(attr(n, "defTabSz", "")); ok && v > 0 {
+		s.DefTab.Set(clampPt(emu(v)))
+	}
 	for e := range n.Children() {
 		if !e.IsElement() {
 			continue
 		}
 		switch e.TagName().Name() {
+		case "tabLst":
+			s.Tabs.Set(parseTabs(e))
 		case "lnSpc":
 			if v, ok := parseSpacing(e); ok {
 				s.LineSpacing.Set(v)
@@ -543,6 +570,28 @@ func (c *Colors) ParseParaStyle(n roxmltree.Node) ParaStyle {
 		}
 	}
 	return s
+}
+
+// parseTabs reads the tab stops of a:tabLst (ECMA-376 Part 1, 21.1.2.2.14).
+func parseTabs(n roxmltree.Node) []TabStop {
+	var tabs []TabStop
+	for e := range n.Children() {
+		if !e.IsElement() || e.TagName().Name() != "tab" || len(tabs) >= maxTabStops {
+			continue
+		}
+		pos, ok := number(attr(e, "pos", ""))
+		if !ok {
+			continue
+		}
+		align := attr(e, "algn", "l")
+		switch align {
+		case "l", "ctr", "r", "dec":
+		default:
+			align = "l"
+		}
+		tabs = append(tabs, TabStop{Pos: clampPt(emu(pos)), Align: align})
+	}
+	return tabs
 }
 
 // clampPt limits a length in points to a size that a page can hold.

@@ -1099,6 +1099,31 @@ func (fc *FontConfiguration) syntheticBold(id svg.FontID, style *Style) bool {
 	return f != nil && len(f.Coords()) == 0
 }
 
+// syntheticSlant is the slant of a synthetic italic: the share of the
+// height of a point above the baseline that it moves to the right. It is
+// the slant of the matrix of fontconfig, and of internal/metafile.
+const syntheticSlant = 0.2
+
+// syntheticItalic reports whether the text of a style draws the face id
+// in a synthetic italic: the style asks for an italic or an oblique style,
+// the face is upright, and the face has no variations that slant it. A
+// family without an italic face, such as Tahoma or Lucida Sans Unicode,
+// then still draws its italic text slanted, as Office does.
+//
+// Port: upstream draws with Pango, which slants such a face with the
+// matrix of fontconfig.
+func (fc *FontConfiguration) syntheticItalic(id svg.FontID, style *Style) bool {
+	if fontStyle(str(style.Get("font_style"))) == svg.FontStyleNormal || fc.db == nil {
+		return false
+	}
+	info, ok := fc.db.Face(id)
+	if !ok || info.Style != svg.FontStyleNormal {
+		return false
+	}
+	f := fc.face(id, style)
+	return f != nil && len(f.Coords()) == 0
+}
+
 // fontVariations returns the variations of a style: the axes of
 // font-variation-settings, as get_font_description in
 // weasyprint/text/fonts.py sets them, and the axes of the weight, the

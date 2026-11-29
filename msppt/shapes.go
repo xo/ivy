@@ -20,8 +20,8 @@ type shape struct {
 	textRef int
 	// ruler is the TextRulerAtom of the client text box that goes with
 	// the text of the slide list that textRef names, or nil. It holds the
-	// margins of the levels of the text in this shape.
-	ruler *[masterLevels]rulerLevel
+	// margins of the levels of the text in this shape, and its tab stops.
+	ruler *ruler
 	// props9 are the picture bullets and the automatic numbers of the
 	// paragraphs of the text, from the extension of PowerPoint 2000.
 	props9 []pf9
