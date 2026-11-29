@@ -408,6 +408,20 @@ found these faults. Each item names a file of the corpus.
     an empty `spTree`, so it waits for question 33 of `docs/PLAN.md`.
     Source: the review, 2026-11-29.
 
+57. Score the pages of PDF in a way that one reference cannot rule. The
+    score of a document is its worst difference, so a fault of MuPDF alone
+    leads the kind pdf. Chrome and Poppler agree with ivy on
+    `pdfjs/pdf/perf-text-transformed.pdf`,
+    `repo/pdf/pattern-shading-type6-2.pdf`, `pdfjs/pdf/colorspace-cos.pdf`, `pdfjs/pdf/colorspace-atan.pdf` and
+    `pdfjs/pdf/issue13316-reduced.pdf`, and MuPDF does not. MuPDF also
+    ignores transfer functions, so
+    `pdfjs/pdf/perf-structure-transfer-functions.pdf` went from 12.79 to
+    15.74 when ivy applied them, and from 3.42 to 0.42 against Chrome. A
+    median, or a score without the reference that the other two disagree
+    with, can fix it. The references disagree on
+    `pdfjs/pdf/issue7454.pdf` and `pdfjs/pdf/text-cjk-nonembedded.pdf`.
+    Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

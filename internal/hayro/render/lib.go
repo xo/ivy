@@ -290,11 +290,35 @@ func RenderInto(page *syntax.Page, cache *RenderCache, interpreterSettings inter
 			Fill: interpret.FillRuleNonZero,
 		})
 	}
+	// Port: upstream draws onto a transparent pixmap. ivy draws onto the
+	// target of the caller, which is often white, so a page that is a
+	// transparency group gets an isolated group of its own, as MuPDF and
+	// PDFium draw it. A blend mode such as Difference then blends with no
+	// backdrop, and not with the white of the target
+	// (pdfjs/pdf/transparency-group.pdf).
+	group := pageIsGroup(page)
+	if group {
+		device.pushTransparencyGroup(1, nil, interpret.BlendModeNormal, true, false)
+	}
 	err := interpret.InterpretPage(page, state, device)
+	if group {
+		device.popTransparencyGroup()
+	}
 	if clipCropBox {
 		device.popClip()
 	}
 	return err
+}
+
+// pageIsGroup reports whether the page has a group of the subtype
+// Transparency. It is not in hayro.
+func pageIsGroup(page *syntax.Page) bool {
+	group, ok := page.Raw().Get[syntax.Dict](syntax.KeyGroup)
+	if !ok {
+		return false
+	}
+	s, ok := group.Get[syntax.Name](syntax.KeyS)
+	return ok && s == syntax.KeyTransparency
 }
 
 // convertFillRule is convert_fill_rule in hayro src/lib.rs.

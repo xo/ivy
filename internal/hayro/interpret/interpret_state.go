@@ -298,6 +298,13 @@ func handleGsSingle(dict syntax.Dict, key syntax.Name, ctx *Context, parentResou
 				if !ok {
 					return
 				}
+				// Port: upstream drops the whole array when an entry is
+				// the name Identity or Default. pdf.js keeps the other
+				// entries, and the entry maps each value onto itself.
+				if _, ok := fo.(syntax.Name); ok {
+					functions[i] = newTransferFunction(nil)
+					continue
+				}
 				f, ok := NewFunction(fo)
 				if !ok {
 					return

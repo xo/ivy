@@ -275,8 +275,17 @@ func (t *TransferFunction) applyF32(value float32) float32 {
 
 // samples is TransferFunction::samples in hayro-interpret
 // src/function/mod.rs. It evaluates the function once for each byte.
+//
+// Port: a nil function is the identity, which the name Identity gives in an
+// array of four functions. Upstream has no identity.
 func (t *TransferFunction) samples() *[256]uint8 {
 	t.once.Do(func() {
+		if t.function == nil {
+			for sample := range t.table {
+				t.table[sample] = uint8(sample)
+			}
+			return
+		}
 		output := make([]float32, t.function.NumOutputs())
 		for sample := range t.table {
 			if t.function.Eval([]float32{float32(sample) / 255}, output) {

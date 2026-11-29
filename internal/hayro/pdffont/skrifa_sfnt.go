@@ -64,6 +64,8 @@ var (
 	tagHead = ot.MustNewTag("head")
 	tagMaxp = ot.MustNewTag("maxp")
 	tagLoca = ot.MustNewTag("loca")
+	tagHhea = ot.MustNewTag("hhea")
+	tagHmtx = ot.MustNewTag("hmtx")
 	tagOS2  = ot.MustNewTag("OS/2")
 	tagPost = ot.MustNewTag("post")
 )
@@ -144,6 +146,7 @@ func newSfntProgram(data []byte, index uint32) (*sfntProgram, error) {
 		f.numGlyphs = int(binary.BigEndian.Uint16(raw[4:]))
 	}
 	repairLocaFormat(tabs, f.numGlyphs)
+	padGlyphTables(tabs, f.numGlyphs)
 	font, err := goTextFont(tabs)
 	if err != nil {
 		// A cmap table with one subtable of format 0 for the platform
@@ -192,6 +195,44 @@ func repairLocaFormat(tabs map[ot.Tag][]byte, n int) {
 	fixed := append([]byte(nil), head...)
 	binary.BigEndian.PutUint16(fixed[50:], format)
 	tabs[tagHead] = fixed
+}
+
+// padGlyphTables pads the loca and hmtx tables of tabs to the n glyphs that
+// the maxp table gives, when they are shorter. go-text drops the whole glyf
+// table when loca is short, and the whole hmtx table when hmtx is short.
+// FreeType gives an empty outline to a glyph past the end of loca. The
+// subset of pdfjs/pdf/bug868745.pdf gives 77 glyphs in maxp, and its loca
+// and hmtx hold 67, so go-text drew no glyph. The padding of loca repeats
+// its last offset, so that each added glyph is empty, and the padding of
+// hmtx gives each added glyph a side bearing of 0. The padded tables are
+// copies, as tabs holds slices of the data of the caller.
+func padGlyphTables(tabs map[ot.Tag][]byte, n int) {
+	if n <= 0 {
+		return
+	}
+	if head, loca := tabs[tagHead], tabs[tagLoca]; len(head) >= 54 && loca != nil {
+		size := 2
+		if binary.BigEndian.Uint16(head[50:]) == 1 {
+			size = 4
+		}
+		if want := (n + 1) * size; len(loca) >= size && len(loca) < want {
+			fixed := make([]byte, want)
+			have := len(loca) / size * size
+			copy(fixed, loca[:have])
+			for off := have; off < want; off += size {
+				copy(fixed[off:off+size], loca[have-size:have])
+			}
+			tabs[tagLoca] = fixed
+		}
+	}
+	if hhea, hmtx := tabs[tagHhea], tabs[tagHmtx]; len(hhea) >= 36 && hmtx != nil {
+		long := int(binary.BigEndian.Uint16(hhea[34:]))
+		if want := 4*long + 2*max(0, n-long); len(hmtx) < want {
+			fixed := make([]byte, want)
+			copy(fixed, hmtx)
+			tabs[tagHmtx] = fixed
+		}
+	}
 }
 
 // goTextFont builds a font file of the tables and reads it with go-text.

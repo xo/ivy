@@ -125,3 +125,45 @@ func TestLocaFormat(t *testing.T) {
 		t.Errorf("expected the data of the caller to stay, got %d", got)
 	}
 }
+
+// TestShortGlyphTables checks that a font whose maxp table gives more glyphs
+// than its loca and hmtx tables hold keeps the outlines and the advances of
+// the glyphs that they hold, and that a glyph past their end has no outline
+// (pdfjs/pdf/bug868745.pdf).
+func TestShortGlyphTables(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "fonts", "liberation", "LiberationSans-Regular.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabs, err := sfntTables(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxp := tabs[tagMaxp]
+	n := binary.BigEndian.Uint16(maxp[4:])
+	binary.BigEndian.PutUint16(maxp[4:], n+10)
+	p, err := newSfntProgram(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gid, ok := p.unicodeGlyph('L')
+	if !ok {
+		t.Fatal("expected the glyph of L")
+	}
+	pen := newOutlinePath()
+	p.outline(gid, pen)
+	if len(pen.path.Elements()) == 0 {
+		t.Error("expected the outline of L")
+	}
+	if adv, ok := p.advance(gid); !ok || adv != 1139 {
+		t.Errorf("expected the advance 1139 of L, got %g, %t", adv, ok)
+	}
+	pen = newOutlinePath()
+	p.outline(GlyphID(n+5), pen)
+	if len(pen.path.Elements()) != 0 {
+		t.Error("expected no outline for a glyph past the end of loca")
+	}
+	if got := len(tabs[tagLoca]); got >= 4*(int(n)+11) {
+		t.Errorf("expected the loca table of the caller to stay, got %d bytes", got)
+	}
+}
