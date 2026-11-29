@@ -184,6 +184,10 @@ func (b *builder) runStyle(r, first *rowView, q quickStyle) drawingml.RunStyle {
 	switch v := get("Color"); v {
 	case themed:
 		col = themeColor
+		if q.variation&variationText != 0 {
+			f, l := b.themeColors(q)
+			col = b.contrast(col, f, l)
+		}
 	default:
 		if c, ok := b.color(v); ok {
 			col = c

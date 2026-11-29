@@ -221,6 +221,11 @@ func (b *builder) isHidden(s *shape) bool {
 // link returns the master shape of the shape s, and the master of the
 // children of s. ctx is the master of the parent of s.
 func (b *builder) link(s *shape, ctx *master) (*shape, *master) {
+	if ctx == nil && s.masterID == "" && s.masterShapeID != "" {
+		// a formula can look up the shape before the package draws its
+		// group, and then the caller does not know the master of the group
+		ctx = b.groupMaster(s)
+	}
 	if ms, ok := b.links[s]; ok {
 		if s.masterID != "" {
 			return ms, b.dr.master(s.masterID)
@@ -245,8 +250,26 @@ func (b *builder) link(s *shape, ctx *master) (*shape, *master) {
 	if ms == s {
 		ms = nil
 	}
-	b.links[s] = ms
+	if ms != nil || ctx != nil || s.masterShapeID == "" {
+		// without the master of its group, a later call can still find
+		// the master shape
+		b.links[s] = ms
+	}
 	return ms, ctx
+}
+
+// groupMaster returns the master of the nearest group of the shape s that
+// is an instance of a master, or nil. The attribute MasterShape of s names
+// a shape of that master.
+func (b *builder) groupMaster(s *shape) *master {
+	p := b.parents[s]
+	for depth := 0; p != nil && depth <= b.lim.MaxDepth; depth++ {
+		if p.masterID != "" {
+			return b.dr.master(p.masterID)
+		}
+		p = b.parents[p]
+	}
+	return nil
 }
 
 // masterOf returns the master shape of the shape s, or nil.

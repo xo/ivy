@@ -31,6 +31,10 @@ type theme struct {
 	varColors [][]drawingml.RGBA
 	// varStyles are the variation styles, 4 for each variant.
 	varStyles [][]varStyle
+	// bkgnd is the background color of the theme, from vt:bkgnd, and
+	// hasBkgnd reports that the theme gives it.
+	bkgnd    drawingml.RGBA
+	hasBkgnd bool
 }
 
 // lineEx is a vt:lineEx of a theme: the arrows and the pattern of a line
@@ -87,6 +91,10 @@ func parseTheme(doc *roxmltree.Document) (*theme, error) {
 			t.connFonts = parseFontProps(n)
 		case "fontStyles":
 			t.fonts = parseFontProps(n)
+		case "bkgnd":
+			if !t.hasBkgnd {
+				t.bkgnd, t.hasBkgnd = colors.In(n)
+			}
 		case "variationClrScheme":
 			if len(t.varColors) >= maxThemeStyles {
 				continue

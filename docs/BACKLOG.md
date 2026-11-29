@@ -521,6 +521,32 @@ found these faults. Each item names a file of the corpus.
     (`libreoffice/docx/floattable-deleted-anchor.docx`) and Traditional
     Arabic (`poi/docx/stress011.docx`). Source: the review, 2026-11-29.
 
+62. Draw the drawings and the pictures as their programs do in these
+    cases:
+    - A binary Visio file (`vsd`) and a Publisher file give a thumbnail
+      only (D30), such as `poi/vsd/visio-with-embedded.vsd` (52.80) and
+      `poi/pub/sample-newsletter.pub` (54.14). Their pages need an engine
+      of pages that the plan does not hold.
+    - The formulas of vsdx need THEMEVAL, LUM and LUMDIFF for colors, in
+      `vsdx/eval.go`. The frame of `poi/vsdx/test.vsdx` stays gray where
+      Visio draws it blue.
+    - xps ignores the ICC profile of a ContextColor and takes the default
+      CMYK profile. `microsoft/xps/mb02.xps` uses US Web Uncoated, and its
+      cyan is (0, 174, 239) where WPF gives (0, 161, 227). WPF draws
+      nothing for the VisualBrush path at the bottom right of the page,
+      and ivy and libgxps draw it.
+    - GDI+ draws the text of `poi/emf/simple-emf-windows.emf` bold and the
+      edges of its AlphaBlend icons opaque. Inkscape scores 13.3.
+    - The font "Euclid Symbol" of `poi/wmf/64716-image3.wmf` is not a
+      symbol font in ivy. GDI+ falls back in the same way.
+    - The page of `repo/eps/tiff8-preview.eps` is 22 pixels wide in ivy and
+      21 in Ghostscript, from the rounding of its size.
+
+    `test/review/reference-faults.tsv` marks the references of
+    `poi/vsdx/test.vsdx` (LibreOffice), `poi/wmf/santa.wmf` (GDI+),
+    `psd-tools/psd/32bit.psd` (ImageMagick) and `microsoft/xps/mb01.oxps`
+    (libgxps) as wrong. Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

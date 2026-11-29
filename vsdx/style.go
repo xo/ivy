@@ -20,6 +20,10 @@ const themed = "Themed"
 type quickStyle struct {
 	lineColor, fillColor, shadowColor, fontColor              int
 	lineMatrix, fillMatrix, effectsMatrix, fontMatrix, styleT int
+	// variation is the cell QuickStyleVariation, whose bits change the
+	// themed colors of the text, the line and the fill to contrast with
+	// the background of the theme.
+	variation int
 	// connector reports a shape that takes the styles of the connectors.
 	connector bool
 }
@@ -39,6 +43,7 @@ func (b *builder) quick(s *shape) quickStyle {
 		effectsMatrix: n("QuickStyleEffectsMatrix"),
 		fontMatrix:    n("QuickStyleFontMatrix"),
 		styleT:        int(b.num(s, "QuickStyleType", 0)),
+		variation:     int(b.num(s, "QuickStyleVariation", 0)),
 	}
 	obj := int(b.num(s, "ObjType", 0))
 	_, oneD := b.value(s, "BeginX")
@@ -103,6 +108,67 @@ func (b *builder) cellColor(s *shape, name, trans string, theme func() (drawingm
 		c = c.WithAlpha(1 - min(t, 1))
 	}
 	return c, true
+}
+
+// The bits of QuickStyleVariation that change a themed color, as the cell
+// QuickStyleVariation of [MS-VSDX] says.
+const (
+	variationText = 0x2
+	variationLine = 0x4
+	variationFill = 0x8
+)
+
+// background returns the background color of the theme. A theme without
+// vt:bkgnd gives its color lt1, and no theme gives white.
+func (t *theme) background() drawingml.RGBA {
+	switch {
+	case t == nil:
+		return drawingml.White
+	case t.hasBkgnd:
+		return t.bkgnd
+	}
+	return t.color(1, 0)
+}
+
+// luminance returns the luminance of c in the HSL color space, from 0 to 1.
+func luminance(c drawingml.RGBA) float64 {
+	return (max(c.R, c.G, c.B) + min(c.R, c.G, c.B)) / 2
+}
+
+// contrast returns the themed color c of a shape whose QuickStyleVariation
+// asks for a color that shows on the background of the theme. If the
+// luminance of c differs from that of the background by less than 16.66%,
+// a dark background gives white. A light background gives the color of c
+// and alts whose luminance is the farthest from that of the background.
+func (b *builder) contrast(c drawingml.RGBA, alts ...drawingml.RGBA) drawingml.RGBA {
+	bg := luminance(b.theme.background())
+	if math.Abs(luminance(c)-bg) >= 0.1666 {
+		return c
+	}
+	best := drawingml.White
+	if bg > 0.7292 {
+		best = c
+		for _, a := range alts {
+			if math.Abs(luminance(a)-bg) > math.Abs(luminance(best)-bg) {
+				best = a
+			}
+		}
+	}
+	best.A = c.A
+	return best
+}
+
+// themeColors returns the colors of the fill and of the line of the theme
+// for the shape, which contrast picks from.
+func (b *builder) themeColors(q quickStyle) (fill, line drawingml.RGBA) {
+	fill, line = drawingml.White, drawingml.Black
+	if p, ok := b.themeFill(q); ok {
+		fill = p.Mean()
+	}
+	if l, _, ok := b.themeLine(q); ok {
+		line = l.Paint.Mean()
+	}
+	return fill, line
 }
 
 // themeFill returns the fill of the theme for the shape, with the color of
@@ -197,10 +263,15 @@ func (b *builder) fill(s *shape, q quickStyle) drawingml.Paint {
 		return none
 	}
 	fromTheme := func() (drawingml.RGBA, bool) {
-		if themeOK {
-			return tp.Mean(), true
+		if !themeOK {
+			return drawingml.White, true
 		}
-		return drawingml.White, true
+		c := tp.Mean()
+		if q.variation&variationFill != 0 {
+			f, l := b.themeColors(q)
+			c = b.contrast(c, f, l)
+		}
+		return c, true
 	}
 	fg, ok := b.cellColor(s, "FillForegnd", "FillForegndTrans", fromTheme)
 	if !ok {
@@ -347,10 +418,15 @@ func (b *builder) line(s *shape, q quickStyle) (drawingml.Line, arrows) {
 		l.Width = min(max(parseNum(v, 0)*72, 0), 1000)
 	}
 	fromTheme := func() (drawingml.RGBA, bool) {
-		if themeOK {
-			return tl.Paint.Mean(), true
+		if !themeOK {
+			return drawingml.Black, true
 		}
-		return drawingml.Black, true
+		c := tl.Paint.Mean()
+		if q.variation&variationLine != 0 {
+			f, l := b.themeColors(q)
+			c = b.contrast(c, f, l)
+		}
+		return c, true
 	}
 	c, ok := b.cellColor(s, "LineColor", "LineColorTrans", fromTheme)
 	if !ok {

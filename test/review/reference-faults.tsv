@@ -8,6 +8,10 @@
 name	page	reference	note
 poi/vsdx/60489.vsdx	*	soffice	LibreOffice draws the actor shapes broken and wraps their labels.
 poi/vsdx/60973.vsdx	*	soffice	LibreOffice draws square corners where the Rounding cell asks for round ones, draws green boxes around the cloud and the router pictures that the file does not have, and draws a stray column of vertical text.
+poi/vsdx/test.vsdx	*	soffice	LibreOffice fills the whole Classic container in blue and draws the text in black. The thumbnail that Visio wrote in the file shows a white container under a blue heading, and the text in the light blue of the theme, as QuickStyleVariation asks.
+poi/wmf/santa.wmf	*	gdiplus	GDI+ draws the hat white. It does not put each new brush at the lowest free index of the object table, as [MS-WMF] asks, so the selects of index 5 do not take the red brush. Inkscape draws the hat red, as ivy does.
+psd-tools/psd/32bit.psd	*	magick	ImageMagick shows the linear values of the image of 32 bits without a gamma, so the gradient is too dark. The thumbnail that Photoshop wrote in the file has the colors that ivy draws.
+microsoft/xps/mb01.oxps	*	xps	libgxps leaves out most of the lines, the curves, the dashed ellipses and the shapes of the page. mb01.xps holds the same page, and WPF draws it as ivy does.
 poi/xlsx/picture.xlsx	*	msoffice	Excel in the Windows VM prints the A4 sheet (paperSize 9) on US Letter, and Word keeps A4. ivy keeps A4, as the file asks.
 poi/xlsx/landscape-a4-tables.xlsx	*	msoffice	Excel in the Windows VM prints the A4 sheet (paperSize 9) on US Letter, and Word keeps A4. ivy keeps A4, as the file asks.
 poi/xls/landscape-a4-drawing.xls	*	msoffice	Excel in the Windows VM prints the A4 sheet (paperSize 9) on US Letter, and Word keeps A4. ivy keeps A4, as the file asks.

@@ -265,6 +265,77 @@ func TestTheme(t *testing.T) {
 	check(t, render(t, v, 0), point{2, 2, green})
 }
 
+func TestThemedTextContrast(t *testing.T) {
+	// the font style of the theme gives the color lt1, which does not show
+	// on the white background of the theme. QuickStyleVariation 2 takes
+	// instead the color of the fill or of the line of the theme that is the
+	// farthest from the background in luminance: here the line, in the
+	// accent 1 at half its luminance. A dark theme gives white.
+	tests := []struct {
+		bkgnd, lt1 string
+		variation  string
+		want       color.NRGBA
+	}{
+		{"FFFFFF", "FEFFFF", "2", color.NRGBA{0, 0, 128, 255}},
+		{"FFFFFF", "FEFFFF", "0", color.NRGBA{254, 255, 255, 255}},
+		{"FFFFFF", "FEFFFF", "1", color.NRGBA{254, 255, 255, 255}},
+		{"202020", "303030", "3", white},
+	}
+	for _, tt := range tests {
+		v := onePage(`<Shape ID="1" Type="Shape">` + box(2, 2, 2, 1) + cells("LinePattern", "0", "FillPattern", "0",
+			"QuickStyleFillColor", "2", "QuickStyleLineColor", "2", "QuickStyleFillMatrix", "1",
+			"QuickStyleLineMatrix", "1", "QuickStyleFontMatrix", "1", "QuickStyleVariation", tt.variation) +
+			`<Section N="Character"><Row IX="0">` + cells("Color", "Themed") + `</Row></Section>` +
+			`<Text>MMM</Text></Shape>`)
+		v.Theme = `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
+			`xmlns:vt="http://schemas.microsoft.com/office/visio/2012/theme"><a:themeElements>` +
+			`<a:clrScheme name="t"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="` + tt.lt1 + `"/></a:lt1>` +
+			`<a:accent1><a:srgbClr val="0000FF"/></a:accent1><a:extLst><a:ext uri="b">` +
+			`<vt:bkgnd><a:srgbClr val="` + tt.bkgnd + `"/></vt:bkgnd></a:ext></a:extLst></a:clrScheme>` +
+			`<a:fmtScheme name="t"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>` +
+			`<a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"><a:lumMod val="50000"/></a:schemeClr>` +
+			`</a:solidFill></a:ln></a:lnStyleLst></a:fmtScheme>` +
+			`<a:extLst><a:ext uri="f"><vt:fontStylesGroup><vt:fontStyles><vt:fontProps style="0"><vt:color>` +
+			`<a:schemeClr val="lt1"/></vt:color></vt:fontProps></vt:fontStyles></vt:fontStylesGroup></a:ext></a:extLst>` +
+			`</a:themeElements></a:theme>`
+		d, err := Open(t.Context(), bytes.NewReader(v.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dr, err := d.drawing(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		shapes, err := dr.pageContents(dr.pages[0].part, &counter{max: 1000})
+		if err != nil || len(shapes) != 1 {
+			t.Fatalf("expected one shape, got: %d, %v", len(shapes), err)
+		}
+		b := dr.newBuilder(t.Context(), 0)
+		tb := b.textBody(shapes[0], b.quick(shapes[0]))
+		if tb == nil || len(tb.Paragraphs) != 1 || len(tb.Paragraphs[0].Runs) != 1 {
+			t.Fatalf("expected one run, got: %+v", tb)
+		}
+		got := tb.Paragraphs[0].Runs[0].Style.Paint.V.Color.NRGBA()
+		if got != tt.want {
+			t.Errorf("background %s, variation %s: expected the text in %v, got: %v", tt.bkgnd, tt.variation, tt.want, got)
+		}
+	}
+}
+
+func TestMasterShapeBeforeGroup(t *testing.T) {
+	// a formula of the master group names its child (Sheet.6!Width), and
+	// the instance computes it before the package draws the child. The
+	// child still finds the shape of the master that its attribute
+	// MasterShape names, and its fill.
+	v := onePage(`<Shape ID="1" Type="Group" Master="7">` + box(2, 2, 2, 2) + `<Shapes>` +
+		`<Shape ID="2" Type="Shape" MasterShape="6">` + cells("Width", "2") + `</Shape></Shapes></Shape>`)
+	v.Masters = []fixture.VSDXMaster{{ID: 7, Shapes: `<Shape ID="5" Type="Group">` + box(1, 1, 2, 2) +
+		`<Cell N="Angle" V="0" F="Sheet.6!Width*0"/><Shapes>` +
+		`<Shape ID="6" Type="Shape">` + box(1, 1, 2, 2) + filled("#FF0000") + fixture.VisioRect(0, 2, 2) + `</Shape>` +
+		`</Shapes></Shape>`}}
+	check(t, render(t, v, 0), point{2, 2, red}, point{1.2, 1.2, red})
+}
+
 func TestText(t *testing.T) {
 	// two runs of text: the first red, the second blue
 	text := `<Section N="Character"><Row IX="0">` + cells("Color", "#FF0000", "Size", "0.5") + `</Row>` +
