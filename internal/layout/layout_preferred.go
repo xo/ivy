@@ -534,7 +534,8 @@ func inlineLineWidths(lc *layoutContext, box *Box, outer, isLineStart, minimum b
 				if childText != "" {
 					lastLetter = lastCharacter(childText)
 				}
-				canBreak := CanBreakText(lastLetter+"a", str(child.Style.Get("lang")))
+				// Port: upstream has no -ivy-line-break.
+				canBreak := canBreakTextStyle(lastLetter+"a", child.Style)
 				if minimum && textWrap && canBreak {
 					// Add all possible line breaks for minimal width.
 					lines = append(lines, noLine)

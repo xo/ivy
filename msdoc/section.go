@@ -307,6 +307,15 @@ func (p *parser) hangingTab() bool {
 	return p.s.word6 || len(dop) < 9 || dop[8]&1 == 0
 }
 
+// expandBreaks reports whether Word justifies a line of a justified
+// paragraph that ends in a break of text wrapping: the flag fExpShRtn of
+// the Copts60 of the Dop, bit 5 of its byte 9 (MS-DOC 2.7.2). The Dop of
+// Word 6 and Word 95 has the Copts60 at the same place.
+func (p *parser) expandBreaks() bool {
+	dop := p.s.part(fcDop)
+	return len(dop) > 9 && dop[9]&0x20 != 0
+}
+
 // coptsHTMLSpacing is the byte and the bit of the flag
 // fDontUseHTMLParagraphAutoSpacing of the Copts of a Dop2000, whose Copts
 // starts at byte 508 of the Dop (MS-DOC 2.7.6 and 2.7.11).

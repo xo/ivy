@@ -48,6 +48,17 @@
 //   - -ivy-text-outline draws the outlines of the glyphs of a text in its
 //     color, and does not fill them, as Word draws the outline effect of a
 //     run, see drawFirstLine.
+//   - -ivy-space-shrink lets the spaces of a justified line shrink, so
+//     that the line takes more text before it breaks, as Word fits the
+//     text of a justified line, see layout_word_rules.go (D77).
+//   - -ivy-line-rule gives each line the exact height of the line height
+//     of its block, which the runs of the line do not change, as the rule
+//     "exact" of Word, see layout_word_rules.go (D77).
+//   - -ivy-line-break selects the line breaks of Word, see
+//     layout_word_rules.go (D77).
+//   - -ivy-break-justify justifies a line that ends in a forced break, as
+//     Word justifies a line that ends in a break of text wrapping, see
+//     layout_word_rules.go (D77).
 
 package layout
 
@@ -79,6 +90,10 @@ var ivyProperties = map[string]bool{
 	"stroke-adjust":  true,
 	"line-baseline":  true,
 	"text-outline":   true,
+	"space-shrink":   true,
+	"line-rule":      true,
+	"line-break":     true,
+	"break-justify":  true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -475,3 +490,46 @@ func validateTextOutline(tokens []tinycss2.Node, _ string) (Value, error) {
 	}
 	return nil, nil
 }
+
+// validateSpaceShrink validates -ivy-space-shrink: 'none', a percentage of
+// the width of a space, or a number, a multiple of the font size of the
+// text. It is the largest part by which each space of a justified line can
+// shrink, so that the line takes more text before it breaks. The property
+// is inherited (D77).
+var validateSpaceShrink = singleToken(func(token tinycss2.Node, _ string) (Value, error) {
+	if getKeyword(token) == "none" {
+		return String("none"), nil
+	}
+	if p, ok := getPercentage(token, false).(Dimension); ok {
+		return Dimension{Value: min(p.Value, 100), Unit: "%"}, nil
+	}
+	if n, ok := getNumber(token, false, false).(Dimension); ok {
+		return Float(min(n.Value, 1)), nil
+	}
+	return nil, nil
+})
+
+// validateLineRule validates -ivy-line-rule: 'auto' or 'exact'. With
+// 'exact', each line of a block has the line height of the block, whatever
+// the line heights and the vertical alignment of its inline boxes. The
+// property is inherited (D77).
+var validateLineRule = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "exact"
+})
+
+// validateLineBreak validates -ivy-line-break: 'auto', 'word' or 'word97'.
+// With 'word', a line can break after a hyphen-minus between a letter or a
+// digit and a digit, as Word breaks it. With 'word97', a line also does
+// not break after a slash, as Word 97 does not. The property is inherited
+// (D77).
+var validateLineBreak = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "word" || keyword == "word97"
+})
+
+// validateBreakJustify validates -ivy-break-justify: 'none' or 'justify'.
+// With 'justify', a line of a justified block that ends in a forced break
+// is justified too, but the last line of the block is not. The property is
+// inherited (D77).
+var validateBreakJustify = singleKeyword(func(keyword string) bool {
+	return keyword == "none" || keyword == "justify"
+})

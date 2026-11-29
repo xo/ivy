@@ -43,7 +43,7 @@ p.pictures img { vertical-align: bottom }
 .pg-lower-alpha::before { content: counter(page, lower-alpha) }
 .pg-upper-alpha::before { content: counter(page, upper-alpha) }
 .pgs::before { content: counter(pages) }
-.fn { float: footnote; counter-increment: note }
+.fn { float: footnote; counter-increment: note; -ivy-line-rule: auto }
 ::footnote-call { content: counter(note); vertical-align: super; font-size: 0.65em; line-height: inherit }
 ::footnote-marker { content: none }
 .fnref::before { content: counter(note) }
@@ -93,6 +93,13 @@ type converter struct {
 	// and the spacing before the next one, where it else puts the larger
 	// of the two.
 	addSpacing bool
+	// noExpandBreak is set by w:doNotExpandShiftReturn of the compatibility
+	// settings: Word then does not justify a line that ends in a break of
+	// text wrapping.
+	noExpandBreak bool
+	// word97Breaks is set by w:useWord97LineBreakRules of the compatibility
+	// settings.
+	word97Breaks bool
 	// joinBorder is set for the run that the conversion writes when the run
 	// before it, at 0, or the run after it, at 1, has the same border.
 	joinBorder [2]bool
@@ -271,7 +278,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	return layout.Source{
 		FS:          &c.fs,
 		Documents:   []string{documentName},
-		StyleSheets: []string{styleSheet, c.sheet.String()},
+		StyleSheets: []string{styleSheet, c.wordRules() + c.sheet.String()},
 		Title:       info.Title,
 		Objects:     c.charts,
 	}, nil
@@ -372,6 +379,10 @@ func (c *converter) settings(root roxmltree.Node) {
 				case "doNotUseHTMLParagraphAutoSpacing":
 					v := ooxml.Attr(e, "val")
 					c.addSpacing = v == "" || v == "1" || v == "true" || v == "on"
+				case "doNotExpandShiftReturn":
+					c.noExpandBreak = on(ooxml.Attr(e, "val"))
+				case "useWord97LineBreakRules":
+					c.word97Breaks = on(ooxml.Attr(e, "val"))
 				case "compatSetting":
 					if ooxml.Attr(e, "name") == "compatibilityMode" {
 						c.compatMode, _ = strconv.Atoi(ooxml.Attr(e, "val"))
@@ -380,6 +391,46 @@ func (c *converter) settings(root roxmltree.Node) {
 			}
 		}
 	}
+}
+
+// on reports whether the value of an attribute w:val of a property that
+// is on or off is on. An empty value is on.
+func on(v string) bool {
+	return v == "" || v == "1" || v == "true" || v == "on"
+}
+
+// spaceShrink is the largest part of the font size by which Word 2013 and
+// later shrink each space of a justified line, before the line breaks
+// earlier. The review measures it between 0.061 (Times New Roman, 12pt,
+// poi/docx/bug65649.docx) and 0.064 (Arial, 10pt,
+// libreoffice/docx/tdf130088.docx). A document of an earlier mode keeps
+// its spaces, as Word keeps the spaces of a file of Word 97
+// (poi/doc/bug50955.doc).
+const spaceShrink = "0.0625"
+
+// wordRules returns the rule of the root element that gives the rules of
+// the layout of Word of the settings (D77): the shrink of the spaces of a
+// justified line in Word 2013 and later, the justification of a line that
+// ends in a break of text wrapping, unless w:doNotExpandShiftReturn, and
+// the line breaks of Word. Word breaks after a hyphen before a digit, and
+// a file in the mode of Word 2003 and earlier, or with
+// w:useWord97LineBreakRules, does not break after a slash
+// (libreoffice/docx/table-missing-join.docx). A file without a mode is a
+// file of Word 2007.
+func (c *converter) wordRules() string {
+	var s css
+	if c.compatMode >= 15 {
+		s.set("-ivy-space-shrink", spaceShrink)
+	}
+	if !c.noExpandBreak {
+		s.set("-ivy-break-justify", "justify")
+	}
+	if c.word97Breaks || c.compatMode > 0 && c.compatMode <= 11 {
+		s.set("-ivy-line-break", "word97")
+	} else {
+		s.set("-ivy-line-break", "word")
+	}
+	return "html { " + s.String() + " }\n"
 }
 
 // fontTable reads the generic family of each font of the font table.

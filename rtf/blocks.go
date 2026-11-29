@@ -306,7 +306,9 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string) string {
 	case p.line > 0 && float64(p.line)/20 > ratio*size:
 		s.set("line-height", pt(p.line))
 	case p.line < 0:
+		// the runs of a line of an exact height do not change it (D77)
 		s.set("line-height", pt(-p.line))
+		s.set("-ivy-line-rule", "exact")
 	default:
 		s.set("line-height", num(ratio))
 		s.set("-ivy-line-multiple", "1")

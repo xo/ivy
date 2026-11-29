@@ -1,0 +1,257 @@
+// This file is not a port. It holds the four rules of the layout of Word
+// that D77 adds, which CSS cannot give. Only the formats of Word set them:
+//
+//   - -ivy-space-shrink lets the spaces of a justified line shrink, so that
+//     the line takes more text before it breaks, see shrinkSplit.
+//   - -ivy-line-rule gives each line the exact height of the line height
+//     of its block, see exactLine.
+//   - -ivy-line-break selects the line breaks of Word, see
+//     tailorWordBreaks.
+//   - -ivy-break-justify justifies a line that ends in a forced break, see
+//     lastLine.
+
+package layout
+
+import (
+	"maps"
+	"unicode"
+)
+
+// maxShrinkTries bounds the layouts of a line that -ivy-space-shrink adds.
+const maxShrinkTries = 3
+
+// lastLine reports whether text-align-last aligns a line, which resumeAt
+// continues, or ends the block when it is nil. A line that ends in a
+// forced break is a last line, but not with -ivy-break-justify 'justify',
+// as Word justifies a line that ends in a break of text wrapping (D77).
+func lastLine(line *Box, resumeAt skipStack, preservedLineBreak bool) bool {
+	if resumeAt == nil {
+		return true
+	}
+	return preservedLineBreak && !isStr(line.Style.Get("break_justify"), "justify")
+}
+
+// hasSpaceShrink reports whether the spaces of the lines of style can
+// shrink, with -ivy-space-shrink.
+func hasSpaceShrink(style *Style) bool {
+	return !isStr(style.Get("space_shrink"), "none")
+}
+
+// spaceShrink returns the largest width in pixels by which a space of a
+// text of style can shrink, from -ivy-space-shrink: a part of the width
+// of the space, or a part of the font size.
+func spaceShrink(style *Style) float64 {
+	switch v := style.Get("space_shrink").(type) {
+	case Float:
+		return float64(v) * num(style.Get("font_size"))
+	case Dimension:
+		if v.Unit != "%" {
+			return 0
+		}
+		layout := CreateLayout(" ", style, nil, 0)
+		line, _, _ := layout.FirstLine()
+		width, _ := lineSize(line, style)
+		return v.Value / 100 * width
+	}
+	return 0
+}
+
+// lineShrink returns the width in pixels by which the spaces of the texts
+// of a line box or an inline box can shrink. The spaces at the end of the
+// line count only when trailing is true.
+func lineShrink(box *Box, trailing bool) float64 {
+	total := 0.0
+	var last *Box
+	var walk func(box *Box)
+	walk = func(box *Box) {
+		for _, child := range box.Children {
+			if !child.IsInNormalFlow() {
+				continue
+			}
+			switch child.Kind {
+			case KindText:
+				if n := countExpandableSpaces(child); n > 0 {
+					total += float64(n) * spaceShrink(child.Style)
+				}
+				last = child
+			case KindInline:
+				walk(child)
+			default:
+				last = nil
+			}
+		}
+	}
+	walk(box)
+	if last != nil && !trailing {
+		if n := trailingSpaces(box); n > 0 {
+			total -= float64(n) * spaceShrink(last.Style)
+		}
+	}
+	return max(total, 0)
+}
+
+// lastText returns the last text box in the normal flow of a line box or
+// an inline box, or nil when the line ends with another box.
+func lastText(box *Box) *Box {
+	for box.Kind == KindLine || box.Kind == KindInline {
+		var next *Box
+		for i := len(box.Children) - 1; i >= 0; i-- {
+			if box.Children[i].IsInNormalFlow() {
+				next = box.Children[i]
+				break
+			}
+		}
+		if next == nil {
+			return nil
+		}
+		box = next
+	}
+	if box.Kind != KindText {
+		return nil
+	}
+	return box
+}
+
+// lineHang returns the width in pixels of the spaces at the end of a
+// line, which hang past its end with pre-wrap, and which
+// removeLastWhitespace removes otherwise.
+func lineHang(lc *layoutContext, line *Box) float64 {
+	box := lastText(line)
+	if box == nil || isStrIn(box.Style.Get("white_space"), "pre", "break-spaces") {
+		return 0
+	}
+	n := trailingSpaces(&Box{Kind: KindLine, Children: []*Box{box}})
+	if n == 0 || n == len(box.Text) {
+		return 0
+	}
+	trimmed := box.CopyWithText(box.Text[:len(box.Text)-n])
+	newBox, _, _, _ := splitTextBoxWidth(lc, trimmed, nil, 0, true)
+	if newBox == nil {
+		return 0
+	}
+	return max(box.Width-newBox.Width, 0)
+}
+
+// shrinkSplit lays out a justified line of -ivy-space-shrink again, with
+// more room at its end, while the spaces of the text that the room adds
+// can shrink to hold it in the width, as Word fits the text of a
+// justified line (D77). split lays out the line that ends at maxX and
+// gives its absolute, fixed, placeholder and waiting float boxes. It
+// returns the first split when the line takes no more text.
+func (lc *layoutContext) shrinkSplit(first inlineSplit, maxX float64, split func(maxX float64) (inlineSplit, [4][]*Box)) (inlineSplit, [4][]*Box, bool) {
+	best := first
+	var lists [4][]*Box
+	found := false
+	room := 0.0
+	for range maxShrinkTries {
+		// The room is the shrink of the spaces of the line and of the
+		// space at its end, which the next word puts inside the line. A
+		// line that takes the words of the room can shrink by as much.
+		shrink := lineShrink(best.box, true)
+		if last := lastText(best.box); last != nil && trailingSpaces(best.box) == 0 {
+			// The space where the line breaks is not in the line.
+			shrink += spaceShrink(last.Style)
+		}
+		if shrink <= room+1e-6 {
+			break
+		}
+		room = shrink
+		lc.spend(1)
+		placed := maps.Clone(lc.lineFloats.placed)
+		next, nextLists := split(maxX + room)
+		if len(lc.lineFloats.added) > 0 {
+			// A float of -ivy-wrap-flow that the room brings keeps the
+			// line as it was.
+			lc.lineFloats.added = nil
+			lc.lineFloats.placed = placed
+			break
+		}
+		if lastLine(next.box, next.resumeAt, next.preservedLineBreak) {
+			// The last line is not justified, so its spaces do not
+			// shrink.
+			break
+		}
+		end := next.box.PositionX + next.box.Width - lineHang(lc, next.box)
+		if end-lineShrink(next.box, false) > maxX*(1+1e-9) {
+			break
+		}
+		if skipEqual(next.resumeAt, best.resumeAt) {
+			break
+		}
+		best, lists, found = next, nextLists, true
+	}
+	return best, lists, found
+}
+
+// skipEqual reports whether two skip stacks resume at the same place.
+func skipEqual(a, b skipStack) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		w, ok := b[k]
+		if !ok || !skipEqual(v, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// exactLine reports whether the lines of style have the exact height of
+// their line height, with -ivy-line-rule 'exact'.
+func exactLine(style *Style) bool {
+	return isStr(style.Get("line_rule"), "exact")
+}
+
+// wordLineBreak returns the value of -ivy-line-break of style, or "" for
+// 'auto'.
+func wordLineBreak(style *Style) string {
+	if style == nil {
+		return ""
+	}
+	switch v := str(style.Get("line_break")); v {
+	case "word", "word97":
+		return v
+	}
+	return ""
+}
+
+// tailorWordBreaks tailors the opportunities to break a line of UAX #14
+// in the attributes of runes for -ivy-line-break. With 'word', a line can
+// break after a hyphen-minus between a letter or a digit and a digit,
+// which rule LB25 of UAX #14 forbids, as Word breaks "KS-2" and the parts
+// of a URL. With 'word97', a line does not break after a slash before a
+// character that is not a space either, as Word 97 keeps a path or a URL
+// together (D77).
+func tailorWordBreaks(runes []rune, attrs []LogAttr, rule string) {
+	if rule == "" {
+		return
+	}
+	for i := 1; i < len(runes); i++ {
+		switch prev := runes[i-1]; {
+		case prev == '-' && i >= 2 && unicode.IsDigit(runes[i]) &&
+			(unicode.IsLetter(runes[i-2]) || unicode.IsDigit(runes[i-2])):
+			attrs[i].IsLineBreak = true
+		case rule == "word97" && prev == '/' && !isWhite(runes[i]):
+			attrs[i].IsLineBreak = false
+		}
+	}
+}
+
+// canBreakTextStyle is CanBreakText for a text of style, with the line
+// breaks of -ivy-line-break.
+func canBreakTextStyle(text string, style *Style) bool {
+	lang := str(style.Get("lang"))
+	rule := wordLineBreak(style)
+	if rule == "" {
+		return CanBreakText(text, lang)
+	}
+	length := runeLen(text)
+	if text == "" || length < 2 {
+		return false
+	}
+	attrs := getLogAttrs(text, lang)
+	tailorWordBreaks([]rune(text), attrs, rule)
+	_, ok := getNextBreakPoint(sliceAttrs(attrs, 1, length))
+	return ok
+}

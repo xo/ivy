@@ -482,6 +482,14 @@ func (c *odtConverter) paragraphStyle(p odtProps, left, indent, cellTop float64)
 		s.set("text-align", "right")
 	case "justify":
 		s.set("text-align", "justify")
+		// LibreOffice shrinks the spaces of a justified line down to the
+		// part of their width that loext:word-spacing-minimum gives
+		// (D77)
+		if v, ok := strings.CutSuffix(p["word-spacing-minimum"], "%"); ok {
+			if pct, err := strconv.ParseFloat(v, 64); err == nil && pct >= 0 && pct < 100 {
+				s.set("-ivy-space-shrink", strconv.FormatFloat(100-pct, 'f', -1, 64)+"%")
+			}
+		}
 	default:
 		s.set("text-align", "left")
 	}

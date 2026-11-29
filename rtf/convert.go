@@ -32,7 +32,7 @@ td { padding: 0 5.4pt; vertical-align: top; border: none }
 a { color: inherit; text-decoration: none }
 .pg::before { content: counter(page) }
 .pgs::before { content: counter(pages) }
-.fn { float: footnote; counter-increment: note }
+.fn { float: footnote; counter-increment: note; -ivy-line-rule: auto }
 ::footnote-call { content: counter(note); vertical-align: super; font-size: 0.65em; line-height: inherit }
 ::footnote-marker { content: none }
 .fnref::before { content: counter(note) }
@@ -334,6 +334,10 @@ type converter struct {
 	// control of every paragraph, and normalWidow by \widctlpar in the
 	// style Normal, the style 0, which a paragraph without \s has.
 	widowCtl, normalWidow bool
+	// expandBreaks is set by \expshrtn: Word then justifies a line that
+	// ends in \line. word97Breaks is set by \lnbrkrule, the line breaks of
+	// Word 97.
+	expandBreaks, word97Breaks bool
 
 	stack []*state
 	// skipped counts the groups past the limit of depth, which the
@@ -464,8 +468,24 @@ func (c *converter) convert() (layout.Source, error) {
 	return layout.Source{
 		FS:          &c.fs,
 		Documents:   []string{documentName},
-		StyleSheets: []string{styleSheet, c.sheet.String()},
+		StyleSheets: []string{styleSheet, c.wordRules() + c.sheet.String()},
 	}, nil
+}
+
+// wordRules returns the rule of the root element that gives the rules of
+// the layout of Word of the document (D77): the justification of a line
+// that ends in \line with \expshrtn, and the line breaks of Word, which
+// break after a hyphen before a digit, and with \lnbrkrule do not break
+// after a slash.
+func (c *converter) wordRules() string {
+	rules := "-ivy-line-break: word"
+	if c.word97Breaks {
+		rules = "-ivy-line-break: word97"
+	}
+	if c.expandBreaks {
+		rules += "; -ivy-break-justify: justify"
+	}
+	return "html { " + rules + " }\n"
 }
 
 // check records an error if the context ends or the document grows past

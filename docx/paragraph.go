@@ -787,6 +787,10 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 		s.set("background-color", v)
 	}
 	s.set("line-height", c.lineHeight(ppr, rpr))
+	if ppr["spacing.lineRule"] == "exact" && ppr.num("spacing.line", 0) > 0 {
+		// The runs of a line of an exact height do not change it (D77)
+		s.set("-ivy-line-rule", "exact")
+	}
 	if m := c.lineMultiple(ppr, rpr); m != "" {
 		// Word puts the line gap of a single line above its text, and the
 		// extra space of the lines below it

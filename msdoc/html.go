@@ -276,7 +276,17 @@ func pt(twips int) string {
 // css returns the style sheet of the document: the page of the first
 // section and the default font. The separator of the footnotes is a line
 // 144 points long, as Word draws it.
+//
+// The root element takes the rules of the layout of Word (D77). Word keeps
+// the lines of a file of Word 97 to 2003 together after a slash
+// (poi/doc/53379.doc), and justifies a line that ends in a break of text
+// wrapping when the Dop asks for it. Word keeps the width of the spaces of
+// a justified line of such a file (poi/doc/bug50955.doc).
 func (p *parser) css(pg page) string {
+	breakJustify := ""
+	if p.expandBreaks() {
+		breakJustify = "\n  -ivy-break-justify: justify;"
+	}
 	family := "serif"
 	if st := p.styles.resolve(0, p.lim.MaxDepth); st != nil && st.stk == stkParagraph {
 		if f := p.fontFamily(st.chp.ftc, st.chp.ftcEA); f != "" {
@@ -294,6 +304,7 @@ html {
   -ivy-tab-stops: auto;
   -ivy-page-overflow: descent;
   -ivy-page-top-space: discard;
+  -ivy-line-break: word97;%s
   font-kerning: none;
 }
 p, h1, h2, h3, h4, h5, h6 {
@@ -328,6 +339,7 @@ body {
 .fn {
   float: footnote;
   counter-increment: note;
+  -ivy-line-rule: auto;
 }
 ::footnote-call {
   content: counter(note);
@@ -360,7 +372,7 @@ body {
     background-size: 144pt 0.5pt;
   }
 }
-`, pg.size(), pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), family, pt(p.defaultTab()))
+`, pg.size(), pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), family, pt(p.defaultTab()), breakJustify)
 }
 
 // stiLineNumber is the sti of the built-in character style Line Number,
@@ -720,7 +732,8 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 		style = append(style, "-ivy-line-multiple: "+strconv.FormatFloat(pp.lineMult, 'f', 3, 64))
 		spacing.mult = pp.lineMult
 	case pp.lineExact > 0:
-		style = append(style, "line-height: "+pt(pp.lineExact))
+		// the runs of a line of an exact height do not change it (D77)
+		style = append(style, "line-height: "+pt(pp.lineExact), "-ivy-line-rule: exact")
 		spacing.mult = 0
 	case pp.lineAtLeast > 0 && float64(pp.lineAtLeast)/20 > ratio*size:
 		style = append(style, "line-height: "+pt(pp.lineAtLeast))

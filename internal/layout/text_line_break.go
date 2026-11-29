@@ -664,6 +664,10 @@ func (l *TextLayout) shapedText() *shapedText {
 func (l *TextLayout) LogAttrs() []LogAttr {
 	if l.attrs == nil {
 		l.attrs = l.fc.lineBreaks(l.Text)
+		// Port: Pango has no -ivy-line-break, see tailorWordBreaks.
+		if rule := wordLineBreak(l.Style); rule != "" {
+			tailorWordBreaks([]rune(l.Text), l.attrs, rule)
+		}
 	}
 	return l.attrs
 }

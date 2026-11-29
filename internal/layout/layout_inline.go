@@ -273,6 +273,25 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 			positionX, positionY, availableWidth, rooms = lc.lineCollisions(linebox, containingBlock, row)
 			continue
 		}
+		// Port: upstream has no -ivy-space-shrink. A justified line that
+		// the width breaks is laid out again with the room that its spaces
+		// can give, see shrinkSplit (D77).
+		if resumeAt != nil && !preservedLineBreak && !rooms && hasSpaceShrink(linebox.Style) &&
+			isStr(linebox.Style.Get("text_align_all"), "justify") {
+			resplit := func(maxX float64) (inlineSplit, [4][]*Box) {
+				var lists [4][]*Box
+				var children []lineChild
+				s := splitInlineBox(
+					lc, linebox, positionX, maxX, bottomSpace, skip,
+					containingBlock, &lists[0], &lists[1], &lists[2],
+					&lists[3], &children, firstLetterStyle, firstLineStyle)
+				return s, lists
+			}
+			if s, lists, ok := lc.shrinkSplit(split, maxX, resplit); ok {
+				line, resumeAt, preservedLineBreak = s.box, s.resumeAt, s.preservedLineBreak
+				lineAbsolutes, lineFixed, linePlaceholders, waitingFloats = lists[0], lists[1], lists[2], lists[3]
+			}
+		}
 		alignTabs(line, lc.tabOrigin)
 		linebox.Width, linebox.Height = line.Width, line.Height
 
@@ -289,13 +308,20 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		if !rooms {
 			_, _, newAvailableWidth = avoidCollisions(lc, linebox, containingBlock, false)
 		}
-		offsetX := textAlign(lc, line, newAvailableWidth, resumeAt == nil || preservedLineBreak)
+		// Port: upstream has no -ivy-break-justify, see lastLine.
+		offsetX := textAlign(lc, line, newAvailableWidth, lastLine(line, resumeAt, preservedLineBreak))
 		if isStr(containingBlock.Style.Get("direction"), "rtl") {
 			offsetX *= -1
 			offsetX -= line.Width
 		}
 
 		bottom, top := lineBoxVerticality(line)
+		if exactLine(line.Style) {
+			// Port: upstream has no -ivy-line-rule. The line has the height
+			// of the strut of its block, whatever its inline boxes (D77).
+			top = -line.Baseline
+			bottom = top + line.MarginHeight()
+		}
 		line.Baseline = -top
 		line.PositionY = top
 		line.Height = bottom - top
@@ -1192,7 +1218,8 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 					// Unicode does not break before a tab (UAX #14, LB21).
 					canBreak = true
 				default:
-					canBreak = CanBreakText(lastLetter.text+first.text, str(child.Style.Get("lang")))
+					// Port: upstream has no -ivy-line-break.
+					canBreak = canBreakTextStyle(lastLetter.text+first.text, child.Style)
 				}
 			}
 
@@ -1645,10 +1672,6 @@ func textAlign(lc *layoutContext, line *Box, availableWidth float64, last bool) 
 	// than the width of the line box containing them, their horizontal
 	// distribution within the line box is determined by the 'text-align'
 	// property."
-	if line.Width >= availableWidth {
-		return 0
-	}
-
 	align := str(line.Style.Get("text_align_all"))
 	if last {
 		alignLast := str(line.Style.Get("text_align_last"))
@@ -1656,7 +1679,23 @@ func textAlign(lc *layoutContext, line *Box, availableWidth float64, last bool) 
 			align = alignLast
 		}
 	}
-	spaceCollapse := isStrIn(line.Style.Get("white_space"), "normal", "nowrap", "pre-line")
+	width := line.Width
+	shrinks := align == "justify" && hasSpaceShrink(line.Style)
+	if shrinks {
+		// Port: upstream has no -ivy-space-shrink. The spaces at the end
+		// of a line of pre-wrap hang past the width, so the text of the
+		// justified line ends at the width, as in Word (D77).
+		width -= lineHang(lc, line)
+	}
+	if width >= availableWidth {
+		// Port: upstream has no -ivy-space-shrink. A justified line that
+		// passes the width shrinks its spaces, by no more than they can
+		// shrink, see shrinkSplit (D77).
+		if shrinks {
+			justifyText(lc, line, max(availableWidth-width, -lineShrink(line, false)))
+		}
+		return 0
+	}
 	if align == "left" || align == "right" {
 		if (align == "left") != isStr(line.Style.Get("direction"), "rtl") {
 			align = "start"
@@ -1670,31 +1709,38 @@ func textAlign(lc *layoutContext, line *Box, availableWidth float64, last bool) 
 	offset := availableWidth - line.Width
 	switch align {
 	case "justify":
-		if spaceCollapse {
-			// Justification of texts where white space is not collapsing
-			// is
-			// - forbidden by CSS 2, and
-			// - not required by CSS 3 Text.
-			justifyLine(lc, line, offset)
-		} else if isStr(line.Style.Get("white_space"), "pre-wrap") {
-			// Port: a text of pre-wrap is justified too, without the
-			// spaces at the end of the line, which hang. The documents of
-			// Word keep their spaces with pre-wrap, and justify. Word does
-			// not widen the spaces at the start of the line either.
-			lead := 0
-			if !isStr(line.Style.Get("direction"), "rtl") {
-				lead = leadingSpaces(line)
-			}
-			if n := countExpandableSpaces(line) - trailingSpaces(line) - lead; n > 0 {
-				addWordSpacingFixed(lc, line, offset/float64(n), 0, &lead)
-			}
-		}
+		justifyText(lc, line, availableWidth-width)
 		return 0
 	case "center":
 		return offset / 2
 	}
 	// Port: upstream asserts that the alignment is end.
 	return offset
+}
+
+// justifyText justifies a line, which is offset narrower than its width,
+// part of the case "justify" of text_align in weasyprint/layout/inline.py.
+// A negative offset shrinks the spaces of the line.
+func justifyText(lc *layoutContext, line *Box, offset float64) {
+	if isStrIn(line.Style.Get("white_space"), "normal", "nowrap", "pre-line") {
+		// Justification of texts where white space is not collapsing
+		// is
+		// - forbidden by CSS 2, and
+		// - not required by CSS 3 Text.
+		justifyLine(lc, line, offset)
+	} else if isStr(line.Style.Get("white_space"), "pre-wrap") {
+		// Port: a text of pre-wrap is justified too, without the spaces at
+		// the end of the line, which hang. The documents of Word keep their
+		// spaces with pre-wrap, and justify. Word does not widen the spaces
+		// at the start of the line either.
+		lead := 0
+		if !isStr(line.Style.Get("direction"), "rtl") {
+			lead = leadingSpaces(line)
+		}
+		if n := countExpandableSpaces(line) - trailingSpaces(line) - lead; n > 0 {
+			addWordSpacingFixed(lc, line, offset/float64(n), 0, &lead)
+		}
+	}
 }
 
 // justifyLine is justify_line in weasyprint/layout/inline.py.
@@ -1865,7 +1911,8 @@ func canBreakInside(box *Box) bool {
 	case box.IsAtomicInlineLevel():
 		return false
 	case textWrap && box.Kind == KindText:
-		return CanBreakText(box.Text, str(box.Style.Get("lang")))
+		// Port: upstream has no -ivy-line-break.
+		return canBreakTextStyle(box.Text, box.Style)
 	case textWrap && box.IsParent():
 		for _, child := range box.Children {
 			if canBreakInside(child) {

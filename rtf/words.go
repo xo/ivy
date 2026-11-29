@@ -736,6 +736,10 @@ func (c *converter) sectionWord(t token) bool {
 		c.docFont = t.param
 	case "htmautsp":
 		c.htmlSpacing = true
+	case "expshrtn":
+		c.expandBreaks = true
+	case "lnbrkrule":
+		c.word97Breaks = true
 	default:
 		return false
 	}

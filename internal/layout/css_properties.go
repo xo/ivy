@@ -308,6 +308,10 @@ var InitialValues = map[string]Value{
 	"stroke_adjust":  String("none"),
 	"line_baseline":  String("normal"),
 	"text_outline":   String("none"),
+	"space_shrink":   String("none"),
+	"line_rule":      String("auto"),
+	"line_break":     String("auto"),
+	"break_justify":  String("none"),
 }
 
 // knownProperties is KNOWN_PROPERTIES in weasyprint/css/properties.py: the
@@ -331,6 +335,7 @@ var Inherited = map[string]bool{
 	"block_ellipsis":          true,
 	"border_collapse":         true,
 	"border_spacing":          true,
+	"break_justify":           true,
 	"caption_side":            true,
 	"color":                   true,
 	"color_scheme":            true,
@@ -361,9 +366,11 @@ var Inherited = map[string]bool{
 	"lang":                    true,
 	"letter_spacing":          true,
 	"line_baseline":           true,
+	"line_break":              true,
 	"line_height":             true,
 	"line_multiple":           true,
 	"line_numbers":            true,
+	"line_rule":               true,
 	"list_style_image":        true,
 	"list_style_position":     true,
 	"list_style_type":         true,
@@ -372,6 +379,7 @@ var Inherited = map[string]bool{
 	"page_overflow":           true,
 	"page_top_space":          true,
 	"quotes":                  true,
+	"space_shrink":            true,
 	"tab_size":                true,
 	"tab_stops":               true,
 	"text_autospace":          true,
