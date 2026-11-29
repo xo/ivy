@@ -876,6 +876,15 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
    and the ligature of a pair come from `Face.KernPair` and
    `Font.LigaturePair` (okage D95). Source: D62, 2026-11-20, and
    `latex/internal/opentype`, 2026-11-28.
+2. Keep the glyphs of a `glyf` table when one glyph does not parse.
+   `tables.ParseGlyf` of `typesetting` returns an error for the whole table
+   when `ParseGlyph` fails on one glyph, and `font.NewFont` then drops the
+   table. The subset of `pdfjs/pdf/bug1175962.pdf` has a glyph 0 of 10
+   bytes, only its header, so ivy draws none of the glyphs of the page.
+   FreeType and pdf.js keep the other glyphs. okage already keeps a glyph
+   whose range is out of the table as a glyph without an outline (okage
+   D67), and a glyph that does not parse can be one too. Source: the review,
+   2026-11-29.
 
 ## Work for magic
 

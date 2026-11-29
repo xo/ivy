@@ -63,6 +63,7 @@ var (
 	tagCFF  = ot.MustNewTag("CFF ")
 	tagHead = ot.MustNewTag("head")
 	tagMaxp = ot.MustNewTag("maxp")
+	tagLoca = ot.MustNewTag("loca")
 	tagOS2  = ot.MustNewTag("OS/2")
 	tagPost = ot.MustNewTag("post")
 )
@@ -142,6 +143,7 @@ func newSfntProgram(data []byte, index uint32) (*sfntProgram, error) {
 	if raw := tabs[tagMaxp]; len(raw) >= 6 {
 		f.numGlyphs = int(binary.BigEndian.Uint16(raw[4:]))
 	}
+	repairLocaFormat(tabs, f.numGlyphs)
 	font, err := goTextFont(tabs)
 	if err != nil {
 		// A cmap table with one subtable of format 0 for the platform
@@ -166,6 +168,30 @@ func newSfntProgram(data []byte, index uint32) (*sfntProgram, error) {
 		f.cff, _ = newCFFProgram(raw)
 	}
 	return f, nil
+}
+
+// repairLocaFormat sets indexToLocFormat of the head table of tabs from the
+// size of the loca table of a font of n glyphs, when the head table gives
+// another value than 0 or 1. go-text reads the offsets of loca as long ones
+// only for the value 1, where FreeType and pdf.js read them as long ones for
+// any value other than 0. The subset of pdfjs/pdf/issue2537r.pdf gives 256,
+// and go-text read its offsets as short ones and drew no glyph. The head
+// table is a copy, as tabs holds slices of the data of the caller.
+func repairLocaFormat(tabs map[ot.Tag][]byte, n int) {
+	head, loca := tabs[tagHead], tabs[tagLoca]
+	if len(head) < 54 || n <= 0 {
+		return
+	}
+	if v := binary.BigEndian.Uint16(head[50:]); v == 0 || v == 1 {
+		return
+	}
+	format := uint16(0)
+	if len(loca) >= 4*(n+1) {
+		format = 1
+	}
+	fixed := append([]byte(nil), head...)
+	binary.BigEndian.PutUint16(fixed[50:], format)
+	tabs[tagHead] = fixed
 }
 
 // goTextFont builds a font file of the tables and reads it with go-text.

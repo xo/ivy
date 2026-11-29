@@ -3,6 +3,8 @@ package pdffont
 import (
 	"bytes"
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"testing"
 
 	ot "github.com/xo/okage/typesetting/font/opentype"
@@ -88,5 +90,38 @@ func TestSfntTablesUnpadded(t *testing.T) {
 	}
 	if n := len(p.outline(36).Elements()); n == 0 {
 		t.Error("expected the outline of glyph 36")
+	}
+}
+
+// TestLocaFormat checks that a font whose head table gives an
+// indexToLocFormat other than 0 or 1 reads its loca table by its size, as
+// FreeType reads it, and that the data of the caller stays
+// (pdfjs/pdf/issue2537r.pdf).
+func TestLocaFormat(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "fonts", "liberation", "LiberationSans-Regular.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabs, err := sfntTables(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := tabs[tagHead]
+	if f := binary.BigEndian.Uint16(head[50:]); f != 1 {
+		t.Fatalf("expected the long offsets of loca in Liberation Sans, got the format %d", f)
+	}
+	binary.BigEndian.PutUint16(head[50:], 256)
+	p, err := newSfntProgram(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pen := newOutlinePath()
+	gid, _ := p.unicodeGlyph('L')
+	p.outline(gid, pen)
+	if len(pen.path.Elements()) == 0 {
+		t.Error("expected the outline of L")
+	}
+	if got := binary.BigEndian.Uint16(head[50:]); got != 256 {
+		t.Errorf("expected the data of the caller to stay, got %d", got)
 	}
 }
