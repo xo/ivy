@@ -89,7 +89,7 @@ func TestWriteHTML(t *testing.T) {
 	}
 	out := buf.String()
 	for _, want := range []string{
-		`<td class="name"><a href="#001-pdf__a_b_.pdf">pdf/a&lt;b&gt;.pdf</a></td><td>pdf</td><td><span class="badge ok">ok</span></td><td class="n">1 / 1</td><td class="n good">1.50</td><td></td><td class="n"></td><td class="n none">-</td>`,
+		`<td class="name"><a href="#001-pdf__a_b_.pdf">pdf/a&lt;b&gt;.pdf</a></td><td>pdf</td><td><span class="badge ok">ok</span></td><td class="n">1 / 1</td><td class="n good">1.50</td><td></td><td class="n"></td><td></td><td></td><td class="n"></td><td class="n none">-</td>`,
 		`<h2>pdf/a&lt;b&gt;.pdf <span class="badge ok">ok</span></h2>`,
 		`<div class="row" style="--cols:2">`,
 		`<a class="plain" href="d/001/p1-ivy.png"><img loading="lazy" src="d/001/p1-ivy.jpg" width="816" height="1056" alt="page of ivy"></a>`,
@@ -104,11 +104,11 @@ func TestWriteHTML(t *testing.T) {
 		` · MediaBox: worst <span class="none">-</span></p>`,
 		// the column ivy PDF: in the summary, in the header, and between
 		// ivy and the references, with its metric against MuPDF
-		`<th data-k="worst" data-num>Worst</th><th data-k="byref">By reference</th><th data-k="sizediff" data-num>Size differs</th><th data-k="ivypdf" data-num>ivy PDF vs MuPDF</th>`,
-		`<td class="n fair">4.50</td><td></td><td class="n"></td><td class="n bad">6.25</td>`,
+		`<th data-k="worst" data-num>Worst</th><th data-k="class">Class</th><th data-k="severity" data-num>Severity</th><th data-k="classes">Pages by class</th><th data-k="byref">By reference</th><th data-k="sizediff" data-num>Size differs</th><th data-k="ivypdf" data-num>ivy PDF vs MuPDF</th>`,
+		`<td class="n fair">4.50</td><td></td><td class="n"></td><td></td><td></td><td class="n"></td><td class="n bad">6.25</td>`,
 		// Microsoft Office: the primary reference, the numbers of each
 		// reference, the page of another size and the fault
-		`<td class="n good">1.25</td><td>Microsoft Office <span class="good">1.25</span> · LibreOffice <span class="bad">7.00</span></td><td class="n bad">1</td>`,
+		`<td class="n good">1.25</td><td></td><td class="n"></td><td></td><td>Microsoft Office <span class="good">1.25</span> · LibreOffice <span class="bad">7.00</span></td><td class="n bad">1</td>`,
 		`<p class="meta">worst by reference: Microsoft Office <span class="good">1.25</span> · LibreOffice <span class="bad">7.00</span> · Microsoft Office: 1 pages, msoffice/vsdx/c.vsdx.pdf</p>`,
 		`<span class="warnbadge">references disagree (7.00)</span> <span class="m">primary: Microsoft Office</span> <span class="bad">the size differs from Microsoft Office</span>`,
 		`<figure class="ivy sizediff"><figcaption>ivy</figcaption>`,
@@ -129,10 +129,10 @@ func TestWriteHTML(t *testing.T) {
 <p class="muted">2 documents · <span class="bad">1 failed</span> · mean worst <span class="fair">4.50</span> over 1 documents</p>
 <table class="sum">`,
 		`<div class="fnote">known fault of the reference, not counted: LibreOffice draws square corners.</div>`,
-		`<tr><td>vsdx</td><td>1</td><td>1</td><td class="bad">1</td></tr>`,
+		`<tr><td>vsdx</td><td>1</td><td>1</td><td class="bad">1</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`,
 		`<p class="err">ivy PDF: page 2: rendering: a font is missing</p>`,
 		`<div class="row" style="--cols:3">`,
-		`alt="page of ivy"></a>
+		`alt="page of ivy"></a></div>
 <div class="m">816×1056</div>
 </figure>
 <figure class="ref ivypdf"><figcaption>ivy PDF</figcaption>

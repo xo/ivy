@@ -368,6 +368,20 @@ var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{
 	"tabs":          docTabs,
 	"failed":        failed,
 	"worstByColumn": worstByColumn,
+	"classCounts":   classCounts,
+	"classNames":    func() []string { return classes },
+	"pct": func(v, of int) string {
+		if of <= 0 {
+			return "0"
+		}
+		return fmt.Sprintf("%.2f", 100*float64(v)/float64(of))
+	},
+	"sev": func(v float64) string {
+		if v < 0 {
+			return "-"
+		}
+		return fmt.Sprintf("%.2f", v)
+	},
 	"multi": func(d *DocReport) bool {
 		return len(d.WorstBy) > 1 || len(d.Externals) > 0
 	},
@@ -379,6 +393,7 @@ const pageHTML = `{{define "doc"}}
 <h2>{{.Name}} <span class="badge {{.Status}}">{{.Status}}</span></h2>
 <p class="meta">{{.Kind}}{{if .Source}} · {{.Source}}{{end}}{{if .License}} · {{.License}}{{end}} · {{if hasPrefix .URL "https://"}}<a href="{{.URL}}">{{.URL}}</a>{{else}}{{.URL}}{{end}}{{if .Note}} · {{.Note}}{{end}}</p>
 <p class="meta">ivy: {{if .Preview}}a preview{{else}}{{pages .Pages}} pages{{end}}, open {{msf .OpenMS}}, render {{msf .RenderMS}} · reference{{if .Reference}} through {{.Reference}}{{end}}: {{pages .RefPages}} pages · total {{msf .TotalMS}}{{if ge .IvyPDFWorst 0.0}} · ivy PDF vs MuPDF <span class="{{mclass .IvyPDFWorst}}">{{f2 .IvyPDFWorst}}</span>{{end}}{{if .Disagree}} · <span class="warnbadge">the references disagree on {{.Disagree}} pages</span>{{end}}{{with .MediaBoxWorst}} · MediaBox: worst <span class="{{mclass .}}">{{f2 .}}</span>{{end}}{{if .SizeDiffers}} · <span class="bad">{{.SizeDiffers}} pages of another size</span>{{end}}</p>
+{{if .Class}}<p class="meta">D80: <span class="cls {{.Class}}">{{.Class}}</span> on page {{.WorstPage}}, severity {{sev .Severity}}, confidence {{.Confidence}} · pages: {{range $j, $c := classCounts .Classes}}{{if $j}} · {{end}}<span class="cls {{$c.Name}}">{{$c.Name}}</span> {{$c.N}}{{end}}</p>{{end}}
 {{if .Paper}}<p class="meta">paper: {{.Paper.Name}}{{if .Paper.Width}}, {{.Paper.Width}} × {{.Paper.Height}} pt{{end}}</p>{{end}}
 {{if multi .}}<p class="meta">worst by reference: {{range $j, $w := worstBy .}}{{if $j}} · {{end}}{{$w.Name}} <span class="{{mclass $w.Worst}}">{{f2 $w.Worst}}</span>{{end}}{{range .Externals}} · {{.Name}}: {{pages .Pages}} pages, {{.File}}{{end}}</p>{{end}}
 {{with worstByColumn .}}{{if gt (len .) 1}}<p class="meta">worst by column: {{range $j, $w := .}}{{if $j}} · {{end}}{{$w.Name}} <span class="{{mclass $w.Worst}}">{{f2 $w.Worst}}</span>{{end}}</p>{{end}}{{end}}
@@ -392,9 +407,10 @@ const pageHTML = `{{define "doc"}}
 {{end}}</pre></details>{{end}}
 {{$cols := cols .}}{{$d := .}}{{range .Rows}}{{$row := .}}
 <div class="row" style="--cols:{{$cols}}">
-<div class="rowhead">Page {{.Page}}{{if eq .Box "media"}}, MediaBox{{if ge .RefsDiff 0.0}} <span class="m">the references differ by {{f2 .RefsDiff}}</span>{{end}}{{end}}{{if .Disagrees}} <span class="warnbadge">references disagree ({{f2 .RefsDiff}})</span>{{end}}{{if and .Primary (multi $d)}} <span class="m">primary: {{refLabel .Primary}}</span>{{end}}{{if .SizeDiffers}} <span class="bad">the size differs from {{refLabel .Primary}}</span>{{end}}{{if .Refs}} <button type="button" class="rowdiff">differences</button>{{end}}</div>
+<div class="rowhead">Page {{.Page}}{{if eq .Box "media"}}, MediaBox{{if ge .RefsDiff 0.0}} <span class="m">the references differ by {{f2 .RefsDiff}}</span>{{end}}{{end}}{{if .Disagrees}} <span class="warnbadge">references disagree ({{f2 .RefsDiff}})</span>{{end}}{{if and .Primary (multi $d)}} <span class="m">primary: {{refLabel .Primary}}</span>{{end}}{{if .SizeDiffers}} <span class="bad">the size differs from {{refLabel .Primary}}</span>{{end}}{{with .Score}} <span class="cls {{.Class}}">{{.Class}}</span>{{if eq .Confidence "low"}} <span class="warnbadge">low confidence</span>{{end}}{{if .RefPage}} <span class="m">compared with page {{.RefPage}} of the references</span>{{end}}{{end}}{{if .Refs}} <button type="button" class="rowdiff">differences</button>{{end}}</div>
+{{with .Score}}<div class="vec m">severity {{sev .Severity}} · missing {{printf "%.2f" .MissingArea}}% in {{.MissingParts}}{{if ge .MissingOutsideText 0.0}} ({{printf "%.2f" .MissingOutsideText}}% outside the words that ivy has){{end}}, distance {{printf "%.2f" .MissingDistance}} px · extra {{printf "%.2f" .ExtraArea}}% in {{.ExtraParts}}{{if ge .ExtraOutsideText 0.0}} ({{printf "%.2f" .ExtraOutsideText}}% outside the words of the reference){{end}}, distance {{printf "%.2f" .ExtraDistance}} px · style {{printf "%.1f" .Style}} on {{printf "%.2f" .StyleArea}}% · band {{printf "%.2f" .Band}}{{with .Text}} · words: {{.Matched}} of {{.RefWords}} matched, {{.OtherLine}} on another line, {{.OtherPage}} on another page{{end}} · counted: {{range $j, $c := .Counted}}{{if $j}}, {{end}}{{$c}}{{end}}{{if .Outliers}} · <span class="fair">outliers: {{range $j, $c := .Outliers}}{{if $j}}, {{end}}{{$c}}{{end}}</span>{{end}}{{if ge .RefsDiff 0.0}} · the references that count differ by {{f2 .RefsDiff}}{{end}}{{if .Vote}} · <a href="{{.Vote}}">the vote of Poppler Splash</a>{{end}}</div>{{end}}
 {{with .Ivy}}<figure class="ivy{{if $row.SizeDiffers}} sizediff{{end}}"><figcaption>{{.Name}}</figcaption>
-{{if .Thumb}}<a class="plain" href="{{.Image}}"><img loading="lazy" src="{{.Thumb}}"{{template "dims" .Size}} alt="page of ivy"></a>{{end}}
+{{if .Thumb}}<div class="boxes"><a class="plain" href="{{.Image}}"><img loading="lazy" src="{{.Thumb}}"{{template "dims" .Size}} alt="page of ivy"></a>{{with $row.Score}}{{$w := .Size.X}}{{$h := .Size.Y}}{{range .MissingBoxes}}<span class="fbox miss" style="left:{{pct .Min.X $w}}%;top:{{pct .Min.Y $h}}%;width:{{pct .Dx $w}}%;height:{{pct .Dy $h}}%"></span>{{end}}{{range .ExtraBoxes}}<span class="fbox extra" style="left:{{pct .Min.X $w}}%;top:{{pct .Min.Y $h}}%;width:{{pct .Dx $w}}%;height:{{pct .Dy $h}}%"></span>{{end}}{{end}}</div>{{end}}
 <div class="m">{{size .Size}}{{if .MS}} · {{msf .MS}}{{end}}{{if and .Status (ne .Status "ok")}} · <span class="{{.Status}}">{{.Status}}</span>{{end}}</div>
 {{if .Error}}<div class="ce">{{first .Error}}</div>{{end}}</figure>{{end}}
 {{with .IvyPDF}}<figure class="ref ivypdf"><figcaption>{{.Name}}</figcaption>
@@ -461,6 +477,12 @@ table.kinds{border-collapse:collapse;margin:6px 0 12px;font-size:13px}
 .kinds th,.kinds td{padding:2px 10px;border-bottom:1px solid var(--line);text-align:right}
 .kinds th:first-child,.kinds td:first-child{text-align:left}
 .hidden{display:none}
+.cls{display:inline-block;padding:0 6px;border-radius:9px;font-size:12px;font-weight:600;border:1px solid currentColor}
+.cls.pass{color:var(--good)}.cls.reflow,.cls.style{color:var(--fair)}.cls.missing,.cls.extra,.cls.mixed{color:var(--bad)}
+.vec{grid-column:1/-1;margin-top:-6px}
+.boxes{position:relative}
+.fbox{position:absolute;box-sizing:border-box;min-width:3px;min-height:3px;pointer-events:none}
+.fbox.miss{border:2px solid #cf222e}.fbox.extra{border:2px solid #0b5cad}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
 .tabs[hidden]{display:none}
 .tabs button{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
@@ -502,12 +524,14 @@ section.doc figure a{cursor:zoom-in}
 {{end}}</pre></details>
 <p class="muted">Worst: for each page, the blurred difference of ivy from its primary reference, and the largest of these over the pages. Blurred: the mean difference of the grey levels after a blur of 5 by 5 pixels, from 0 to 255. Mean: the mean difference of the channels. Under 2 is green, under 5 is amber. ivy PDF vs MuPDF: when the references convert a document to PDF, ivy renders that PDF file too, as the column ivy PDF. The number is the largest blurred difference of that column from MuPDF over the pages. It shows the gaps of the PDF renderer of ivy. It is not a reference, so Worst and Refs disagree leave it out. MediaBox: if the MediaBox of a page of a PDF file differs from its CropBox, the page has a second row that shows the MediaBox. The other rows show the CropBox. Worst and Refs disagree leave the rows of the MediaBox out, and the header of the document gives their worst.</p>
 <p class="muted">References: {{if eq .Refs "all"}}every reference, with each PDF file drawn by MuPDF, Poppler Splash, Poppler Cairo and Chrome (-refs all){{else}}the primary oracle of each kind, with its PDF file drawn by MuPDF and Chrome, and at most one secondary oracle, with its PDF file drawn by MuPDF (D69){{end}}. A column names the conversion, then the renderer, such as Microsoft Office - MuPDF. Primary reference: a file of Microsoft Office is compared with Microsoft Office first, when its PDF file is in the cache, an XPS file with Windows XPS, a metafile with GDI+, and an iWork file with Apple iWork. Worst uses the primary reference of each page, drawn by MuPDF for a PDF file. Chrome does not count for Worst. By reference gives the worst against each reference, and worst by column the worst against each column. Fault: a cell with a dashed border is a known fault of the reference, from reference-faults.tsv, and no number counts it. Size: a page of ivy whose size differs by more than one pixel from the page of the primary reference has a red border. Paper: a document whose file gives no paper renders on each paper of -papers, with the paper in its name (D32).</p>
+<p class="muted">Class (D80): the references of a page agree first. With three references or more, a reference whose median difference to the others is more than {{with .Thresholds}}{{.OutlierRatio}}{{else}}2.5{{end}} times the smallest median is an outlier, and it does not count. When two references disagree, Poppler Splash draws the PDF file of the first one as a vote. Each page then gets a class: pass, missing, extra, reflow (the words moved to another line or page, and nothing else differs), style (the colors of the filled areas differ) or mixed. Missing and extra: the elements of the edges of one image that are far from the edges of the other, in percent of the page, each at least a minimum area, and the mean distance of the edges. The page of ivy shows the elements that it lacks in red, and its extra elements in blue. Severity: the largest score of the faults divided by its threshold, so a fault has 1 or more. A document shows the class of its worst page with a high confidence, or of its worst page with a fault when that page passes. A page has a low confidence with one reference that counts, or with references that disagree. The table of the kinds counts the documents of each class.</p>
 {{if .Papers}}<p class="muted">Papers: {{range $i, $p := .Papers}}{{if $i}}, {{end}}{{$p.Name}}{{end}}. Fonts of the system: {{if .SystemFonts}}yes{{else}}no{{end}}{{range .FontDirs}} · {{.}}{{end}}.</p>{{end}}
-<table class="kinds"><thead><tr><th>Kind</th><th>Documents</th><th>Pages</th><th>Pages of another size</th></tr></thead><tbody>
-{{range .Kinds}}<tr><td>{{.Kind}}</td><td>{{.Documents}}</td><td>{{.Pages}}</td><td{{if .SizeDiffers}} class="bad"{{end}}>{{.SizeDiffers}}</td></tr>
+<table class="kinds"><thead><tr><th>Kind</th><th>Documents</th><th>Pages</th><th>Pages of another size</th>{{range classNames}}<th>{{.}}</th>{{end}}</tr></thead><tbody>
+{{range .Kinds}}{{$k := .}}<tr><td>{{.Kind}}</td><td>{{.Documents}}</td><td>{{.Pages}}</td><td{{if .SizeDiffers}} class="bad"{{end}}>{{.SizeDiffers}}</td>{{range classNames}}<td>{{with index $k.Classes .}}{{.}}{{end}}</td>{{end}}</tr>
 {{end}}</tbody></table>
 <div class="bar">
 <label>Kind <select id="fkind"><option value="">all</option>{{range kinds .Docs}}<option>{{.}}</option>{{end}}</select></label>
+<label>Class <select id="fclass"><option value="">all</option>{{range classNames}}<option>{{.}}</option>{{end}}</select></label>
 <label>Status <select id="fstatus"><option value="">all</option>{{range statuses .Counts}}<option>{{.}}</option>{{end}}</select></label>
 <label>Name <input id="fname" type="search" size="18"></label>
 <label><input id="showdiff" type="checkbox"> show the differences</label>
@@ -521,10 +545,10 @@ section.doc figure a{cursor:zoom-in}
 <h2 class="tabhead">{{.Name}}</h2>
 <p class="muted">{{len .Docs}} documents{{if .Failed}} · <span class="bad">{{.Failed}} failed</span>{{end}} · mean worst <span class="{{mclass .Mean}}">{{f2 .Mean}}</span>{{if .Measured}} over {{.Measured}} documents{{end}}</p>
 <table class="sum">
-<thead><tr><th data-k="name">Name</th><th data-k="kind">Kind</th><th data-k="status">Status</th><th data-k="pages" data-num>Pages ivy / ref</th><th data-k="worst" data-num>Worst</th><th data-k="byref">By reference</th><th data-k="sizediff" data-num>Size differs</th><th data-k="ivypdf" data-num>ivy PDF vs MuPDF</th><th data-k="disagree" data-num>Refs disagree</th><th data-k="time" data-num>Time s</th><th data-k="source">Source</th><th data-k="license">License</th></tr></thead>
+<thead><tr><th data-k="name">Name</th><th data-k="kind">Kind</th><th data-k="status">Status</th><th data-k="pages" data-num>Pages ivy / ref</th><th data-k="worst" data-num>Worst</th><th data-k="class">Class</th><th data-k="severity" data-num>Severity</th><th data-k="classes">Pages by class</th><th data-k="byref">By reference</th><th data-k="sizediff" data-num>Size differs</th><th data-k="ivypdf" data-num>ivy PDF vs MuPDF</th><th data-k="disagree" data-num>Refs disagree</th><th data-k="time" data-num>Time s</th><th data-k="source">Source</th><th data-k="license">License</th></tr></thead>
 <tbody>
-{{range $i, $d := .Docs}}<tr data-id="{{.ID}}" data-kind="{{.Kind}}" data-status="{{.Status}}" data-name="{{.Name}}" data-pages="{{.Pages}}" data-worst="{{.Worst}}" data-byref="{{range worstBy .}}{{.Name}} {{end}}" data-sizediff="{{.SizeDiffers}}" data-ivypdf="{{.IvyPDFWorst}}" data-disagree="{{.Disagree}}" data-time="{{.TotalMS}}" data-source="{{.Source}}" data-license="{{.License}}" data-order="{{$i}}">
-<td class="name"><a href="#{{.ID}}">{{.Name}}</a></td><td>{{.Kind}}</td><td><span class="badge {{.Status}}">{{.Status}}</span></td><td class="n">{{if .Preview}}preview{{else}}{{pages .Pages}}{{end}} / {{pages .RefPages}}</td><td class="n {{mclass .Worst}}">{{f2 .Worst}}</td><td>{{if multi .}}{{range $j, $w := worstBy .}}{{if $j}} · {{end}}{{$w.Name}} <span class="{{mclass $w.Worst}}">{{f2 $w.Worst}}</span>{{end}}{{end}}</td><td class="n{{if .SizeDiffers}} bad{{end}}">{{if .SizeDiffers}}{{.SizeDiffers}}{{end}}</td><td class="n {{mclass .IvyPDFWorst}}">{{f2 .IvyPDFWorst}}</td><td class="n">{{if .Disagree}}{{.Disagree}}{{end}}</td><td class="n">{{sec .TotalMS}}</td><td>{{.Source}}</td><td>{{.License}}</td></tr>
+{{range $i, $d := .Docs}}<tr data-id="{{.ID}}" data-kind="{{.Kind}}" data-status="{{.Status}}" data-name="{{.Name}}" data-pages="{{.Pages}}" data-worst="{{.Worst}}" data-class="{{.Class}}" data-severity="{{.Severity}}" data-classes="{{range classCounts .Classes}}{{.Name}} {{end}}" data-byref="{{range worstBy .}}{{.Name}} {{end}}" data-sizediff="{{.SizeDiffers}}" data-ivypdf="{{.IvyPDFWorst}}" data-disagree="{{.Disagree}}" data-time="{{.TotalMS}}" data-source="{{.Source}}" data-license="{{.License}}" data-order="{{$i}}">
+<td class="name"><a href="#{{.ID}}">{{.Name}}</a></td><td>{{.Kind}}</td><td><span class="badge {{.Status}}">{{.Status}}</span></td><td class="n">{{if .Preview}}preview{{else}}{{pages .Pages}}{{end}} / {{pages .RefPages}}</td><td class="n {{mclass .Worst}}">{{f2 .Worst}}</td><td>{{if .Class}}<span class="cls {{.Class}}">{{.Class}}</span>{{if eq .Confidence "low"}} <span class="m">low</span>{{end}}{{end}}</td><td class="n">{{if .Class}}{{sev .Severity}}{{end}}</td><td>{{range $j, $c := classCounts .Classes}}{{if $j}} · {{end}}{{$c.Name}} {{$c.N}}{{end}}</td><td>{{if multi .}}{{range $j, $w := worstBy .}}{{if $j}} · {{end}}{{$w.Name}} <span class="{{mclass $w.Worst}}">{{f2 $w.Worst}}</span>{{end}}{{end}}</td><td class="n{{if .SizeDiffers}} bad{{end}}">{{if .SizeDiffers}}{{.SizeDiffers}}{{end}}</td><td class="n {{mclass .IvyPDFWorst}}">{{f2 .IvyPDFWorst}}</td><td class="n">{{if .Disagree}}{{.Disagree}}{{end}}</td><td class="n">{{sec .TotalMS}}</td><td>{{.Source}}</td><td>{{.License}}</td></tr>
 {{end}}</tbody>
 </table>
 {{range .Docs}}{{template "doc" .}}{{end}}
@@ -542,17 +566,17 @@ section.doc figure a{cursor:zoom-in}
 var rows=[].slice.call(document.querySelectorAll('table.sum tbody tr'));
 var tabs=[].slice.call(document.querySelectorAll('[role=tab]')),panes=[].slice.call(document.querySelectorAll('section.tab'));
 var secs={};[].forEach.call(document.querySelectorAll('section.doc'),function(s){secs[s.id]=s});
-var fk=document.getElementById('fkind'),fs=document.getElementById('fstatus'),fn=document.getElementById('fname');
+var fk=document.getElementById('fkind'),fs=document.getElementById('fstatus'),fn=document.getElementById('fname'),fc=document.getElementById('fclass');
 function filter(){
-  var k=fk.value,s=fs.value,n=fn.value.toLowerCase(),shown=0;
+  var k=fk.value,s=fs.value,c=fc.value,n=fn.value.toLowerCase(),shown=0;
   rows.forEach(function(r){
-    var ok=(!k||r.dataset.kind===k)&&(!s||r.dataset.status===s)&&(!n||r.dataset.name.toLowerCase().indexOf(n)>=0);
+    var ok=(!k||r.dataset.kind===k)&&(!s||r.dataset.status===s)&&(!c||r.dataset.class===c)&&(!n||r.dataset.name.toLowerCase().indexOf(n)>=0);
     r.classList.toggle('hidden',!ok);secs[r.dataset.id].classList.toggle('hidden',!ok);
     if(ok&&!r.closest('section.tab').classList.contains('hidden'))shown++;
   });
   document.getElementById('shown').textContent=shown+' of '+rows.length+' documents';
 }
-[fk,fs].forEach(function(e){e.addEventListener('change',filter)});fn.addEventListener('input',filter);
+[fk,fs,fc].forEach(function(e){e.addEventListener('change',filter)});fn.addEventListener('input',filter);
 // A click on a heading sorts the table of the heading.
 [].forEach.call(document.querySelectorAll('table.sum'),function(table){
   var dir={},tb=table.querySelector('tbody'),trs=[].slice.call(tb.rows);
@@ -672,3 +696,20 @@ gal.addEventListener('touchend',function(e){
 </body>
 </html>
 `
+
+// classCount is the number of the pages of one class of D80.
+type classCount struct {
+	Name string
+	N    int
+}
+
+// classCounts returns the counts of counts, in the order of the classes.
+func classCounts(counts map[string]int) []classCount {
+	var out []classCount
+	for _, c := range classes {
+		if n := counts[c]; n > 0 {
+			out = append(out, classCount{Name: c, N: n})
+		}
+	}
+	return out
+}

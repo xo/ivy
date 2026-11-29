@@ -9,7 +9,9 @@
 //	review render -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
 //		[-kind LIST] [-pages N] [-dpi N] [-j N] [-timeout DUR] [-retry]
 //		[-papers LIST] [-system-fonts=BOOL] [-font-dirs LIST] [-faults FILE]
-//		[-tex TREE]
+//		[-tex TREE] [-refs primary|all] [-text=BOOL]
+//	review score -from DIR -out DIR [-cache DIR] [-match REGEXP]
+//		[-kind LIST] [-j N] [-text=BOOL] [-timeout DUR]
 //	review bundle -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
 //		[-kind LIST]
 //	review markdownit [-out FILE] [-j N]
@@ -37,6 +39,16 @@
 // file too, as the column "ivy PDF", and compares it with MuPDF. A
 // document of a kind without a paper, such as a text file or an ebook,
 // renders once on each paper of -papers (D32).
+//
+// render and score compare each page of ivy with the references as D80
+// says: the references agree first, then the page gets a vector of scores
+// and a class: pass, missing, extra, reflow, style or mixed. report.json
+// keeps the blurred difference beside them.
+//
+// score compares the pages of the report in the folder of -from again,
+// from its images, without rendering a page, and writes a new report into
+// the folder of -out. It does not write into the folder of -from. With
+// -text, ivy opens each document again to read the words of its pages.
 //
 // bundle copies the files of the corpus into a folder, at their names, with
 // the file passwords.tsv, for Microsoft Office on Windows.
@@ -86,13 +98,15 @@ Usage:
 	review render -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
 		[-kind LIST] [-pages N] [-dpi N] [-j N] [-timeout DUR] [-retry]
 		[-papers LIST] [-system-fonts=BOOL] [-font-dirs LIST] [-faults FILE]
-		[-tex TREE] [-refs primary|all]
+		[-tex TREE] [-refs primary|all] [-text=BOOL]
+	review score -from DIR -out DIR [-cache DIR] [-match REGEXP]
+		[-kind LIST] [-j N] [-text=BOOL] [-timeout DUR]
 	review bundle -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
 		[-kind LIST]
 	review markdownit [-out FILE] [-j N]
 
-Run "review fetch -h", "review render -h", "review bundle -h" or
-"review markdownit -h" for the flags.
+Run "review fetch -h", "review render -h", "review score -h",
+"review bundle -h" or "review markdownit -h" for the flags.
 `
 
 // run runs the command with the arguments args.
@@ -100,7 +114,7 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(os.Stderr, usage)
 		if len(args) == 0 {
-			return errors.New("expected a command: fetch, render, bundle or markdownit")
+			return errors.New("expected a command: fetch, render, score, bundle or markdownit")
 		}
 		return nil
 	}
@@ -168,6 +182,7 @@ func run(ctx context.Context, args []string) error {
 			"the `file` of the known faults of the references")
 		worst := fs.Int("worst", 25, "show in index.html the `N` worst documents of each group and each document that ivy did not render; "+
 			"0 shows each document")
+		text := fs.Bool("text", true, "give the comparison of D80 the words of the pages of ivy and of the references")
 		fs.Usage = func() {
 			_, _ = fmt.Fprint(fs.Output(), "Usage: review render -out DIR [flags]\n\nRenders the corpus with ivy and with the references, and writes the report.\n\n")
 			fs.PrintDefaults()
@@ -182,7 +197,7 @@ func run(ctx context.Context, args []string) error {
 		opts := review.RenderOptions{
 			Repo: repo, Cache: *cache, Out: *out, Pages: *pages, DPI: *dpi, Jobs: *jobs,
 			Timeout: *timeout, Retry: *retry, Log: os.Stdout, SystemFonts: *systemFonts, Refs: *refs,
-			Worst: *worst,
+			Worst: *worst, Text: *text,
 		}
 		var err error
 		if opts.Match, opts.Kinds, err = selection(); err != nil {
@@ -212,6 +227,44 @@ func run(ctx context.Context, args []string) error {
 		rep, err := review.Render(ctx, entries, opts)
 		if rep != nil {
 			fmt.Printf("%d documents in %.0f s: %s\n", len(rep.Docs), rep.Elapsed, filepath.Join(*out, "index.html"))
+		}
+		return err
+	case "score":
+		from := fs.String("from", "", "the `folder` of the earlier report, which score only reads (required)")
+		out := fs.String("out", "", "the `folder` of the new report, which must be new, empty or an earlier report (required)")
+		text := fs.Bool("text", true, "give the comparison the words of the pages: ivy opens each document again")
+		timeout := fs.Duration("timeout", 2*time.Minute, "the `time` that ivy can take to read the words of one document")
+		systemFonts := fs.Bool("system-fonts", true, "give ivy the fonts of the system, as render does")
+		fontDirs := fs.String("font-dirs", strings.Join(review.DefaultFontDirs(), ","), "a comma-separated `list` of font folders more for ivy, as render has")
+		worst := fs.Int("worst", 25, "show in index.html the `N` worst documents of each group; 0 shows each document")
+		fs.Usage = func() {
+			_, _ = fmt.Fprint(fs.Output(), "Usage: review score -from DIR -out DIR [flags]\n\n"+
+				"Compares the pages of an earlier report again as D80 says, from its images, and writes a new report.\n\n")
+			fs.PrintDefaults()
+		}
+		if err := fs.Parse(args[1:]); err != nil {
+			return fmt.Errorf("reading the flags: %w", err)
+		}
+		if *from == "" || *out == "" {
+			fs.Usage()
+			return errors.New("expected the folders of the reports: -from DIR -out DIR")
+		}
+		opts := review.ScoreOptions{
+			Repo: repo, Cache: *cache, From: *from, Out: *out, Jobs: *jobs, Text: *text, Timeout: *timeout,
+			SystemFonts: *systemFonts, Worst: *worst, Log: os.Stdout,
+		}
+		var err error
+		if opts.Match, opts.Kinds, err = selection(); err != nil {
+			return err
+		}
+		for d := range strings.SplitSeq(*fontDirs, ",") {
+			if d = strings.TrimSpace(d); d != "" {
+				opts.FontDirs = append(opts.FontDirs, d)
+			}
+		}
+		rep, err := review.Score(ctx, opts)
+		if rep != nil {
+			fmt.Printf("%d documents: %s\n", len(rep.Docs), filepath.Join(*out, "index.html"))
 		}
 		return err
 	case "markdownit":
@@ -265,7 +318,7 @@ func run(ctx context.Context, args []string) error {
 		fmt.Printf("%d files in %s\n", n, *out)
 		return err
 	}
-	return fmt.Errorf("unknown command %q: expected fetch, render, bundle or markdownit", args[0])
+	return fmt.Errorf("unknown command %q: expected fetch, render, score, bundle or markdownit", args[0])
 }
 
 // findRepo returns the root of the repository of ivy: the first folder

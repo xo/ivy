@@ -7,4 +7,10 @@
 //	cd test && go test ./...
 //
 // A test that cannot find its oracle fails, and names the program.
+//
+// The command review in cmd/review renders a corpus with ivy and with the
+// oracles, and writes a report that shows the pages side by side (D69).
+// It gives each page a vector of scores and a class, from the edges, the
+// colors and the words of the pages, after the references agree (D80).
+// Its README.md says how to run it.
 package test

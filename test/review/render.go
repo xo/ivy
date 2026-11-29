@@ -81,6 +81,13 @@ type RenderOptions struct {
 	// A Worst of 0 or less shows each document. report.json holds each
 	// document.
 	Worst int
+	// Text gives the comparison of D80 the words of the pages: of ivy, for
+	// a kind that ivy lays out, and of the PDF file of the first reference
+	// that has one, through pdftotext.
+	Text bool
+	// Thresholds are the thresholds of the comparison of D80. The zero
+	// value is DefaultThresholds.
+	Thresholds Thresholds
 }
 
 // The choices of RenderOptions.Refs.
@@ -117,6 +124,11 @@ type Report struct {
 	Kinds []KindSummary `json:"kinds"`
 	// Refs is RefsPrimary or RefsAll (D69).
 	Refs string `json:"refs"`
+	// Thresholds are the thresholds of the comparison of D80.
+	Thresholds *Thresholds `json:"thresholds,omitempty"`
+	// ScoredFrom is the folder of the earlier report whose images Score
+	// compared again, or empty for a report of Render.
+	ScoredFrom string `json:"scored_from,omitempty"`
 }
 
 // KindSummary sums the documents of one kind.
@@ -128,6 +140,10 @@ type KindSummary struct {
 	// SizeDiffers counts the pages whose size differs from the page of the
 	// primary reference.
 	SizeDiffers int `json:"size_differs"`
+	// Classes counts the documents of each class of D80, and PageClasses
+	// the pages.
+	Classes     map[string]int `json:"classes,omitempty"`
+	PageClasses map[string]int `json:"page_classes,omitempty"`
 }
 
 // ExternalRef is an external reference of a document, such as Microsoft
@@ -224,6 +240,14 @@ type DocReport struct {
 	// primary reference by more than one pixel.
 	SizeDiffers int        `json:"size_differs_pages"`
 	Rows        []*PageRow `json:"rows"`
+	// Classes counts the pages of each class of D80. Class, Severity,
+	// WorstPage and Confidence are those of the worst page, as sumDoc
+	// chooses it. Severity is -1 without a page with a score.
+	Classes    map[string]int `json:"classes,omitempty"`
+	Class      string         `json:"class,omitempty"`
+	Severity   float64        `json:"severity"`
+	WorstPage  int            `json:"worst_page,omitempty"`
+	Confidence string         `json:"confidence,omitempty"`
 }
 
 // PageRow is one page of a document: the image of ivy and the images of
@@ -254,6 +278,9 @@ type PageRow struct {
 	// SizeDiffers reports a page of ivy whose size differs from the page of
 	// the primary reference by more than one pixel.
 	SizeDiffers bool `json:"size_differs,omitempty"`
+	// Score is the vector of scores of the page of ivy and its class
+	// (D80), or nil.
+	Score *PageScore `json:"score,omitempty"`
 }
 
 // BoxMedia is the Box of a row of the MediaBox.
@@ -310,6 +337,9 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 	if opts.Timeout <= 0 {
 		opts.Timeout = 5 * time.Minute
 	}
+	if opts.Thresholds == (Thresholds{}) {
+		opts.Thresholds = DefaultThresholds
+	}
 	switch opts.Refs {
 	case "":
 		opts.Refs = RefsPrimary
@@ -345,7 +375,7 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 	rep := &Report{
 		Created: start.UTC(), DPI: opts.DPI, Pages: opts.Pages, Timeout: opts.Timeout.String(),
 		Notes: notes, Counts: map[string]int{}, Papers: opts.Papers, SystemFonts: opts.SystemFonts,
-		FontDirs: opts.FontDirs, TeX: opts.TeXMode, Refs: opts.Refs,
+		FontDirs: opts.FontDirs, TeX: opts.TeXMode, Refs: opts.Refs, Thresholds: &opts.Thresholds,
 	}
 	var mu sync.Mutex
 	done := 0
@@ -469,6 +499,15 @@ func sumKinds(docs []*DocReport) []KindSummary {
 		k := &out[i]
 		k.Documents++
 		k.SizeDiffers += d.SizeDiffers
+		if d.Class != "" {
+			if k.Classes == nil {
+				k.Classes, k.PageClasses = map[string]int{}, map[string]int{}
+			}
+			k.Classes[d.Class]++
+			for c, n := range d.Classes {
+				k.PageClasses[c] += n
+			}
+		}
 		for _, r := range d.Rows {
 			if r.Box == "" {
 				k.Pages++
@@ -633,7 +672,7 @@ func ivyConfig(opts RenderOptions, fonts fs.FS, password string, paper *Paper) i
 func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home string, opts RenderOptions, fonts fs.FS) *DocReport {
 	start := time.Now()
 	e := jb.e
-	d := &DocReport{Entry: e, Pages: -1, RefPages: -1, Worst: -1, IvyPDFWorst: -1, Paper: jb.paper}
+	d := &DocReport{Entry: e, Pages: -1, RefPages: -1, Worst: -1, IvyPDFWorst: -1, Paper: jb.paper, Severity: -1}
 	d.Name = jb.name()
 	d.ID = fmt.Sprintf("%03d-%s", i+1, slug(d.Name))
 	names := []string{e.Name, d.Name}
@@ -772,6 +811,21 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 		defer pdfDoc.close(d)
 	}
 
+	// the words of the pages, and the PDF file of each reference, for the
+	// comparison of D80
+	pdfs := map[string]string{}
+	textPDF := ""
+	for _, g := range groups {
+		if g.prep != nil && g.skip == "" && slices.ContainsFunc(g.renderers, func(pr pageRenderer) bool { return pdfRenderer(pr.id) }) {
+			pdfs[g.id] = g.prep.in
+			if textPDF == "" {
+				textPDF = g.prep.in
+			}
+		}
+	}
+	textOn := opts.Text && textKind(e.Kind)
+	var texts []rowText
+
 	var renderTime time.Duration
 	for _, n := range pages {
 		row := &PageRow{Page: n + 1, RefsDiff: -1}
@@ -822,6 +876,20 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 		// the references
 		refImgs := refCells(refCtx, groups, row, n, ivyImg, prefix, rel, opts.Faults, names)
 
+		// the words of the page
+		var rt rowText
+		if textOn && ivyImg != nil && !stuck {
+			if words, err := doc.words(ivyCtx, n); err == nil {
+				rt.ivy, rt.ivyOK = words, words != nil
+			}
+		}
+		if textOn && textPDF != "" && slices.ContainsFunc(refImgs, func(img image.Image) bool { return img != nil }) {
+			if words, err := pdfWords(refCtx, textPDF, n+1); err == nil {
+				rt.ref, rt.refOK = words, true
+			}
+		}
+		texts = append(texts, rt)
+
 		// ivy PDF compared with MuPDF of the route, which is not a reference
 		if pdfImg != nil {
 			if ref := routeMuPDF(refCtx, routeGroup, row, refImgs, n); ref != nil {
@@ -864,6 +932,11 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 		}
 	}
 	d.RenderMS = ms(renderTime)
+	scale := float64(opts.DPI) / 96
+	if r.native {
+		scale = 1
+	}
+	scoreDoc(ctx, d, docScoring{root: opts.Out, scale: scale, dpi: opts.DPI, th: opts.Thresholds, text: texts, pdfs: pdfs, password: e.Password()})
 	if doc != nil && doc.log != nil {
 		d.Log = append(d.Log, doc.log.lines()...)
 	}

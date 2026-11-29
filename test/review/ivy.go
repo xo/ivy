@@ -332,6 +332,21 @@ func (d *ivyDoc) render(ctx context.Context, n int, dpi float32) (image.Image, e
 	})
 }
 
+// words returns the words of page n of d, or nil for a document without
+// pages or a page without a display list.
+func (d *ivyDoc) words(ctx context.Context, n int) ([]Word, error) {
+	return call(ctx, func() ([]Word, error) {
+		if d.pager == nil {
+			return nil, nil
+		}
+		page, err := d.pager.Page(ctx, n)
+		if err != nil {
+			return nil, fmt.Errorf("getting the page: %w", err)
+		}
+		return pageWords(ctx, page)
+	})
+}
+
 // close closes the document and its file.
 func (d *ivyDoc) close() {
 	if d.doc != nil {

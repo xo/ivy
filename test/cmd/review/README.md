@@ -26,6 +26,14 @@ finds the root of the repository from the current folder.
 
 3. Open `/path/to/report/index.html` in a browser.
 
+To compare the pages of an earlier report again, without a render, run
+`score`. It reads the images of the earlier report and writes a new report
+into another folder. See "The classes of the pages" below.
+
+```sh
+go run ./cmd/review score -from /path/to/report -out /path/to/new
+```
+
 A document of a kind without a paper, such as a text file, renders once on
 each paper of `-papers`. See "The papers" below.
 
@@ -83,6 +91,22 @@ that is not in the cache, and names it.
 | `-tex TREE` | `base` | the tree of TeX files that ivy gives a TeX document: `base`, `dist` or `none`. See "TeX documents" |
 | `-refs CHOICE` | `primary` | the references: `primary`, the primary oracle and at most one secondary oracle of each kind, or `all`, every reference. See "The oracles of a kind" |
 | `-worst N` | 25 | show in `index.html` the N worst documents of each group of kinds, and each document that ivy did not render. The rank of a document takes the smallest `worst` of the renderers of each reference, and the largest of these numbers, so that a fault of MuPDF alone does not rank a document high. 0 shows each document. `report.json` holds each document |
+| `-text` | on | give the classes of D80 the words of the pages of ivy and of the references. `-text=false` turns it off |
+
+`score -from DIR -out DIR [flags]` compares the pages of the report in the
+folder of `-from` again, from its images, as "The classes of the pages"
+says. It does not render a page, and it does not write into the folder of
+`-from`. The folder of each document of the new report gets a hard link to
+each image of the earlier report. `score` takes the flags `-cache`,
+`-match`, `-kind`, `-j` and `-worst` of `render`, and these flags:
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `-from DIR` | none | the folder of the earlier report. It is required |
+| `-out DIR` | none | the folder of the new report. It is required, and it must not be the folder of `-from` |
+| `-text` | on | read the words of the pages. ivy opens each document again, and pdftotext reads the PDF file of the references from the cache |
+| `-timeout DUR` | `2m` | the time that ivy can take to read the words of one document |
+| `-system-fonts`, `-font-dirs` | as `render` | the fonts of ivy. Give the fonts of the earlier render |
 
 ## The manifest
 
@@ -942,6 +966,107 @@ and the sizes:
 | --- | --- |
 | `documents[].rows[].box` | `media` for a row of the MediaBox. A row of the CropBox, the default view, has no `box` |
 | `documents[].mediabox_worst` | the worst of the rows of the MediaBox, as `worst` is of the other rows, or -1 without a metric. It is not there if the document has no row of the MediaBox |
+
+## The classes of the pages
+
+D80 compares each page of ivy with its references by its content and by
+the agreement of the references. `render` and `score` give each page a
+vector of scores and a class. `report.json` keeps `worst` and
+`worst_by_renderer` beside them, until the maintainers compare the two on
+the whole corpus (D80, point 6).
+
+The references of a page agree first:
+
+1. With three references or more, the review measures the blurred
+   difference of each pair. The median of a reference is its lower median
+   difference to the others. A reference whose median is more than 2.5
+   times the smallest median, and more than 2, is an outlier. It does not
+   count.
+2. If a page has two references that differ by more than 4, Poppler Splash
+   draws the PDF file of the first one as a third reference, the vote.
+   The rule of the outliers then tells which one is wrong. The image is
+   `d/<id>/p<N>-<ref>-splash-vote.png`. For example, MuPDF draws
+   `pdfjs/pdf/colorspace-cos.pdf` blank, and Chrome and Poppler agree
+   with ivy.
+3. A page has a high confidence when two references or more count and
+   agree. It has a low confidence with one reference, or with references
+   that disagree.
+
+The references that count give a band for each pixel: the darkest and the
+lightest grey of the references, widened by one pixel and by a tolerance
+of 24 grey levels. Then the review compares the page of ivy with them:
+
+- Missing and extra content come from the Sobel edges of the images, and
+  from the distance of each edge to the nearest edge of the other image,
+  capped at 10 pixels at 96 dpi. An edge of the references counts when
+  each reference that counts has it, and when the box of 3 by 3 pixels
+  around it holds a pixel out of the band of ivy. An edge that is 6 pixels
+  or more from the other image is a fault. The faults that are within 4
+  pixels of each other are one element. An element of 12 pixels or more
+  counts the pixels of its box that differ, and at least 1024 square
+  pixels, so that a missing border of one pixel counts. A missing fill
+  counts its whole box, and a missing outline counts its line.
+  `missing_area` and `extra_area` are the sums of the elements, in percent
+  of the page.
+- The style is the difference of the colors of ivy from the band of the
+  colors of the references, where ivy or a reference fills the page. The
+  edges, and the boxes of the missing and the extra elements, do not
+  count. A fill without edges, such as the color of a page, has no edge to
+  miss, so a page without its color is a fault of style.
+- The shift of the text comes from the words of ivy and of the reference.
+  The review reads the words of a page of ivy from its display list,
+  for a kind that ivy lays out. pdftotext reads the words of the PDF file
+  of the first reference that has one. A kind whose page of ivy has no
+  words, such as PDF, PostScript or an image, has no shift. The words of
+  the rendered pages are aligned with Needleman-Wunsch. A matched word is
+  on another line when most words of its line of the reference are on
+  another line of ivy, or when it moved by more than its height. A word
+  at the start or the end of a page counts as on another page when the
+  page next to it is not rendered. The words of the page of ivy whose
+  match is on another page of the reference count too, for a page of the
+  reference that has no words.
+- When ivy and the references have another number of pages, each page of
+  ivy compares with the page of the references that holds most of its
+  words, or whose ink is closest when neither page has words. Each page
+  of the references serves one page of ivy at most, in the order of the
+  pages. A page of ivy without such a page compares with its own page, so
+  a page of ivy past the last page of the references is extra.
+
+Each page gets a class:
+
+| Class | When |
+| --- | --- |
+| `pass` | no fault |
+| `missing` | the missing elements cover 0.15 percent of the page, or the mean distance of the missing edges is 0.8 pixels or more. A page that ivy does not have is missing |
+| `extra` | the same for the extra elements. A page that the references do not have is extra |
+| `style` | the colors differ by 12 grey levels on average, on 1 percent of the page or more |
+| `reflow` | 60 percent of the words of the reference are in ivy, 15 percent of them moved to another line or page, and no fault remains outside the words that moved. Or 60 percent of the words of ivy are in the reference, and 15 percent of them on another page |
+| `mixed` | more than one fault, or words that moved and a fault outside them |
+
+The severity of a page is the largest score of its faults divided by its
+threshold, so a page with a fault has a severity of 1 or more. A document
+takes the class of its worst page with a high confidence when that page
+has a fault. Else it takes the class of its worst page with a fault, so a
+fault on a page with a low confidence still shows, with the confidence
+`low`. The thresholds come from the corpus of 2026-11-29, and
+`report.json` holds them as `thresholds`.
+
+The report shows the class of each document in its table, the class and
+the scores of each page over its row, and the missing elements as red
+boxes and the extra elements as blue boxes over the image of ivy. The
+field "Class" filters the documents by class. The table of the kinds counts
+the documents of each class.
+
+`report.json` holds these keys for the classes:
+
+| Key | What it holds |
+| --- | --- |
+| `thresholds` | the thresholds of the comparison |
+| `scored_from` | the folder of the earlier report, for a report of `score` |
+| `kinds[].classes`, `kinds[].page_classes` | the number of the documents and of the pages of each class |
+| `documents[].classes` | the number of the pages of each class |
+| `documents[].class`, `severity`, `worst_page`, `confidence` | the class, the severity, the number and the confidence of the worst page, as the text above says. `severity` is -1 without a page with a score |
+| `documents[].rows[].score` | the scores of the page: `class`, `confidence`, `severity`, `counted` and `outliers` (the columns of the references), `vote`, `reference_page` (the page of the references that it compares with, when it is not its own), `references_diff`, `band`, `missing_area`, `missing_parts`, `missing_distance`, `missing_outside_text`, the same keys for `extra`, `style`, `style_area`, `text` (the words: `ivy_words`, `reference_words`, `matched`, `other_line`, `other_page`, `ivy_matched`, `ivy_other_page`), and the largest elements `missing_boxes` and `extra_boxes`, in the pixels of `size` |
 
 ## Add a format
 

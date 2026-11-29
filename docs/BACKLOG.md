@@ -424,18 +424,21 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review, 2026-11-29.
 
-57. Score the pages of PDF in a way that one reference cannot rule. The
-    score of a document is its worst difference, so a fault of MuPDF alone
-    leads the kind pdf. Chrome and Poppler agree with ivy on
-    `pdfjs/pdf/perf-text-transformed.pdf`,
-    `repo/pdf/pattern-shading-type6-2.pdf`, `pdfjs/pdf/colorspace-cos.pdf`, `pdfjs/pdf/colorspace-atan.pdf` and
-    `pdfjs/pdf/issue13316-reduced.pdf`, and MuPDF does not. MuPDF also
-    ignores transfer functions, so
-    `pdfjs/pdf/perf-structure-transfer-functions.pdf` went from 12.79 to
-    15.74 when ivy applied them, and from 3.42 to 0.42 against Chrome. A
-    median, or a score without the reference that the other two disagree
-    with, can fix it. The references disagree on
-    `pdfjs/pdf/issue7454.pdf` and `pdfjs/pdf/text-cjk-nonembedded.pdf`.
+57. Settle these points of the review of D80:
+    - The two references of Microsoft Office draw the same PDF, so they
+      always agree, and LibreOffice is the outlier on 460 pages. Must the
+      outlier rule count one vote for each conversion, not for each
+      program that draws it?
+    - Most pages of the class mixed hold an element that moved by more than
+      6 pixels. A class "moved" that pairs a missing and an extra element
+      of the same shape needs a decision.
+    - A metafile compared by GDI+ and Inkscape has no PDF for a third vote,
+      so 105 documents have a low confidence.
+    - Look at the 396 documents under 3 whose new class is a fault with a
+      high confidence, such as `libreoffice/docx/starbats-bullet.docx` (no
+      bullets), `libreoffice/odt/table-extrusion1.odt` (no table border)
+      and `poi/doc/bug45269.doc` (no frame).
+
     Source: the review, 2026-11-29.
 
 58. Set the ebooks as calibre does in these cases:
