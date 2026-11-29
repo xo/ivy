@@ -9,7 +9,7 @@
 //	review render -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
 //		[-kind LIST] [-pages N] [-dpi N] [-j N] [-timeout DUR] [-retry]
 //		[-papers LIST] [-system-fonts=BOOL] [-font-dirs LIST] [-faults FILE]
-//		[-tex TREE] [-refs primary|all] [-text=BOOL]
+//		[-tex TREE] [-art-borders=BOOL] [-refs primary|all] [-text=BOOL]
 //	review score -from DIR -out DIR [-cache DIR] [-match REGEXP]
 //		[-kind LIST] [-j N] [-text=BOOL] [-timeout DUR]
 //	review bundle -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
@@ -38,7 +38,9 @@
 // time. If the references convert a document to PDF, ivy renders that PDF
 // file too, as the column "ivy PDF", and compares it with MuPDF. A
 // document of a kind without a paper, such as a text file or an ebook,
-// renders once on each paper of -papers (D32).
+// renders once on each paper of -papers (D32). ivy draws the art borders
+// of Word with the pictures of the module github.com/xo/ivy/artborders,
+// unless -art-borders is false (D79).
 //
 // render and score compare each page of ivy with the references as D80
 // says: the references agree first, then the page gets a vector of scores
@@ -75,6 +77,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/xo/ivy/artborders"
 	"github.com/xo/ivy/test/review"
 )
 
@@ -172,6 +175,7 @@ func run(ctx context.Context, args []string) error {
 			"the papers of a document whose file gives none, a comma-separated `list` of letter, legal, a4 and a5, "+
 				"each with -landscape or not, and default; an empty list renders such a document once (D32)")
 		systemFonts := fs.Bool("system-fonts", true, "give ivy the fonts of the system, as the references have them")
+		artBorders := fs.Bool("art-borders", true, "give ivy the pictures of the art borders of Word, from the module github.com/xo/ivy/artborders (D79)")
 		fontDirs := fs.String("font-dirs", strings.Join(review.DefaultFontDirs(), ","),
 			"a comma-separated `list` of font folders more for ivy and for the references; the default is the font folders of the account")
 		tex := fs.String("tex", review.TeXBase, "the `tree` of TeX files of a TeX document: base, the standard classes as kpsewhich finds them; "+
@@ -198,6 +202,9 @@ func run(ctx context.Context, args []string) error {
 			Repo: repo, Cache: *cache, Out: *out, Pages: *pages, DPI: *dpi, Jobs: *jobs,
 			Timeout: *timeout, Retry: *retry, Log: os.Stdout, SystemFonts: *systemFonts, Refs: *refs,
 			Worst: *worst, Text: *text,
+		}
+		if *artBorders {
+			opts.ArtBorders = artborders.FS()
 		}
 		var err error
 		if opts.Match, opts.Kinds, err = selection(); err != nil {

@@ -203,6 +203,7 @@ On 2026-11-25 the repository holds these files:
 | `internal/chart/` | the charts of DrawingML, of Office 2016 (cx:chartSpace) and of OpenDocument: ivy lays them out and draws them onto the display list as Office and LibreOffice do, with the scales of the axes of Excel and the fonts of fontdb (D27) |
 | `internal/offcrypto/`, `odf/internal/odfcrypt/` | the encryption of MS-OFFCRYPTO (Agile, Standard, RC4 CryptoAPI and RC4), and the encryption of OpenDocument (D12, D24) |
 | `fonts/` | the module `github.com/xo/ivy/fonts`: Liberation, Carlito and Caladea, with the metrics of the fonts of Office, under the SIL Open Font License (D24), Droid Sans Fallback for the characters of Chinese, Japanese and Korean in `fonts/droid`, under the Apache License 2.0, the Noto fonts of 18 other scripts in `fonts/noto`, under the SIL Open Font License (D74), and Latin Modern Roman, with its slanted, small capital and bold italic faces, and Latin Modern Sans for LaTeX in `fonts/lm`, which `fonts.TeX` gives apart from `fonts.FS`, under the GUST Font License (D62, D65, D72, D75) |
+| `artborders/` | the module `github.com/xo/ivy/artborders`: the pictures of the 165 art borders of Word from ECMA-376 Part 1, which `artborders.FS` gives for `ivy.Config.ArtBorders`, with the copyright notice of Ecma in `NOTICE`. Each picture is stored once, with a palette, and draws the same pixels as the file of ECMA-376. `go run ./internal/gen` in the folder writes them again from the ZIP of ECMA-376 (D79) |
 | `internal/ccitt/`, `internal/jbig2/`, `internal/jpeg2000/`, `internal/moxcms/` | the codecs and the color management of the port of hayro (D16, D17). `internal/moxcms/assets` holds the default CMYK profile, which `pdf`, `internal/jpeg2000` and `icc` share (D61) |
 | `icc/` | the public package of color management for iv: an image converted to sRGB with an ICC profile, with the default CMYK profile, or with CICP code points, over `internal/moxcms` (D61) |
 | `internal/display/`, `internal/font/` | the display list and the fonts of D10. The layout also reads EMF and WMF, and draws the objects of a format, such as the charts |
@@ -236,7 +237,7 @@ require it as a pseudo-version. When okage and magic tag that commit,
 require the tag. A change that needs a commit of okage or magic that is not
 pushed builds through a `go.work` that points at the checkouts next to ivy.
 Git ignores `go.work`. Make it with
-`go work init . ./test ./fonts ../okage ../magic`. Run the checks without it,
+`go work init . ./test ./fonts ./artborders ../okage ../magic`. Run the checks without it,
 with `GOWORK=off`, before you push, as CI does.
 
 These commands must pass before you stage a change to Go code. They cover
@@ -251,6 +252,7 @@ GOEXPERIMENT=simd go test -count=1 ./...
 golangci-lint run ./...
 (cd test && go vet ./... && go test -count=1 ./... && golangci-lint run ./...)
 (cd fonts && go vet ./... && go test -count=1 ./... && golangci-lint run ./...)
+(cd artborders && go vet ./... && go test -count=1 ./... && golangci-lint run ./...)
 for t in freebsd/amd64 linux/386 linux/arm linux/riscv64 linux/s390x \
   windows/386 js/wasm wasip1/wasm; do
   CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build ./... || echo "$t failed"

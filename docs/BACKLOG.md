@@ -550,6 +550,22 @@ found these faults. Each item names a file of the corpus.
     `psd-tools/psd/32bit.psd` (ImageMagick) and `microsoft/xps/mb01.oxps`
     (libgxps) as wrong. Source: the review, 2026-11-29.
 
+63. Draw the art borders of Word in these cases:
+    - msdoc and rtf draw no page borders (`sprmSBrc*` and `\pgbrdr`), so
+      they need page borders before art borders.
+    - An art border does not take `w:color`. Word recolors the black
+      borders.
+    - Word can round down the number of pictures of a side, not to the
+      nearest. `poi/docx/stress004.docx` cannot tell the two apart.
+    - The corners of babyRattle, heartBalloon, iceCreamCones and
+      paperClips are not square, and ivy stretches them to a square. Check
+      this against Word.
+    - The corpus has no other document with an art border. Add one with
+      apples or stars and a reference of Word.
+
+    The field is `ivy.Config.ArtBorders`. Source: chain 27 of the review,
+    2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

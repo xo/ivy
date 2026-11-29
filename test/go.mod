@@ -6,6 +6,7 @@ require (
 	github.com/chromedp/cdproto v0.160.12
 	github.com/chromedp/chromedp v0.24.0
 	github.com/xo/ivy v0.0.0
+	github.com/xo/ivy/artborders v0.0.0
 	github.com/xo/okage v0.25.1
 	github.com/xo/transit v0.7.9
 	github.com/xo/transit/grammars/bash v0.7.9
@@ -33,4 +34,7 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-replace github.com/xo/ivy => ../
+replace (
+	github.com/xo/ivy => ../
+	github.com/xo/ivy/artborders => ../artborders
+)

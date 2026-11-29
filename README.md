@@ -108,6 +108,13 @@ the fonts:
 go get github.com/xo/ivy/fonts@latest
 ```
 
+A program that renders the art borders of Word, such as a row of apples
+around a page, also adds the module of the art borders:
+
+```sh
+go get github.com/xo/ivy/artborders@latest
+```
+
 ## Using
 
 A program opens a file with the package of its format. A document gives
@@ -313,6 +320,15 @@ for the characters that the other fonts do not draw (D74).
 License, for `Config.TeX` and the package `latex`. The module adds about
 20.1 MB to a program. `Config.SystemFonts` also lets ivy use the fonts of
 the system.
+
+### The art borders
+
+The module `github.com/xo/ivy/artborders` holds the pictures of the 165 art
+borders of Word, such as apples and stars, from ECMA-376 Part 1, with the
+copyright notice of Ecma. With
+`ivy.Config{ArtBorders: artborders.FS()}`, the package `docx` draws an art
+border of a page from its pictures, as Word does. Without it, `docx` draws
+an art border as a line. The module adds about 1.2 MB to a program (D79).
 
 ### Convert the colors of an image
 

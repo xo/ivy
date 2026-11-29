@@ -47,6 +47,13 @@ type Config struct {
 	// base name, anywhere in the tree, within Limits. The module of ivy
 	// holds no file of LaTeX (D62, D65).
 	TeX fs.FS
+	// ArtBorders holds the pictures of the art borders of Word, such as
+	// artborders.FS of the module github.com/xo/ivy/artborders: for each
+	// value of ST_Border, such as "apples", the PNG files of its corners
+	// and its sides, such as apples_topLeft.png and apples_top.png. The
+	// format docx draws an art border of a page from them. Without them,
+	// it draws an art border as a line (D79).
+	ArtBorders fs.FS
 	// Paper is the page of a document whose file gives none, such as a
 	// text file, an HTML file or an ebook. The zero Paper keeps the default
 	// of the format, US Letter in portrait (D32).

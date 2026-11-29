@@ -72,6 +72,9 @@ type RenderOptions struct {
 	// for none (D65). TeXMode names it in the report.
 	TeX     fs.FS
 	TeXMode string
+	// ArtBorders are the pictures of the art borders of Word, such as
+	// artborders.FS, or nil for none (D79).
+	ArtBorders fs.FS
 	// Refs chooses the references: RefsPrimary, the primary and the
 	// secondary oracle of each kind, or RefsAll, every reference (D69). An
 	// empty Refs is RefsPrimary.
@@ -659,7 +662,7 @@ func (jb docJob) name() string {
 // ivyConfig returns the configuration of ivy for a document with the
 // password password and the paper paper.
 func ivyConfig(opts RenderOptions, fonts fs.FS, password string, paper *Paper) ivy.Config {
-	cfg := ivy.Config{Password: password, Fonts: fonts, SystemFonts: opts.SystemFonts, TeX: opts.TeX}
+	cfg := ivy.Config{Password: password, Fonts: fonts, SystemFonts: opts.SystemFonts, TeX: opts.TeX, ArtBorders: opts.ArtBorders}
 	if paper != nil {
 		cfg.Paper = paper.Size()
 	}

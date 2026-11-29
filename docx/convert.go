@@ -124,6 +124,9 @@ type converter struct {
 	// recolored maps a picture with its colors changed to its path in fs,
 	// or to "" for a picture whose colors cannot change.
 	recolored map[recolorKey]string
+	// art maps the name of a picture of Config.ArtBorders to the picture
+	// in fs, or to a zero picture for a file that cannot be read.
+	art map[string]artPicture
 	// objects counts the files and the objects of the conversion.
 	objects int
 	// charts are the charts that the layout draws, by name.

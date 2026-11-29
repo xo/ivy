@@ -493,13 +493,19 @@ func (c *converter) pageRules(s *section) {
 // box is in the margin box at the top left corner of the page, which is at
 // the corner of the paper.
 func (c *converter) pageBorders(s *section) {
-	var lines [4]string
+	var lines, art [4]string
 	// size is the size of the border of each side, and inset the distance
 	// from its outside to its line: the width of the line and 0, or the
-	// size of an art border, whose line is in its middle
+	// size of an art border, whose line is in its middle. An art border
+	// with its pictures has no line, and its size is that of its pictures.
 	var space, size, inset [4]float64
 	drawn := false
 	for i, v := range s.borders {
+		if art[i] = c.artBorder(v); art[i] != "" {
+			_, space[i] = border(v)
+			size[i], drawn = artSize(v), true
+			continue
+		}
 		lines[i], space[i] = border(v)
 		if lines[i] == "" {
 			continue
@@ -566,7 +572,11 @@ func (c *converter) pageBorders(s *section) {
 		}
 		c.w.WriteString(`<div style="` + attrText(sh.String()) + `"></div>`)
 	}
-	c.w.WriteString(`<div style="` + attrText(st.String()) + `"></div></div></div>`)
+	if lines != [4]string{} {
+		c.w.WriteString(`<div style="` + attrText(st.String()) + `"></div>`)
+	}
+	c.writeArt(art, size, left, top, right, bottom)
+	c.w.WriteString(`</div></div>`)
 }
 
 // bordersBox returns the rule of the margin box of the borders of the page,

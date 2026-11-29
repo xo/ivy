@@ -52,6 +52,7 @@ github.com/xo/ivy                the root package: the document API (D11)
 ├── drm/                         a module of its own, for DRM that needs a key (D12)
 ├── latex/                       LaTeX and plain TeX, with a copy of go-tex/engine (D62)
 ├── fonts/                       a module of its own: the fonts with the metrics of Office (D24), and Latin Modern in fonts.TeX (D62, D65)
+├── artborders/                  a module of its own: the pictures of the art borders of Word, from ECMA-376 (D79)
 ├── icc/                         color management: an image converted to sRGB, for iv (D61)
 ├── internal/
 │   ├── display/                 the display list and the okage device (D10)
@@ -270,6 +271,13 @@ type Config struct {
 	// base name, anywhere in the tree, within Limits. The module of ivy
 	// holds no file of LaTeX (D62, D65).
 	TeX fs.FS
+	// ArtBorders holds the pictures of the art borders of Word, such as
+	// artborders.FS of the module github.com/xo/ivy/artborders: for each
+	// value of ST_Border, such as "apples", the PNG files of its corners
+	// and its sides, such as apples_topLeft.png and apples_top.png. The
+	// format docx draws an art border of a page from them. Without them,
+	// it draws an art border as a line (D79).
+	ArtBorders fs.FS
 	// Paper is the page of a document whose file gives none, such as a
 	// text file, an HTML file or an ebook. The zero Paper keeps the default
 	// of the format, US Letter in portrait (D32).

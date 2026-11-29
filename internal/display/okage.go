@@ -39,7 +39,7 @@ type OkageDevice struct {
 	stack  []state
 	groups []group
 
-	images sync.Map // image.Image -> *okage.Pixmap
+	images sync.Map // image.Image or mipKey -> *okage.Pixmap
 	// masks holds the soft masks with a key that the device drew.
 	masks []cachedMask
 	// free holds the layers that a group can use again. Each is
@@ -384,6 +384,15 @@ func (d *OkageDevice) DrawImage(img image.Image, t okage.Transform, opts ImageOp
 		return
 	}
 	size := img.Bounds().Size()
+	// a smooth image at less than half its size draws from a halved copy,
+	// as wide as the transform tt of its pixels stretches it again
+	tt := t
+	if k := mipLevel(d.state.t.PreConcat(t), size); opts.Smooth && k > 0 {
+		if m := d.mipmap(img, pm, k); m != nil {
+			pm = m
+			tt = t.PreScale(float32(size.X)/float32(m.Width()), float32(size.Y)/float32(m.Height()))
+		}
+	}
 	d.draw(func() image.Rectangle { return d.imageBounds(size, t) }, func(dst *okage.Pixmap, shape bool) {
 		pp := okage.DefaultPixmapPaint()
 		pp.Opacity = opts.Opacity
@@ -391,7 +400,7 @@ func (d *OkageDevice) DrawImage(img image.Image, t okage.Transform, opts ImageOp
 			pp.Opacity = 1
 		}
 		pp.Quality = quality(opts)
-		dst.DrawPixmap(0, 0, pm.AsRef(), &pp, d.state.t.PreConcat(t), d.state.clip)
+		dst.DrawPixmap(0, 0, pm.AsRef(), &pp, d.state.t.PreConcat(tt), d.state.clip)
 	})
 }
 
