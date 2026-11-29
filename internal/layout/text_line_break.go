@@ -506,6 +506,10 @@ type TextLayout struct {
 	Style *Style
 	// JustificationSpacing is the spacing that justifies the text.
 	JustificationSpacing float64
+	// FixedSpaces is the number of spaces at the start of the text that
+	// take no justification spacing, as Word gives the spaces at the start
+	// of a paragraph.
+	FixedSpaces int
 	// MaxWidth is the width that create_layout gave, or nil for None.
 	MaxWidth *float64
 	// FirstLineDirection is the direction of the first line: 0 for left to
@@ -694,6 +698,8 @@ type TextLine struct {
 // justifies.
 type textSpacing struct {
 	letter, word float64
+	// justify is the justification spacing in word.
+	justify float64
 }
 
 // spacing returns the spacing of the layout. A line reads it once, and not
@@ -708,6 +714,7 @@ func (l *TextLayout) spacing() textSpacing {
 		// Justification is needed when drawing text but is useless
 		// during layout, when it can be ignored.
 		sp.word += l.JustificationSpacing
+		sp.justify = l.JustificationSpacing
 	}
 	return sp
 }
@@ -720,6 +727,9 @@ func (l *TextLayout) clusterSpacing(i int, sp textSpacing) float64 {
 	spacing := sp.letter
 	if c.r == ' ' || c.r == ' ' {
 		spacing += sp.word
+		if i < l.FixedSpaces {
+			spacing -= sp.justify
+		}
 	}
 	if l.autospaceAfter(i) {
 		// Port: upstream has no text-autospace.

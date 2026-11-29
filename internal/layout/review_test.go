@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -104,6 +105,54 @@ p { margin: 0; font-size: 12pt; text-align: justify; white-space: pre-wrap }</st
 	// the first line reaches the right edge of the page area, at 280
 	if !darkIn(img, image.Rect(272, 20, 280, 36)) {
 		t.Error("expected the first line to reach the right edge")
+	}
+}
+
+// TestJustifyLeadingSpaces checks that the spaces at the start of a line of
+// a justified text of pre-wrap keep their width, as Word keeps the spaces
+// that indent the paragraphs of poi/doc/bug50955.doc.
+func TestJustifyLeadingSpaces(t *testing.T) {
+	b := reviewBook(`<!DOCTYPE html><html><head><style>@page { size: 300pt 200pt; margin: 20pt }
+p { margin: 0; font-size: 12pt; line-height: 20pt; text-align: justify; white-space: pre-wrap }</style></head><body>
+<p>     Some text that is long enough to wrap onto more than one line in the paragraph so that it shows justification.</p>
+<p>     Short</p>
+</body></html>`)
+	img := reviewPage(t, b, 0)
+	// left returns the first column of a dark pixel in the rows from y to
+	// y+20
+	left := func(y int) int {
+		for x := 20; x < 280; x++ {
+			if darkIn(img, image.Rect(x, y, x+1, y+20)) {
+				return x
+			}
+		}
+		return -1
+	}
+	// the second paragraph starts after the 3 lines of the first one
+	justified, short := left(20), left(80)
+	if justified < 0 || justified != short {
+		t.Errorf("got the first line at %d and the short line at %d, want the same indent", justified, short)
+	}
+}
+
+// TestFloatInMargin checks that a float in the margin, which leaves the
+// whole width to the lines beside it, does not move a line that is wider
+// than the width below it, as a frame of Word in the margin of
+// libreoffice/doc/tdf36711-inline-frames.doc does not.
+func TestFloatInMargin(t *testing.T) {
+	body := blockBody(t, `
+      <style>
+        @page { size: 400px 400px; margin: 0 0 0 150px }
+        body { margin: 0 }
+        p { margin: 0; font-size: 10px }
+      </style>
+      <div style="width: 100px; float: left; margin: 0 10px 10px -140px"><p>x y</p></div>
+      <p>`+strings.Repeat("w", 60)+`</p>`)
+	if len(body.Children) != 2 || len(body.Children[1].Children) == 0 {
+		t.Fatalf("got %d children of the body, want the float and the paragraph", len(body.Children))
+	}
+	if y := body.Children[1].Children[0].PositionY; y != 0 {
+		t.Errorf("got the line at %g, want it beside the float at 0", y)
 	}
 }
 

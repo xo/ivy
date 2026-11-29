@@ -134,6 +134,9 @@ type parser struct {
 	// spacing is the spacing of the lines of the paragraph that it
 	// writes.
 	spacing lineSpacing
+	// addSpacing is set when Word adds the spacing after a paragraph and
+	// the spacing before the next one (addsSpacing).
+	addSpacing bool
 	// joinBorder is set, for the start and for the end, while it writes a
 	// run whose border joins the border of the run before or after it.
 	joinBorder   [2]bool
@@ -157,6 +160,7 @@ type parser struct {
 func newParser(s *streams, cfg ivy.Config) (*parser, error) {
 	lim := cfg.Limits
 	p := &parser{s: s, cfg: cfg, lim: lim, pictures: map[uint32]*picture{}}
+	p.addSpacing = p.addsSpacing()
 	if s.word6 {
 		return p, p.readWord6()
 	}

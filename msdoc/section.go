@@ -85,8 +85,10 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 			if err != nil {
 				return nil, nil, err
 			}
-			// the marks at the end of a story end it, and show nothing
-			for len(paras) > 1 && len(paras[len(paras)-1].runs) == 0 && !paras[len(paras)-1].pap.inTable {
+			// the mark at the end of a story ends it, and shows nothing.
+			// An empty paragraph before it shows a line, as the odd
+			// footer of poi/doc/53446.doc does in Word
+			if len(paras) > 1 && len(paras[len(paras)-1].runs) == 0 && !paras[len(paras)-1].pap.inTable {
 				paras = paras[:len(paras)-1]
 			}
 			name := "h" + strconv.Itoa(len(names)+1)
@@ -259,6 +261,24 @@ func (p *parser) defaultTab() int {
 func (p *parser) hangingTab() bool {
 	dop := p.s.part(fcDop)
 	return p.s.word6 || len(dop) < 9 || dop[8]&1 == 0
+}
+
+// coptsHTMLSpacing is the byte and the bit of the flag
+// fDontUseHTMLParagraphAutoSpacing of the Copts of a Dop2000, whose Copts
+// starts at byte 508 of the Dop (MS-DOC 2.7.6 and 2.7.11).
+const (
+	coptsHTMLSpacingByte = 512
+	coptsHTMLSpacingBit  = 1 << 2
+)
+
+// addsSpacing reports whether Word adds the spacing after a paragraph and
+// the spacing before the next one, as Word 97 does: the flag
+// fDontUseHTMLParagraphAutoSpacing of the Dop is set, or the Dop is older
+// than a Dop2000 and has no such flag. Otherwise Word puts the larger of
+// the two between the paragraphs, as the margins of CSS collapse.
+func (p *parser) addsSpacing() bool {
+	dop := p.s.part(fcDop)
+	return len(dop) <= coptsHTMLSpacingByte || dop[coptsHTMLSpacingByte]&coptsHTMLSpacingBit != 0
 }
 
 // facingPages reports whether the even pages have headers and footers of

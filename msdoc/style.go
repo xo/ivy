@@ -2,6 +2,8 @@ package msdoc
 
 import (
 	"unicode/utf16"
+
+	ivyfont "github.com/xo/ivy/internal/font"
 )
 
 // The kinds of a style, the stk of MS-DOC 2.9.304.
@@ -204,7 +206,8 @@ type font struct {
 var generics = [8]string{"serif", "serif", "sans-serif", "monospace", "cursive", "fantasy", "serif", "serif"}
 
 // parseFonts reads the fonts of the table SttbfFfn (MS-DOC 2.9.284). The
-// name of a font starts at byte 39 of its FFN.
+// name of a font starts at byte 39 of its FFN. A font such as Times New
+// Roman Cyr takes the name of the font that Windows draws for it.
 func parseFonts(buf []byte, maxFonts int) []font {
 	if len(buf) < 4 {
 		return nil
@@ -232,7 +235,7 @@ func parseFonts(buf []byte, maxFonts int) []font {
 			}
 			name = append(name, c)
 		}
-		f := font{name: string(utf16.Decode(name)), generic: "serif"}
+		f := font{name: ivyfont.WindowsFamily(string(utf16.Decode(name))), generic: "serif"}
 		if len(ffn) > 0 {
 			f.generic = generics[ffn[0]>>4&7]
 		}

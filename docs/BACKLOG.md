@@ -371,6 +371,22 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review, 2026-11-29.
 
+55. Lay out Word 97 to 2003 and RTF as Word does in these cases:
+    - Read the header stories of Word 6 (`ccpHdd` at 0x3C and `PlcfHdd` at
+      0xB0, with a story only for each bit of `grpfIhdt`), its table
+      shading and its pictures (`poi/doc/bug50955.doc`).
+    - Word replaces the font "Linux Libertine G:frsp=0" of
+      `libreoffice/doc/tdf74328.doc` with Cambria. Find the rule.
+    - A line of an exact height (a negative `\sl` of RTF, or "exact" of
+      Word) grows in ivy when its runs mix font sizes. The layout needs a
+      property for an exact line height, so it is a decision first.
+    - Word 97 never breaks a line after "/" (`poi/doc/53379.doc`). It is a
+      mode of line breaks of Word in the layout.
+    - Draw the previews of the OLE equations of
+      `poi/doc/20-force-on-a-current-s00.doc`.
+
+    Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

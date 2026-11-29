@@ -2,6 +2,8 @@ package msdoc
 
 import (
 	"iter"
+
+	ivyfont "github.com/xo/ivy/internal/font"
 )
 
 // This file reads the properties of the characters and the paragraphs of a
@@ -161,7 +163,7 @@ func parseWord6Fonts(buf []byte, maxFonts int) []font {
 			for i, c := range name {
 				r[i] = rune(c)
 			}
-			f.name = string(r)
+			f.name = ivyfont.WindowsFamily(string(r))
 		}
 		out = append(out, f)
 	}

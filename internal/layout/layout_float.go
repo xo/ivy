@@ -294,6 +294,7 @@ func avoidCollisions(lc *layoutContext, box, containingBlock *Box, outer bool) (
 
 		// Set the real maximum bounds according to sibling float elements
 		if len(leftBounds) > 0 || len(rightBounds) > 0 {
+			left, right := maxLeftBound, maxRightBound
 			if len(leftBounds) > 0 {
 				maxLeftBound = max(slices.Max(leftBounds), maxLeftBound)
 			}
@@ -302,7 +303,13 @@ func avoidCollisions(lc *layoutContext, box, containingBlock *Box, outer bool) (
 			}
 
 			// Points 3, 7 and 8
-			if boxWidth > maxRightBound-maxLeftBound {
+			//
+			// Port: a box that the floats leave the whole width stays,
+			// as upstream keeps a box that is wider than its containing
+			// block when no float is beside it. Upstream moves it below a
+			// float in the margin, such as a frame of Word beside the
+			// text, as on libreoffice/doc/tdf36711-inline-frames.doc.
+			if boxWidth > maxRightBound-maxLeftBound && (maxLeftBound > left || maxRightBound < right) {
 				// The box does not fit here
 				newPositionY := math.Inf(1)
 				for _, shape := range collidingShapes {

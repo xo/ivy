@@ -1668,9 +1668,14 @@ func textAlign(lc *layoutContext, line *Box, availableWidth float64, last bool) 
 		} else if isStr(line.Style.Get("white_space"), "pre-wrap") {
 			// Port: a text of pre-wrap is justified too, without the
 			// spaces at the end of the line, which hang. The documents of
-			// Word keep their spaces with pre-wrap, and justify.
-			if n := countExpandableSpaces(line) - trailingSpaces(line); n > 0 {
-				addWordSpacing(lc, line, offset/float64(n), 0)
+			// Word keep their spaces with pre-wrap, and justify. Word does
+			// not widen the spaces at the start of the line either.
+			lead := 0
+			if !isStr(line.Style.Get("direction"), "rtl") {
+				lead = leadingSpaces(line)
+			}
+			if n := countExpandableSpaces(line) - trailingSpaces(line) - lead; n > 0 {
+				addWordSpacingFixed(lc, line, offset/float64(n), 0, &lead)
 			}
 		}
 		return 0
@@ -1709,6 +1714,38 @@ func trailingSpaces(box *Box) int {
 	return 0
 }
 
+// leadingSpaces returns the number of expandable spaces at the start of
+// the line box or the inline box box, before its first other character or
+// atomic box.
+func leadingSpaces(box *Box) int {
+	n, _ := leadingSpacesOf(box)
+	return n
+}
+
+// leadingSpacesOf returns the number of expandable spaces at the start of
+// box, and true when box holds a character or a box after them.
+func leadingSpacesOf(box *Box) (int, bool) {
+	switch box.Kind {
+	case KindText:
+		text := strings.TrimLeft(box.Text, " \u00a0")
+		return utf8.RuneCountInString(box.Text[:len(box.Text)-len(text)]), text != ""
+	case KindLine, KindInline:
+		n := 0
+		for _, child := range box.Children {
+			if !child.IsInNormalFlow() {
+				continue
+			}
+			m, end := leadingSpacesOf(child)
+			n += m
+			if end {
+				return n, true
+			}
+		}
+		return n, false
+	}
+	return 0, true
+}
+
 // countExpandableSpaces is count_expandable_spaces in
 // weasyprint/layout/inline.py: it counts the expandable spaces (space and
 // nbsp) for the justification.
@@ -1729,13 +1766,29 @@ func countExpandableSpaces(box *Box) int {
 
 // addWordSpacing is add_word_spacing in weasyprint/layout/inline.py.
 func addWordSpacing(lc *layoutContext, box *Box, justificationSpacing, xAdvance float64) float64 {
+	return addWordSpacingFixed(lc, box, justificationSpacing, xAdvance, nil)
+}
+
+// addWordSpacingFixed is addWordSpacing, where the first *fixed expandable
+// spaces of box take no justification spacing. It lowers *fixed by the
+// spaces that it passes. fixed can be nil.
+//
+// Port: upstream widens every space.
+func addWordSpacingFixed(lc *layoutContext, box *Box, justificationSpacing, xAdvance float64, fixed *int) float64 {
 	switch box.Kind {
 	case KindText:
 		box.JustificationSpacing = justificationSpacing
 		box.PositionX += xAdvance
 		nbSpaces := countExpandableSpaces(box)
-		if nbSpaces > 0 {
+		skip := 0
+		if fixed != nil && *fixed > 0 {
+			skip, _ = leadingSpacesOf(box)
+			skip = min(skip, *fixed)
+			*fixed -= skip
+		}
+		if nbSpaces -= skip; nbSpaces > 0 {
 			layout := CreateLayout(box.Text, box.Style, nil, box.JustificationSpacing)
+			layout.FixedSpaces = skip
 			layout.Deactivate()
 			extraSpace := justificationSpacing * float64(nbSpaces)
 			xAdvance += extraSpace
@@ -1753,7 +1806,7 @@ func addWordSpacing(lc *layoutContext, box *Box, justificationSpacing, xAdvance 
 				child = children[len(children)-1-i]
 			}
 			if child.IsInNormalFlow() {
-				xAdvance = addWordSpacing(lc, child, justificationSpacing, xAdvance)
+				xAdvance = addWordSpacingFixed(lc, child, justificationSpacing, xAdvance, fixed)
 			}
 		}
 		box.Width += xAdvance - previousXAdvance

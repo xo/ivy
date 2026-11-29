@@ -71,7 +71,7 @@ func TestTableRows(t *testing.T) {
 	for _, want := range []string{
 		`margin-left: -5.4pt`, `<col style="width: 144pt"/>`, `<col style="width: 216pt"/>`,
 		`rowspan="2"`, `border-top: 0.5pt solid #000000`, `background-color: #000000; color: #ffffff`,
-		`padding: 0pt 5.4pt 0pt 5.4pt`,
+		`padding: 0pt 5.15pt 0pt 5.15pt`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the table:\n%s", want, html)

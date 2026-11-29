@@ -536,6 +536,9 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 		// framePap.
 		frame    strings.Builder
 		framePap *pap
+		// rowKeep is 1 while each paragraph of the row keeps with the
+		// next one, -1 after one that does not, and 0 before the first
+		rowKeep int
 	)
 	closeTable := func() {
 		if cell.Len() > 0 {
@@ -593,12 +596,18 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 		if para.pap.ttp && para.end == 0x07 {
 			// the mark of the end of a row, with the properties of the row
 			cell.Reset()
-			rows = append(rows, tableRow{cells: cells, tap: para.pap.tap})
-			cells = nil
+			rows = append(rows, tableRow{cells: cells, tap: para.pap.tap, keepNext: rowKeep == 1})
+			cells, rowKeep = nil, 0
 			continue
 		}
 		if para.pap.innerTtp {
 			continue
+		}
+		switch {
+		case !para.pap.keepNext:
+			rowKeep = -1
+		case rowKeep == 0:
+			rowKeep = 1
 		}
 		p.writeParagraph(&cell, para)
 		if para.end == 0x07 && para.pap.itap <= 1 {
@@ -669,7 +678,13 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 		style = append(style, "text-indent: "+pt(para.pap.first))
 	}
 	if para.pap.before > 0 && para.pap.before < 14400 {
-		style = append(style, "margin-top: "+pt(para.pap.before))
+		// the spacing before is a padding when Word adds it to the
+		// spacing after the paragraph before, which is a margin
+		side := "margin-top: "
+		if p.addSpacing {
+			side = "padding-top: "
+		}
+		style = append(style, side+pt(para.pap.before))
 	}
 	if para.pap.after > 0 && para.pap.after < 14400 {
 		style = append(style, "margin-bottom: "+pt(para.pap.after))
@@ -717,6 +732,12 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	if para.pap.noLineNumb {
 		style = append(style, "-ivy-line-numbers: none")
 	}
+	if para.pap.keepNext && !para.pap.inTable {
+		style = append(style, "break-after: avoid")
+	}
+	if para.pap.keep && !para.pap.inTable {
+		style = append(style, "break-inside: avoid")
+	}
 	b.WriteString("<" + tag)
 	switch {
 	case para.pageBreak || para.pap.pageBreak:
@@ -747,11 +768,30 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	}
 	p.joinBorder = [2]bool{}
 	p.pictureLine, p.spacing = prevLine, prevSpacing
-	if empty {
-		// an empty paragraph has the line of the font of its mark
+	if empty || endsWithBreak(para.runs) {
+		// an empty paragraph has the line of the font of its mark. A line
+		// break at the end of a paragraph starts a line of its own in
+		// Word, which a break at the end of a block of HTML does not
 		b.WriteString("<br>")
 	}
 	b.WriteString("</" + tag + ">\n")
+}
+
+// endsWithBreak reports whether the last text of runs ends with a line
+// break.
+func endsWithBreak(runs []run) bool {
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		switch {
+		case r.drawn != nil:
+			continue
+		case r.pic != nil || r.note != nil || r.noteMark:
+			return false
+		case r.text != "":
+			return strings.HasSuffix(r.text, "\n")
+		}
+	}
+	return false
 }
 
 // pictureLine reports whether the runs of a paragraph hold a picture in

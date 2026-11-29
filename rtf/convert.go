@@ -12,6 +12,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/charset"
+	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/fontdb"
 	"github.com/xo/ivy/internal/layout"
 	"github.com/xo/ivy/internal/memfs"
@@ -114,7 +115,25 @@ type paraProps struct {
 	noLine bool
 	// frame holds the properties of the frame of the paragraph.
 	frame frameProps
+	// tabs holds the tab stops of the paragraph, in the order of the
+	// file, and tab the alignment and the leader of the next stop, which
+	// \tx ends. A paragraph that changes the stops makes a new slice, as
+	// the states of the groups share it.
+	tabs []tabStop
+	tab  tabStop
 }
+
+// tabStop is a tab stop: its position from the left edge of the column in
+// twips, its alignment, 'l', 'c', 'r' or 'd' for the decimal point, or 0
+// for the left, and the text that fills the tab, or "".
+type tabStop struct {
+	pos    int
+	align  byte
+	leader string
+}
+
+// maxTabs is the number of the tab stops of a paragraph, at most.
+const maxTabs = 64
 
 // sectionProps are the properties of a section, in twips.
 type sectionProps struct {
@@ -538,11 +557,17 @@ func (c *converter) text(s *state, b []byte) {
 			return
 		}
 		str := string(b)
+		end := false
 		if i := strings.IndexByte(str, ';'); i >= 0 {
-			str = str[:i]
+			str, end = str[:i], true
 		}
 		if len(s.font.name) < 256 {
 			s.font.name += str
+		}
+		if end {
+			// Windows draws a font such as Times New Roman Cyr with its
+			// font, Times New Roman
+			s.font.name = ivyfont.WindowsFamily(s.font.name)
 		}
 	case destColorTable:
 		for _, ch := range b {
@@ -745,7 +770,7 @@ func (c *converter) flushRun(t *target) {
 	if style != "" || lang != "" {
 		t.para.WriteString(`<span` + lang)
 		if style != "" {
-			t.para.WriteString(` style="` + attrText(style) + `"`)
+			t.para.WriteString(` style="` + attrText(style) + c.lineMark(t.runProps.font) + `"`)
 		}
 		t.para.WriteString(">")
 	}

@@ -463,6 +463,11 @@ func (c *converter) charWord(s *state, t token) bool {
 	return true
 }
 
+// tabLeaders maps the control word of the leader of a tab stop to the text
+// that fills the tab, as in the package msdoc. A middle dot is an escape
+// of CSS.
+var tabLeaders = map[string]string{"tldot": ".", "tlmdot": "\\b7", "tlhyph": "-", "tlul": "_", "tlth": "_", "tleq": "="}
+
 // paraWord handles a control word of the formatting of a paragraph. It
 // returns false for another control word.
 func (c *converter) paraWord(s *state, t token) bool {
@@ -523,6 +528,19 @@ func (c *converter) paraWord(s *state, t token) bool {
 		p.borderRight, p.side = true, 'r'
 	case "box":
 		p.borderTop, p.borderBottom, p.borderLeft, p.borderRight = true, true, true, true
+	case "tqc", "tqr", "tqdec":
+		p.tab.align = map[string]byte{"tqc": 'c', "tqr": 'r', "tqdec": 'd'}[t.word]
+	case "tldot", "tlmdot", "tlhyph", "tlul", "tlth", "tleq":
+		p.tab.leader = tabLeaders[t.word]
+	case "tx":
+		if t.param > 0 && t.param < 31680 && len(p.tabs) < maxTabs {
+			p.tab.pos = t.param
+			p.tabs = append(p.tabs[:len(p.tabs):len(p.tabs)], p.tab)
+		}
+		p.tab = tabStop{}
+	case "tb":
+		// a bar is a line, not a stop
+		p.tab = tabStop{}
 	case "brdrnone":
 		switch p.side {
 		case 't':

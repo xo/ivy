@@ -1,6 +1,7 @@
 package rtf
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -265,6 +266,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string) string {
 	if p.first != 0 {
 		s.set("text-indent", pt(p.first))
 	}
+	s.set("-ivy-tab-stops", tabStops(p))
 	boxed := p.shading > 0 || p.borderTop || p.borderBottom || p.borderLeft || p.borderRight
 	// With \htmautsp, the spacing before is a margin, which collapses with
 	// the margin of the spacing after, as Word puts the larger of the two.
@@ -335,6 +337,114 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string) string {
 	return s.String()
 }
 
+// lineMarkSep ends the marks of the heights of the lines of the runs,
+// which runLines replaces. XML does not allow it, so the text of a run
+// never holds it.
+const lineMarkSep = "\x01"
+
+// lineRatio returns the height of a single line of the font f, as a
+// multiple of its size, and false for a font that lineRatios does not
+// hold.
+func (c *converter) lineRatio(f int) (float64, bool) {
+	e, ok := c.fonts[f]
+	if !ok {
+		return 0, false
+	}
+	ratio, ok := lineRatios[strings.ToLower(strings.TrimSpace(e.name))]
+	return ratio, ok
+}
+
+// lineMark returns the mark of the height of a single line of the font f
+// for the style of a run, or "". The properties of the paragraph of the
+// run are known only at its end, where runLines replaces the mark.
+func (c *converter) lineMark(f int) string {
+	ratio, ok := c.lineRatio(f)
+	if !ok {
+		return ""
+	}
+	return lineMarkSep + strconv.FormatFloat(ratio, 'f', 4, 64) + lineMarkSep
+}
+
+// runLines replaces the marks of lineMark in the HTML of a paragraph with
+// the properties p, whose mark has the properties ch. Word gives a line
+// the height of the tallest font in it, so a run of another font has the
+// height of a line of its own font, times the multiple of the spacing of
+// the lines. Lines of a height in points leave the marks out.
+func (c *converter) runLines(para string, p paraProps, ch charProps) string {
+	if !strings.Contains(para, lineMarkSep) {
+		return para
+	}
+	mult := 0.0
+	switch {
+	case p.line == 0:
+		mult = 1
+	case p.line > 0 && p.lineMultiple:
+		mult = min(float64(p.line)/240, 10)
+	}
+	own, ok := c.lineRatio(ch.font)
+	if !ok {
+		own = 1.15
+	}
+	var b strings.Builder
+	for {
+		start := strings.Index(para, lineMarkSep)
+		if start < 0 {
+			break
+		}
+		end := strings.Index(para[start+1:], lineMarkSep)
+		if end < 0 {
+			break
+		}
+		end += start + 1
+		b.WriteString(para[:start])
+		if ratio, err := strconv.ParseFloat(para[start+1:end], 64); err == nil && mult > 0 && ratio != own {
+			b.WriteString("; line-height: " + strconv.FormatFloat(ratio*mult, 'f', 4, 64))
+		}
+		para = para[end+1:]
+	}
+	b.WriteString(strings.ReplaceAll(para, lineMarkSep, ""))
+	return b.String()
+}
+
+// tabStops returns the value of -ivy-tab-stops of a paragraph with the
+// properties p, or "" for the default stops. The stops are in the order of
+// their positions, and the last stop at a position wins. The hanging
+// indent is a stop too, as in Word.
+func tabStops(p paraProps) string {
+	stops := slices.Clone(p.tabs)
+	if p.first < 0 && p.left > 0 && p.left < 31680 {
+		stops = append([]tabStop{{pos: p.left}}, stops...)
+	}
+	if len(stops) == 0 {
+		return ""
+	}
+	slices.SortStableFunc(stops, func(a, b tabStop) int { return a.pos - b.pos })
+	var b strings.Builder
+	for i, t := range stops {
+		if i+1 < len(stops) && stops[i+1].pos == t.pos {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(pt(t.pos))
+		switch t.align {
+		case 'c':
+			b.WriteString(" center")
+		case 'r':
+			b.WriteString(" right")
+		case 'd':
+			b.WriteString(" decimal")
+		default:
+			b.WriteString(" left")
+		}
+		if t.leader != "" {
+			b.WriteString(" '" + t.leader + "'")
+		}
+	}
+	return b.String()
+}
+
 // endParagraph ends the current paragraph of the target of s. A
 // paragraph out of the table of its level closes the tables that nest
 // deeper.
@@ -363,17 +473,35 @@ func (c *converter) endParagraph(s *state) {
 	// a paragraph that holds only shapes that float has the line of its
 	// mark, as in Word
 	floats := t.floats > 0 && t.floats == t.para.Len() && t.marker == ""
-	if para := marker(t, s.par); para == "" {
+	if para := c.runLines(marker(t, s.par), s.par, s.chr); para == "" {
 		out.WriteString("<br/>")
 	} else {
 		out.WriteString(para)
-		if floats {
+		if floats || endsWithBreak(para) {
+			// a line break at the end of a paragraph starts a line of
+			// its own in Word, which a break at the end of a block of
+			// HTML does not
 			out.WriteString("<br/>")
 		}
 	}
 	out.WriteString("</p>")
 	t.para.Reset()
 	t.floats = 0
+}
+
+// endsWithBreak reports whether the HTML of a paragraph ends with a line
+// break, before the ends of its elements.
+func endsWithBreak(para string) bool {
+	for {
+		s, ok := strings.CutSuffix(para, "</span>")
+		if !ok {
+			s, ok = strings.CutSuffix(para, "</a>")
+		}
+		if !ok {
+			return strings.HasSuffix(para, "<br/>")
+		}
+		para = s
+	}
 }
 
 // tableLevel is the table of a target at one level of nesting: the rows

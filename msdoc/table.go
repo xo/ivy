@@ -227,6 +227,11 @@ type tableCell struct {
 	// vertAlign is 0 for the top, 1 for the middle and 2 for the bottom.
 	vertAlign byte
 	shading   shd
+	// padding is the padding of the cell at the top, the left, the bottom
+	// and the right in twips, where hasPadding is set, over the padding
+	// of the row.
+	padding    [4]int
+	hasPadding [4]bool
 }
 
 // tap holds the properties of a row of a table.
@@ -381,15 +386,25 @@ func applyTap(t *tap, s sprm) {
 		}
 	case sprmTCellPaddingDflt, sprmTCellPadding:
 		// cb, the first cell, the cell after the last, the sides, the
-		// unit, and the width. The padding of the cells of a range takes
-		// the padding of all the cells here.
+		// unit, and the width. The padding of sprmTCellPaddingDflt is the
+		// padding of the row, and the padding of sprmTCellPadding is the
+		// padding of the cells of its range, which comes over it in any
+		// order.
 		if len(b) < 7 || b[4] != 3 {
 			return
 		}
 		v := int(le.Uint16(b[5:]))
 		for k := range 4 {
-			if b[3]&(1<<k) != 0 {
+			if b[3]&(1<<k) == 0 {
+				continue
+			}
+			if s.op == sprmTCellPaddingDflt {
 				t.padding[k], t.hasPadding[k] = v, true
+				continue
+			}
+			for i := range t.cellRange(b[1], b[2]) {
+				c := &t.cellRange(b[1], b[2])[i]
+				c.padding[k], c.hasPadding[k] = v, true
 			}
 		}
 	case sprmTDxaGapHalf:
@@ -513,7 +528,7 @@ const (
 // sameFrame reports whether two paragraphs have the same properties of a
 // frame, and so share their frame.
 func sameFrame(a, b pap) bool {
-	return a.pcHorz == b.pcHorz && a.pcVert == b.pcVert && a.dxaAbs == b.dxaAbs && a.dyaAbs == b.dyaAbs &&
+	return a.pcHorz == b.pcHorz && a.pcVert == b.pcVert && a.dxaAbs == b.dxaAbs && a.dyaAbs == b.dyaAbs && a.yPlaced == b.yPlaced &&
 		a.dxaWidth == b.dxaWidth && a.wr == b.wr && a.fromText == b.fromText
 }
 
@@ -528,8 +543,14 @@ func sameFrame(a, b pap) bool {
 // frame that the text does not see is placed on the page, as a shape is.
 // Another frame is a block. A frame of the width of its text takes the
 // width of the column, and the alignment of its text puts the text at the
-// center or at the right, see writeParagraph.
+// center or at the right, see writeParagraph. A frame of the width of its
+// text at the right of a paragraph floats there, of the width of its
+// content, so that the text wraps around it, as in Word. A frame that
+// sprmPDyaAbs does not place is at its paragraph.
 func (p *parser) writeFrame(b *strings.Builder, pp pap, inner string) {
+	if !pp.yPlaced {
+		pp.pcVert, pp.dyaAbs = pcVertParagraph, 0
+	}
 	pg := p.page
 	if pg.width == 0 {
 		pg = letter
@@ -594,6 +615,11 @@ func (p *parser) writeFrame(b *strings.Builder, pp pap, inner string) {
 				break
 			}
 		}
+		if width == 0 && jc == 2 && pp.wr != wrTopBottom {
+			// a float of no width takes the width of its content
+			style = append(style, "float: right", "margin: "+pt(top)+" 0pt "+pt(pp.fromText[0])+" "+pt(pp.fromText[1]))
+			break
+		}
 		if top > 0 {
 			// a block of the height of the position, as for a table
 			b.WriteString(`<div style="height: ` + pt(top) + `"></div>`)
@@ -636,6 +662,9 @@ func isTableSprm(op uint16) bool {
 type tableRow struct {
 	cells []string
 	tap   *tap
+	// keepNext is set for a row that stays on the page of the next row:
+	// each of its paragraphs keeps with the next one, as in Word.
+	keepNext bool
 }
 
 // writeTable writes the rows of a table. The edges of the cells of all the
@@ -743,13 +772,20 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 			b.WriteString("</thead><tbody>")
 		}
 		b.WriteString("<tr")
+		var rowStyle []string
 		borders := rowBorders(rows, r)
 		switch h := abs(t.rowHeight); {
 		case t.rowHeight > 0 && h < 31680:
 			// Word holds a row of a least height between its borders
-			b.WriteString(` style="height: ` + num(float64(h)/20+borders) + `pt"`)
+			rowStyle = append(rowStyle, "height: "+num(float64(h)/20+borders)+"pt")
 		case h > 0 && h < 31680:
-			b.WriteString(` style="height: ` + pt(h) + `"`)
+			rowStyle = append(rowStyle, "height: "+pt(h))
+		}
+		if row.keepNext && r+1 < len(rows) {
+			rowStyle = append(rowStyle, "break-after: avoid")
+		}
+		if len(rowStyle) > 0 {
+			b.WriteString(` style="` + strings.Join(rowStyle, "; ") + `"`)
 		}
 		b.WriteString(">")
 		at := 0
@@ -868,17 +904,29 @@ func tableEdges(rows []tableRow) []int {
 // table.
 func cellStyle(t *tap, c tableCell, i int, top, bottom bool) string {
 	var style []string
-	for k, br := range cellBorders(t, c, i, top, bottom) {
+	borders := cellBorders(t, c, i, top, bottom)
+	for k, br := range borders {
 		style = append(style, "border-"+[...]string{"top", "left", "bottom", "right"}[k]+": "+br.css())
 	}
 	pad := [4]int{0, t.gapHalf, 0, t.gapHalf}
+	var padPt [4]float64
 	for k := range 4 {
-		if t.hasPadding[k] {
+		switch {
+		case c.hasPadding[k]:
+			pad[k] = c.padding[k]
+		case t.hasPadding[k]:
 			pad[k] = t.padding[k]
 		}
-		pad[k] = max(0, min(pad[k], 1440))
+		padPt[k] = float64(max(0, min(pad[k], 1440))) / 20
+		if k == 1 || k == 3 {
+			// Word draws a border on the line between two cells, and
+			// keeps the whole cell for the padding and the text. The
+			// layout takes half of a collapsed border from the cell, so
+			// the padding gives it back
+			padPt[k] = max(padPt[k]-borders[k].cssWidth()/2, 0)
+		}
 	}
-	style = append(style, "padding: "+pt(pad[0])+" "+pt(pad[3])+" "+pt(pad[2])+" "+pt(pad[1]))
+	style = append(style, "padding: "+num(padPt[0])+"pt "+num(padPt[3])+"pt "+num(padPt[2])+"pt "+num(padPt[1])+"pt")
 	switch c.vertAlign {
 	case 1:
 		style = append(style, "vertical-align: middle")

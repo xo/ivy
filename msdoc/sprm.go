@@ -40,6 +40,8 @@ const (
 	sprmCBrc          = 0xCA72
 	sprmPIstd         = 0x4600
 	sprmPJc80         = 0x2403
+	sprmPFKeep        = 0x2405
+	sprmPFKeepFollow  = 0x2406
 	sprmPFPageBreak   = 0x2407
 	sprmPFNoLineNumb  = 0x240C
 	sprmPFInTable     = 0x2416
@@ -230,8 +232,11 @@ type pap struct {
 	innerCell, innerTtp bool
 	itap                int
 	pageBreak           bool
-	left, right, first  int // twips
-	before, after       int // twips
+	// keep is set for a paragraph whose lines stay on one page, and
+	// keepNext for a paragraph that stays on the page of the next one.
+	keep, keepNext     bool
+	left, right, first int // twips
+	before, after      int // twips
 	// lineMult is the spacing of the lines as a multiple of a single
 	// line, lineExact the exact height of a line in twips, and lineAtLeast
 	// the least height of a line in twips. Each is 0 for single lines.
@@ -252,10 +257,13 @@ type pap struct {
 	// at the right. dxaWidth is the width of the frame in twips, or 0 for
 	// the width of its text. wr is how the text wraps around the frame,
 	// and fromText holds its distances from the text, vertical and
-	// horizontal, in twips.
+	// horizontal, in twips. yPlaced is set when sprmPDyaAbs gives a
+	// position or a special value. A YAS_plusOne of 0, or none, puts the
+	// frame at its paragraph, in the line, whatever pcVert says.
 	framed         bool
 	pcHorz, pcVert int
 	dxaAbs, dyaAbs int
+	yPlaced        bool
 	dxaWidth       int
 	wr             byte
 	fromText       [2]int
@@ -484,6 +492,10 @@ func applyPap(p *pap, s sprm) {
 		}
 	case sprmPFPageBreak:
 		p.pageBreak = v != 0
+	case sprmPFKeep:
+		p.keep = v != 0
+	case sprmPFKeepFollow:
+		p.keepNext = v != 0
 	case sprmPFNoLineNumb:
 		p.noLineNumb = v != 0
 	case sprmPDxaLeft, sprmPDxaLeft80:
@@ -532,6 +544,7 @@ func applyPap(p *pap, s sprm) {
 		p.dxaAbs, p.framed = plusOne(int(s.value())), true
 	case sprmPDyaAbs:
 		p.dyaAbs, p.framed = plusOne(int(s.value())), true
+		p.yPlaced = s.value() != 0
 	case sprmPDxaWidth:
 		if w := int(s.value()); w >= 0 && w <= 31680 {
 			p.dxaWidth = w

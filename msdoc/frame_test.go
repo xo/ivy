@@ -99,7 +99,7 @@ func TestFramePosition(t *testing.T) {
 		t.Errorf("got dyaAbs %d and dxaAbs %d, want 0 and %d", pp.dyaAbs, pp.dxaAbs, dxaAbsRight)
 	}
 	frame := func(pcHorz, pcVert, dxaAbs, dyaAbs, width int, wr byte) pap {
-		return pap{framed: true, pcHorz: pcHorz, pcVert: pcVert, dxaAbs: dxaAbs, dyaAbs: dyaAbs, dxaWidth: width, wr: wr}
+		return pap{framed: true, pcHorz: pcHorz, pcVert: pcVert, dxaAbs: dxaAbs, dyaAbs: dyaAbs, yPlaced: true, dxaWidth: width, wr: wr}
 	}
 	for _, tt := range []struct {
 		name string
@@ -153,6 +153,15 @@ func TestFramePosition(t *testing.T) {
 		// a frame of the width of its text is a block
 		{"auto", frame(0, pcVertParagraph, 720, 0, 0, 0),
 			`<div style="margin-left: 36pt">`},
+		// a frame of the width of its text at the right floats there,
+		// of the width of its content, as on page 1 of
+		// poi/doc/20-force-on-a-current-s00.doc
+		{"auto right", frame(0, pcVertParagraph, dxaAbsRight, 0, 0, 0),
+			`<div style="float: right; margin: 0pt 0pt 0pt 0pt">`},
+		// a frame that sprmPDyaAbs does not place is at its paragraph,
+		// whatever pcVert says
+		{"not placed", pap{framed: true, pcHorz: 1, dxaAbs: dxaAbsRight, dxaWidth: 2880, fromText: [2]int{180, 180}},
+			`<div style="width: 144pt; float: right; margin: 0pt 0pt 9pt 9pt">`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			p := testParser(nil, nil)
@@ -171,7 +180,7 @@ func TestFramePosition(t *testing.T) {
 func TestFrameParagraphs(t *testing.T) {
 	p := testParser(nil, nil)
 	p.page = letter
-	pp := pap{framed: true, dyaAbs: 1440, dxaWidth: 2880}
+	pp := pap{framed: true, dyaAbs: 1440, yPlaced: true, dxaWidth: 2880}
 	text := []run{{text: "x", chp: defaultChp()}}
 	html := p.body([]paragraph{
 		{pap: pp, runs: text, end: 0x0D}, {pap: pp, runs: text, end: 0x0D}, {runs: text, end: 0x0D},

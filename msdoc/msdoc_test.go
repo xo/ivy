@@ -85,7 +85,7 @@ func TestOpen(t *testing.T) {
 	}
 	got := htmlOf(t, doc)
 	for _, want := range []string{
-		`<h1 style="margin-top: 12pt; margin-bottom: 6pt; line-height: 1.1499; -ivy-line-multiple: 1; font-size: 18pt; font-family: &#34;Liberation Sans&#34;, sans-serif, &#34;Microsoft YaHei&#34;"><span style="font-weight: bold; font-size: 18pt;`,
+		`<h1 style="padding-top: 12pt; margin-bottom: 6pt; line-height: 1.1499; -ivy-line-multiple: 1; font-size: 18pt; font-family: &#34;Liberation Sans&#34;, sans-serif, &#34;Microsoft YaHei&#34;; break-after: avoid"><span style="font-weight: bold; font-size: 18pt;`,
 		`<span style="font-weight: bold; font-size: 12pt; font-kerning: normal; font-family: &#34;Liberation Serif&#34;, serif, &#34;NSimSun&#34;">bold text</span>`,
 		`<span style="font-style: italic; font-size: 12pt;`,
 		"Unicode: éè € Ω.",

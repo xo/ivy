@@ -22,3 +22,22 @@ func TestSubstitute(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsFamily(t *testing.T) {
+	t.Parallel()
+	for family, want := range map[string]string{
+		"Times New Roman Cyr": "Times New Roman",
+		"Arial CE":            "Arial",
+		"Courier New Baltic":  "Courier New",
+		"arial greek":         "Arial",
+		"Times New Roman TUR": "Times New Roman",
+		"Verdana CE":          "Verdana CE",
+		"Times New Roman":     "Times New Roman",
+		"Cyr":                 "Cyr",
+		"":                    "",
+	} {
+		if got := WindowsFamily(family); got != want {
+			t.Errorf("WindowsFamily(%q) = %q, expected %q", family, got, want)
+		}
+	}
+}
