@@ -1,0 +1,3 @@
+go test fuzz v1
+string("<dgm:layoutDef xmlns:dgm=\"\"><dgm:layoutNode><dgm:forEach axis=\"ch\"><dgm:layoutNode><alg type=\"tx\"/><presOf axis=\"desOrSelf\"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>")
+string("<dgm:dataModel xmlns:dgm=\"\" xmlns:a=\"\"><dgm:ptLst><dgm:pt modelId=\"doc\" type=\"doc\"/><dgm:pt d=\"\"><dgm:t><a:p><a:r><a:t></a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt d=\"\"><dgm:t><a:p><a:r><a:t></a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt modelId=\"n2\"><dgm:t><a:p><a:r><a:t>\xe3</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst><dgm:cxnLst><dgm:cxn d=\"\" srcId=\"doc\" destId=\"n2\" r=\"\" rd=\"\" I=\"\" Id=\"\"/></dgm:cxnLst></dgm:dataModel>")
