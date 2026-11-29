@@ -1,6 +1,6 @@
 # D69. The review shows one or two oracles for each kind
 
-Status: Decided. Amends D13. Amended by D70.
+Status: Decided. Amends D13. Amended by D70. Amended by D80.
 
 On 2026-11-25 the review of `test/cmd/review` showed, for each document,
 ivy, ivy PDF, and each reference program that converts the kind, with each

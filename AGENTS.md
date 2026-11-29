@@ -49,7 +49,7 @@ every other agent read the same rules. Edit this file, not `CLAUDE.md`.
 | writing or changing the public API, or naming a type or a function | [docs/API.md](docs/API.md), then D11 |
 | adding a format, or starting work on one | `docs/FORMATS.md`, then "The layout of the packages" in `docs/API.md`, then D6, D10 and D11 |
 | naming a package, or giving a package a module of its own | D6 |
-| working on PDF, EPS or Illustrator | D14, then the decisions that amend it, D16 and D20, and D17, which amends D16. Then D18 and D19 |
+| working on PDF, EPS or Illustrator | D14, then the decisions that amend it, D16, D20 and D78, and D17, which amends D16. Then D18 and D19 |
 | working on the PDF writer, `pdf/pdfenc` | D58, then D10 and okage D68 |
 | working on the color management of the package `icc` | D61, then D16 and `internal/moxcms/SUBSET.md` |
 | working on the layout of HTML and CSS | D15, then D7 |
@@ -57,7 +57,7 @@ every other agent read the same rules. Edit this file, not `CLAUDE.md`.
 | needing a decoder of compressed data | D8 |
 | adding an encoder, or a format of the long tail | D1, then D6 |
 | adding an outside package, or copying or porting code from another project | D7. Then [docs/UPSTREAM.md](docs/UPSTREAM.md) and `docs/upstream/upstreams.tsv` |
-| adding a comparison with an oracle, or running one | D13, then `test/doc.go` |
+| adding a comparison with an oracle, or running one | D13, then D69 and D80, then `test/doc.go` |
 | needing a feature of okage or of magic | D8, then "Work for okage" or "Work for magic" in [docs/BACKLOG.md](docs/BACKLOG.md), then "Other repositories" below |
 | writing generic code, or a hot loop that can use SIMD | D9 |
 | working on a file that a password protects, or on DRM | D12 |
@@ -80,7 +80,7 @@ A bare number, such as D3, names a decision of this repository, in
 `docs/decisions/`. A decision of another repository names that repository,
 such as dbmeta D110 or okage D16. An open question has a number, and it is at
 the end of `docs/PLAN.md` until the maintainers answer it. The numbers do not
-repeat. The next decision has the number 76, and the next question is
+repeat. The next decision has the number 81, and the next question is
 question 34.
 
 ## Hard rules

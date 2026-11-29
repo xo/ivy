@@ -388,6 +388,18 @@ The long tail is not a phase. Each format of it waits until a user asks for
 it (D1). The first one is the interpreter of PostScript (D29). From
 2026-11-17 it gives the pages of PostScript and EPS files.
 
+### Phase 9. SmartArt (D76, 5 to 8 weeks)
+
+ivy lays out a diagram of SmartArt whose file holds no drawing, from the
+layout definition of the file, with the algorithms of ECMA-376 Part 1, 21.4
+(D76). Each estimate is for one agent with a maintainer.
+
+| Phase | What it gives | Estimate |
+| --- | --- | --- |
+| 9a. The model | the data model, the layout definition, the style and the colors of a diagram read with the XML parser of okage, the points and the connections as a tree, and the variables, the rules and the constraints of each node | 1 to 2 weeks |
+| 9b. The algorithms | `lin`, `snake`, `pyra`, `cycle`, `hierChild`, `hierRoot`, `tx`, `sp`, `conn` and `composite`, with the constraints, as a package under `internal/` | 3 to 4 weeks |
+| 9c. The drawing | the shapes of the layout as the shapes of a drawing of `internal/drawingml`, with the fills, the lines and the text of the style and the colors, for pptx, docx and xlsx, and the corpus with its tests | 1 to 2 weeks |
+
 ### The text of a page (D64, 4 to 7 weeks)
 
 D64 gives a program the text of each page, and keeps the text of DjVu, PDF
@@ -418,19 +430,6 @@ answers question 21, D57 answers question 22, D58 answers question 23, and
 D60 answers question 24, D62 answers question 25, D63 answers question 26,
 D64 answers question 27, D65 answers question 28, D67 answers question 29,
 D71 answers question 30, D74 answers question 31, and D75 answers question
-32. Question 33 is open. The next question is question 34.
+32, and D76 answers question 33. No question is open. The next question
+is question 34.
 
-33. Must ivy lay out SmartArt that has no drawing? A file of PowerPoint,
-    Word or Excel keeps a drawing of each SmartArt (`dsp:drawing`), and ivy
-    draws it. A file that another program writes can hold only the data
-    model, the layout definition, the style and the colors of the
-    diagram. ivy then leaves the diagram out, and its log says "diagram
-    without a drawing left out". Five pptx files of the review are such
-    files. Four of them are among the ten worst pptx files, such as
-    `libreoffice/pptx/smartart-font-size.pptx` at 55.8 against
-    PowerPoint. A layout needs the algorithms of
-    ECMA-376 Part 1, 21.4 (lin, snake, pyra, cycle, hierChild, hierRoot,
-    tx, sp, conn and composite), the rules and the constraints of the
-    layout definitions, and the built-in layouts that a file names by
-    their URN without a copy. It is a new engine, and the plan does not
-    hold it.

@@ -65,7 +65,8 @@ git -C upstream/psd checkout a5d50ec0acac
    `skipped`, with the reason, or `open`.
 3. Each ported file opens with the notice of the source file and names it.
 4. A deliberate difference from the source is a decision of the
-   maintainers.
+   maintainers. D78 lets a fix of the port of hayro differ from hayro
+   without a new decision when PDFium and pdf.js agree with the fix.
 
 ## A new commit of a project
 
