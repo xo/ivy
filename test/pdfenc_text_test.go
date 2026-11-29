@@ -59,11 +59,12 @@ func output(ctx context.Context, name string, args ...string) (string, error) {
 
 // pageWords returns the words of the runs of glyphs that page draws with a
 // text and with a font that a PDF file can embed, in the order of the
-// runs. A word holds the characters of the glyphs whose middle is inside
-// the clip and the page. A glyph .notdef has no word, because a reader of
-// the text of a PDF file cannot tell one .notdef from another. A run inside
-// a group that the PDF device draws as pixels, such as a group of a blend
-// mode that PDF does not have, has no words.
+// runs. A word holds the characters of the glyphs whose middle of the ink
+// is inside the clip and the page, and whose origin is inside the page. A glyph
+// .notdef has no word, because a reader of the text of a PDF file cannot
+// tell one .notdef from another. A run inside a group that the PDF device
+// draws as pixels, such as a group of a blend mode that PDF does not have,
+// has no words.
 func pageWords(ctx context.Context, page ivy.Page) ([]string, error) {
 	d, ok := page.(display.Drawer)
 	if !ok {
@@ -74,7 +75,7 @@ func pageWords(ctx context.Context, page ivy.Page) ([]string, error) {
 	if !ok {
 		return nil, nil
 	}
-	c := &wordCollector{state: collectorState{t: okage.IdentityTransform(), clip: clip}}
+	c := &wordCollector{page: clip, state: collectorState{t: okage.IdentityTransform(), clip: clip}}
 	if err := d.Draw(ctx, c, 300.0/72); err != nil {
 		if _, partial := errors.AsType[*ivy.PartialError](err); !partial {
 			return nil, fmt.Errorf("drawing the page: %w", err)
@@ -86,6 +87,8 @@ func pageWords(ctx context.Context, page ivy.Page) ([]string, error) {
 // wordCollector is a device that keeps the words of the runs of glyphs.
 type wordCollector struct {
 	words []string
+	// page is the box of the page
+	page  okage.Rect
 	state collectorState
 	stack []collectorState
 	// pixels counts the groups that the PDF device draws as pixels, from
@@ -172,9 +175,16 @@ func (c *wordCollector) FillGlyphs(run display.GlyphRun, _ okage.Shader) {
 	// only the text of the clusters of the glyphs that the page shows
 	covered := make([]bool, len(run.Text))
 	for _, g := range run.Glyphs {
-		// the middle of the glyph: half its advance along the baseline,
-		// and a third of an em above it
+		// the middle of the ink of the glyph, or for a glyph without an
+		// outline half its advance along the baseline and a third of an
+		// em above it. A reader leaves out a glyph whose ink the clip
+		// hides, such as the period at the bottom of a cut line
 		mid := okage.Point{X: run.Face.Advance(g.ID) * run.Size / 2, Y: -run.Size / 3}
+		if o := run.Face.Outline(g.ID); o != nil {
+			if b, ok := o.ComputeTightBounds(); ok {
+				mid = okage.Point{X: (b.Left() + b.Right()) / 2 * run.Size, Y: (b.Top() + b.Bottom()) / 2 * run.Size}
+			}
+		}
 		run.Transform.MapPoint(&mid)
 		mid.X -= run.Transform.TX
 		mid.Y -= run.Transform.TY
@@ -182,6 +192,13 @@ func (c *wordCollector) FillGlyphs(run display.GlyphRun, _ okage.Shader) {
 		c.state.t.MapPoint(&p)
 		clip := c.state.clip
 		if g.ID == 0 || p.X < clip.Left() || p.X > clip.Right() || p.Y < clip.Top() || p.Y > clip.Bottom() {
+			continue
+		}
+		// pdftotext leaves out a glyph whose origin is out of the page,
+		// such as a glyph on a line that the bottom of the page cuts
+		o := okage.Point{X: g.X, Y: g.Y}
+		c.state.t.MapPoint(&o)
+		if o.X < c.page.Left() || o.X > c.page.Right() || o.Y < c.page.Top() || o.Y > c.page.Bottom() {
 			continue
 		}
 		for i := g.Start; i < g.End; i++ {
@@ -210,7 +227,8 @@ func pdfBlend(b okage.BlendMode) bool {
 // characters that draw nothing, such as the soft hyphen, and the harakat
 // of Arabic, such as the tanween and the shadda. pdftotext and MuPDF move
 // a haraka before its letter, or out of its word, in the PDF file of Word
-// too.
+// too. A ligature of Latin letters, such as U+FB01, becomes its letters, as
+// MuPDF writes it.
 func normalText(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == unicode.ReplacementChar ||
@@ -218,8 +236,12 @@ func normalText(s string) string {
 			return -1
 		}
 		return r
-	}, s)
+	}, ligatures.Replace(s))
 }
+
+// ligatures replaces the ligatures of Latin letters with their letters.
+var ligatures = strings.NewReplacer("\uFB00", "ff", "\uFB01", "fi", "\uFB02", "fl", "\uFB03", "ffi",
+	"\uFB04", "ffl", "\uFB05", "st", "\uFB06", "st")
 
 // rightToLeftWord reports whether a word holds a letter of Arabic or of
 // Hebrew.
@@ -325,7 +347,16 @@ var textOrderDiffers = map[string]string{
 		"and a text from left to right in the order of the page, not in the order of the text",
 	"poi/docx/rtl.docx": "pdftotext puts a bracket between a text from right to left " +
 		"and a text from left to right in the order of the page, not in the order of the text",
+	"poi/docx/stress004.docx": arabicPieces,
+	"poi/docx/stress011.docx": arabicPieces,
+	"poi/pptx/stress021.pptx": "pdftotext moves the apostrophe at the end of a word of Hebrew, such as ב', " +
+		"by its own rules for the neutral characters",
+	"poi/pptx/stress022.pptx": arabicPieces,
 }
+
+// arabicPieces is a reason of textOrderDiffers.
+const arabicPieces = "pdftotext breaks a word of Arabic or Persian into pieces at the joins of its glyphs, and then " +
+	"finds a short word, such as في, inside a longer one at another place of the line"
 
 // textPage reads the text of page n, from 1, of the written file at path
 // with each reader of textReaders, and looks for the words of src, page

@@ -84,6 +84,37 @@ func TestSmartArt(t *testing.T) {
 	expect(t, img, 95, 150, white)
 }
 
+// TestOLEPreview checks that an OLE object of PowerPoint 2007, whose frame
+// holds no picture, draws the picture of the shape with its spid in the
+// legacy VML drawing of the slide.
+func TestOLEPreview(t *testing.T) {
+	frame := `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="5" name="Object 5"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
+		`<p:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="1270000" cy="1270000"/></p:xfrm>` +
+		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">` +
+		`<p:oleObj spid="_x0000_s5" name="Photo" r:id="rIdO1" imgW="100" imgH="100" progId=""><p:embed/></p:oleObj>` +
+		`</a:graphicData></a:graphic></p:graphicFrame>`
+	buf := (&fixture.PPTX{Slides: []fixture.PPTXSlide{{Shapes: frame}}}).Bytes()
+	vml := `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">` +
+		`<v:shape id="_x0000_s4" style="position:absolute"><v:imagedata o:relid="rId2"/></v:shape>` +
+		`<v:shape id="_x0000_s5" style="position:absolute"><v:imagedata o:relid="rId1" o:title=""/></v:shape></xml>`
+	vmlRels := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+		`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/red.png"/>` +
+		`</Relationships>`
+	rels := string(readEntry(t, buf, "ppt/slides/_rels/slide1.xml.rels"))
+	add := `<Relationship Id="rIdV1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/>`
+	rels = strings.Replace(rels, "</Relationships>", add+"</Relationships>", 1)
+	img := render(t, fixture.Rezip(buf,
+		fixture.Entry{Name: "ppt/slides/_rels/slide1.xml.rels", Data: []byte(rels)},
+		fixture.Entry{Name: "ppt/drawings/vmlDrawing1.vml", Data: []byte(vml)},
+		fixture.Entry{Name: "ppt/drawings/_rels/vmlDrawing1.vml.rels", Data: []byte(vmlRels)},
+		fixture.Entry{Name: "ppt/media/red.png", Data: fixture.PNG(4, 4, red)},
+	), 0)
+	expect(t, img, 150, 150, red)
+	expect(t, img, 95, 150, white)
+	expect(t, img, 205, 150, white)
+}
+
 // standardEncrypt encrypts the package pkg with the Standard encryption of
 // MS-OFFCRYPTO (2.3.4.5 to 2.3.4.9), with the EncryptionInfo stream info,
 // whose verifier is for the password, and returns the Compound File.

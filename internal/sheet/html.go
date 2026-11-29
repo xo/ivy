@@ -89,6 +89,9 @@ func (wb *Workbook) Source(ctx context.Context, opts Options) (layout.Source, er
 		if w.stopped {
 			log.Warn("sheet: sheet cut at the limit of the cells", "sheet", sh.Name, "max", w.max)
 		}
+		if w.cutText {
+			log.Warn("sheet: text of the cells cut at the limit of the memory", "sheet", sh.Name)
+		}
 		name := "sheet" + strconv.Itoa(i+1) + ".html"
 		fsys.Add(name, []byte(doc))
 		if p := w.split(name, parts); p != nil {
@@ -148,6 +151,9 @@ type writer struct {
 	nodes, max int
 	// stopped is set when the sheet stopped at max.
 	stopped bool
+	// cutText is set when the text of the sheet went past its budget, and
+	// the cells after it lost their text (limitText).
+	cutText bool
 	// hidden holds the indexes of the hidden rows, sorted.
 	hidden []int
 	// rowBreaks and colBreaks are the manual breaks.
@@ -204,6 +210,7 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 		rowBreaks: make(map[int]bool),
 		colBreaks: make(map[int]bool),
 	}
+	w.cutText = limitText(sh, lim.MaxMemory/textShare)
 	if sh.DefaultColWidth <= 0 {
 		sh.DefaultColWidth = 48
 	}
@@ -2059,4 +2066,59 @@ func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 		fontCSS(&css, f, def, w.scale)
 		b.WriteString(`<span style="` + html.EscapeString(css.String()) + `">` + text(r.Text) + "</span>")
 	}
+}
+
+// maxCellChars is the number of the characters that a cell of Excel holds
+// at most.
+const maxCellChars = 32767
+
+// textShare is the share of Limits.MaxMemory that the text of the cells of
+// a sheet can take: 16 MiB of the default of 512 MiB.
+const textShare = 32
+
+// limitText cuts the text of each cell of sh to maxCellChars characters,
+// as Excel holds it, and drops the text of the cells after the first budget
+// bytes of text. It reports whether it dropped text. A file of POI of 1 MB,
+// poc-shared-strings.xlsx, has 12000 cells with one shared string of 1 MB,
+// which would be 12 GB of text.
+func limitText(sh *Sheet, budget int64) bool {
+	cut := false
+	for i := range sh.Rows {
+		row := &sh.Rows[i]
+		for j := range row.Cells {
+			c := &row.Cells[j]
+			c.Text = cellChars(c.Text, maxCellChars)
+			left := maxCellChars - utf8.RuneCountInString(c.Text)
+			for k := range c.Runs {
+				c.Runs[k].Text = cellChars(c.Runs[k].Text, max(left, 0))
+				left -= utf8.RuneCountInString(c.Runs[k].Text)
+			}
+			n := int64(len(c.Text))
+			for _, r := range c.Runs {
+				n += int64(len(r.Text))
+			}
+			if budget -= n; budget < 0 {
+				if n > 0 {
+					cut = true
+				}
+				c.Text, c.Runs = "", nil
+			}
+		}
+	}
+	return cut
+}
+
+// cellChars returns s cut to at most n characters.
+func cellChars(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	i := 0
+	for k := range s {
+		if i == n {
+			return s[:k]
+		}
+		i++
+	}
+	return s
 }

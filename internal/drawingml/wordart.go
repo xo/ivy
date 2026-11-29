@@ -37,7 +37,14 @@ type artPath struct {
 // warped reports whether the text body draws with a preset text warp.
 func (tb *TextBody) warped() bool {
 	w := tb.Body.Warp
-	return w.OK && warpPresets[w.V.Preset].def != nil
+	if !w.OK {
+		return false
+	}
+	if archCurves[w.V.Preset] {
+		return true
+	}
+	g, ok := warpGeometry(w.V.Preset)
+	return ok && len(g.paths) >= 2 && len(g.paths)%2 == 0 && !strings.HasPrefix(w.V.Preset, "textButton")
 }
 
 // wordArtOp returns the operation that draws the text body of the figure f
@@ -169,11 +176,7 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 			}
 		}
 	}
-	wp := waveWarp(tw, w, h)
-	if wp == nil {
-		wp = TextWarpOf(tw.Preset, tw.values(), float64(total/widest), w, h)
-	}
-	if wp != nil {
+	if wp := envelopeWarp(tw, w, h); wp != nil {
 		for i := range out {
 			if q, ok := WarpPath(out[i].path, wp, w, h); ok {
 				out[i].path = q
@@ -223,16 +226,21 @@ func archText(lines []artLine, tw TextWarp, widest float32, w, h float64) []artP
 	if !(height > 0) {
 		return nil
 	}
-	v := tw.values()
+	// ECMA-376 gives the angle as the direction of the end of the arc from
+	// the center (Part 1, 20.1.9.3), but PowerPoint ends the arc at that
+	// angle of the parameter of the ellipse, which sweeps less on a wide
+	// box: 254 degrees in place of 293 on page 1 of
+	// libreoffice/pptx/slides-3x2.pptx
+	angle := tw.archAngle()
 	up := tw.Preset != "textArchDown"
 	var mid, span float64
 	switch tw.Preset {
 	case "textArchUp":
-		mid, span = math.Pi/2, arcSweep(270, v[0])
+		mid, span = math.Pi/2, arcSweep(270, angle)
 	case "textArchDown":
-		mid, span = -math.Pi/2, arcSweep(90, v[0])
+		mid, span = -math.Pi/2, arcSweep(90, angle)
 	default:
-		mid, span = 0, arcSweep(0, v[0])
+		mid, span = 0, arcSweep(0, angle)
 	}
 	el := newEllipseArc(w/2, h/2, mid, span, up)
 	scale := el.length / float64(widest)

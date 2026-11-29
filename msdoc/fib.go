@@ -27,21 +27,25 @@ const (
 // format is not MS-DOC.
 const nFibWord97 = 0x00C1
 
-// The FIB of Word 6 and Word 95 starts with wIdentWord6. It holds every
-// structure in the stream WordDocument, and the offsets of its fields are
-// not those of MS-DOC. The package reads these fields of it.
+// The FIB of Word 6 and Word 95 starts with wIdentWord6, or with one of the
+// signatures of their editions for Chinese, Japanese and Korean, from
+// wIdentWord6FarEast to wIdentWord95FarEast, whose FIB is the same. It
+// holds every structure in the stream WordDocument, and the offsets of its
+// fields are not those of MS-DOC. The package reads these fields of it.
 const (
-	wIdentWord6       = 0xA5DC
-	word6ChseOffset   = 0x14
-	word6FcMinOffset  = 0x18
-	word6FcMacOffset  = 0x1C
-	word6CcpOffset    = 0x34
-	word6PlcfSed      = 0x88
-	word6FcClxOffset  = 0x160
-	word6FibSize      = 0x168
-	word6CharsetMac   = 256
-	word6CodePageMac  = 10000
-	word6CodePageANSI = 1252
+	wIdentWord6         = 0xA5DC
+	wIdentWord6FarEast  = 0xA697
+	wIdentWord95FarEast = 0xA699
+	word6ChseOffset     = 0x14
+	word6FcMinOffset    = 0x18
+	word6FcMacOffset    = 0x1C
+	word6CcpOffset      = 0x34
+	word6PlcfSed        = 0x88
+	word6FcClxOffset    = 0x160
+	word6FibSize        = 0x168
+	word6CharsetMac     = 256
+	word6CodePageMac    = 10000
+	word6CodePageANSI   = 1252
 )
 
 // clearBytes is the number of bytes at the start of the stream WordDocument
@@ -124,14 +128,16 @@ type streams struct {
 
 // readStreams reads the streams WordDocument, the table stream and the
 // stream Data of f, and decrypts them if a password protects them.
-func readStreams(ctx context.Context, f *cfb.File, cfg ivy.Config) (*streams, error) {
+// codePage is the code page of the summary information, or 0, which gives
+// the code page of the text of Word 6.
+func readStreams(ctx context.Context, f *cfb.File, cfg ivy.Config, codePage uint16) (*streams, error) {
 	lim := cfg.Limits.WithDefaults()
 	word, err := msole.ReadStream(f, cfbWordName, lim)
 	if err != nil {
 		return nil, err
 	}
-	if len(word) >= fibBaseSize+2 && le.Uint16(word) == wIdentWord6 {
-		return readWord6(word)
+	if len(word) >= fibBaseSize+2 && isWord6(le.Uint16(word)) {
+		return readWord6(word, codePage)
 	}
 	if len(word) < fibBaseSize+2 || le.Uint16(word) != wIdentWord {
 		return nil, fmt.Errorf("word document without a fib: %w", ivy.ErrFormat)
@@ -166,12 +172,20 @@ func readStreams(ctx context.Context, f *cfb.File, cfg ivy.Config) (*streams, er
 	return s, nil
 }
 
+// isWord6 reports whether wIdent is the signature of the FIB of Word 6 or
+// Word 95.
+func isWord6(wIdent uint16) bool {
+	return wIdent == wIdentWord6 || wIdent >= wIdentWord6FarEast && wIdent <= wIdentWord95FarEast
+}
+
 // readWord6 reads the FIB of a document of Word 6 or Word 95. The package
 // reads only its text: the pieces of a document that Word saved fast, or
 // the bytes from fcMin to fcMac. It does not read the properties of the
 // characters and the paragraphs, whose modifiers have other codes than in
-// Word 97.
-func readWord6(word []byte) (*streams, error) {
+// Word 97. The text is in the code page of the summary information, such
+// as Big5 for a document of Word 95 for Chinese, or else in windows-1252,
+// or in macintosh when the FIB says so.
+func readWord6(word []byte, codePage uint16) (*streams, error) {
 	if len(word) < word6FibSize {
 		return nil, fmt.Errorf("word 6 document with a fib of %d bytes: %w", len(word), ivy.ErrFormat)
 	}
@@ -182,8 +196,11 @@ func readWord6(word []byte) (*streams, error) {
 	if s.fib.flags&flagEncrypted != 0 {
 		return nil, fmt.Errorf("word 6 document with a password: %w", ivy.ErrUnsupported)
 	}
-	if le.Uint16(word[word6ChseOffset:]) == word6CharsetMac {
+	switch {
+	case le.Uint16(word[word6ChseOffset:]) == word6CharsetMac:
 		s.codePage = word6CodePageMac
+	case codePage != 0 && msole.CodePageLabel(codePage) != "":
+		s.codePage = codePage
 	}
 	s.fcMin = le.Uint32(word[word6FcMinOffset:])
 	s.fcMac = le.Uint32(word[word6FcMacOffset:])

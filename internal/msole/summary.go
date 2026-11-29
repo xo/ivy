@@ -20,6 +20,9 @@ type Summary struct {
 	Info ivy.Info
 	// Thumbnail is the thumbnail, or nil.
 	Thumbnail *cfb.ClipboardData
+	// CodePage is the code page of the section of the summary information,
+	// such as 950 for Big5, or 0.
+	CodePage uint16
 }
 
 // ReadSummary reads the summary information of f. A file without the stream
@@ -49,7 +52,7 @@ func ParseSummary(buf []byte) Summary {
 	if sec == nil {
 		return Summary{}
 	}
-	var s Summary
+	s := Summary{CodePage: sec.CodePage}
 	s.Info.Title = stringProperty(sec, cfb.PIDSITitle)
 	s.Info.Subject = stringProperty(sec, cfb.PIDSISubject)
 	if author := stringProperty(sec, cfb.PIDSIAuthor); author != "" {

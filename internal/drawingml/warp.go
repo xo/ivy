@@ -2,6 +2,8 @@ package drawingml
 
 import (
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/xo/okage"
 	"github.com/xo/okage/roxmltree"
@@ -9,12 +11,12 @@ import (
 
 // This file bends text onto the preset text warps of ECMA-376 (Part 1,
 // 20.1.10.76, ST_TextShapeType), such as textArchUp and textWave1. The
-// types of text effects of Office Drawing (MS-ODRAW 2.4.24) have the same
-// shapes, and internal/odraw bends its WordArt with the same warps. The
-// shapes and the defaults of their adjust values follow LibreOffice, which
-// draws both. The package draws the warps that it does not know as plain
-// text: the rings, the buttons, the curves and the two mixes of inflate and
-// deflate.
+// warps of DrawingML come from presetTextWarpDefinitions.xml of ECMA-376, in
+// warp_table.go: the paths of a warp are the curves that the text runs
+// between. The types of text effects of Office Drawing (MS-ODRAW 2.4.24)
+// have the same shapes, and internal/odraw bends its WordArt with the shapes
+// of TextWarpOf, as LibreOffice draws them, with the adjust values of Office
+// Drawing.
 
 // Warp maps a point of the text, u from the left and v from the top of its
 // box, each from 0 to 1, onto the box of the shape, x from the left and y
@@ -39,62 +41,42 @@ type warpPreset struct {
 	// LibreOffice draws them. A value that is not the angle of an arch is a
 	// share of the side of the box, from 0 to 1.
 	def []float64
-	// file holds the defaults of the adjust values in a file of
-	// DrawingML, in 100000ths of the side of the box. An adjust value of a
-	// file scales the default of def by its share of this default.
-	file []float64
 }
 
-// warpPresets holds the preset text warps that the package bends, by name.
+// warpPresets holds the warps of TextWarpOf, by name.
 var warpPresets = map[string]warpPreset{
-	"textPlain":            {def: []float64{0.5}, file: []float64{50000}},
-	"textStop":             {def: []float64{0.125}, file: []float64{25000}},
-	"textTriangle":         {def: []float64{0.5}, file: []float64{50000}},
-	"textTriangleInverted": {def: []float64{0.5}, file: []float64{50000}},
-	"textChevron":          {def: []float64{0.25}, file: []float64{25000}},
-	"textChevronInverted":  {def: []float64{0.75}, file: []float64{75000}},
+	"textPlain":            {def: []float64{0.5}},
+	"textStop":             {def: []float64{0.125}},
+	"textTriangle":         {def: []float64{0.5}},
+	"textTriangleInverted": {def: []float64{0.5}},
+	"textChevron":          {def: []float64{0.25}},
+	"textChevronInverted":  {def: []float64{0.75}},
 	"textArchUp":           {arch: true, def: []float64{180}},
 	"textArchDown":         {arch: true, def: []float64{0}},
 	"textCircle":           {arch: true, def: []float64{-179}},
-	"textArchUpPour":       {arch: true, def: []float64{180, 0.25}, file: []float64{0, 50000}},
-	"textArchDownPour":     {arch: true, def: []float64{0, 0.25}, file: []float64{0, 50000}},
-	"textCirclePour":       {arch: true, def: []float64{-179, 0.25}, file: []float64{0, 50000}},
-	"textCascadeUp":        {def: []float64{0.4444}, file: []float64{44444}},
-	"textCascadeDown":      {def: []float64{0.4444}, file: []float64{44444}},
-	"textWave1":            {def: []float64{0.065}, file: []float64{12500}},
-	"textWave2":            {def: []float64{0.065}, file: []float64{12500}},
-	"textDoubleWave1":      {def: []float64{0.065}, file: []float64{6250}},
-	"textWave4":            {def: []float64{0.065}, file: []float64{6250}},
-	"textInflate":          {def: []float64{0.1363}, file: []float64{18750}},
-	"textDeflate":          {def: []float64{0.375}, file: []float64{18750}},
-	"textInflateBottom":    {def: []float64{0.6917}, file: []float64{60000}},
-	"textDeflateBottom":    {def: []float64{0.5313}, file: []float64{50000}},
-	"textInflateTop":       {def: []float64{0.3035}, file: []float64{40000}},
-	"textDeflateTop":       {def: []float64{0.4688}, file: []float64{50000}},
-	"textFadeRight":        {def: []float64{0.3333}, file: []float64{33333}},
-	"textFadeLeft":         {def: []float64{0.3333}, file: []float64{33333}},
-	"textFadeUp":           {def: []float64{0.3333}, file: []float64{33333}},
-	"textFadeDown":         {def: []float64{0.3333}, file: []float64{33333}},
-	"textSlantUp":          {def: []float64{0.5556}, file: []float64{55556}},
-	"textSlantDown":        {def: []float64{0.5556}, file: []float64{44444}},
-	"textCanUp":            {def: []float64{0.8571}, file: []float64{85000}},
-	"textCanDown":          {def: []float64{0.1429}, file: []float64{14286}},
-}
-
-// WarpDefaults returns the defaults of the values of the preset text warp
-// name for TextWarpOf, or nil for a warp that the package does not bend.
-func WarpDefaults(name string) []float64 {
-	p, ok := warpPresets[name]
-	if !ok {
-		return nil
-	}
-	return p.def
-}
-
-// IsArch reports whether the preset text warp name puts its text along an
-// arc, whose first value is an angle.
-func IsArch(name string) bool {
-	return warpPresets[name].arch
+	"textArchUpPour":       {arch: true, def: []float64{180, 0.25}},
+	"textArchDownPour":     {arch: true, def: []float64{0, 0.25}},
+	"textCirclePour":       {arch: true, def: []float64{-179, 0.25}},
+	"textCascadeUp":        {def: []float64{0.4444}},
+	"textCascadeDown":      {def: []float64{0.4444}},
+	"textWave1":            {def: []float64{0.065}},
+	"textWave2":            {def: []float64{0.065}},
+	"textDoubleWave1":      {def: []float64{0.065}},
+	"textWave4":            {def: []float64{0.065}},
+	"textInflate":          {def: []float64{0.1363}},
+	"textDeflate":          {def: []float64{0.375}},
+	"textInflateBottom":    {def: []float64{0.6917}},
+	"textDeflateBottom":    {def: []float64{0.5313}},
+	"textInflateTop":       {def: []float64{0.3035}},
+	"textDeflateTop":       {def: []float64{0.4688}},
+	"textFadeRight":        {def: []float64{0.3333}},
+	"textFadeLeft":         {def: []float64{0.3333}},
+	"textFadeUp":           {def: []float64{0.3333}},
+	"textFadeDown":         {def: []float64{0.3333}},
+	"textSlantUp":          {def: []float64{0.5556}},
+	"textSlantDown":        {def: []float64{0.5556}},
+	"textCanUp":            {def: []float64{0.8571}},
+	"textCanDown":          {def: []float64{0.1429}},
 }
 
 // parseTextWarp reads a:prstTxWarp.
@@ -130,29 +112,16 @@ func guideValue(f string) (float64, bool) {
 	return v, ok && !math.IsInf(v, 0)
 }
 
-// values returns the values of the warp w for TextWarpOf, or nil for a warp
-// that the package does not bend. The angle of an arch is in 60000ths of
-// a degree, and the other values scale the defaults of LibreOffice.
-func (w TextWarp) values() []float64 {
-	p, ok := warpPresets[w.Preset]
-	if !ok {
-		return nil
+// archAngle returns the angle of the arch w, in degrees: its adjust value,
+// in 60000ths of a degree, or the default of the arch.
+func (w TextWarp) archAngle() float64 {
+	if a := w.Adjust[0]; !math.IsNaN(a) {
+		return a / 60000
 	}
-	v := make([]float64, len(p.def))
-	for i, def := range p.def {
-		v[i] = def
-		a := w.Adjust[min(i, len(w.Adjust)-1)]
-		if math.IsNaN(a) {
-			continue
-		}
-		switch {
-		case i == 0 && p.arch:
-			v[i] = a / 60000
-		case i < len(p.file) && p.file[i] != 0:
-			v[i] = min(max(def*a/p.file[i], 0), 1)
-		}
+	if p, ok := warpPresets[w.Preset]; ok && p.arch {
+		return p.def[0]
 	}
-	return v
+	return 0
 }
 
 // envelope returns the warp that puts the text between the curves top and
@@ -446,98 +415,144 @@ func cubicAt(a, c1, c2, b okage.Point, t float32) okage.Point {
 	return lerp(quadAt(a, c1, c2, t), quadAt(c1, c2, b, t), t)
 }
 
-// waveShapes maps the preset text warps whose curves are the top and the
-// bottom of a preset shape onto that shape. The second warp of each pair
-// waves the other way.
-var waveShapes = map[string]struct {
-	shape string
-	flip  bool
-}{
-	"textWave1":       {"wave", false},
-	"textWave2":       {"wave", true},
-	"textDoubleWave1": {"doubleWave", false},
-	"textWave4":       {"doubleWave", true},
+// warpGeometry returns the geometry of the preset text warp name of
+// ECMA-376.
+func warpGeometry(name string) (*Geometry, bool) {
+	i, ok := slices.BinarySearchFunc(warpGeometries[:], name, func(g Geometry, name string) int {
+		return strings.Compare(g.name, name)
+	})
+	if !ok {
+		return nil, false
+	}
+	return &warpGeometries[i], true
 }
 
-// waveSteps is the number of the points of a curve of a wave.
-const waveSteps = 64
+// warpCurveSteps is the number of the points of a piece of a curve of a
+// warp.
+const warpCurveSteps = 64
 
-// waveWarp returns the warp of the preset text warp tw in a box of w by h
-// points, whose curves are the top and the bottom edges of the preset shape
-// wave or doubleWave with the same adjust values (ECMA-376 Part 1, 20.1.10.56
-// and 20.1.10.76): the height of the wave, and its shift, which slants the
-// text. It returns nil when tw is not such a warp.
-func waveWarp(tw TextWarp, w, h float64) Warp {
-	ws, ok := waveShapes[tw.Preset]
-	if !ok {
-		return nil
-	}
-	g, ok := Preset(ws.shape)
-	if !ok {
+// warpCurves returns the curves of the preset text warp tw of ECMA-376 in a
+// box of w by h points, each as a line of points, or nil for a warp whose
+// paths are not the top and the bottom of bands of text: an arch, which
+// has one path, and the buttons, which mix arcs and lines.
+func warpCurves(tw TextWarp, w, h float64) [][]okage.Point {
+	g, ok := warpGeometry(tw.Preset)
+	if !ok || len(g.paths) < 2 || len(g.paths)%2 != 0 || strings.HasPrefix(tw.Preset, "textButton") {
 		return nil
 	}
 	var adjust []Guide
-	for i, name := range [...]string{"adj1", "adj2"} {
-		if a := tw.Adjust[i]; !math.IsNaN(a) {
-			adjust = append(adjust, AdjustValue(name, a))
+	for i, name := range g.AdjustNames() {
+		if i < len(tw.Adjust) && !math.IsNaN(tw.Adjust[i]) {
+			adjust = append(adjust, AdjustValue(name, tw.Adjust[i]))
 		}
 	}
-	s, err := g.Evaluate(w, h, adjust)
-	if err != nil || len(s.Paths) == 0 {
+	s, err := g.Evaluate(w*emuPerPoint, h*emuPerPoint, adjust)
+	if err != nil || len(s.Paths) != len(g.paths) {
 		return nil
 	}
-	// the curves before the line are the top edge, from the left, and the
-	// curves after it are the bottom edge, from the right
-	var top, bottom []okage.Point
-	edge := &top
+	curves := make([][]okage.Point, len(s.Paths))
+	for i, p := range s.Paths {
+		curves[i] = curvePoints(p.Path, 1.0/emuPerPoint)
+		if len(curves[i]) < 2 {
+			return nil
+		}
+	}
+	return curves
+}
+
+// curvePoints returns the points of the first subpath of p, scaled by k,
+// with each curve cut into lines.
+func curvePoints(p *okage.Path, k float32) []okage.Point {
+	var pts []okage.Point
 	var last okage.Point
-	it := s.Paths[0].Path.Segments()
+	it := p.Segments()
 	for {
 		seg, ok := it.Next()
 		if !ok {
 			break
 		}
-		pts := seg.Points
+		q := seg.Points
 		switch seg.Kind {
 		case okage.PathSegmentMoveTo:
-			last = pts[0]
-			*edge = append(*edge, last)
-		case okage.PathSegmentLineTo:
-			edge = &bottom
-			last = pts[0]
-			*edge = append(*edge, last)
-		case okage.PathSegmentCubicTo:
-			for k := 1; k <= waveSteps; k++ {
-				*edge = append(*edge, cubicAt(last, pts[0], pts[1], pts[2], float32(k)/waveSteps))
+			if len(pts) > 0 {
+				return pts
 			}
-			last = pts[2]
+			last = q[0]
+			pts = append(pts, last)
+		case okage.PathSegmentLineTo:
+			last = q[0]
+			pts = append(pts, last)
+		case okage.PathSegmentQuadTo:
+			for i := 1; i <= warpCurveSteps; i++ {
+				pts = append(pts, quadAt(last, q[0], q[1], float32(i)/warpCurveSteps))
+			}
+			last = q[1]
+		case okage.PathSegmentCubicTo:
+			for i := 1; i <= warpCurveSteps; i++ {
+				pts = append(pts, cubicAt(last, q[0], q[1], q[2], float32(i)/warpCurveSteps))
+			}
+			last = q[2]
 		}
 	}
-	if len(top) < 2 || len(bottom) < 2 {
+	for i := range pts {
+		pts[i] = okage.PointFromXY(pts[i].X*k, pts[i].Y*k)
+	}
+	return pts
+}
+
+// envelopeWarp returns the warp of the preset text warp tw of ECMA-376 in a
+// box of w by h points, or nil for a warp that it does not bend. The text
+// runs between the top and the bottom curve of each band of the warp: the
+// first path of a band is its top, and the second its bottom. The bands
+// share the height of the text, from the top. Along a curve, the text goes
+// from its first point to its last: across the curve when the curve goes
+// one way across the box, and along its length when it turns back, as a
+// ring does.
+func envelopeWarp(tw TextWarp, w, h float64) Warp {
+	curves := warpCurves(tw, w, h)
+	if curves == nil {
 		return nil
 	}
-	for i, j := 0, len(bottom)-1; i < j; i, j = i+1, j-1 {
-		bottom[i], bottom[j] = bottom[j], bottom[i]
+	at := make([]func(u float64) (float64, float64), len(curves))
+	for i, c := range curves {
+		at[i] = curveAt(c)
 	}
-	if ws.flip {
-		flipEdge(top)
-		flipEdge(bottom)
-	}
+	bands := len(curves) / 2
 	return func(u, v float64) (float64, float64) {
-		tx, ty := edgeAt(top, u)
-		bx, by := edgeAt(bottom, u)
+		b := min(max(int(v*float64(bands)), 0), bands-1)
+		v = v*float64(bands) - float64(b)
+		tx, ty := at[2*b](u)
+		bx, by := at[2*b+1](u)
 		return (tx + v*(bx-tx)) / w, (ty + v*(by-ty)) / h
 	}
 }
 
-// flipEdge mirrors the curve of a wave about the line through its ends, so
-// that it waves the other way.
-func flipEdge(pts []okage.Point) {
-	a, b := pts[0], pts[len(pts)-1]
-	for i, p := range pts {
-		t := float32(i) / float32(len(pts)-1)
-		y := a.Y + (b.Y-a.Y)*t
-		pts[i].Y = 2*y - p.Y
+// curveAt returns the function of the point at the share u of the curve
+// pts: across it when its x only goes one way, and along its length when
+// its x turns back.
+func curveAt(pts []okage.Point) func(u float64) (float64, float64) {
+	up, down := true, true
+	for i := 1; i < len(pts); i++ {
+		up = up && pts[i].X >= pts[i-1].X
+		down = down && pts[i].X <= pts[i-1].X
+	}
+	if (up || down) && pts[0].X != pts[len(pts)-1].X {
+		return func(u float64) (float64, float64) { return edgeAt(pts, u) }
+	}
+	lengths := make([]float64, len(pts))
+	for i := 1; i < len(pts); i++ {
+		lengths[i] = lengths[i-1] + math.Hypot(float64(pts[i].X-pts[i-1].X), float64(pts[i].Y-pts[i-1].Y))
+	}
+	total := lengths[len(lengths)-1]
+	return func(u float64) (float64, float64) {
+		l := min(max(u, 0), 1) * total
+		i := min(max(sortSearch(lengths, l), 1), len(pts)-1)
+		a, b := pts[i-1], pts[i]
+		f := 0.0
+		if d := lengths[i] - lengths[i-1]; d > 0 {
+			f = (l - lengths[i-1]) / d
+		}
+		return float64(a.X) + f*float64(b.X-a.X), float64(a.Y) + f*float64(b.Y-a.Y)
 	}
 }
 

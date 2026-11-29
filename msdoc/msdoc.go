@@ -136,7 +136,7 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 	if err != nil {
 		return nil, err
 	}
-	s, err := readStreams(ctx, f, cfg)
+	s, err := readStreams(ctx, f, cfg, summary.CodePage)
 	if err != nil {
 		return nil, err
 	}
@@ -232,8 +232,10 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	sl := d.parser.sections()
 	nameSections(secs, sl)
 	cur := -1
+	written := map[string]bool{}
 	// section starts the element of the section of each paragraph, with
-	// the running elements of its headers and its footers
+	// the running elements of its headers and its footers that no section
+	// before it wrote
 	section := func(b *strings.Builder, para paragraph, closeTable func()) {
 		i := sectionOf(secs, para.cp)
 		if i == cur {
@@ -262,7 +264,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 			}
 		}
 		b.WriteString(`<div class="section" style="` + attr(style) + `">`)
-		b.WriteString(running[i])
+		writeRunning(b, secs[i], running, written)
 	}
 	body := d.parser.body(paras, section)
 	if d.parser.endnotes.Len() > 0 {

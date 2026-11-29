@@ -32,4 +32,4 @@
 // ./internal/drawingml" after a change to the file or to the generator.
 package drawingml
 
-//go:generate go test -run ^TestPresetTable$ -update .
+//go:generate go test -run ^Test(Preset|Warp)Table$ -update .

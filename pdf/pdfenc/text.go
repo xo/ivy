@@ -5,7 +5,8 @@ import (
 	"io"
 	"math"
 	"slices"
-	"unicode/utf8"
+	"strings"
+	"unicode"
 
 	"github.com/xo/okage"
 	"github.com/xo/okage/path"
@@ -187,19 +188,84 @@ func (d *device) text(run display.GlyphRun, shader okage.Shader) bool {
 	if pushed {
 		d.s.PushTransform(t)
 	}
-	start := path.PointFromXY(pts[0].X, pts[0].Y)
-	if shader == nil {
-		d.s.DrawInvisibleGlyphs(start, glyphs, emb.font, run.Text, size)
-	} else {
+	if shader != nil {
 		d.s.SetStroke(nil)
 		d.s.SetFill(&fill)
-		d.s.DrawGlyphs(start, glyphs, emb.font, run.Text, size, false)
+	}
+	for _, w := range textWords(glyphs, run.Text) {
+		start := path.PointFromXY(pts[w[0]].X, pts[w[0]].Y)
+		if shader == nil {
+			d.s.DrawInvisibleGlyphs(start, glyphs[w[0]:w[1]], emb.font, run.Text, size)
+		} else {
+			d.s.DrawGlyphs(start, glyphs[w[0]:w[1]], emb.font, run.Text, size, false)
+		}
+	}
+	if shader != nil {
 		d.s.SetFill(nil)
 	}
 	if pushed {
 		d.s.Pop()
 	}
 	return true
+}
+
+// textWords returns the ranges of the glyphs that the device writes as one
+// string each, in the order that it writes them. A run from left to right
+// is one string. A run that holds Arabic or Hebrew, or whose glyphs go back
+// in the text, such as an address with a bracket at its end in a line of
+// Arabic, has its glyphs in the order of the page, from left to right, so
+// its words from right to left come last to first. A reader that takes the
+// strings in the order of the file, such as pdftotext -raw, puts the
+// letters of a word of Arabic in order, but not the words of a string. The
+// device writes each word and each space of such a run as a string of its
+// own, in the order of their text, so that a number or an address inside a
+// line of Arabic keeps its place too.
+func textWords(glyphs []pdf.Glyph, text string) [][2]int {
+	if !rightToLeftText(text) && !goesBack(glyphs) {
+		return [][2]int{{0, len(glyphs)}}
+	}
+	var words [][2]int
+	start := 0
+	for i, g := range glyphs {
+		r := g.TextRange
+		if r.Start >= r.End || r.End > len(text) || strings.TrimFunc(text[r.Start:r.End], unicode.IsSpace) != "" {
+			continue
+		}
+		if start < i {
+			words = append(words, [2]int{start, i})
+		}
+		words = append(words, [2]int{i, i + 1})
+		start = i + 1
+	}
+	if start < len(glyphs) {
+		words = append(words, [2]int{start, len(glyphs)})
+	}
+	// a word of punctuation or of digits inside a line from right to left,
+	// such as ">)", has its glyphs from the last character to the first,
+	// and a reader does not turn it around as it turns a word of Arabic, so
+	// each of its glyphs is a string of its own
+	split := make([][2]int, 0, len(words))
+	for _, w := range words {
+		if w[1]-w[0] < 2 || !rightToLeft(glyphs[w[0]:w[1]]) || rightToLeftText(wordText(glyphs[w[0]:w[1]], text)) {
+			split = append(split, w)
+			continue
+		}
+		for i := w[0]; i < w[1]; i++ {
+			split = append(split, [2]int{i, i + 1})
+		}
+	}
+	words = split
+	first := func(w [2]int) int {
+		at := len(text)
+		for _, g := range glyphs[w[0]:w[1]] {
+			at = min(at, g.TextRange.Start)
+		}
+		return at
+	}
+	slices.SortStableFunc(words, func(a, b [2]int) int {
+		return first(a) - first(b)
+	})
+	return words
 }
 
 // failedFonts returns the key of each font whose subset the writer cannot
@@ -249,63 +315,45 @@ func trySubset(emb *embedded) (err error) {
 	return nil
 }
 
-// baseText gives the text of each cluster of several glyphs of a run from
-// right to left to the widest glyph of the cluster, its base, and an empty
-// range at the start of the cluster to its other glyphs.
+// baseText gives the text of each cluster of several glyphs that holds a
+// letter of a script from right to left to the widest glyph of the
+// cluster, its base, and an empty range at the start of the cluster to its
+// other glyphs.
 //
 // The writer of PDF gives the text of a cluster to its first glyph. In a
-// run from right to left, the first glyph of a cluster is often a mark with
-// no advance, such as the dots that Noto Naskh Arabic draws apart from
-// their letter. A reader that places the characters by their glyphs, such
-// as pdftotext, then reads a gap in the word and breaks it in two. A run
-// from left to right keeps the ranges of its glyphs: its first glyph is the
-// base.
+// cluster of Arabic or Hebrew, the first glyph is often a mark with no
+// advance, such as the dots that Noto Naskh Arabic draws apart from their
+// letter, or a damma. A reader that places the characters by their glyphs,
+// such as pdftotext, then reads a gap in the word and breaks it in two, or
+// puts the letter on another line. The rule holds in a run that also holds
+// text from left to right, such as a number before a word of Arabic. Other
+// clusters keep the ranges of their glyphs: their first glyph is the base.
 func baseText(glyphs []pdf.Glyph, text string) {
-	if !rightToLeft(glyphs) {
-		return
-	}
 	for i := 0; i < len(glyphs); {
 		r := glyphs[i].TextRange
 		j := i + 1
 		for j < len(glyphs) && glyphs[j].TextRange == r {
 			j++
 		}
-		if j-i > 1 && r.Start < r.End {
+		if j-i > 1 && r.Start < r.End && r.End <= len(text) && rightToLeftText(text[r.Start:r.End]) {
 			base := i
 			for k := i + 1; k < j; k++ {
 				if abs32(glyphs[k].XAdvance) > abs32(glyphs[base].XAdvance) {
 					base = k
 				}
 			}
-			splitCluster(glyphs[i:j], base-i, text[r.Start:r.End], r.Start)
+			splitCluster(glyphs[i:j], base-i, r.Start)
 		}
 		i = j
 	}
 }
 
-// splitCluster gives the text of a cluster to its glyphs. base is the
-// index of its widest glyph and start the byte of the text of the cluster.
-// When the cluster has one glyph for each character, such as an alef and
-// its tanween, the base takes the first character and the other glyphs
-// take the others, from the last glyph of the run to the first, which is
-// their order in the text. The glyph of a letter then has the same text
-// in each cluster, and the writer needs no /ActualText for it. Else the
-// base takes the text, and the other glyphs take an empty range.
-func splitCluster(cluster []pdf.Glyph, base int, text string, start int) {
-	if utf8.RuneCountInString(text) == len(cluster) {
-		_, n := utf8.DecodeRuneInString(text)
-		cluster[base].TextRange = pdf.TextRange{Start: start, End: start + n}
-		at := start + n
-		for k := len(cluster) - 1; k >= 0; k-- {
-			if k == base {
-				continue
-			}
-			_, m := utf8.DecodeRuneInString(text[at-start:])
-			cluster[k].TextRange = pdf.TextRange{Start: at, End: at + m}
-			at += m
-		}
-		return
-	}
+// splitCluster gives the text of a cluster to its base, the glyph at the
+// index base, and an empty range at the start of the cluster, start, to its
+// other glyphs. A mark that keeps a character of its own has no width, and
+// pdftotext breaks the word at it, or puts the letter of the mark on
+// another line.
+func splitCluster(cluster []pdf.Glyph, base, start int) {
 	for k := range cluster {
 		if k != base {
 			cluster[k].TextRange = pdf.TextRange{Start: start, End: start}
@@ -328,6 +376,35 @@ func rightToLeft(glyphs []pdf.Glyph) bool {
 		}
 	}
 	return down
+}
+
+// goesBack reports whether the text of a glyph starts before the text of
+// the glyph before it.
+func goesBack(glyphs []pdf.Glyph) bool {
+	for i := 1; i < len(glyphs); i++ {
+		if glyphs[i].TextRange.Start < glyphs[i-1].TextRange.Start {
+			return true
+		}
+	}
+	return false
+}
+
+// wordText returns the text of the glyphs, in the order of the glyphs.
+func wordText(glyphs []pdf.Glyph, text string) string {
+	var b strings.Builder
+	for _, g := range glyphs {
+		if r := g.TextRange; r.Start < r.End && r.End <= len(text) {
+			b.WriteString(text[r.Start:r.End])
+		}
+	}
+	return b.String()
+}
+
+// rightToLeftText reports whether s holds a letter of Arabic or of Hebrew.
+func rightToLeftText(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.In(r, unicode.Arabic, unicode.Hebrew) && unicode.IsLetter(r)
+	})
 }
 
 // abs32 returns the absolute value of v.

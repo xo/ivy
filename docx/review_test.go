@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -513,6 +514,90 @@ func TestEffectExtent(t *testing.T) {
 	for _, want := range []string{"float: left", "margin-left: 1.5pt", "margin-right: 1pt", "margin-bottom: 2pt"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+}
+
+// TestTallTableHead checks that header rows that fill more than the page
+// area do not repeat, and show once at the top of the table, and that header
+// rows that fit repeat on each page.
+func TestTallTableHead(t *testing.T) {
+	table := func(height int) string {
+		row := `<w:tr><w:trPr><w:trHeight w:val="` + strconv.Itoa(height) + `"/><w:tblHeader/></w:trPr>` +
+			`<w:tc><w:p><w:r><w:t>Head</w:t></w:r></w:p></w:tc></w:tr>`
+		return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>` +
+			row + row + `<w:tr><w:tc><w:p><w:r><w:t>Body</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>`
+	}
+	body := `<w:p><w:r><w:t>Before</w:t></w:r></w:p>` + table(7000) + `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
+		`<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	if strings.Contains(html, "<thead>") {
+		t.Errorf("expected no table head for header rows of 700 points, got:\n%s", html)
+	}
+	html, _ = convertHTML(t, fixture.DOCX(strings.Replace(body, table(7000), table(400), 1)))
+	if !strings.Contains(html, "<thead>") {
+		t.Errorf("expected a table head for header rows of 40 points, got:\n%s", html)
+	}
+}
+
+// TestShapeFigure checks that a shape of Word with another geometry than a
+// rectangle draws as a figure of internal/drawingml behind its text, and
+// that a rectangle with a solid fill stays a box of the layout.
+func TestShapeFigure(t *testing.T) {
+	shape := func(geom string) string {
+		return `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><wp:docPr id="1" name="S"/>` +
+			`<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>` +
+			`<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm><a:prstGeom prst="` + geom + `"><a:avLst/></a:prstGeom>` +
+			`<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+	}
+	html, _ := convertHTML(t, fixture.DOCX(shape("star5")))
+	if !strings.Contains(html, `src="ivy-object:shape`) {
+		t.Errorf("expected a star as a figure, got:\n%s", html)
+	}
+	html, _ = convertHTML(t, fixture.DOCX(shape("rect")))
+	if strings.Contains(html, `ivy-object:shape`) || !strings.Contains(html, "background-color") {
+		t.Errorf("expected a rectangle as a box with a background, got:\n%s", html)
+	}
+}
+
+// TestPageNumberStart checks that a section that starts its numbers of the
+// pages again sets the counter of its first page, and that a field PAGE of a
+// section with roman numbers counts in roman numbers.
+func TestPageNumberStart(t *testing.T) {
+	footer := fixture.WordXML("w:ftr", `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r>`+
+		`<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`)
+	body := `<w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:footerReference w:type="default" r:id="rIdF"/>` +
+		`<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>` +
+		`<w:pgNumType w:fmt="lowerRoman" w:start="256"/></w:sectPr>`
+	html, sheet := convertHTML(t, fixture.DOCX(body, fixture.WordPart{ID: "rIdF", Type: "footer", Name: "word/footer1.xml", Data: footer}))
+	if !strings.Contains(sheet, "counter-set: page 256") {
+		t.Errorf("expected the counter of the first page set to 256, got:\n%s", sheet)
+	}
+	if !strings.Contains(html, `class="pg pg-lower-roman"`) {
+		t.Errorf("expected a field PAGE in roman numbers, got:\n%s", html)
+	}
+}
+
+// TestDarkCellText checks that the text of the automatic color in a cell
+// of a dark shading is white, as Word draws it, and that the text of a
+// color of its own and the text after the table keep their colors.
+func TestDarkCellText(t *testing.T) {
+	cell := func(fill, run string) string {
+		return `<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="` + fill + `"/></w:tcPr><w:p>` + run + `</w:p></w:tc>`
+	}
+	body := `<w:tbl><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>` +
+		cell("1F3864", `<w:r><w:t>Auto</w:t></w:r>`) +
+		cell("1F3864", `<w:r><w:rPr><w:color w:val="FF0000"/></w:rPr><w:t>Red</w:t></w:r>`) +
+		cell("FFFF00", `<w:r><w:t>Light</w:t></w:r>`) +
+		`</w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	for word, want := range map[string]string{"Auto": "#ffffff", "Red": "rgba(255,0,0,1.000)", "Light": "#000000", "After": "#000000"} {
+		i := strings.Index(html, ">"+word+"<")
+		if i < 0 {
+			t.Fatalf("expected %s in the xhtml:\n%s", word, html)
+		}
+		if j := strings.LastIndex(html[:i], "color: "); j < 0 || !strings.HasPrefix(html[j:], "color: "+want) {
+			t.Errorf("%s: expected the color %s in the xhtml:\n%s", word, want, html)
 		}
 	}
 }

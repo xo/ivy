@@ -76,6 +76,11 @@ type RenderOptions struct {
 	// secondary oracle of each kind, or RefsAll, every reference (D69). An
 	// empty Refs is RefsPrimary.
 	Refs string
+	// Worst is the number of the worst documents of each group of kinds
+	// that index.html shows, with each document that ivy did not render.
+	// A Worst of 0 or less shows each document. report.json holds each
+	// document.
+	Worst int
 }
 
 // The choices of RenderOptions.Refs.
@@ -401,7 +406,7 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 		}
 	}
 	rep.Elapsed = time.Since(start).Seconds()
-	if err := writeReport(opts.Out, rep); err != nil {
+	if err := writeReport(opts.Out, rep, opts.Worst); err != nil {
 		return rep, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -1414,8 +1419,9 @@ func slug(name string) string {
 	return s
 }
 
-// writeReport writes report.json and index.html into out.
-func writeReport(out string, rep *Report) error {
+// writeReport writes report.json and index.html into out. index.html shows
+// the worst documents of each group of kinds and the failures (worstOnly).
+func writeReport(out string, rep *Report, worst int) error {
 	data, err := json.MarshalIndent(rep, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding the report: %w", err)
@@ -1427,7 +1433,7 @@ func writeReport(out string, rep *Report) error {
 	if err != nil {
 		return fmt.Errorf("making index.html: %w", err)
 	}
-	if err := WriteHTML(f, rep); err != nil {
+	if err := WriteHTML(f, worstOnly(rep, worst)); err != nil {
 		f.Close()
 		return err
 	}

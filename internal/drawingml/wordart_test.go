@@ -2,6 +2,7 @@ package drawingml
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -28,27 +29,27 @@ func TestParseTextWarp(t *testing.T) {
 	if !tb.warped() || w.Preset != "textWave1" || w.Adjust != [2]float64{12500, -5661} {
 		t.Errorf("expected textWave1 with 12500 and -5661, got %+v", w)
 	}
-	for _, prst := range []string{"textNoShape", "textRingInside"} {
+	for _, prst := range []string{"textNoShape", "textButton", "textUnknown"} {
 		if tb := warpBody(t, `<a:bodyPr><a:prstTxWarp prst="`+prst+`"/></a:bodyPr>`); tb.warped() {
 			t.Errorf("%s: expected no warp", prst)
 		}
 	}
 	tb = warpBody(t, `<a:bodyPr><a:prstTxWarp prst="textArchUp"/></a:bodyPr>`)
-	if v := tb.Body.Warp.V.values(); len(v) != 1 || v[0] != 180 {
-		t.Errorf("expected the default angle of 180 degrees, got %v", v)
+	if a := tb.Body.Warp.V.archAngle(); a != 180 {
+		t.Errorf("expected the default angle of 180 degrees, got %g", a)
 	}
 }
 
-// TestWaveWarp checks that the edges of the wave of textWave1 are the top
-// and the bottom of the shape wave, and that its shift slants the text.
+// TestWaveWarp checks that the curves of textWave1 come from
+// presetTextWarpDefinitions.xml, and that its shift slants the text.
 func TestWaveWarp(t *testing.T) {
 	nan := math.NaN()
-	wp := waveWarp(TextWarp{Preset: "textWave1", Adjust: [2]float64{nan, nan}}, 200, 100)
+	wp := envelopeWarp(TextWarp{Preset: "textWave1", Adjust: [2]float64{nan, nan}}, 200, 100)
 	if wp == nil {
 		t.Fatal("expected a warp")
 	}
-	// adj1 is 12500: the ends of the top edge are at 12.5% of the height,
-	// and the bottom edge mirrors it
+	// adj1 is 12500: the ends of the top curve are at 12.5% of the height,
+	// and the bottom curve mirrors it
 	if x, y := wp(0, 0); math.Abs(x) > 1e-6 || math.Abs(y-0.125) > 1e-3 {
 		t.Errorf("expected the top left at (0, 0.125), got (%g, %g)", x, y)
 	}
@@ -62,16 +63,42 @@ func TestWaveWarp(t *testing.T) {
 	if _, y := wp(0.75, 0); !(y > 0.125) {
 		t.Errorf("expected the top to go down at three quarters, got %g", y)
 	}
-	flip := waveWarp(TextWarp{Preset: "textWave2", Adjust: [2]float64{nan, nan}}, 200, 100)
-	if _, y := flip(0.25, 0); !(y > 0.125) {
+	other := envelopeWarp(TextWarp{Preset: "textWave2", Adjust: [2]float64{nan, nan}}, 200, 100)
+	if _, y := other(0.25, 0); !(y > 0.125) {
 		t.Errorf("textWave2: expected the top to go down at a quarter, got %g", y)
 	}
-	// a negative shift moves the top edge right of the bottom edge
-	sh := waveWarp(TextWarp{Preset: "textWave1", Adjust: [2]float64{12500, -5000}}, 200, 100)
+	// a negative shift moves the top curve right of the bottom curve
+	sh := envelopeWarp(TextWarp{Preset: "textWave1", Adjust: [2]float64{12500, -5000}}, 200, 100)
 	tx, _ := sh(0, 0)
 	bx, _ := sh(0, 1)
 	if !(tx > bx) {
 		t.Errorf("expected the shift to slant the text, got the top at %g and the bottom at %g", tx, bx)
+	}
+}
+
+// TestEnvelopeWarps checks that each preset text warp of two or more paths
+// gives a warp that keeps the text near its box, and that the arches and
+// the buttons give none.
+func TestEnvelopeWarps(t *testing.T) {
+	nan := math.NaN()
+	for _, g := range warpGeometries {
+		wp := envelopeWarp(TextWarp{Preset: g.name, Adjust: [2]float64{nan, nan}}, 200, 100)
+		switch {
+		case archCurves[g.name] || strings.HasPrefix(g.name, "textButton"):
+			if wp != nil {
+				t.Errorf("%s: expected no envelope", g.name)
+			}
+			continue
+		case wp == nil:
+			t.Errorf("%s: expected an envelope", g.name)
+			continue
+		}
+		for _, uv := range [][2]float64{{0, 0}, {0.5, 0.5}, {1, 1}} {
+			x, y := wp(uv[0], uv[1])
+			if math.IsNaN(x) || math.IsNaN(y) || x < -0.1 || x > 1.1 || y < -0.1 || y > 1.1 {
+				t.Errorf("%s: (%g, %g) maps out of the box to (%g, %g)", g.name, uv[0], uv[1], x, y)
+			}
+		}
 	}
 }
 
@@ -117,5 +144,22 @@ func TestEllipseArc(t *testing.T) {
 	}
 	if x, y := e.at(e.length/2, 2); math.Abs(x) > 0.05 || math.Abs(y-12) > 0.05 {
 		t.Errorf("expected the middle 2 points out at (0, 12), got (%g, %g)", x, y)
+	}
+}
+
+// TestTableBackground checks that the background of a table style, which
+// Themed Style 2 gives as a reference to a fill of the theme, fills a table
+// that gives no fill of its own.
+func TestTableBackground(t *testing.T) {
+	st := parse(t, `<a:tblStyle styleId="x"><a:tblBg><a:fill><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></a:fill></a:tblBg>`+
+		`<a:wholeTbl><a:tcStyle><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>`)
+	tr := &Tree{Colors: &Colors{Theme: testTheme}}
+	parts := tr.tableStyle(st, nil)
+	bg, ok := parts["tblBg"]
+	if !ok || !bg.fill.OK || bg.fill.V.Kind != PaintSolid {
+		t.Fatalf("expected a solid background, got %+v", bg)
+	}
+	if c := bg.fill.V.Color; math.Round(c.R*255) != 0x44 || math.Round(c.G*255) != 0x72 || math.Round(c.B*255) != 0xC4 {
+		t.Errorf("expected the color 4472C4, got %v", c)
 	}
 }

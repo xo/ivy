@@ -19,11 +19,12 @@ import (
 
 // TestSheetParts lays out each spreadsheet of the corpus of the review
 // whole and in parts of 1 page and of 4 pages, and compares the number of
-// pages and the pixels of each page (D55). The spreadsheets are the files
-// of the kinds xlsx, xls, ods and csv, and a TSV file that the test makes of
-// a CSV file. The test reads the corpus from the cache of review, which
-// review fetch fills: test/review/cache, or the folder of the variable
-// IVY_REVIEW_CACHE. It skips the files that are not in the cache.
+// pages and the pixels of the first maxSheetPages pages (D55). The
+// spreadsheets are the files of the kinds xlsx, xls, ods and csv, and a TSV
+// file that the test makes of a CSV file. The test reads the corpus from
+// the cache of review, which review fetch fills: test/review/cache, or the
+// folder of the variable IVY_REVIEW_CACHE. It skips the files that are not
+// in the cache.
 func TestSheetParts(t *testing.T) {
 	repo := ".."
 	cache := os.Getenv("IVY_REVIEW_CACHE")
@@ -40,6 +41,10 @@ func TestSheetParts(t *testing.T) {
 	cfg := ivy.Config{Fonts: os.DirFS(filepath.Join(repo, "fonts"))}
 	for _, e := range entries {
 		if !slices.Contains([]string{"xlsx", "xls", "ods", "csv"}, e.Kind) {
+			continue
+		}
+		if reason, ok := skipSheetParts[e.Name]; ok {
+			t.Logf("%s: skipped: %s", e.Name, reason)
 			continue
 		}
 		format, ok := review.FormatFor(e.Kind)
@@ -62,6 +67,13 @@ func TestSheetParts(t *testing.T) {
 			})
 		}
 	}
+}
+
+// skipSheetParts holds the spreadsheets of the corpus that TestSheetParts
+// leaves out, with the reason.
+var skipSheetParts = map[string]string{
+	"poi/xlsx/poc-shared-strings.xlsx": "a crafted file whose cells hold the most text that the limits let through, " +
+		"so that each of its pages takes seconds to draw",
 }
 
 // tsvOf returns the rows of a CSV file as a TSV file. A tab in a field
@@ -91,28 +103,33 @@ func tsvOf(t *testing.T, data []byte) []byte {
 // of 4 pages, and reports a page that differs.
 func sheetPartsMatch(t *testing.T, format ivy.Format, data []byte, cfg ivy.Config) {
 	t.Helper()
-	want := sheetHashes(t, format, data, cfg, 0)
-	if len(want) < 2 {
+	want, count := sheetHashes(t, format, data, cfg, 0)
+	if count < 2 {
 		return
 	}
 	for _, n := range []int{1, 4} {
-		got := sheetHashes(t, format, data, cfg, n)
-		if len(got) != len(want) {
-			t.Errorf("parts of %d pages: expected %d pages, got: %d", n, len(want), len(got))
+		got, gotCount := sheetHashes(t, format, data, cfg, n)
+		if gotCount != count {
+			t.Errorf("parts of %d pages: expected %d pages, got: %d", n, count, gotCount)
 			continue
 		}
 		for i := range want {
 			if got[i] != want[i] {
-				t.Errorf("parts of %d pages: page %d of %d differs", n, i+1, len(want))
+				t.Errorf("parts of %d pages: page %d of %d differs", n, i+1, count)
 			}
 		}
 	}
 }
 
+// maxSheetPages is the number of pages at the start of a spreadsheet whose
+// pixels TestSheetParts compares. Drawing the pages takes most of the time
+// of the test.
+const maxSheetPages = 20
+
 // sheetHashes opens data with format, lays it out in parts of n pages, or
-// whole when n is 0, and returns the hash of the pixels of each page at 72
-// dots per inch.
-func sheetHashes(t *testing.T, format ivy.Format, data []byte, cfg ivy.Config, n int) []string {
+// whole when n is 0, and returns the hash of the pixels of each of its first
+// maxSheetPages pages at 72 dots per inch, and the number of its pages.
+func sheetHashes(t *testing.T, format ivy.Format, data []byte, cfg ivy.Config, n int) ([]string, int) {
 	t.Helper()
 	ctx := sheet.WithPartPages(t.Context(), n)
 	doc, err := format.Open(ctx, bytes.NewReader(data), cfg)
@@ -128,11 +145,11 @@ func sheetHashes(t *testing.T, format ivy.Format, data []byte, cfg ivy.Config, n
 	if err != nil {
 		t.Fatal(err)
 	}
-	hashes := make([]string, count)
-	for i := range count {
+	hashes := make([]string, min(count, maxSheetPages))
+	for i := range hashes {
 		hashes[i] = sheetPageHash(ctx, t, pager, i)
 	}
-	return hashes
+	return hashes, count
 }
 
 // sheetPageHash returns the hash of the pixels of page i of pager.

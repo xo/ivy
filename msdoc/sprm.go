@@ -77,6 +77,8 @@ const (
 	sprmSDxaLnn       = 0x9016
 	sprmSLnnMin       = 0x501B
 	sprmSFTitlePage   = 0x300A
+	sprmSFPgnRestart  = 0x3011
+	sprmSPgnStart97   = 0x501C
 	sprmSDyaHdrTop    = 0xB017
 	sprmSDyaHdrBottom = 0xB018
 	sprmSDyaTop       = 0x9023

@@ -27,6 +27,13 @@ type section struct {
 	// continuous, evenPage, oddPage or nextColumn.
 	typ     string
 	titlePg bool
+	// pageRestart is set when the numbers of the pages start again at
+	// pageStart in the section, from w:pgNumType. pageFormat is the CSS
+	// counter style of the numbers, such as lower-roman, or "" for
+	// decimal.
+	pageRestart bool
+	pageStart   int
+	pageFormat  string
 	// refs maps "header.default", "footer.first" and the like to the id of
 	// the relationship of the part.
 	refs map[string]string
@@ -101,6 +108,11 @@ func parseSection(n roxmltree.Node, paper ivy.Paper) *section {
 			}
 		case "lnNumType":
 			s.lineNumbers = lineNumbers(c)
+		case "pgNumType":
+			if v, err := strconv.Atoi(ooxml.Attr(c, "start")); err == nil && v >= 0 {
+				s.pageRestart, s.pageStart = true, min(v, 1<<20)
+			}
+			s.pageFormat = pageFormats[ooxml.Attr(c, "fmt")]
 		case "titlePg":
 			v := ooxml.Attr(c, "val")
 			s.titlePg = v == "" || v == "1" || v == "true" || v == "on"
@@ -442,6 +454,12 @@ func (c *converter) pageRules(s *section) {
 		}
 		w.WriteString("@page " + s.name + ":nth(1 of " + s.name + ") { " + first + " }\n")
 	}
+	if s.pageRestart {
+		// the first page of the section takes the number, and the pages
+		// after it count on, as the page that sets the counter does not
+		// add one to it
+		w.WriteString("@page " + s.name + ":nth(1 of " + s.name + ") { counter-set: page " + strconv.Itoa(s.pageStart) + " }\n")
+	}
 }
 
 // pageBorders writes the running element of the borders of the pages of
@@ -515,4 +533,13 @@ func (c *converter) pageBorders(s *section) {
 // whose running element is name.
 func (c *converter) bordersBox(name string) string {
 	return "@top-left-corner { content: element(" + name + "); vertical-align: top; text-align: left; padding: 0 }"
+}
+
+// pageFormats maps the formats of the numbers of the pages of w:pgNumType
+// (ECMA-376 Part 1, 17.18.59) onto the counter styles of CSS.
+var pageFormats = map[string]string{
+	"lowerRoman":  "lower-roman",
+	"upperRoman":  "upper-roman",
+	"lowerLetter": "lower-alpha",
+	"upperLetter": "upper-alpha",
 }

@@ -311,7 +311,7 @@ holds the Noto fonts of 18 scripts, such as Arabic, Devanagari and Thai,
 for the characters that the other fonts do not draw (D74).
 `fonts.TeX()` gives Latin Modern, the fonts of TeX, under the GUST Font
 License, for `Config.TeX` and the package `latex`. The module adds about
-19.1 MB to a program. `Config.SystemFonts` also lets ivy use the fonts of
+20.1 MB to a program. `Config.SystemFonts` also lets ivy use the fonts of
 the system.
 
 ### Convert the colors of an image

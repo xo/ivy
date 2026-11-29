@@ -1,6 +1,7 @@
 package pdfenc
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,10 +79,9 @@ func TestOutlineText(t *testing.T) {
 	}
 }
 
-// TestBaseText checks that the text of a cluster from right to left goes
-// to its base: the whole text when the cluster has more glyphs than
-// characters, and one character to each glyph when it has as many, and
-// that a run from left to right keeps its ranges.
+// TestBaseText checks that the whole text of a cluster of Arabic goes to
+// its base, and that the clusters of a text from left to right keep their
+// ranges.
 func TestBaseText(t *testing.T) {
 	g := func(start, end int, advance float32) pdf.Glyph {
 		return pdf.Glyph{TextRange: pdf.TextRange{Start: start, End: end}, XAdvance: advance}
@@ -95,7 +95,7 @@ func TestBaseText(t *testing.T) {
 	text := "بياً"
 	glyphs := []pdf.Glyph{g(4, 8, 0), g(4, 8, 0.3), g(2, 4, 0), g(2, 4, 0.4), g(0, 2, 0.5)}
 	baseText(glyphs, text)
-	want := []pdf.TextRange{r(6, 8), r(4, 6), r(2, 2), r(2, 4), r(0, 2)}
+	want := []pdf.TextRange{r(4, 4), r(4, 8), r(2, 2), r(2, 4), r(0, 2)}
 	for i, w := range want {
 		if glyphs[i].TextRange != w {
 			t.Errorf("glyph %d: expected %v, got %v", i, w, glyphs[i].TextRange)
@@ -108,5 +108,60 @@ func TestBaseText(t *testing.T) {
 		if glyphs[i].TextRange != w {
 			t.Errorf("left to right, glyph %d: expected %v, got %v", i, w, glyphs[i].TextRange)
 		}
+	}
+}
+
+// TestBaseTextMixed checks that a cluster of Arabic gives its text to its
+// base in a run that also holds a number, which is not a run from right to
+// left.
+func TestBaseTextMixed(t *testing.T) {
+	// "1 تُ": the digit, the space, and the damma and the teh of a cluster
+	text := "1 تُ"
+	glyphs := []pdf.Glyph{
+		{TextRange: pdf.TextRange{Start: 0, End: 1}, XAdvance: 0.5},
+		{TextRange: pdf.TextRange{Start: 1, End: 2}, XAdvance: 0.25},
+		{TextRange: pdf.TextRange{Start: 2, End: 6}},
+		{TextRange: pdf.TextRange{Start: 2, End: 6}, XAdvance: 0.4},
+	}
+	baseText(glyphs, text)
+	if glyphs[2].TextRange != (pdf.TextRange{Start: 2, End: 2}) || glyphs[3].TextRange != (pdf.TextRange{Start: 2, End: 6}) {
+		t.Errorf("expected the teh to take the text of the cluster, got %v and %v", glyphs[2].TextRange, glyphs[3].TextRange)
+	}
+}
+
+// TestTextWords checks that a run that holds Hebrew goes into the file one
+// word and one space at a time, in the order of its text, and that a run
+// from left to right is one string.
+func TestTextWords(t *testing.T) {
+	// "אב גד" from right to left: the glyphs of גד, the space, and of אב
+	text := "אב גד"
+	r := func(start, end int) pdf.Glyph {
+		return pdf.Glyph{TextRange: pdf.TextRange{Start: start, End: end}}
+	}
+	glyphs := []pdf.Glyph{r(7, 9), r(5, 7), r(4, 5), r(2, 4), r(0, 2)}
+	got := textWords(glyphs, text)
+	want := [][2]int{{3, 5}, {2, 3}, {0, 2}}
+	if !slices.Equal(got, want) {
+		t.Errorf("expected %v, got %v", want, got)
+	}
+	ltr := []pdf.Glyph{r(0, 1), r(1, 2), r(2, 3)}
+	if got := textWords(ltr, "a b"); !slices.Equal(got, [][2]int{{0, 3}}) {
+		t.Errorf("left to right: expected one string, got %v", got)
+	}
+	// "אב 12": the digits stay from left to right after the space, at the
+	// left of the page, and come last in the text
+	mixed := []pdf.Glyph{r(5, 6), r(6, 7), r(4, 5), r(2, 4), r(0, 2)}
+	if got, want := textWords(mixed, "אב 12"), [][2]int{{3, 5}, {2, 3}, {0, 2}}; !slices.Equal(got, want) {
+		t.Errorf("mixed: expected %v, got %v", want, got)
+	}
+	// "אב >)": the brackets are from right to left, ) at the left
+	brackets := []pdf.Glyph{r(6, 7), r(5, 6), r(4, 5), r(2, 4), r(0, 2)}
+	if got, want := textWords(brackets, "אב >)"), [][2]int{{3, 5}, {2, 3}, {1, 2}, {0, 1}}; !slices.Equal(got, want) {
+		t.Errorf("brackets: expected %v, got %v", want, got)
+	}
+	// "a >)" in a line from right to left, with the brackets at the left
+	latin := []pdf.Glyph{r(3, 4), r(2, 3), r(1, 2), r(0, 1)}
+	if got, want := textWords(latin, "a >)"), [][2]int{{3, 4}, {2, 3}, {1, 2}, {0, 1}}; !slices.Equal(got, want) {
+		t.Errorf("latin: expected %v, got %v", want, got)
 	}
 }

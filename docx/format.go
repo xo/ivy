@@ -117,8 +117,17 @@ func (c *converter) family(p props) string {
 		// font cs, the Latin letters too.
 		parts = append(parts, quoteFamily(cs))
 	}
+	generic := c.genericFamily(latin)
+	// When the program does not have the Latin font, its generic family
+	// comes before the East Asian font: Word draws the text with a font
+	// of the family that the font table gives, and not with the East
+	// Asian font.
+	missing := latin != "" && !c.hasFont(latin)
 	if latin != "" {
 		parts = append(parts, quoteFamily(latin))
+		if missing {
+			parts = append(parts, generic)
+		}
 	}
 	if ea != "" && ea != latin {
 		parts = append(parts, quoteFamily(ea))
@@ -126,17 +135,24 @@ func (c *converter) family(p props) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return strings.Join(parts, ", ") + ", " + c.genericFamily(latin)
+	if missing {
+		return strings.Join(parts, ", ")
+	}
+	return strings.Join(parts, ", ") + ", " + generic
 }
 
 // lineRatio returns the height of a single line of the font of the
-// properties. A font that the program does not have draws with the next
-// font of its family, or with the generic family, which is Liberation
-// Serif, Liberation Sans or Liberation Mono (D28), so its line has the
-// height of a line of that font.
+// properties. A Latin font that the program does not have draws with the
+// generic family, which is Liberation Serif, Liberation Sans or Liberation
+// Mono (D28), so its line has the height of a line of that font. Without a
+// Latin font, the East Asian font gives the height.
 func (c *converter) lineRatio(p props) float64 {
 	latin := c.font(p["font"])
-	for _, name := range [...]string{latin, c.font(p["font.ea"])} {
+	names := []string{latin}
+	if latin == "" {
+		names = append(names, c.font(p["font.ea"]))
+	}
+	for _, name := range names {
 		if name == "" {
 			continue
 		}
@@ -217,7 +233,20 @@ func (c *converter) color(p props) string {
 			return drawingml.RGBAFrom(v).CSS()
 		}
 	}
+	if c.autoColor != "" {
+		return c.autoColor
+	}
 	return "#000000"
+}
+
+// dark reports whether Word draws the text of the automatic color white on
+// the shading s, such as "1F497D": when its luma is below 40 percent.
+func dark(s string) bool {
+	v, ok := drawingml.ParseHex(s)
+	if !ok {
+		return false
+	}
+	return 299*int(v.R)+587*int(v.G)+114*int(v.B) < 102*1000
 }
 
 // hexColor returns the color of a value of WordprocessingML, such as

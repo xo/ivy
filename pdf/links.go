@@ -211,7 +211,7 @@ func (ix *indexer) nameTree(node syntax.Dict, depth int, visited map[syntax.Obje
 			if !ok || !ix.count() {
 				break
 			}
-			ix.addRaw(string(key), v)
+			ix.addRaw(stringName(key), v)
 		}
 	}
 	kids, ok := node.Get[syntax.Array](syntax.KeyKids)
@@ -356,9 +356,23 @@ func destName(v syntax.Object) (string, bool) {
 	case syntax.Name:
 		return string(v), true
 	case syntax.String:
-		return string(v), true
+		return stringName(v), true
 	}
 	return "", false
+}
+
+// stringName returns the name of a named destination that a string gives.
+// A string with a byte order mark of UTF-16BE or UTF-8 is the text that it
+// encodes, so that the anchor has the name that a reader shows, such as
+// "id70863" for <FEFF0069006400370030003800360033>. Another string keeps
+// its bytes. The key of the name tree and the string of a link decode in
+// the same way, so that the link finds its anchor.
+func stringName(s syntax.String) string {
+	b := []byte(s)
+	if len(b) >= 2 && b[0] == 0xFE && b[1] == 0xFF || len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		return textString(b)
+	}
+	return string(b)
 }
 
 // explicit returns the destination of an explicit destination, [page /XYZ

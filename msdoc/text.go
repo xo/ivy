@@ -100,6 +100,11 @@ type parser struct {
 	fonts  []font
 	// ansi maps a byte of a compressed piece to its character.
 	ansi [256]rune
+	// dbcs is the label of the code page of two bytes of a document of
+	// Word 6 for Chinese, Japanese or Korean, such as "big5", or "". pairs
+	// keeps the characters of the pairs of bytes that it decoded.
+	dbcs  string
+	pairs map[uint16]rune
 	// pictures holds the pictures by their offset in the stream Data,
 	// media their files, and objects the objects of the shapes of Office
 	// Drawing.
@@ -141,8 +146,10 @@ type parser struct {
 	drawing *drawing
 	spas    [2]map[uint32][]byte
 	txbxs   [2]map[uint32][2]uint32
-	// fontDB holds the fonts of the WordArt, once read.
-	fontDB *svg.FontDatabase
+	// fontDB holds the fonts of the program, once read, and hasFonts
+	// holds whether the program has each font, by the lower case name.
+	fontDB   *svg.FontDatabase
+	hasFonts map[string]bool
 }
 
 // newParser reads the piece table, the formatted disk pages, the styles and
@@ -179,6 +186,30 @@ func newParser(s *streams, cfg ivy.Config) (*parser, error) {
 // setCodePage maps each byte of a compressed piece to its character in the
 // code page label. all holds the 256 bytes.
 func (p *parser) setCodePage(all []byte, label string) {
+	if isDBCS(label) {
+		// the pairs decode one by one (pair). A byte that is not in a
+		// pair, such as a lead byte without a valid second byte, is in
+		// windows-1252: Word 6 for Chinese keeps the text of a font of
+		// Latin in one byte for each character
+		p.dbcs, p.pairs = label, map[uint16]rune{}
+		western, _ := charset.Decode(all, "windows-1252")
+		w := []rune(western)
+		for i, b := range all {
+			if i >= len(p.ansi) || i >= len(w) {
+				break
+			}
+			p.ansi[i] = w[i]
+			if isLead(label, b) {
+				continue
+			}
+			if text, ok := charset.Decode([]byte{b}, label); ok {
+				if r := []rune(text); len(r) == 1 && r[0] != 0xFFFD {
+					p.ansi[i] = r[0]
+				}
+			}
+		}
+		return
+	}
 	text, ok := charset.Decode(all, label)
 	if !ok {
 		text, _ = charset.Decode(all, "windows-1252")
@@ -537,6 +568,18 @@ func (p *parser) charsIn(from, limit uint32, yield func(char) bool) {
 					break
 				}
 				c.r = p.ansi[word[c.fc]]
+				if p.dbcs != "" && cp+1 < end && uint64(c.fc)+1 < uint64(len(word)) {
+					if r, ok := p.pair(word[c.fc], word[c.fc+1]); ok {
+						// a character of two bytes takes two positions, as
+						// in Word 6 for Chinese, Japanese and Korean
+						c.r = r
+						if !yield(c) {
+							return
+						}
+						cp++
+						continue
+					}
+				}
 			} else {
 				c.fc = pc.fc + 2*k
 				if uint64(c.fc)+2 > uint64(len(word)) {
@@ -816,4 +859,60 @@ func visible(r rune) (string, bool) {
 		return "", false
 	}
 	return string(r), true
+}
+
+// isDBCS reports whether the code page of the label has characters of two
+// bytes.
+func isDBCS(label string) bool {
+	switch label {
+	case "big5", "gbk", "shift_jis", "euc-kr":
+		return true
+	}
+	return false
+}
+
+// isLead reports whether b starts a character of two bytes in the code page
+// of the label. Big5 takes the lead bytes of standard Big5, and not those of
+// its extensions, which are characters of windows-1252 in a text of Latin.
+func isLead(label string, b byte) bool {
+	switch label {
+	case "shift_jis":
+		return b >= 0x81 && b <= 0x9F || b >= 0xE0 && b <= 0xFC
+	case "big5":
+		return b >= 0xA1 && b <= 0xF9
+	}
+	return b >= 0x81 && b <= 0xFE
+}
+
+// isTrail reports whether b ends a character of two bytes in the code page
+// of the label.
+func isTrail(label string, b byte) bool {
+	switch label {
+	case "shift_jis":
+		return b >= 0x40 && b <= 0xFC && b != 0x7F
+	case "big5":
+		return b >= 0x40 && b <= 0x7E || b >= 0xA1 && b <= 0xFE
+	}
+	return b >= 0x40 && b <= 0xFE && b != 0x7F
+}
+
+// pair returns the character of the bytes b1 and b2 in the code page of
+// two bytes of the document, and false when they are not a character of
+// it.
+func (p *parser) pair(b1, b2 byte) (rune, bool) {
+	if !isLead(p.dbcs, b1) || !isTrail(p.dbcs, b2) {
+		return 0, false
+	}
+	k := uint16(b1)<<8 | uint16(b2)
+	if r, ok := p.pairs[k]; ok {
+		return r, r != 0xFFFD
+	}
+	r := rune(0xFFFD)
+	if text, ok := charset.Decode([]byte{b1, b2}, p.dbcs); ok {
+		if rs := []rune(text); len(rs) == 1 {
+			r = rs[0]
+		}
+	}
+	p.pairs[k] = r
+	return r, r != 0xFFFD
 }

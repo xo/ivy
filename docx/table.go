@@ -141,7 +141,7 @@ func (c *converter) table(t roxmltree.Node) {
 		}
 		c.w.WriteString("</colgroup>")
 	}
-	inHead := rows[0].header
+	inHead := rows[0].header && c.headFits(rows)
 	if inHead {
 		c.w.WriteString("<thead>")
 	} else {
@@ -363,6 +363,13 @@ func conditions(tp props, rows []*tableRow, r, col, span, cols int) []string {
 	look := func(name string) bool { return tp.on("look." + name) }
 	first, last := look("firstRow"), look("lastRow")
 	firstCol, lastCol := look("firstColumn"), look("lastColumn")
+	// Word gives the format of the first row to each header row at the top
+	// of the table, which repeats on each page, and the bands start after
+	// them, as the 8 header rows of tdf88496.docx of LibreOffice show
+	heads := 1
+	for heads < len(rows) && rows[0].header && rows[heads].header {
+		heads++
+	}
 	size := max(int(tp.num("tblStyleRowBandSize", 1)), 1)
 	if !look("noVBand") {
 		c := col
@@ -376,7 +383,7 @@ func conditions(tp props, rows []*tableRow, r, col, span, cols int) []string {
 	if !look("noHBand") {
 		i := r
 		if first {
-			i--
+			i -= heads
 		}
 		if i >= 0 && (!last || r != len(rows)-1) {
 			out = append(out, []string{"band1Horz", "band2Horz"}[(i/size)%2])
@@ -388,7 +395,7 @@ func conditions(tp props, rows []*tableRow, r, col, span, cols int) []string {
 	if lastCol && col+span == cols {
 		out = append(out, "lastCol")
 	}
-	if first && r == 0 {
+	if first && r < heads {
 		out = append(out, "firstRow")
 	}
 	if last && r == len(rows)-1 {
@@ -539,8 +546,11 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 			s.set("padding-"+side, pt(m/20))
 		}
 	}
+	autoColor := c.autoColor
+	defer func() { c.autoColor = autoColor }()
 	if v, ok := hexColor(tc["shd"]); ok {
 		s.set("background-color", v)
+		c.autoColor = pick(dark(tc["shd"]), "#ffffff", "")
 	}
 	switch tc["vAlign"] {
 	case "center":
@@ -570,4 +580,29 @@ func pick(cond bool, a, b string) string {
 		return a
 	}
 	return b
+}
+
+// minRowHeight is the height in points that headFits gives a row without
+// a height of its own: one line of text of 12 points.
+const minRowHeight = 13.8
+
+// headFits reports whether the rows at the top of a table that repeat on
+// each page fit in the page area of the section. Word and LibreOffice show
+// rows that do not fit once, at the top of the table, where the layout
+// leaves out a table head that does not fit on a page: the 8 tall rows of
+// the head of tdf88496.docx of LibreOffice fill more than a page.
+func (c *converter) headFits(rows []*tableRow) bool {
+	if c.section >= len(c.sections) {
+		return true
+	}
+	sec := c.sections[c.section]
+	area := sec.height - sec.top - sec.bottom
+	h := 0.0
+	for _, row := range rows {
+		if !row.header {
+			break
+		}
+		h += max(number(row.tr["height"], 0)/20, minRowHeight)
+	}
+	return h < area
 }

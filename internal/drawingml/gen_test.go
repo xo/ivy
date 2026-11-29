@@ -15,14 +15,17 @@ import (
 	"github.com/xo/okage/roxmltree"
 )
 
-// update makes TestPresetTable write preset_table.go.
-var update = flag.Bool("update", false, "write preset_table.go from testdata/ecma")
+// update makes TestPresetTable and TestWarpTable write preset_table.go and
+// warp_table.go.
+var update = flag.Bool("update", false, "write preset_table.go and warp_table.go from testdata/ecma")
 
 // The files of the generator.
 const (
-	presetFile = "testdata/ecma/presetShapeDefinitions.xml"
-	noticeFile = "testdata/ecma/NOTICE"
-	tableFile  = "preset_table.go"
+	presetFile    = "testdata/ecma/presetShapeDefinitions.xml"
+	warpFile      = "testdata/ecma/presetTextWarpDefinitions.xml"
+	noticeFile    = "testdata/ecma/NOTICE"
+	tableFile     = "preset_table.go"
+	warpTableFile = "warp_table.go"
 )
 
 // upArrowXML is the preset upArrow, which presetShapeDefinitions.xml does not
@@ -68,35 +71,99 @@ func TestPresetTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := genTable(list)
+	src, err := genTable(list, table{
+		test: "TestPresetTable", source: presetFile, file: tableFile, name: "presets",
+		about: "the preset shapes",
+		header: "// The tables of this file come from presetShapeDefinitions.xml of ECMA-376\n" +
+			"// Part 1, 5th edition. ivy wrote the preset upArrow, which the file does not\n" +
+			"// hold, and it corrects the text rectangle of pie. " + noticeFile + " has\n" +
+			"// the source and the hashes of the file.\n",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkTable(t, tableFile, src)
+}
+
+// TestWarpTable generates warp_table.go from presetTextWarpDefinitions.xml,
+// as TestPresetTable does.
+func TestWarpTable(t *testing.T) {
+	list, err := readGeometries(warpFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(list, func(a, b Geometry) int { return strings.Compare(a.name, b.name) })
+	src, err := genTable(list, table{
+		test: "TestWarpTable", source: warpFile, file: warpTableFile, name: "warpGeometries",
+		about: "the preset text warps",
+		header: "// The tables of this file come from presetTextWarpDefinitions.xml of\n" +
+			"// ECMA-376 Part 1, 5th edition. " + noticeFile + " has the source and the\n" +
+			"// hashes of the file.\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkTable(t, warpTableFile, src)
+}
+
+// checkTable writes src to the file with the flag -update, and otherwise
+// fails if the file is not src.
+func checkTable(t *testing.T, file string, src []byte) {
+	t.Helper()
 	if *update {
-		if err := os.WriteFile(tableFile, src, 0o644); err != nil {
+		if err := os.WriteFile(file, src, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	have, err := os.ReadFile(tableFile)
+	have, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(have, src) {
-		t.Fatalf("%s is not what the generator writes. Run go generate ./internal/drawingml", tableFile)
+		t.Fatalf("%s is not what the generator writes. Run go generate ./internal/drawingml", file)
 	}
 }
 
 // readPresets reads the presets of presetShapeDefinitions.xml, with upArrow,
 // sorted by name.
 func readPresets() ([]Geometry, error) {
-	data, err := os.ReadFile(presetFile)
+	list, err := readGeometries(presetFile)
 	if err != nil {
-		return nil, fmt.Errorf("reading the presets: %w", err)
+		return nil, err
+	}
+	if !slices.ContainsFunc(list, func(g Geometry) bool { return g.name == "upArrow" }) {
+		up, err := roxmltree.Parse(upArrowXML)
+		if err != nil {
+			return nil, fmt.Errorf("parsing upArrow: %w", err)
+		}
+		g, err := ParseCustom(up.RootElement())
+		if err != nil {
+			return nil, fmt.Errorf("preset upArrow: %w", err)
+		}
+		g.name = "upArrow"
+		list = append(list, *g)
+	}
+	slices.SortFunc(list, func(a, b Geometry) int { return strings.Compare(a.name, b.name) })
+	// The text rectangle of pie swaps its top and its right side.
+	for i := range list {
+		if list[i].name == "pie" && list[i].text == (textRect{"il", "ir", "it", "ib"}) {
+			list[i].text = textRect{"il", "it", "ir", "ib"}
+		}
+	}
+	return list, nil
+}
+
+// readGeometries reads the geometries of the file of ECMA-376, by the names
+// of their elements. A geometry that the file holds twice must be the same.
+func readGeometries(file string) ([]Geometry, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", file, err)
 	}
 	doc, err := roxmltree.Parse(string(data))
 	if err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", presetFile, err)
+		return nil, fmt.Errorf("parsing %s: %w", file, err)
 	}
 	var list []Geometry
 	add := func(n roxmltree.Node) error {
@@ -120,22 +187,6 @@ func readPresets() ([]Geometry, error) {
 		}
 		if err := add(n); err != nil {
 			return nil, err
-		}
-	}
-	if !slices.ContainsFunc(list, func(g Geometry) bool { return g.name == "upArrow" }) {
-		up, err := roxmltree.Parse(upArrowXML)
-		if err != nil {
-			return nil, fmt.Errorf("parsing upArrow: %w", err)
-		}
-		if err := add(up.RootElement()); err != nil {
-			return nil, err
-		}
-	}
-	slices.SortFunc(list, func(a, b Geometry) int { return strings.Compare(a.name, b.name) })
-	// The text rectangle of pie swaps its top and its right side.
-	for i := range list {
-		if list[i].name == "pie" && list[i].text == (textRect{"il", "ir", "it", "ib"}) {
-			list[i].text = textRect{"il", "it", "ir", "ib"}
 		}
 	}
 	return list, nil
@@ -162,8 +213,15 @@ var (
 	}
 )
 
-// genTable returns the source of preset_table.go for the presets.
-func genTable(list []Geometry) ([]byte, error) {
+// table describes a file that genTable writes: the test that writes it, the
+// file of ECMA-376 it comes from, its name, the name of its variable, what
+// the variable holds, and the comment at its top.
+type table struct {
+	test, source, file, name, about, header string
+}
+
+// genTable returns the source of the file of tb for the geometries.
+func genTable(list []Geometry, tb table) ([]byte, error) {
 	notice, err := os.ReadFile(noticeFile)
 	if err != nil {
 		return nil, fmt.Errorf("reading the notice: %w", err)
@@ -173,11 +231,8 @@ func genTable(list []Geometry) ([]byte, error) {
 		return nil, fmt.Errorf("%s has no copyright notice", noticeFile)
 	}
 	var b bytes.Buffer
-	b.WriteString("// Code generated by TestPresetTable from " + presetFile + ". DO NOT EDIT.\n\n")
-	b.WriteString("// The tables of this file come from presetShapeDefinitions.xml of ECMA-376\n")
-	b.WriteString("// Part 1, 5th edition. ivy wrote the preset upArrow, which the file does not\n")
-	b.WriteString("// hold, and it corrects the text rectangle of pie. " + noticeFile + " has\n")
-	b.WriteString("// the source and the hashes of the file.\n")
+	b.WriteString("// Code generated by " + tb.test + " from " + tb.source + ". DO NOT EDIT.\n\n")
+	b.WriteString(tb.header)
 	b.WriteString("// This is the copyright notice of the file:\n//\n")
 	for line := range strings.Lines(string(notice[i:])) {
 		line = strings.TrimRight(line, "\n")
@@ -188,8 +243,8 @@ func genTable(list []Geometry) ([]byte, error) {
 		b.WriteString("// " + line + "\n")
 	}
 	b.WriteString("\npackage drawingml\n\n")
-	b.WriteString("// presets holds the preset shapes, sorted by name.\n")
-	b.WriteString("var presets = [...]Geometry{\n")
+	b.WriteString("// " + tb.name + " holds " + tb.about + ", sorted by name.\n")
+	b.WriteString("var " + tb.name + " = [...]Geometry{\n")
 	for _, g := range list {
 		fmt.Fprintf(&b, "{\nname: %q,\n", g.name)
 		writeGuides(&b, "adjust", g.adjust)
@@ -217,7 +272,7 @@ func genTable(list []Geometry) ([]byte, error) {
 	b.WriteString("}\n")
 	src, err := format.Source(b.Bytes())
 	if err != nil {
-		return nil, fmt.Errorf("formatting %s: %w", tableFile, err)
+		return nil, fmt.Errorf("formatting %s: %w", tb.file, err)
 	}
 	return src, nil
 }

@@ -207,9 +207,13 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 		}
 		v := verts[i]
 		var x, y float64
-		if len(v) >= 8 {
+		switch {
+		case len(v) < 4:
+			// a vertex of a malformed file
+			return 0, 0, false
+		case len(v) >= 8:
 			x, y = float64(int32(le.Uint32(v))), float64(int32(le.Uint32(v[4:])))
-		} else {
+		default:
 			x, y = float64(int16(le.Uint16(v))), float64(int16(le.Uint16(v[2:])))
 		}
 		return float32((x - left) * sx), float32((y - top) * sy), true

@@ -199,6 +199,16 @@ var latinModern = map[string]string{
 	"lm/lmsans8-regular.otf":      "04f0d25ca474494cb707e752170f6c22cdcb8ae2b5fb80872143e18d5cc463f8",
 	"lm/lmsans9-oblique.otf":      "ac0535d7d4a8eb1b531c5faeb9060a4b9bac397d72cf54191ef53eea6f66b617",
 	"lm/lmsans9-regular.otf":      "80ef596460b7b402621780f7cd73a348efedc4cd2c6deca37da58f07ee61b85d",
+
+	"lm/lmroman10-bolditalic.otf":   "c37a28eed7a6e03f792b98b5e5f637b2fcda378bb4855f99284f1a88fe35f124",
+	"lm/lmromancaps10-oblique.otf":  "603e6bb88c206f3252d2ca1a061d0faf252dd6c87501f2efa32ce2f70793b1ad",
+	"lm/lmromancaps10-regular.otf":  "1ab40332a969892c7ed6cb010193b5276ccef1da6798bcbd1a465fee23d29334",
+	"lm/lmromanslant10-bold.otf":    "5f6689646a5e88b402d2e60085c813fca3a4d60707b0383c65cb023107a8bddc",
+	"lm/lmromanslant10-regular.otf": "056ad4d08d2eb58d6b7fd0ac5de3f1fb799f2bb0c16b66c7e6b5bc5b6aef6481",
+	"lm/lmromanslant12-regular.otf": "25f2ecfb860f2e45e6ebe69d11bc6305f5bfbef8f13476638ba291f47d1f130c",
+	"lm/lmromanslant17-regular.otf": "4f30eda1d4674a1f4eea513b3baf85e3ba3fb17b2e4cf09bf627aee91dc0a4cc",
+	"lm/lmromanslant8-regular.otf":  "a88ecd1a6b4d5aa1c9d537b98d0de8e19d63b292918fabf0cc36158ed770ca63",
+	"lm/lmromanslant9-regular.otf":  "7441aee0c9dfbca16118fc7fe339c2e6c79ecc966a51ac1f76860351b6a8f02e",
 }
 
 // TestLatinModern makes sure that each OpenType file of TeX is a file of

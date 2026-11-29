@@ -82,6 +82,7 @@ that is not in the cache, and names it.
 | `-faults FILE` | `test/review/reference-faults.tsv` | the known faults of the references. See "Faults of a reference" |
 | `-tex TREE` | `base` | the tree of TeX files that ivy gives a TeX document: `base`, `dist` or `none`. See "TeX documents" |
 | `-refs CHOICE` | `primary` | the references: `primary`, the primary oracle and at most one secondary oracle of each kind, or `all`, every reference. See "The oracles of a kind" |
+| `-worst N` | 25 | show in `index.html` the N worst documents of each group of kinds, and each document that ivy did not render. The rank of a document takes the smallest `worst` of the renderers of each reference, and the largest of these numbers, so that a fault of MuPDF alone does not rank a document high. 0 shows each document. `report.json` holds each document |
 
 ## The manifest
 

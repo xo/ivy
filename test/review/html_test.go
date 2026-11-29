@@ -178,3 +178,46 @@ func TestWriteHTML(t *testing.T) {
 		t.Log(out)
 	}
 }
+
+// TestWorstOnly checks that the report keeps the worst documents of each
+// tab and each failure, in their order, and says how many it leaves out.
+func TestWorstOnly(t *testing.T) {
+	doc := func(name, kind, status string, worst float64) *DocReport {
+		return &DocReport{Entry: Entry{Name: name, Kind: kind}, Status: status, Worst: worst}
+	}
+	rep := &Report{Docs: []*DocReport{
+		doc("a.pdf", "pdf", StatusOK, 1),
+		doc("b.pdf", "pdf", StatusOK, 9),
+		doc("c.pdf", "pdf", StatusOK, -1),
+		doc("d.pdf", "pdf", StatusError, -1),
+		doc("e.pdf", "pdf", StatusOK, 5),
+		doc("f.docx", "docx", StatusOK, 2),
+	}}
+	got := worstOnly(rep, 2)
+	names := make([]string, 0, len(got.Docs))
+	for _, d := range got.Docs {
+		names = append(names, d.Name)
+	}
+	if want := "b.pdf d.pdf e.pdf f.docx"; strings.Join(names, " ") != want {
+		t.Errorf("expected %q, got %q", want, strings.Join(names, " "))
+	}
+	if len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "4 of 6 documents") {
+		t.Errorf("expected a note of 4 of 6 documents, got %q", got.Notes)
+	}
+	if len(rep.Docs) != 6 || len(rep.Notes) != 0 {
+		t.Error("expected the report to stay as it was")
+	}
+	if worstOnly(rep, 0) != rep || worstOnly(rep, 5) != rep {
+		t.Error("expected the report itself when it leaves nothing out")
+	}
+	// MuPDF fails on g.pdf, and Chrome draws it as ivy does, so h.pdf, which
+	// both draw apart from ivy, is worse
+	g := doc("g.pdf", "pdf", StatusOK, 50)
+	g.WorstByRenderer = map[string]float64{"pdf/mupdf": 50, "pdf/chrome": 0.5}
+	h := doc("h.pdf", "pdf", StatusOK, 20)
+	h.WorstByRenderer = map[string]float64{"pdf/mupdf": 20, "pdf/chrome": 19, "other/mupdf": 1}
+	got = worstOnly(&Report{Docs: []*DocReport{g, h, doc("i.pdf", "pdf", StatusOK, 10)}}, 1)
+	if len(got.Docs) != 1 || got.Docs[0] != h {
+		t.Errorf("expected h.pdf, got %v", got.Docs)
+	}
+}

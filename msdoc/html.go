@@ -163,6 +163,10 @@ func (p *parser) sectionPage(i int, paper ivy.Paper) sectionPage {
 			sp.footer = v
 		case sprmSFTitlePage:
 			sp.titlePage = s.byteValue() != 0
+		case sprmSFPgnRestart:
+			sp.pageRestart = s.byteValue() != 0
+		case sprmSPgnStart97:
+			sp.pageStart = min(v, 1<<15)
 		case sprmSNLnnMod:
 			sp.lines.step = v
 		case sprmSDxaLnn:
@@ -201,9 +205,13 @@ type sectionPage struct {
 	page
 	header, footer int
 	titlePage      bool
-	lines          lineNumbering
-	columns        int
-	columnGap      int
+	// pageRestart is set when the numbers of the pages start again at
+	// pageStart in the section, which is 1 when the section gives none.
+	pageRestart bool
+	pageStart   int
+	lines       lineNumbering
+	columns     int
+	columnGap   int
 }
 
 // lineNumbering is the numbering of the lines of a section (MS-DOC 2.6.4):
@@ -395,16 +403,23 @@ func (p *parser) lineNumberFont() string {
 
 // fontFamily returns the font family of CSS for the font ftc, then the
 // font ftcEA of the East Asian characters, or "". The layout takes a
-// character that the first font does not have from the next one.
+// character that the first font does not have from the next one. When the
+// program does not have the font ftc, its generic family comes before the
+// font ftcEA: Word draws the text with a font of the family that the font
+// table gives, and not with the East Asian font.
 func (p *parser) fontFamily(ftc, ftcEA int) string {
 	valid := func(i int) bool {
 		return i >= 0 && i < len(p.fonts) && p.fonts[i].name != ""
 	}
 	var names []string
 	generic := "serif"
+	missing := false
 	if valid(ftc) {
 		names = append(names, cssFont(p.fonts[ftc].name))
 		generic = p.fonts[ftc].generic
+		if missing = !p.hasFont(p.fonts[ftc].name); missing {
+			names = append(names, generic)
+		}
 	}
 	if valid(ftcEA) && (!valid(ftc) || p.fonts[ftcEA].name != p.fonts[ftc].name) {
 		names = append(names, cssFont(p.fonts[ftcEA].name))
@@ -415,7 +430,27 @@ func (p *parser) fontFamily(ftc, ftcEA int) string {
 	if len(names) == 0 {
 		return ""
 	}
+	if missing {
+		return strings.Join(names, ", ")
+	}
 	return strings.Join(names, ", ") + ", " + generic
+}
+
+// hasFont reports whether the fonts of the program hold the font name.
+func (p *parser) hasFont(name string) bool {
+	key := strings.ToLower(name)
+	if v, ok := p.hasFonts[key]; ok {
+		return v
+	}
+	if p.fontDB == nil {
+		p.fontDB = fontdb.Of(p.cfg)
+	}
+	if p.hasFonts == nil {
+		p.hasFonts = map[string]bool{}
+	}
+	_, ok := fontdb.Find(p.fontDB, name, 400, false)
+	p.hasFonts[key] = ok
+	return ok
 }
 
 // lineRatios are the heights of a single line of the fonts that documents

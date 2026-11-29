@@ -166,6 +166,8 @@ func run(ctx context.Context, args []string) error {
 			"or all, every conversion drawn by MuPDF, Poppler Splash, Poppler Cairo and Chrome (D69)")
 		faults := fs.String("faults", filepath.Join(repo, "test", "review", "reference-faults.tsv"),
 			"the `file` of the known faults of the references")
+		worst := fs.Int("worst", 25, "show in index.html the `N` worst documents of each group and each document that ivy did not render; "+
+			"0 shows each document")
 		fs.Usage = func() {
 			_, _ = fmt.Fprint(fs.Output(), "Usage: review render -out DIR [flags]\n\nRenders the corpus with ivy and with the references, and writes the report.\n\n")
 			fs.PrintDefaults()
@@ -180,6 +182,7 @@ func run(ctx context.Context, args []string) error {
 		opts := review.RenderOptions{
 			Repo: repo, Cache: *cache, Out: *out, Pages: *pages, DPI: *dpi, Jobs: *jobs,
 			Timeout: *timeout, Retry: *retry, Log: os.Stdout, SystemFonts: *systemFonts, Refs: *refs,
+			Worst: *worst,
 		}
 		var err error
 		if opts.Match, opts.Kinds, err = selection(); err != nil {

@@ -235,6 +235,13 @@ func (c *converter) numbered(n roxmltree.Node) bool {
 	if n.TagName().Name() != "p" {
 		return false
 	}
+	id := c.paraProps(n)["numId"]
+	return id != "" && id != "0"
+}
+
+// paraProps returns the properties of the paragraph n with those of its
+// style and of the defaults.
+func (c *converter) paraProps(n roxmltree.Node) props {
 	direct := props{}
 	if ppr, ok := child(n, "pPr"); ok {
 		direct = parsePPr(ppr)
@@ -243,8 +250,27 @@ func (c *converter) numbered(n roxmltree.Node) bool {
 	if st := c.styles.get(direct["pStyle"], "paragraph"); st != nil {
 		merged = merged.over(st.ppr)
 	}
-	id := merged.over(direct)["numId"]
-	return id != "" && id != "0"
+	return merged.over(direct)
+}
+
+// shadeGroup reports whether the element n is a paragraph with the shading
+// shd and no border. Word joins paragraphs next to each other with the same
+// shading into one block, and shades the space between them, as the empty
+// shaded paragraphs over a picture of tdf161718.docx of LibreOffice show.
+func (c *converter) shadeGroup(n roxmltree.Node, shd string) (props, bool) {
+	if n.TagName().Name() != "p" || shd == "" || shd == "none" {
+		return nil, false
+	}
+	pp := c.paraProps(n)
+	if pp["shd"] != shd {
+		return nil, false
+	}
+	for _, side := range [...]string{"top", "right", "bottom", "left"} {
+		if v, _ := border(pp["bdr."+side]); v != "" {
+			return nil, false
+		}
+	}
+	return pp, true
 }
 
 // paragraph converts a w:p element.
@@ -674,6 +700,23 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 	// spacing after. A paragraph with a border or a shading keeps a margin,
 	// which its border and its shading do not hold. The spacing after is a
 	// margin, which the bottom of a page cuts, as in Word.
+	// A paragraph in a group of the same shading holds the space to the
+	// next one of the group in its shading, and the next one adds none
+	if _, ok := c.shadeGroup(p, ppr["shd"]); ok {
+		if prev, ok := p.PrevSiblingElement(); ok {
+			if _, ok := c.shadeGroup(prev, ppr["shd"]); ok {
+				before = 0
+			}
+		}
+		if next, ok := p.NextSiblingElement(); ok {
+			if np, ok := c.shadeGroup(next, ppr["shd"]); ok {
+				if gap := max(after, np.num("spacing.before", 0)/20); gap > 0 {
+					s.set("padding-bottom", pt(gap))
+				}
+				after = 0
+			}
+		}
+	}
 	if before > 0 {
 		s.set(pick(boxed || autoBefore || !c.addSpacing, "margin-top", "padding-top"), pt(before))
 	}
@@ -1311,6 +1354,9 @@ func (c *converter) pageField(code string, p, base props) bool {
 	switch code {
 	case "PAGE":
 		class = "pg"
+		if c.section < len(c.sections) && c.sections[c.section].pageFormat != "" {
+			class += " pg-" + c.sections[c.section].pageFormat
+		}
 	case "NUMPAGES", "SECTIONPAGES":
 		class = "pgs"
 	default:

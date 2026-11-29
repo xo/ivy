@@ -273,6 +273,27 @@ func TestTextDeep(t *testing.T) {
 	}
 }
 
+// TestTextHeaderRowsOnly checks that a table of header rows only, as
+// tdf141079.odt of LibreOffice has, closes its head, and that its pages lay
+// out.
+func TestTextHeaderRowsOnly(t *testing.T) {
+	body := `<table:table><table:table-column/><table:table-header-rows><table:table-row>` +
+		`<table:table-cell><text:p>Head</text:p></table:table-cell></table:table-row></table:table-header-rows></table:table>` +
+		`<text:p>after</text:p>`
+	buf := odtFile(body)
+	html, _ := odtHTML(t, buf)
+	if !strings.Contains(html, "</thead><tbody></tbody></table>") {
+		t.Errorf("expected the head closed and an empty body, got:\n%s", html)
+	}
+	d, err := Open(t.Context(), bytes.NewReader(buf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := d.PageCount(t.Context()); err != nil || n != 1 {
+		t.Errorf("expected 1 page, got %d: %v", n, err)
+	}
+}
+
 // odtPaperFile returns an OpenDocument text of one paragraph, whose master
 // page Standard has a page layout with the properties props. An empty
 // props gives a text without styles.xml.

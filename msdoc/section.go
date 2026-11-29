@@ -40,23 +40,24 @@ type docSection struct {
 
 // docSections reads the sections of the document, with their pages and
 // their headers and footers, and returns them with the HTML of the running
-// elements of each section, by section.
-func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection, []string, error) {
+// elements of their headers and footers, by the name of the element. A
+// section writes each element that it uses and that no section before it
+// wrote, as a section that holds no paragraph writes nothing.
+func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection, map[string]string, error) {
 	plc, n := p.sedPlc()
 	if n == 0 {
-		return []docSection{{name: "s1", page: p.sectionPage(0, paper)}}, []string{""}, nil
+		return []docSection{{name: "s1", page: p.sectionPage(0, paper)}}, nil, nil
 	}
 	secs := make([]docSection, n)
 	for i := range secs {
 		secs[i] = docSection{cp: u32(plc, 4*i), page: p.sectionPage(i, paper), name: "s" + strconv.Itoa(i+1)}
 	}
 	stories := p.headerStories(n)
-	running := make([]string, n)
+	running := map[string]string{}
 	// a story converts once, and the sections that share it share its
 	// running element
 	names := map[[2]uint32]string{}
 	for i := range secs {
-		var b strings.Builder
 		for k, st := range stories[i] {
 			if st[1] <= st[0] {
 				continue
@@ -80,13 +81,22 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 			// first paragraph stays in it. Otherwise the layout aligns a
 			// footer at the bottom without that space, and then adds it
 			// above the paragraph, so that the footer is that much lower
-			b.WriteString(`<div style="position: running(` + name + `); display: flow-root">`)
-			b.WriteString(p.body(paras, nil))
-			b.WriteString("</div>\n")
+			running[name] = `<div style="position: running(` + name + `); display: flow-root">` + p.body(paras, nil) + "</div>\n"
 		}
-		running[i] = b.String()
 	}
 	return secs, running, nil
+}
+
+// writeRunning writes the running elements of the headers and the footers
+// of the section sec, from running, that written does not hold, and adds
+// them to written.
+func writeRunning(b *strings.Builder, sec docSection, running map[string]string, written map[string]bool) {
+	for _, name := range sec.running {
+		if name != "" && !written[name] {
+			written[name] = true
+			b.WriteString(running[name])
+		}
+	}
 }
 
 // headerStories returns the ranges of the characters of the six stories of
@@ -150,6 +160,11 @@ func (p *parser) sectionCSS(secs []docSection) string {
 		}
 		if s.page.titlePage {
 			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { %s }\n", s.name, s.name, rules(storyFirstHeader, storyFirstFooter))
+		}
+		if s.page.pageRestart {
+			// the first page of the section takes the number, and the
+			// pages after it count on
+			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { counter-set: page %d }\n", s.name, s.name, max(s.page.pageStart, 1))
 		}
 	}
 	return b.String()

@@ -70,7 +70,7 @@ func TestTableRows(t *testing.T) {
 	html := b.String()
 	for _, want := range []string{
 		`margin-left: -5.4pt`, `<col style="width: 144pt"/>`, `<col style="width: 216pt"/>`,
-		`rowspan="2"`, `border-top: 0.5pt solid #000000`, `background-color: #000000`,
+		`rowspan="2"`, `border-top: 0.5pt solid #000000`, `background-color: #000000; color: #ffffff`,
 		`padding: 0pt 5.4pt 0pt 5.4pt`,
 	} {
 		if !strings.Contains(html, want) {
@@ -79,6 +79,72 @@ func TestTableRows(t *testing.T) {
 	}
 	if strings.Contains(html, "A2") {
 		t.Errorf("expected the merged cell A2 left out:\n%s", html)
+	}
+}
+
+// TestDark checks the colors on which Word draws the text of the automatic
+// color white.
+func TestDark(t *testing.T) {
+	for _, tt := range []struct {
+		rgb  uint32
+		dark bool
+	}{
+		{0x000000, true}, {0x404040, true}, {0x00007F, true}, {0x808080, false}, {0xFFFF00, false}, {0xFFFFFF, false},
+	} {
+		if got := dark(tt.rgb); got != tt.dark {
+			t.Errorf("%06x: expected %t, got %t", tt.rgb, tt.dark, got)
+		}
+	}
+}
+
+// TestMergeOtherCells checks that a cell merges with the cell below it
+// that starts at the same edge, when the rows have other numbers of cells
+// (poi/doc/bug47958.doc).
+func TestMergeOtherCells(t *testing.T) {
+	defTable := func(edges []uint16, grfs ...uint16) sprm {
+		b := append(u16s(0), byte(len(grfs)))
+		b = append(b, u16s(edges...)...)
+		for _, grf := range grfs {
+			b = append(b, u16s(grf, 0)...)
+			b = append(b, make([]byte, 16)...)
+		}
+		binary.LittleEndian.PutUint16(b, uint16(len(b)-1))
+		return sprm{op: sprmTDefTable, operand: b}
+	}
+	first, second := &tap{}, &tap{}
+	// the second cell of the first row is the third cell of the second row
+	applyTap(first, defTable([]uint16{0, 2880, 5760}, 0, vertMergeRestart<<5))
+	applyTap(second, defTable([]uint16{0, 1440, 2880, 5760}, 0, 0, vertMergeContinue<<5))
+	var b strings.Builder
+	writeTable(&b, []tableRow{{cells: []string{"A1", "B1"}, tap: first}, {cells: []string{"A2", "B2", "C2"}, tap: second}}, page{})
+	html := b.String()
+	if !strings.Contains(html, `rowspan="2"`) || strings.Contains(html, "C2") {
+		t.Errorf("expected B1 to merge with C2:\n%s", html)
+	}
+}
+
+// TestRunningOnce checks that a section writes the running elements of its
+// headers and footers that no section before it wrote, so that a header of
+// a first section without paragraphs shows on the pages of the next one
+// (poi/doc/bug47958.doc).
+func TestRunningOnce(t *testing.T) {
+	running := map[string]string{"h1": "<header>", "h2": "<footer>"}
+	var first, second docSection
+	first.running[storyOddHeader] = "h1"
+	second.running[storyOddHeader] = "h1"
+	second.running[storyOddFooter] = "h2"
+	written := map[string]bool{}
+	var b strings.Builder
+	// the first section holds no paragraph, so it writes nothing
+	writeRunning(&b, second, running, written)
+	writeRunning(&b, second, running, written)
+	if got := b.String(); got != "<header><footer>" {
+		t.Errorf("expected the header and the footer once, got %q", got)
+	}
+	b.Reset()
+	writeRunning(&b, first, running, written)
+	if b.Len() != 0 {
+		t.Errorf("expected nothing for a header that is written, got %q", b.String())
 	}
 }
 
@@ -333,6 +399,8 @@ func TestRowBorders(t *testing.T) {
 
 // TestEastAsianFont checks that a run gives its East Asian font after its
 // font, and the language of its East Asian text, as the package docx does.
+// The test has no Times New Roman, so its generic family comes before the
+// East Asian font.
 func TestEastAsianFont(t *testing.T) {
 	p := testParser(nil, nil)
 	p.fonts = []font{{name: "Times New Roman", generic: "serif"}, {name: "SimSun", generic: "serif"}}
@@ -349,8 +417,8 @@ func TestEastAsianFont(t *testing.T) {
 	p.writeRun(&b, run{text: "Latin", chp: c})
 	html := b.String()
 	for _, want := range []string{
-		`<span lang="zh-CN" style="font-size: 10pt; font-family: &#34;Times New Roman&#34;, &#34;SimSun&#34;, serif">中文 text</span>`,
-		`<span style="font-size: 10pt; font-family: &#34;Times New Roman&#34;, &#34;SimSun&#34;, serif">Latin</span>`,
+		`<span lang="zh-CN" style="font-size: 10pt; font-family: &#34;Times New Roman&#34;, serif, &#34;SimSun&#34;">中文 text</span>`,
+		`<span style="font-size: 10pt; font-family: &#34;Times New Roman&#34;, serif, &#34;SimSun&#34;">Latin</span>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the html:\n%s", want, html)

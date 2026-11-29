@@ -8,6 +8,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
+	"github.com/xo/ivy/internal/hayro/syntax"
 )
 
 // linkFile returns a file of three pages with a link to a URI, a link to an
@@ -127,5 +128,23 @@ func TestLinksLimit(t *testing.T) {
 	// links of page 1, so the outline is not read
 	if got := linkLines(t, d, 2); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "bookmark") }) {
 		t.Errorf("expected no bookmark past the limit, got:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// TestStringName checks that the name of a destination in a string with a
+// byte order mark is its text, and that another string keeps its bytes.
+func TestStringName(t *testing.T) {
+	for _, tt := range []struct {
+		in   string
+		want string
+	}{
+		{"\xfe\xff\x00i\x00d\x007\x000", "id70"},
+		{"\xef\xbb\xbfn\xc3\xa9", "né"},
+		{"plain", "plain"},
+		{"\x80raw", "\x80raw"},
+	} {
+		if got := stringName(syntax.String(tt.in)); got != tt.want {
+			t.Errorf("%q: expected %q, got %q", tt.in, tt.want, got)
+		}
 	}
 }

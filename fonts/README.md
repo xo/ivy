@@ -124,6 +124,12 @@ the bold styles.
    `tulmss.fd` names. The file `lmroman10-regular.otf` of that folder has
    the same SHA-256 as the file of item 5, so both items give files of the
    same release. The manifest of item 5 lists the 12 files.
+8. The 9 files of the slanted shape, the small capitals and the bold
+   italic shape of Latin Modern Roman 2.004 come from the folder `fonts/lm`
+   of `github.com/go-tex/engine`, at the commit
+   `a29375ee1625334e2642e2757598346d4c954cac` (D75). They have the same
+   SHA-256 as the files of the folder `fonts/opentype/public/lm` of TeX
+   Live 2026. The manifest of item 5 lists the 9 files.
 7. The 36 files of Noto come from `github.com/notofonts/notofonts.github.io`,
    at the commit `d14cc173a70dc57962ed2d4ad278fc9df83bf9f3`, from the
    folders `fonts/<family>/unhinted/ttf/` (D74). That repository holds the
@@ -240,9 +246,18 @@ The URL of each file of Noto is
 | `lm/lmsans8-regular.otf` | Latin Modern Sans | 2.004 | 94256 | `04f0d25ca474494cb707e752170f6c22cdcb8ae2b5fb80872143e18d5cc463f8` |
 | `lm/lmsans9-oblique.otf` | Latin Modern Sans | 2.004 | 101068 | `ac0535d7d4a8eb1b531c5faeb9060a4b9bac397d72cf54191ef53eea6f66b617` |
 | `lm/lmsans9-regular.otf` | Latin Modern Sans | 2.004 | 94552 | `80ef596460b7b402621780f7cd73a348efedc4cd2c6deca37da58f07ee61b85d` |
+| `lm/lmroman10-bolditalic.otf` | Latin Modern Roman | 2.004 | 118204 | `c37a28eed7a6e03f792b98b5e5f637b2fcda378bb4855f99284f1a88fe35f124` |
+| `lm/lmromancaps10-oblique.otf` | Latin Modern Roman | 2.004 | 116564 | `603e6bb88c206f3252d2ca1a061d0faf252dd6c87501f2efa32ce2f70793b1ad` |
+| `lm/lmromancaps10-regular.otf` | Latin Modern Roman | 2.004 | 108740 | `1ab40332a969892c7ed6cb010193b5276ccef1da6798bcbd1a465fee23d29334` |
+| `lm/lmromanslant10-bold.otf` | Latin Modern Roman | 2.004 | 117984 | `5f6689646a5e88b402d2e60085c813fca3a4d60707b0383c65cb023107a8bddc` |
+| `lm/lmromanslant10-regular.otf` | Latin Modern Roman | 2.004 | 118508 | `056ad4d08d2eb58d6b7fd0ac5de3f1fb799f2bb0c16b66c7e6b5bc5b6aef6481` |
+| `lm/lmromanslant12-regular.otf` | Latin Modern Roman | 2.004 | 117116 | `25f2ecfb860f2e45e6ebe69d11bc6305f5bfbef8f13476638ba291f47d1f130c` |
+| `lm/lmromanslant17-regular.otf` | Latin Modern Roman | 2.004 | 118092 | `4f30eda1d4674a1f4eea513b3baf85e3ba3fb17b2e4cf09bf627aee91dc0a4cc` |
+| `lm/lmromanslant8-regular.otf` | Latin Modern Roman | 2.004 | 118720 | `a88ecd1a6b4d5aa1c9d537b98d0de8e19d63b292918fabf0cc36158ed770ca63` |
+| `lm/lmromanslant9-regular.otf` | Latin Modern Roman | 2.004 | 119932 | `7441aee0c9dfbca16118fc7fe339c2e6c79ecc966a51ac1f76860351b6a8f02e` |
 
-The fonts hold 19066624 bytes in all, about 19.1 MB. Droid Sans Fallback
-holds 3.5 MB of them, Noto 3.7 MB, and Latin Modern 4.5 MB. `fonts_test.go`
+The fonts hold 20120484 bytes in all, about 20.1 MB. Droid Sans Fallback
+holds 3.5 MB of them, Noto 3.7 MB, and Latin Modern 5.5 MB. `fonts_test.go`
 makes sure that each file has this SHA-256 and this family, that Droid Sans
 Fallback draws a character of each CJK collection, and that each face of
 Noto draws a letter of its script.

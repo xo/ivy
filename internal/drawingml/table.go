@@ -95,8 +95,11 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 		}
 	}
 	tab := &Table{Cols: cols}
-	if tableFill.OK {
+	switch bg := parts["tblBg"]; {
+	case tableFill.OK:
 		tab.Fill = tableFill.V
+	case bg != nil && bg.fill.OK:
+		tab.Fill = bg.fill.V
 	}
 	cells := 0
 	for ri, r := range rows {
@@ -191,6 +194,13 @@ func (t *Tree) tableStyle(n roxmltree.Node, pics Pictures) map[string]*tablePart
 			continue
 		}
 		p := &tablePart{}
+		if e.TagName().Name() == "tblBg" {
+			// the background of the table holds a fill or a reference to a
+			// fill of the theme, as Themed Style 2 does
+			t.cellPart(e, p, pics)
+			parts["tblBg"] = p
+			continue
+		}
 		for c := range e.Children() {
 			if !c.IsElement() {
 				continue

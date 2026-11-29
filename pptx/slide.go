@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/xo/okage"
 	"github.com/xo/okage/roxmltree"
@@ -185,6 +186,9 @@ func (s *slide) tree(pics *partPictures, master bool) *drawingml.Tree {
 		t.Pictures = pics
 		t.Diagram = func(frame roxmltree.Node) (roxmltree.Node, drawingml.Pictures, bool) {
 			return s.diagram(frame, pics)
+		}
+		t.Object = func(obj roxmltree.Node) *drawingml.Picture {
+			return s.object(obj, pics)
 		}
 	}
 	if !master {
@@ -556,6 +560,38 @@ func (p *page) draw(ctx context.Context, dev display.Device, t okage.Transform) 
 	}
 	if err != nil {
 		return fmt.Errorf("rendering slide %d: %w", p.n+1, err)
+	}
+	return nil
+}
+
+// object returns the picture of the embedded object obj, such as p:oleObj:
+// the v:imagedata of the shape of the legacy VML drawing of the part whose
+// ID is the spid of obj. It returns nil when the part has no such picture.
+func (s *slide) object(obj roxmltree.Node, pics *partPictures) *drawingml.Picture {
+	spid := ooxml.Attr(obj, "spid")
+	if spid == "" {
+		return nil
+	}
+	for _, r := range pics.rels {
+		if r.External || !strings.HasSuffix(r.Type, "/vmlDrawing") {
+			continue
+		}
+		doc, err := s.p.part(r.Target)
+		if err != nil {
+			s.cfg.Log().Debug("pptx: VML drawing left out", "part", r.Target, "err", err)
+			continue
+		}
+		for e := range doc.RootElement().Descendants() {
+			if !e.IsElement() || e.TagName().Name() != "shape" || ooxml.Attr(e, "id") != spid {
+				continue
+			}
+			for d := range e.Children() {
+				if d.IsElement() && d.TagName().Name() == "imagedata" {
+					return s.p.picturesOf(r.Target).Picture(ooxml.Attr(d, "relid"))
+				}
+			}
+			return nil
+		}
 	}
 	return nil
 }

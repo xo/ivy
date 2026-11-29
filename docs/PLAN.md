@@ -417,14 +417,5 @@ decisions were consolidated (D4). D22 answers question 3, D23 answers question
 answers question 21, D57 answers question 22, D58 answers question 23, and
 D60 answers question 24, D62 answers question 25, D63 answers question 26,
 D64 answers question 27, D65 answers question 28, D67 answers question 29,
-D71 answers question 30, and D74 answers question 31. The next question is
-question 33.
-
-32. Does the module `fonts` hold the 9 faces of Latin Modern Roman that
-    go-tex/engine added on 2026-11-26: the slanted faces of 8, 9, 10, 12 and
-    17 points, the bold slanted face of 10 points, the small capitals of 10
-    points, upright and oblique, and the bold italic face of 10 points? The
-    engine asks for them for `\slshape`, `\scshape` and `\bfseries\itshape`,
-    and without them it uses the nearest face of `fonts/lm`. The files are
-    about 1.1 MB, under the GUST Font License, as the other faces of D62 and
-    D72.
+D71 answers question 30, D74 answers question 31, and D75 answers question
+32. No question is open. The next question is question 33.

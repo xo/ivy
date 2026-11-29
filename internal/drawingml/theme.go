@@ -102,12 +102,19 @@ func ParseTheme(doc *roxmltree.Document) (*Theme, error) {
 		return nil, fmt.Errorf("theme with the root %q: %w", name, ivy.ErrFormat)
 	}
 	t := &Theme{Colors: make(map[string]color.NRGBA)}
+	// the color scheme of a:themeElements comes before the schemes of
+	// a:extraClrSchemeLst, which the theme does not use
+	scheme := false
 	for n := range root.Descendants() {
 		if !n.IsElement() {
 			continue
 		}
 		switch n.TagName().Name() {
 		case "clrScheme":
+			if scheme {
+				continue
+			}
+			scheme = true
 			for c := range n.Children() {
 				if !c.IsElement() {
 					continue

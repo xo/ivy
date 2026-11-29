@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/layout"
@@ -599,5 +600,29 @@ func TestExcelLines(t *testing.T) {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected %q in the sheet:\n%s", want, doc)
 		}
+	}
+}
+
+// TestLimitText checks that a cell keeps at most the characters of a cell
+// of Excel, and that the cells past the budget of the text lose their text.
+func TestLimitText(t *testing.T) {
+	long := strings.Repeat("é", maxCellChars+10)
+	sh := &Sheet{Rows: []Row{
+		{Index: 0, Cells: []Cell{{Col: 0, Text: long}, {Col: 1, Runs: []Run{{Text: long}, {Text: "more"}}}}},
+		{Index: 1, Cells: []Cell{{Col: 0, Text: "short"}}},
+	}}
+	if limitText(sh, 1<<30) {
+		t.Error("expected no cut within the budget")
+	}
+	if n := utf8.RuneCountInString(sh.Rows[0].Cells[0].Text); n != maxCellChars {
+		t.Errorf("expected %d characters, got %d", maxCellChars, n)
+	}
+	runs := sh.Rows[0].Cells[1].Runs
+	if n := utf8.RuneCountInString(runs[0].Text); n != maxCellChars || runs[1].Text != "" {
+		t.Errorf("expected the runs cut at %d characters, got %d and %q", maxCellChars, n, runs[1].Text)
+	}
+	sh = &Sheet{Rows: []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "abcdef"}, {Col: 1, Text: "ghi"}}}}}
+	if !limitText(sh, 7) || sh.Rows[0].Cells[0].Text != "abcdef" || sh.Rows[0].Cells[1].Text != "" {
+		t.Errorf("expected the second cell to lose its text past the budget, got %+v", sh.Rows[0].Cells)
 	}
 }

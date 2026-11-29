@@ -20,6 +20,79 @@ func WriteHTML(w io.Writer, rep *Report) error {
 	return nil
 }
 
+// worstOnly returns the report rep with the n worst documents of each tab,
+// in the order of rep, and each document that ivy did not render. A
+// document without a metric comes after the documents with one. For an n
+// of 0 or less, or a report with no more documents than that in each tab,
+// it returns rep. A note tells how many documents the report leaves out.
+func worstOnly(rep *Report, n int) *Report {
+	if n <= 0 {
+		return rep
+	}
+	keep := map[*DocReport]bool{}
+	for _, t := range docTabs(rep.Docs) {
+		docs := slices.Clone(t.Docs)
+		slices.SortStableFunc(docs, func(a, b *DocReport) int {
+			return cmpWorst(rankWorst(b), rankWorst(a))
+		})
+		for i, d := range docs {
+			if i < n || (d.Status != StatusOK && d.Status != StatusPartial) {
+				keep[d] = true
+			}
+		}
+	}
+	if len(keep) == len(rep.Docs) {
+		return rep
+	}
+	out := *rep
+	out.Docs = make([]*DocReport, 0, len(keep))
+	for _, d := range rep.Docs {
+		if keep[d] {
+			out.Docs = append(out.Docs, d)
+		}
+	}
+	out.Notes = append(slices.Clone(rep.Notes), fmt.Sprintf(
+		"The report shows the %d worst documents of each group and the documents that ivy did not render: %d of %d documents. "+
+			"report.json holds each one, and -worst 0 shows each one.", n, len(out.Docs), len(rep.Docs)))
+	return &out
+}
+
+// rankWorst returns the number by which -worst ranks d: for each reference,
+// the smallest worst number of its renderers, and the largest of these
+// numbers. A document that the renderers of its reference draw apart, such
+// as a PDF file that MuPDF fails on and that Chrome draws as ivy draws it,
+// then ranks below a document that each renderer draws apart from ivy. It
+// is d.Worst for a document without a number for each renderer.
+func rankWorst(d *DocReport) float64 {
+	if len(d.WorstByRenderer) == 0 {
+		return d.Worst
+	}
+	byRef := map[string]float64{}
+	for key, v := range d.WorstByRenderer {
+		ref, _, _ := strings.Cut(key, "/")
+		if w, ok := byRef[ref]; !ok || v < w {
+			byRef[ref] = v
+		}
+	}
+	worst := -1.0
+	for _, v := range byRef {
+		worst = max(worst, v)
+	}
+	return worst
+}
+
+// cmpWorst compares two worst numbers, with a number below 0, which is no
+// metric, below each metric.
+func cmpWorst(a, b float64) int {
+	switch {
+	case a == b:
+		return 0
+	case a < b:
+		return -1
+	}
+	return 1
+}
+
 // metricClass returns the class of a blurred difference: good, fair or bad.
 func metricClass(v float64) string {
 	switch {

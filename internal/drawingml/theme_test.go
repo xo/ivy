@@ -22,6 +22,9 @@ const themeXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="MS Mincho"/><a:cs typeface=""/></a:minorFont>
 </a:fontScheme>
 </a:themeElements>
+<a:extraClrSchemeLst><a:extraClrScheme><a:clrScheme name="Other">
+<a:dk1><a:srgbClr val="FF0000"/></a:dk1><a:lt1><a:srgbClr val="00FF00"/></a:lt1><a:dk2><a:srgbClr val="0000FF"/></a:dk2>
+</a:clrScheme></a:extraClrScheme></a:extraClrSchemeLst>
 </a:theme>`
 
 func TestParseTheme(t *testing.T) {

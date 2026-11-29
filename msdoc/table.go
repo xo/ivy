@@ -782,7 +782,8 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 				}
 				for k := r + 1; k < limit; k++ {
 					next := rows[k].tap
-					if i >= len(next.cells) || i >= len(rows[k].cells) || next.cells[i].vertMerge != vertMergeContinue {
+					j := mergedCell(t, next, i, column)
+					if j < 0 || j >= len(next.cells) || j >= len(rows[k].cells) || next.cells[j].vertMerge != vertMergeContinue {
 						break
 					}
 					rowSpan++
@@ -817,6 +818,25 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 		b.WriteString("</tbody>")
 	}
 	b.WriteString("</table>\n")
+}
+
+// mergedCell returns the index of the cell of the row next that continues
+// the cell i of the row t: the cell whose left edge is at the column of the
+// grid of the left edge of the cell i. The rows of a table can have other
+// numbers of cells, so the index of a merged cell can change from row to
+// row. It returns i for a row without edges, and -1 when no cell of next
+// starts at that column.
+func mergedCell(t, next *tap, i int, column func(int) int) int {
+	if i >= len(t.centers) || len(next.centers) == 0 {
+		return i
+	}
+	col := column(t.centers[i])
+	for j, x := range next.centers {
+		if column(x) == col {
+			return j
+		}
+	}
+	return -1
 }
 
 // tableEdges returns the edges of the cells of the rows, in order, with
@@ -867,8 +887,21 @@ func cellStyle(t *tap, c tableCell, i int, top, bottom bool) string {
 	}
 	if c.shading.set {
 		style = append(style, fmt.Sprintf("background-color: #%06x", c.shading.color))
+		if dark(c.shading.color) {
+			// Word draws the text of the automatic color white on a dark
+			// shading. A run of the automatic color gives no color, so it
+			// takes the color of the cell
+			style = append(style, "color: #ffffff")
+		}
 	}
 	return strings.Join(style, "; ")
+}
+
+// dark reports whether Word draws the text of the automatic color white on
+// the color 0xRRGGBB: when its luma is below 40 percent.
+func dark(rgb uint32) bool {
+	r, g, b := rgb>>16&0xFF, rgb>>8&0xFF, rgb&0xFF
+	return 299*r+587*g+114*b < 102*1000
 }
 
 // cellBorders returns the borders of the cell c, the cell i of the row t,

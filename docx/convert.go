@@ -35,6 +35,10 @@ a { color: inherit; text-decoration: none }
 img { vertical-align: baseline }
 p.pictures img { vertical-align: bottom }
 .pg::before { content: counter(page) }
+.pg-lower-roman::before { content: counter(page, lower-roman) }
+.pg-upper-roman::before { content: counter(page, upper-roman) }
+.pg-lower-alpha::before { content: counter(page, lower-alpha) }
+.pg-upper-alpha::before { content: counter(page, upper-alpha) }
 .pgs::before { content: counter(pages) }
 .fn { float: footnote; counter-increment: note }
 ::footnote-call { content: counter(note); vertical-align: super; font-size: 0.65em; line-height: inherit }
@@ -67,6 +71,10 @@ type converter struct {
 	styles    *styles
 	numbering *numbering
 	theme     *drawingml.Theme
+	// autoColor is the color of the text of the automatic color in the
+	// cell that the converter is in, or "" for black. Word draws it white
+	// on a dark shading.
+	autoColor string
 	// generic maps the name of a font to its generic family, from the font
 	// table.
 	generic map[string]string

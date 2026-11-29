@@ -265,16 +265,65 @@ found these faults. Each item names a file of the corpus.
     through HTML, and only the shapes of `internal/drawingml` bend their
     text (`internal/drawingml/wordart.go`). No file of the corpus has one.
     Source: `docx`, 2026-11-29.
-44. Measure the preset text warps of `internal/drawingml/warp.go` with
-    `presetTextWarpDefinitions.xml` of ECMA-376, which is in the same ZIP as
-    `presetShapeDefinitions.xml`. The arches follow PowerPoint, as page 1 of
-    `libreoffice/pptx/slides-3x2.pptx` shows, and the waves are the edges of
-    the shapes wave and doubleWave. The other warps have the shapes of
-    LibreOffice, and an adjust value of a file scales the default of
-    LibreOffice by its share of a default of the file that is not measured.
-    PowerPoint also keeps each glyph of an arch rigid, where ivy bends it,
-    so the glyphs at the ends of a tight arch are narrower than in
-    PowerPoint. Source: `internal/drawingml`, 2026-11-29.
+44. Compare more WordArt of DrawingML with PowerPoint. The warps of
+    `internal/drawingml` come from `presetTextWarpDefinitions.xml`, and only
+    page 1 and page 2 of `libreoffice/pptx/slides-3x2.pptx`, an arch and a
+    wave, are measured. PowerPoint keeps each glyph of an arch rigid, where
+    ivy bends it, so the glyphs at the ends of a tight arch are narrower
+    than in PowerPoint. The buttons draw as plain text, and the bands of
+    textDeflateInflate and textDeflateInflateDeflate share the lines evenly,
+    which is not measured. Source: `internal/drawingml`, 2026-11-29.
+
+45. Read the piece table of a fast-saved document of Word 95 for Chinese,
+    Japanese or Korean (wIdent 0xA697 to 0xA699). `msdoc` reads its text in
+    the code page of the summary information, with the characters of two
+    bytes, but `poi/doc/bug51944.doc` loses some of its paragraphs, which
+    Word 95 for Chinese saved fast. Source: `msdoc`, 2026-11-29.
+
+46. Draw a picture behind the text (`behindDoc`) of `docx` that starts above
+    the page area from its place. In `libreoffice/docx/tdf161718.docx`, a
+    picture at -58.1 points from its paragraph at the top of the page starts
+    at 12.75 points in LibreOffice. The layout puts it at 18.7 points, but
+    the page shows it from the top of the page area, at 70.85 points.
+    Source: `docx` and the layout, 2026-11-29.
+
+47. Float a table of `docx` whose `w:tblpPr` has `vertAnchor` text. ivy keeps
+    it in the flow. Floating it from its place in the flow is wrong: it
+    moves the table at the right of `libreoffice/docx/tdf97090.docx` to the
+    top of its page, and it puts the table with a left indent of page 2 of
+    `aspose/docx/rendering.docx` higher than Word does. Measure which
+    paragraph Word places such a table from. In
+    `libreoffice/docx/floattable-leftover-para-portion.docx`, the text of
+    page 2 also wraps beside the part of such a table that goes on to that
+    page. Source: `docx`, 2026-11-29.
+
+48. Compare three cases with the export of Microsoft Office, where
+    LibreOffice and ivy differ and the reference of Office is not in the
+    review yet:
+    1. The radial gradient of the background of
+       `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`. LibreOffice
+       ends the gradient closer to its focus than ivy does.
+    2. The heights of the rows of `poi/xls/42464-exp-ptg-ok.xls` and of
+       `libreoffice/xls/user-defined-function.xls`. ivy takes the heights
+       of the file, and LibreOffice fits the rows to their text.
+    3. The bottom border of a table at the end of a page, as in
+       `libreoffice/docx/floattable-leftover-para-portion.docx`. LibreOffice
+       draws it, and ivy does not.
+
+    Source: the review, 2026-11-29.
+
+49. Draw the lines that are thinner than a pixel in one way. The PDF reader
+    widens a stroke that is thinner than a pixel to a pixel, as hayro does,
+    and the layout draws a thin line at its width. This gives two
+    differences in `TestPDFEnc`, which lists the files in `pdfencDiffers`:
+    1. The written file of `pdfjs/pdf/issue7454.pdf` holds the lines of its
+       table as fills of 0.25 points, so ivy and MuPDF draw them grey, and
+       ivy draws the source black.
+    2. The layout draws the thin borders of `poi/xls/36947.xls` and of
+       `libreoffice/odt/tables-move-backwards.odt` grey, and the PDF reader
+       draws the same strokes of the written file black.
+
+    Source: the test module, 2026-11-29.
 
 ## Left by the package icc
 

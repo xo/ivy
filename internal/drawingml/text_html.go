@@ -198,7 +198,13 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	if v := s.Indent.Or(0); v != 0 {
 		fmt.Fprintf(sb, "text-indent:%spt;", num(v))
 	}
+	// a:pPr algn names the side of the box, and not the start or the end
+	// of the direction of the paragraph
 	switch s.Align.Or("l") {
+	case "l":
+		if s.RTL.Or(false) {
+			sb.WriteString("text-align:left;")
+		}
 	case "ctr":
 		sb.WriteString("text-align:center;")
 	case "r":

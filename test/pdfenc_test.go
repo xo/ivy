@@ -313,21 +313,42 @@ var pdfencDiffers = map[string]string{
 	"dejapdf/djvu/shared-dict.djvu":                   scanDiffers,
 	"fbreaderj/fb2/testfb2book.fb2":                   pictureDiffers,
 	"idpf/epub/accessible-epub-3.epub":                pictureDiffers,
-	"libreoffice/odp/slide-tile-background.odp":       pictureDiffers,
-	"ripgrep-all/fb2/wasteland.fb2":                   pictureDiffers,
-	"pdfjs/pdf/text-cjk-nonembedded.pdf":              textDiffers,
-	"pdfjs/pdf/text-office-nonembedded.pdf":           textDiffers,
-	"poi/ppt/backgrounds.ppt":                         "Poppler draws the tiles of the background at another phase than ivy and MuPDF",
+	"libreoffice/docx/tdf130088.docx": "a page of small dense text in an embedded font, which Poppler draws lighter than " +
+		"ivy and MuPDF, also at 4 times the resolution",
+	"libreoffice/odp/slide-tile-background.odp": pictureDiffers,
+	"libreoffice/odt/horizontal-multilevel.odt": mupdfTurned,
+	"libreoffice/odt/tables-move-backwards.odt": thinStrokes,
+	"libreoffice/odt/tdf122800.odt":             mupdfTurned,
+	"libreoffice/odt/tdf127304.odt":             mupdfTurned,
+	"libreoffice/pptx/tdf128206.pptx":           mupdfTurned,
+	"pdfjs/pdf/copy-paste-ligatures.pdf":        textDiffers,
+	"pdfjs/pdf/issue16316.pdf":                  textDiffers,
+	"pdfjs/pdf/issue7454.pdf": "the lines of the table are strokes of 0.25 points, which ivy widens to a pixel on the " +
+		"screen, and which the written file holds as fills that no viewer widens (BACKLOG.md item 49)",
+	"pdfjs/pdf/perf-patterns-tiling-colored.pdf": "Poppler draws the tiles of the fine patterns at another phase than ivy and MuPDF",
+	"pdfjs/pdf/perf-text-cff.pdf":                textDiffers,
+	"pdfjs/pdf/perf-text-labels.pdf":             textDiffers,
+	"pdfjs/pdf/text-cjk-nonembedded.pdf":         textDiffers,
+	"pdfjs/pdf/text-office-nonembedded.pdf":      textDiffers,
+	"poi/ppt/backgrounds.ppt":                    "Poppler draws the tiles of the background at another phase than ivy and MuPDF",
+	"poi/xls/36947.xls":                          thinStrokes,
+	"poi/xlsx/poc-shared-strings.xlsx": "a crafted file whose cells hold the most text that the limits let through: " +
+		"small dense text, as textDiffers says",
 	"repo/pdf/font-type3-widths-with-matrix.pdf": "the glyphs of the Type 3 font are image masks, which the written file holds as " +
 		"the same image masks on the page. A pixel of a glyph is less than a pixel at 72 dots for each inch, and ivy, " +
 		"MuPDF and Poppler each scale the image of a Type 3 glyph down in another way than an image of the page",
+	"ripgrep-all/fb2/wasteland.fb2": pictureDiffers,
 }
 
 // The reasons of pdfencDiffers.
 const (
 	scanDiffers    = "Poppler scales the scan of the page down with another filter, and its text is darker"
 	pictureDiffers = "a picture of fine detail, which the viewer scales down with another filter"
-	textDiffers    = "small dense text: the glyphs of a PDF file stay paths (D58), and Poppler fills them with another " +
+	thinStrokes    = "the lines of the table are thinner than a pixel at 72 dots for each inch. The layout draws them at " +
+		"their width, and the PDF reader of ivy widens them to a pixel, as hayro does (BACKLOG.md item 49)"
+	mupdfTurned = "MuPDF 1.28 draws a text that turns by 45 degrees with huge glyphs. It draws the same text right " +
+		"at 30 degrees, and the PDF file of LibreOffice of libreoffice/pptx/tdf128206.pptx in the same way"
+	textDiffers = "small dense text: the glyphs of a PDF file stay paths (D58), and Poppler fills them with another " +
 		"anti-aliasing than the 8 by 8 coverage of the text of ivy (D46)"
 )
 

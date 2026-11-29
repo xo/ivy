@@ -78,7 +78,8 @@ func FS() fs.FS {
 }
 
 // TeX returns the fonts of TeX, in the folder lm: the OpenType files of
-// Latin Modern Roman, Latin Modern Sans and Latin Modern Mono at their
+// Latin Modern Roman, with its slanted shape, its small capitals and its
+// bold italic shape, Latin Modern Sans and Latin Modern Mono at their
 // optical sizes, and Latin Modern Math. The license is in GUST-FONT-LICENSE.txt, the notices of the
 // authors are in README-Latin-Modern.txt and README-Latin-Modern-Math.txt,
 // and the manifests are in MANIFEST-Latin-Modern.txt and

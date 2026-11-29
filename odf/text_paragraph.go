@@ -1198,6 +1198,11 @@ func (c *odtConverter) table(n roxmltree.Node) {
 		}
 		c.row(row)
 	}
+	if headerRows > 0 && headerRows >= len(rows) {
+		// a table of header rows only, as tdf141079.odt of LibreOffice
+		// has, closes its head and has an empty body
+		c.w.WriteString("</thead><tbody>")
+	}
 	c.w.WriteString("</tbody></table>")
 }
 

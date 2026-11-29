@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/xo/okage"
 	"github.com/xo/okage/roxmltree"
 
 	"github.com/xo/ivy/internal/chart"
@@ -168,15 +169,27 @@ func (c *converter) shape(n roxmltree.Node, w, h float64) bool {
 			}
 		}
 	}
-	if fill != "" && fill != "none" {
-		s.set("background-color", fill)
-	}
-	if line != "" && line != "none" {
-		s.set("border", pt(lineWidth)+" solid "+line)
-	}
 	txbx, hasText := descendant(n, "txbxContent")
-	if !hasText && (fill == "" || fill == "none") && (line == "" || line == "none") {
-		return false
+	figure := ""
+	if drawnShape(n) {
+		// a shape of another geometry than a rectangle, or with a fill
+		// that CSS has not, draws as a figure behind its text box
+		figure = c.shapeFigure(n, w, h)
+	}
+	switch {
+	case figure != "":
+		s.set("position", "relative")
+		s.set("z-index", "0")
+	default:
+		if fill != "" && fill != "none" {
+			s.set("background-color", fill)
+		}
+		if line != "" && line != "none" {
+			s.set("border", pt(lineWidth)+" solid "+line)
+		}
+		if !hasText && (fill == "" || fill == "none") && (line == "" || line == "none") {
+			return false
+		}
 	}
 	if body, ok := child(n, "bodyPr"); ok {
 		pad := func(name string, def float64) string {
@@ -189,11 +202,70 @@ func (c *converter) shape(n roxmltree.Node, w, h float64) bool {
 		s.set("padding", pad("tIns", 3.6)+" "+pad("rIns", 7.2)+" "+pad("bIns", 3.6)+" "+pad("lIns", 7.2))
 	}
 	c.w.WriteString(`<span style="` + attrText(s.String()) + `">`)
+	if figure != "" {
+		c.w.WriteString(figure)
+	}
 	if hasText {
 		c.nestedBlocks(txbx, c.part, c.w)
 	}
 	c.w.WriteString("</span>")
 	return true
+}
+
+// drawnShape reports whether the wps:wsp element n draws as a figure of
+// internal/drawingml: a geometry other than a rectangle, such as a star or
+// an arrow, or a fill of a gradient, a pattern or a picture.
+func drawnShape(n roxmltree.Node) bool {
+	sp, ok := child(n, "spPr")
+	if !ok {
+		return false
+	}
+	for e := range sp.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "prstGeom":
+			if p := ooxml.Attr(e, "prst"); p != "" && p != "rect" {
+				return true
+			}
+		case "custGeom", "gradFill", "pattFill", "blipFill":
+			return true
+		}
+	}
+	return false
+}
+
+// shapeFigure draws the wps:wsp element n in a box of w by h points with
+// internal/drawingml, and returns the element of the layout object that
+// holds the figure, at the top left of the box of the shape and behind its
+// text, or "" when the shape draws nothing. The object is larger than the
+// box by a bleed on each side, which holds the outline.
+func (c *converter) shapeFigure(n roxmltree.Node, w, h float64) string {
+	if !(w > 0) || !(h > 0) {
+		return ""
+	}
+	c.objects++
+	if c.objects > c.lim.MaxObjects {
+		return ""
+	}
+	const bleed = 12.0
+	obj := &sceneObject{scene: drawingml.NewScene(c.d.cfg), w: w + 2*bleed, h: h + 2*bleed}
+	t := &drawingml.Tree{
+		Ctx:      c.ctx,
+		Config:   c.d.cfg,
+		Scene:    obj.scene,
+		Colors:   &drawingml.Colors{Theme: c.theme},
+		Pictures: c.partPictures(c.part),
+	}
+	t.DrawShape(n, w, h, okage.TransformFromTranslate(bleed, bleed))
+	if obj.scene.Len() == 0 {
+		return ""
+	}
+	name := "shape" + strconv.Itoa(len(c.charts)+1)
+	c.charts[name] = obj
+	return `<img src="` + attrText(layout.ObjectURL(name)) + `" alt="" style="position: absolute; left: ` + pt(-bleed) +
+		`; top: ` + pt(-bleed) + `; width: ` + pt(w+2*bleed) + `; height: ` + pt(h+2*bleed) + `; z-index: -1"/>`
 }
 
 // group writes a group of shapes and pictures of w by h points. Each child
@@ -452,13 +524,24 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	case "leftMargin", "insideMargin":
 		x -= sec.left
 	}
+	// an alignment is within the area that relativeFrom names: the page,
+	// one of its margins, or the column, from the left of the column
+	base, span := 0.0, colWidth
+	switch ph.relative {
+	case "page":
+		base, span = -(sec.left + sec.gutter), sec.width
+	case "leftMargin", "insideMargin":
+		base, span = -(sec.left + sec.gutter), sec.left+sec.gutter
+	case "rightMargin", "outsideMargin":
+		base, span = sec.width-sec.left-sec.gutter-sec.right, sec.right
+	}
 	switch ph.align {
 	case "left", "inside":
-		x = 0
+		x = base
 	case "right", "outside":
-		x = colWidth - w
+		x = base + span - w
 	case "center":
-		x = (colWidth - w) / 2
+		x = base + (span-w)/2
 	}
 	distL, distR := emu(n, "distL"), emu(n, "distR")
 	distT, distB := emu(n, "distT"), emu(n, "distB")

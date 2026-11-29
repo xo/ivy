@@ -65,6 +65,11 @@ type Tree struct {
 	// SmartArt in a graphic frame, and the pictures of its part. It is nil
 	// when the format draws no diagram.
 	Diagram func(frame roxmltree.Node) (roxmltree.Node, Pictures, bool)
+	// Object returns the picture that stands for the embedded object obj,
+	// such as p:oleObj, or nil. PowerPoint 2007 gives this picture in the
+	// legacy VML drawing of the slide, and not in the frame. Object is nil
+	// when the format gives no such picture.
+	Object func(obj roxmltree.Node) *Picture
 
 	// shapes counts the shapes that the tree drew, within the limits.
 	shapes int
@@ -79,6 +84,23 @@ func (t *Tree) log() *slog.Logger {
 // transform m from the space of the shapes onto the space of the scene.
 func (t *Tree) Draw(n roxmltree.Node, m okage.Transform) {
 	t.group(n, rootSpace(m), Paint{Kind: PaintNone}, 0, t.Pictures)
+}
+
+// DrawShape draws the shape n, such as p:sp or wps:wsp of Word, without its
+// text, in the box from (0, 0) to (w, h), with the transform m from that box
+// onto the space of the scene. The box of the transform of the shape maps
+// onto that box, so a shape that a format places by itself, as Word places
+// a drawing, draws where the format puts it.
+func (t *Tree) DrawShape(n roxmltree.Node, w, h float64, m okage.Transform) {
+	gs := rootSpace(m)
+	if pr, ok := child(n, "spPr"); ok {
+		if xf, ok := child(pr, "xfrm"); ok {
+			if x := ParseXfrm(xf); x.OK && x.W > 0 && x.H > 0 {
+				gs.sx, gs.sy, gs.ox, gs.oy = w/x.W, h/x.H, x.X, x.Y
+			}
+		}
+	}
+	t.shape(n, gs, Paint{Kind: PaintNone}, t.Pictures, false)
 }
 
 // space is the space of the children of a shape tree or of a group. The
@@ -745,9 +767,40 @@ func (t *Tree) frame(n roxmltree.Node, gs space, pics Pictures) {
 			}
 		}
 		if !found {
+			found = t.object(data, fm, x.W, x.H)
+		}
+		if !found {
 			t.log().Debug("drawingml: graphic frame left out", "uri", uri)
 		}
 	}
+}
+
+// object draws the picture that Object gives for the first p:oleObj of the
+// graphic data, over the box of the frame. It reports whether it drew one.
+func (t *Tree) object(data roxmltree.Node, m okage.Transform, w, h float64) bool {
+	if t.Object == nil {
+		return false
+	}
+	for e := range data.Descendants() {
+		if !e.IsElement() || e.TagName().Name() != "oleObj" {
+			continue
+		}
+		pic := t.Object(e)
+		if pic == nil {
+			return false
+		}
+		g, _ := Preset("rect")
+		paths, _ := Evaluated(g, nil, w, h, t.log())
+		t.Scene.AddFigure(&Figure{
+			Transform: m,
+			W:         w,
+			H:         h,
+			Paths:     paths,
+			Fill:      Paint{Kind: PaintPicture, Opacity: 1, Picture: pic},
+		})
+		return true
+	}
+	return false
 }
 
 // hasSuffix reports whether s ends with suffix.

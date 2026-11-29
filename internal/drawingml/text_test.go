@@ -310,3 +310,29 @@ func TestScaledSize(t *testing.T) {
 		}
 	}
 }
+
+// TestRTLAlign checks that a paragraph from right to left with algn="l" is
+// on the left side of the box, and that one without algn is on its right
+// side as well, because "l" is the default of algn.
+func TestRTLAlign(t *testing.T) {
+	for _, tt := range []struct {
+		align string
+		set   bool
+		exp   string
+	}{
+		{"l", true, "text-align:left;"},
+		{"", false, "text-align:left;"},
+		{"r", true, "text-align:right;"},
+	} {
+		p := &Paragraph{}
+		p.Style.RTL.Set(true)
+		if tt.set {
+			p.Style.Align.Set(tt.align)
+		}
+		var sb strings.Builder
+		writeParagraph(&sb, p, testTheme, 1, 0, true, true)
+		if s := sb.String(); !strings.Contains(s, tt.exp) || !strings.Contains(s, "direction:rtl;") {
+			t.Errorf("algn %q: expected %s with direction:rtl, got %s", tt.align, tt.exp, s)
+		}
+	}
+}
