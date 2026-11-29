@@ -680,6 +680,17 @@ func (e *Engine) doDocumentClass() {
 	}
 	if data, _, ok := e.findTeXFile(name, []string{".cls"}); ok {
 		e.loadTeXFile(data, name, ".cls", append(opts, e.takePassed(name)...))
+		return
+	}
+	// ivy: a class that the tree does not hold gets article with the same
+	// options, as elsarticle does above. Many such classes, such as ltxguide
+	// of latex2e/tex/cfgguide.tex, are \LoadClass{article} with commands of
+	// their own, and the emulation kept a text block of 466pt where article
+	// gives 345pt on letter at 10pt.
+	if name != "article" {
+		if data, _, ok := e.findTeXFile("article", []string{".cls"}); ok {
+			e.loadTeXFile(data, "article", ".cls", append(append([]string{}, opts...), e.takePassed(name)...))
+		}
 	}
 }
 

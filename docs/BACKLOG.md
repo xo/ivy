@@ -484,9 +484,13 @@ Each item names a file of the corpus.
    reference, such as `latex2e/tex/rotex.tex` and
    `latex2e/tex/grfguide.tex`. Then run `render` with `-retry`. Source: the
    review of LaTeX, 2026-11-21.
-6. Set the title block, the sections without numbers and the page breaks of
-   the class ltxguide of `latex2e/tex/cfgguide.tex`. The base tree of the
-   review has no `ltxguide.cls`. Source: the review of LaTeX, 2026-11-25.
+6. Set the class ltxguide of `latex2e/tex/cfgguide.tex` as pdfLaTeX does.
+   The base tree of the review has no `ltxguide.cls`, and the engine now
+   loads article for a class that it does not find, which gives the text
+   block and the sections without numbers of `\setcounter{secnumdepth}{0}`.
+   The short verbatim of `|` and the `\parskip` of the class are still
+   missing, and ivy gives 21 pages where pdfLaTeX gives 12. Source: the
+   review of LaTeX, 2026-11-25 and 2026-11-29.
 7. Keep a box of `\vbox{\hbox{X}}` as wide as its content in a centered
    paragraph. `contribute` of the engine wraps any box under a `\leftskip` of
    fil to `\hsize`. Source: the review of LaTeX, 2026-11-25.
