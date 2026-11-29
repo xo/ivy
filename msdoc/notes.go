@@ -51,12 +51,11 @@ type note struct {
 // noteRanges reads the notes of the PlcffndRef or the PlcfendRef at the
 // pair ref of the FIB, whose texts the PlcffndTxt or the PlcfendTxt at the
 // pair txt gives in the part part of the text. It returns the range of the
-// text of each note, by the character of its reference.
+// text of each note, by the character of its reference. A document of Word
+// 6 or Word 95 has the same structures for its footnotes, and no
+// PlcfendRef.
 func (p *parser) noteRanges(ref, txt, part int) map[uint32][2]uint32 {
 	out := map[uint32][2]uint32{}
-	if p.s.word6 {
-		return out
-	}
 	refs, texts := p.s.part(ref), p.s.part(txt)
 	// the PlcffndRef holds n+1 characters and an FRD of 2 bytes for each
 	// note, and the PlcffndTxt at least n+1 characters

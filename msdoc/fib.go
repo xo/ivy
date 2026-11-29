@@ -40,7 +40,11 @@ const (
 	word6FcMinOffset    = 0x18
 	word6FcMacOffset    = 0x1C
 	word6CcpOffset      = 0x34
+	word6PlcffndRef     = 0x68
+	word6PlcffndTxt     = 0x70
 	word6PlcfSed        = 0x88
+	word6PlcfHdd        = 0xB0
+	word6Dop            = 0x150
 	word6FcClxOffset    = 0x160
 	word6FibSize        = 0x168
 	word6CharsetMac     = 256
@@ -178,13 +182,13 @@ func isWord6(wIdent uint16) bool {
 	return wIdent == wIdentWord6 || wIdent >= wIdentWord6FarEast && wIdent <= wIdentWord95FarEast
 }
 
-// readWord6 reads the FIB of a document of Word 6 or Word 95. The package
-// reads only its text: the pieces of a document that Word saved fast, or
-// the bytes from fcMin to fcMac. It does not read the properties of the
-// characters and the paragraphs, whose modifiers have other codes than in
-// Word 97. The text is in the code page of the summary information, such
-// as Big5 for a document of Word 95 for Chinese, or else in windows-1252,
-// or in macintosh when the FIB says so.
+// readWord6 reads the FIB of a document of Word 6 or Word 95: the counts of
+// the characters of the parts of its text, and the pairs of offsets and
+// sizes of the structures that it shares with Word 97, at the indexes of
+// Word 97. Its text is in the pieces of a document that Word saved fast,
+// or in the bytes from fcMin to fcMac. The text is in the code page of the
+// summary information, such as Big5 for a document of Word 95 for Chinese,
+// or else in windows-1252, or in macintosh when the FIB says so.
 func readWord6(word []byte, codePage uint16) (*streams, error) {
 	if len(word) < word6FibSize {
 		return nil, fmt.Errorf("word 6 document with a fib of %d bytes: %w", len(word), ivy.ErrFormat)
@@ -204,11 +208,25 @@ func readWord6(word []byte, codePage uint16) (*streams, error) {
 	}
 	s.fcMin = le.Uint32(word[word6FcMinOffset:])
 	s.fcMac = le.Uint32(word[word6FcMacOffset:])
-	s.fib.ccpText = le.Uint32(word[word6CcpOffset:])
-	s.fib.fcLcb = make([][2]uint32, fcLcbCountMin)
-	s.fib.fcLcb[fcPlcfSed] = [2]uint32{le.Uint32(word[word6PlcfSed:]), le.Uint32(word[word6PlcfSed+4:])}
-	if s.fib.flags&flagComplex != 0 {
-		s.fib.fcLcb[fcClx] = [2]uint32{le.Uint32(word[word6FcClxOffset:]), le.Uint32(word[word6FcClxOffset+4:])}
+	// the counts of the characters of the parts of the text, in the order
+	// of the FIB of Word 97
+	ccp := func(i int) uint32 {
+		return le.Uint32(word[word6CcpOffset+4*i:])
+	}
+	fb := &s.fib
+	fb.ccpText, fb.ccpFtn, fb.ccpHdd, fb.ccpMcr = ccp(0), ccp(1), ccp(2), ccp(3)
+	fb.ccpAtn, fb.ccpEdn, fb.ccpTxbx, fb.ccpHdrTxbx = ccp(4), ccp(5), ccp(6), ccp(7)
+	fb.fcLcb = make([][2]uint32, fcLcbCountMin)
+	pair := func(off int) [2]uint32 {
+		return [2]uint32{le.Uint32(word[off:]), le.Uint32(word[off+4:])}
+	}
+	fb.fcLcb[fcPlcfSed] = pair(word6PlcfSed)
+	fb.fcLcb[fcPlcfHdd] = pair(word6PlcfHdd)
+	fb.fcLcb[fcPlcffndRef] = pair(word6PlcffndRef)
+	fb.fcLcb[fcPlcffndTxt] = pair(word6PlcffndTxt)
+	fb.fcLcb[fcDop] = pair(word6Dop)
+	if fb.flags&flagComplex != 0 {
+		fb.fcLcb[fcClx] = pair(word6FcClxOffset)
 	}
 	return s, nil
 }

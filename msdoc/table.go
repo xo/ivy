@@ -222,7 +222,10 @@ func shd97(b []byte) shd {
 // tableCell holds the properties of a cell of a row.
 type tableCell struct {
 	// top, left, bottom and right are the borders of the cell.
-	borders   [4]brc
+	borders [4]brc
+	// horzMerge is 1 for the first cell of cells that merge, and 2 or 3
+	// for a cell that merges with the cell before it.
+	horzMerge byte
 	vertMerge byte
 	// vertAlign is 0 for the top, 1 for the middle and 2 for the bottom.
 	vertAlign byte
@@ -325,6 +328,7 @@ func applyTap(t *tap, s sprm) {
 			tc := tcs[20*i:]
 			grf := le.Uint16(tc)
 			c := &t.cells[i]
+			c.horzMerge = byte(grf & 3)
 			c.vertMerge = byte(grf >> 5 & 3)
 			c.vertAlign = byte(grf >> 7 & 3)
 			for k := range 4 {
@@ -685,6 +689,7 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 		if rows[i].tap == nil {
 			rows[i].tap = &tap{}
 		}
+		rows[i] = mergeRow(rows[i])
 	}
 	edges := tableEdges(rows)
 	first := rows[0].tap
@@ -854,6 +859,38 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 		b.WriteString("</tbody>")
 	}
 	b.WriteString("</table>\n")
+}
+
+// mergeRow returns the row r with each cell that merges with the cell
+// before it, as its horzMerge says, joined to that cell: the joined cell
+// ends at the right edge of the last cell, with its right border, and
+// holds the content of the first cell. Word 6 merges the cells of a row
+// so, as in poi/doc/bug49933.doc, and Word 97 keeps it.
+func mergeRow(r tableRow) tableRow {
+	t := r.tap
+	merges := false
+	for i, c := range t.cells {
+		merges = merges || i > 0 && c.horzMerge >= 2
+	}
+	if !merges || len(t.centers) != len(t.cells)+1 {
+		return r
+	}
+	nt := *t
+	nt.centers, nt.cells = []int{t.centers[0]}, nil
+	var cells []string
+	for i, c := range t.cells {
+		if n := len(nt.cells); n > 0 && c.horzMerge >= 2 {
+			nt.centers[n] = t.centers[i+1]
+			nt.cells[n-1].borders[3] = c.borders[3]
+			continue
+		}
+		nt.cells, nt.centers = append(nt.cells, c), append(nt.centers, t.centers[i+1])
+		if i < len(r.cells) {
+			cells = append(cells, r.cells[i])
+		}
+	}
+	r.tap, r.cells = &nt, cells
+	return r
 }
 
 // mergedCell returns the index of the cell of the row next that continues

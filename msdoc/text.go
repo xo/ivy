@@ -241,7 +241,10 @@ func (p *parser) readWord6() error {
 		if p.s.fcMac < p.s.fcMin {
 			return fmt.Errorf("word 6 document with the text from %d to %d: %w", p.s.fcMin, p.s.fcMac, ivy.ErrFormat)
 		}
-		end := min(p.s.fib.ccpText, p.s.fcMac-p.s.fcMin)
+		// the text holds every part, from the main document to the text
+		// boxes of the headers
+		_, all := p.s.fib.partRange(partHeaderTextboxes)
+		end := min(all, p.s.fcMac-p.s.fcMin)
 		p.pieces = []piece{{cpEnd: end, fc: p.s.fcMin, compressed: true}}
 		return nil
 	}

@@ -1,14 +1,15 @@
 // Package msdoc opens the Word documents of Word 97 to Word 2003: .doc
 // files and .dot templates (MS-DOC). It also reads the text of a document
-// of Word 6 or Word 95, with the properties of its characters and its
-// paragraphs.
+// of Word 6 or Word 95, with the properties of its characters, its
+// paragraphs and its tables, its headers, its footers, its footnotes and
+// its pictures.
 //
 // A Word document is a Compound File, which the package cfb of magic reads.
 // The package reads the File Information Block, the piece table and the text
 // of the main document, with the bold, the italic, the underline, the size,
 // the color, the border and the font of each run, the alignment, the
-// indents, the spacing and the tab stops of each paragraph, and the
-// headings of the style sheet. It converts the text into HTML, with each
+// indents, the spacing, the tab stops, the borders and the shading of each
+// paragraph, and the headings of the style sheet. It converts the text into HTML, with each
 // table as an HTML table, for the layout of ivy (D10). Each section has
 // pages of its own size and margins, with its headers, its footers and its
 // columns. The layout makes the margins of a page larger for a header or a
@@ -35,8 +36,8 @@
 // such as an arch, shows its text straight. The codes of the fields
 // are left out, and their results stay, but the page numbers of the fields
 // PAGE and NUMPAGES come from the layout. Of a document of Word 6 or Word
-// 95, the package leaves out the headers, the footers, the footnotes, the
-// text boxes, the lists, the pictures and the properties of the tables.
+// 95, the package leaves out the text boxes, the lists and the pictures
+// that are not Windows metafiles.
 //
 // A document gives its thumbnail and its properties from the stream
 // "\x05SummaryInformation". A document that a password protects with RC4,

@@ -15,6 +15,7 @@ import (
 var lineRatios = map[string]float64{
 	"calibri": 1.2207, "carlito": 1.2207, "cambria": 1.1719, "caladea": 1.1719,
 	"arial": 1.1499, "liberation sans": 1.1499, "helvetica": 1.1499,
+	"arial narrow": 1.1499, "nimbus sans narrow": 1.1499,
 	"times new roman": 1.1499, "liberation serif": 1.1499, "times": 1.1499,
 	"courier new": 1.1328, "liberation mono": 1.1328, "courier": 1.1328,
 	"verdana": 1.2153, "tahoma": 1.207,

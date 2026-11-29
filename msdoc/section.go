@@ -3,6 +3,7 @@ package msdoc
 import (
 	"context"
 	"fmt"
+	"math/bits"
 	"sort"
 	"strconv"
 	"strings"
@@ -120,15 +121,15 @@ func writeRunning(b *strings.Builder, sec docSection, running map[string]string)
 func (p *parser) headerStories(n int) [][storyCount][2]uint32 {
 	out := make([][storyCount][2]uint32, n)
 	plc := p.s.part(fcPlcfHdd)
-	if p.s.word6 || len(plc) < 8 || p.s.fib.ccpHdd == 0 {
+	if len(plc) < 8 || p.s.fib.ccpHdd == 0 {
 		return out
 	}
 	cps := len(plc) / 4
 	base := p.s.fib.ccpText + p.s.fib.ccpFtn
+	index := p.storyIndex(n)
 	for i := range n {
 		for k := range storyCount {
-			j := storySeparators + storyCount*i + k
-			if j+1 < cps {
+			if j := index(i, k); j >= 0 && j+1 < cps {
 				a, b := u32(plc, 4*j), u32(plc, 4*j+4)
 				if a < b && b <= p.s.fib.ccpHdd {
 					out[i][k] = [2]uint32{base + a, base + b}
@@ -141,6 +142,48 @@ func (p *parser) headerStories(n int) [][storyCount][2]uint32 {
 		}
 	}
 	return out
+}
+
+// storyIndex returns a function that gives the index in the PlcfHdd of the
+// story k of the section i of the n sections, or -1 for a story that the
+// section does not have. The PlcfHdd of Word 97 holds the six stories of
+// the separators of the notes, then six stories for each section. That of
+// Word 6 and Word 95 holds only the stories whose bit is set: the
+// separators of the bits of the grpfIhdt of the Dop, then the stories of
+// each section of the bits of the grpfIhdt of its Sepx, in the order of
+// the stories.
+func (p *parser) storyIndex(n int) func(i, k int) int {
+	if !p.s.word6 {
+		return func(i, k int) int {
+			return storySeparators + storyCount*i + k
+		}
+	}
+	plc, count := p.sedPlc()
+	index := make([][storyCount]int, n)
+	j := 0
+	if dop := p.s.part(fcDop); len(dop) > 1 {
+		j = bits.OnesCount8(dop[1])
+	}
+	for i := range index {
+		var grpf byte
+		if i < count {
+			for s := range p.sectionSprms(p.sepx(plc, count, i)) {
+				if s.op == sprmSGprfIhdt {
+					grpf = s.byteValue()
+				}
+			}
+		}
+		for k := range storyCount {
+			index[i][k] = -1
+			if grpf&(1<<k) != 0 {
+				index[i][k] = j
+				j++
+			}
+		}
+	}
+	return func(i, k int) int {
+		return index[i][k]
+	}
 }
 
 // sectionCSS returns the rules of the pages of the sections.
@@ -245,11 +288,11 @@ func sectionOf(secs []docSection, cp uint32) int {
 }
 
 // defaultTab returns the distance between the default tab stops, in
-// twips: the dxaTab of the Dop, or half an inch (MS-DOC 2.7.2). A
-// document of Word 6 or Word 95 takes half an inch.
+// twips: the dxaTab of the Dop, or half an inch (MS-DOC 2.7.2). The Dop
+// of Word 6 and Word 95 has the same fields up to dxaTab.
 func (p *parser) defaultTab() int {
 	dop := p.s.part(fcDop)
-	if v := int(u16(dop, 10)); !p.s.word6 && v >= 20 && v <= 31680 {
+	if v := int(u16(dop, 10)); v >= 20 && v <= 31680 {
 		return v
 	}
 	return 720
@@ -257,7 +300,8 @@ func (p *parser) defaultTab() int {
 
 // hangingTab reports whether the hanging indent of a paragraph is a tab
 // stop: the flag fNoTabForInd of the Copts60 of the Dop is not set
-// (MS-DOC 2.7.2).
+// (MS-DOC 2.7.2). The package does not read the flag of the Dop of Word 6
+// and Word 95, whose hanging indent is a tab stop.
 func (p *parser) hangingTab() bool {
 	dop := p.s.part(fcDop)
 	return p.s.word6 || len(dop) < 9 || dop[8]&1 == 0
@@ -285,5 +329,5 @@ func (p *parser) addsSpacing() bool {
 // their own: the flag fFacingPages of the Dop (MS-DOC 2.7.2).
 func (p *parser) facingPages() bool {
 	dop := p.s.part(fcDop)
-	return !p.s.word6 && len(dop) > 0 && dop[0]&1 != 0
+	return len(dop) > 0 && dop[0]&1 != 0
 }

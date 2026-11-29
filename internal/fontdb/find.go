@@ -103,6 +103,9 @@ var aliases = map[string]string{
 	// URW Gothic, of the URW base 35 fonts, has the widths of ITC Avant
 	// Garde Gothic, as Century Gothic has.
 	"century gothic": "URW Gothic",
+	// Nimbus Sans Narrow, of the same fonts, has the widths of Helvetica
+	// Narrow, as Arial Narrow has, as in poi/doc/saved-by-table.doc.
+	"arial narrow": "Nimbus Sans Narrow",
 }
 
 // Alias returns the family of a font of the system that has the same

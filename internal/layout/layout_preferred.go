@@ -1194,6 +1194,23 @@ func flexMaxContentWidth(lc *layoutContext, box *Box, outer bool) float64 {
 // Port: upstream gives split_text_box an available width of None. The
 // port gives an infinite width, which split_first_line treats as None.
 func trailingWhitespaceSize(lc *layoutContext, box *Box) float64 {
+	return trailingSpaceSize(lc, box, false)
+}
+
+// hangingSpaceSize is trailingWhitespaceSize, with the spaces at the end of
+// a text of white-space: pre-wrap too, which hang at the end of a line
+// (CSS Text 3, 4.1.3). It is not a port: upstream counts no trailing space
+// for pre-wrap, so that a line whose text fits when its trailing spaces
+// hang, as the split of the text lets them, breaks at an earlier break
+// opportunity, such as the tab that starts the paragraph of a word
+// processor.
+func hangingSpaceSize(lc *layoutContext, box *Box) float64 {
+	return trailingSpaceSize(lc, box, true)
+}
+
+// trailingSpaceSize is trailingWhitespaceSize, and hangingSpaceSize when
+// hanging is set.
+func trailingSpaceSize(lc *layoutContext, box *Box, hanging bool) float64 {
 	// Find last box child, keep last parent to remove nested trailing
 	// spaces.
 	var lastParent *Box
@@ -1209,7 +1226,8 @@ func trailingWhitespaceSize(lc *layoutContext, box *Box) float64 {
 	case box.Kind != KindText || box.Text == "":
 		// There’s no text in last child.
 		return 0
-	case !isStrIn(box.Style.Get("white_space"), "normal", "nowrap", "pre-line"):
+	case !isStrIn(box.Style.Get("white_space"), "normal", "nowrap", "pre-line") &&
+		(!hanging || !isStr(box.Style.Get("white_space"), "pre-wrap")):
 		// Spaces don’t collapse.
 		return 0
 	case num(box.Style.Get("font_size")) == 0:
@@ -1253,7 +1271,7 @@ func trailingWhitespaceSize(lc *layoutContext, box *Box) float64 {
 	width := SplitFirstLine(box.Text, box.Style, nil, box.JustificationSpacing, true, false).Width
 	// Remove possible trailing spaces from previous child.
 	if lastParent != nil && len(lastParent.Children) >= 2 {
-		width += trailingWhitespaceSize(lc, lastParent.Children[len(lastParent.Children)-2])
+		width += trailingSpaceSize(lc, lastParent.Children[len(lastParent.Children)-2], hanging)
 	}
 	return width
 }

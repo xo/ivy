@@ -372,9 +372,19 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 55. Lay out Word 97 to 2003 and RTF as Word does in these cases:
-    - Read the header stories of Word 6 (`ccpHdd` at 0x3C and `PlcfHdd` at
-      0xB0, with a story only for each bit of `grpfIhdt`), its table
-      shading and its pictures (`poi/doc/bug50955.doc`).
+    - Word does not draw the paragraph borders of the 5 files of the corpus
+      that have them, such as `poi/doc/n325936.doc` and
+      `poi/doc/20-force-on-a-current-s00.doc`. Either the export of Word
+      is wrong or a rule is missing. The code of the borders waits in
+      `/home/ken/.cache/ivy-ci/c22/paragraph-borders.patch` of the machine
+      of the review.
+    - Center a page vertically (`sprmSVjc`, `\vertalc` and `w:vAlign`), as
+      `poi/doc/57843.doc` does (12.25). The layout needs a property for
+      it, so it is a decision first.
+    - The header of `poi/doc/bug47958.doc` (23.58) with text of 5 points
+      is about 7 pixels off, Word places the page of `poi/doc/64132.doc`
+      (15.00) about 16 points left of its `dxaLeft`, and
+      `poi/doc/bug51834.doc` (17.46) is a few pixels low.
     - Word replaces the font "Linux Libertine G:frsp=0" of
       `libreoffice/doc/tdf74328.doc` with Cambria. Find the rule.
     - A line of an exact height (a negative `\sl` of RTF, or "exact" of

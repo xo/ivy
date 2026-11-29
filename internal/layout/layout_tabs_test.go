@@ -154,3 +154,15 @@ func TestTabStopsLeader(t *testing.T) {
       </style>
       <p>a`+"\t"+`b</p>`)
 }
+
+func TestTabHangingSpaces(t *testing.T) {
+	// The spaces at the end of a line of pre-wrap hang, so the text after
+	// the tab that starts the paragraph stays on its line, and the line
+	// does not break after the tab, as in
+	// poi/doc/cn-orthodox-www-divenbog-april-30-april.doc.
+	body := inlineBody(t, tabsStyle+`
+      <p style="width: 95px; tab-size: 40px; -ivy-tab-stops: auto"><span>`+"\t"+`abcde  fg hij</span></p>`)
+	lines := unpack(t, only(t, body), 2)
+	checkTabs(t, lines[0], []string{"\t", "abcde  "}, []float64{0, 40})
+	checkTabs(t, lines[1], []string{"fg hij"}, []float64{0})
+}

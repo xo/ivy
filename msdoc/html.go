@@ -459,6 +459,7 @@ func (p *parser) hasFont(name string) bool {
 var lineRatios = map[string]float64{
 	"calibri": 1.2207, "carlito": 1.2207, "cambria": 1.1719, "caladea": 1.1719,
 	"arial": 1.1499, "liberation sans": 1.1499, "helvetica": 1.1499,
+	"arial narrow": 1.1499, "nimbus sans narrow": 1.1499,
 	"times new roman": 1.1499, "liberation serif": 1.1499, "times": 1.1499,
 	"courier new": 1.1328, "liberation mono": 1.1328, "courier": 1.1328,
 	"verdana": 1.2153, "tahoma": 1.207,
@@ -619,6 +620,30 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 	return b.String()
 }
 
+// spacingStyle returns the declarations of the spacing before and after
+// the paragraph, and of its shading. The spacing before is a padding when
+// Word adds it to the spacing after the paragraph before, which is a
+// margin, but not before a shading, which starts below the spacing, as in
+// libreoffice/doc/tdf123433-fill-style-stop.doc.
+func (p *parser) spacingStyle(para paragraph) []string {
+	var style []string
+	pp := para.pap
+	if pp.before > 0 && pp.before < 14400 {
+		side := "margin-top: "
+		if p.addSpacing && !pp.shading.set {
+			side = "padding-top: "
+		}
+		style = append(style, side+pt(pp.before))
+	}
+	if pp.after > 0 && pp.after < 14400 {
+		style = append(style, "margin-bottom: "+pt(pp.after))
+	}
+	if pp.shading.set {
+		style = append(style, fmt.Sprintf("background-color: #%06x", pp.shading.color))
+	}
+	return style
+}
+
 // writeParagraph writes one paragraph: its tag, its style and its runs.
 func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	tag := "p"
@@ -677,18 +702,7 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	if para.pap.first != 0 && abs(para.pap.first) < 14400 {
 		style = append(style, "text-indent: "+pt(para.pap.first))
 	}
-	if para.pap.before > 0 && para.pap.before < 14400 {
-		// the spacing before is a padding when Word adds it to the
-		// spacing after the paragraph before, which is a margin
-		side := "margin-top: "
-		if p.addSpacing {
-			side = "padding-top: "
-		}
-		style = append(style, side+pt(para.pap.before))
-	}
-	if para.pap.after > 0 && para.pap.after < 14400 {
-		style = append(style, "margin-bottom: "+pt(para.pap.after))
-	}
+	style = append(style, p.spacingStyle(para)...)
 	// a single line of Word has the ascent, the descent and the line gap
 	// of the font of the mark of the paragraph. The layout leaves out the
 	// line gap
@@ -737,6 +751,9 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	}
 	if para.pap.keep && !para.pap.inTable {
 		style = append(style, "break-inside: avoid")
+	}
+	if para.pap.noWidow && !para.pap.keep {
+		style = append(style, "orphans: 1", "widows: 1")
 	}
 	b.WriteString("<" + tag)
 	switch {

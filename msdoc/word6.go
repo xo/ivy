@@ -6,10 +6,11 @@ import (
 	ivyfont "github.com/xo/ivy/internal/font"
 )
 
-// This file reads the properties of the characters and the paragraphs of a
-// document of Word 6 or Word 95. Their modifiers have codes of one byte,
-// which the iteration gives with the codes of Word 97, and their formatted
-// disk pages and their style sheet differ a little from those of Word 97.
+// This file reads the properties of the characters, the paragraphs and the
+// tables of a document of Word 6 or Word 95. Their modifiers have codes of
+// one byte, which the iteration gives with the codes and the operands of
+// Word 97, and their formatted disk pages and their style sheet differ a
+// little from those of Word 97.
 
 // The pairs of offsets and sizes of the FIB of Word 6 that the package
 // reads, at their offsets in the FIB.
@@ -27,15 +28,30 @@ const (
 	// byte, where the CSymbolOperand of Word 97 has the character in 2
 	// bytes. Sprm 73 before it is sprmCChse, of 3 bytes.
 	word6SprmCSymbol = 74
+	// word6SprmCPicLocation is sprmCPicLocation of Word 6, whose operand
+	// starts with its size, 4, before the offset of the picture.
+	word6SprmCPicLocation = 68
+	// The modifiers of the tables of Word 6 whose operands hold borders of
+	// 2 bytes, where those of Word 97 hold a Brc80 of 4 bytes, and whose
+	// cells have a TC of 10 bytes, where a TC80 has 20 bytes.
+	word6SprmTTableBorders = 187
+	word6SprmTDefTable     = 190
+	word6SprmTSetBrc       = 193
+	word6TcSize            = 10
+	tc80Size               = 20
 )
 
 // word6Sprms97 maps the codes of the modifiers of Word 6 that the package
 // reads to the codes of Word 97.
 var word6Sprms97 = map[byte]uint16{
-	2: sprmPIstd, 5: sprmPJc, 9: sprmPFPageBreak, 14: sprmPFNoLineNumb, 15: sprmPChgTabsPapx, 16: sprmPDxaRight, 17: sprmPDxaLeft,
+	2: sprmPIstd, 5: sprmPJc, 7: sprmPFKeep, 8: sprmPFKeepFollow, 9: sprmPFPageBreak, 14: sprmPFNoLineNumb,
+	15: sprmPChgTabsPapx, 16: sprmPDxaRight, 17: sprmPDxaLeft,
 	19: sprmPDxaLeft1, 20: sprmPDyaLine, 21: sprmPDyaBefore, 22: sprmPDyaAfter, 23: sprmPChgTabs,
-	24: sprmPFInTable, 25: sprmPFTtp,
-	71: sprmCFData, word6SprmCSymbol: sprmCSymbol, 80: sprmCIstd, 85: sprmCFBold, 86: sprmCFItalic, 87: sprmCFStrike,
+	24: sprmPFInTable, 25: sprmPFTtp, 26: sprmPDxaAbs, 27: sprmPDyaAbs, 28: sprmPDxaWidth, 29: sprmPPc,
+	37: sprmPWr, 47: sprmPShd80, 48: sprmPDyaFromText, 49: sprmPDxaFromText, 51: sprmPFWidowCtl,
+	182: sprmTJc, 184: sprmTDxaGapHalf, 186: sprmTTableHeader, word6SprmTTableBorders: sprmTTableBorders80,
+	189: sprmTDyaRowHeight, word6SprmTDefTable: sprmTDefTable, 191: sprmTDefTableShd80, word6SprmTSetBrc: sprmTSetBrc80,
+	word6SprmCPicLocation: sprmCPicLocation, 71: sprmCFData, word6SprmCSymbol: sprmCSymbol, 80: sprmCIstd, 85: sprmCFBold, 86: sprmCFItalic, 87: sprmCFStrike,
 	90: sprmCFSmallCaps, 91: sprmCFCaps, 92: sprmCFVanish, 93: sprmCRgFtc0, 94: sprmCKul,
 	96: sprmCDxaSpace, 98: sprmCIco, 99: sprmCHps, 104: sprmCIss, 117: sprmCFSpec,
 }
@@ -92,11 +108,29 @@ func word6Sprms(grpprl []byte) iter.Seq[sprm] {
 				return
 			}
 			s := sprm{op: word6Sprms97[code], operand: rest[:n]}
-			if code == word6SprmCSymbol {
+			switch code {
+			case word6SprmCSymbol:
 				s.operand = nil
 				if n == 4 {
 					s.operand = []byte{rest[1], rest[2], rest[3], 0}
 				}
+			case word6SprmCPicLocation:
+				s.operand = nil
+				if n == 5 {
+					s.operand = rest[1:5]
+				}
+			case word6SprmTTableBorders:
+				// six borders, after the size of the operand of Word 97
+				s.operand = []byte{24}
+				for k := range 6 {
+					s.operand = append(s.operand, word6Brc80(rest[2*k:])...)
+				}
+			case word6SprmTDefTable:
+				s.operand = word6DefTable(rest[:n])
+			case word6SprmTSetBrc:
+				// the first cell, the cell after the last, the sides and
+				// the border
+				s.operand = append([]byte{7, rest[0], rest[1], rest[2]}, word6Brc80(rest[3:])...)
 			}
 			if !yield(s) {
 				return
@@ -104,6 +138,65 @@ func word6Sprms(grpprl []byte) iter.Seq[sprm] {
 			grpprl = rest[n:]
 		}
 	}
+}
+
+// word6Brc80 returns the Brc80 of 4 bytes of the border of 2 bytes of Word
+// 6 at the start of b: the width of a line in units of 0.75 point in its
+// 3 low bits, the type in the next 2, a shadow bit, the color, an Ico, in
+// the next 5, and the distance from the text in points in the high 5. A
+// width of 6 or 7 is a dotted or a dashed line of the smallest width.
+func word6Brc80(b []byte) []byte {
+	if len(b) < 2 {
+		return make([]byte, 4)
+	}
+	v := le.Uint16(b)
+	if v == 0 {
+		return make([]byte, 4)
+	}
+	if v == 0xFFFF {
+		return []byte{0xFF, 0xFF, 0xFF, 0xFF}
+	}
+	width, typ := byte(v&7)*6, byte(v>>3&3)
+	switch v & 7 {
+	case 6, 7:
+		width, typ = 6, byte(v&7)
+	}
+	if typ == 0 {
+		return make([]byte, 4)
+	}
+	return []byte{width, typ, byte(v >> 6 & 0x1F), byte(v>>11&0x1F) | byte(v>>5&1)<<5}
+}
+
+// word6DefTable returns the operand of sprmTDefTable of Word 97 for the
+// operand b of sprmTDefTable of Word 6: its size in 2 bytes, the number of
+// the cells, their n+1 edges, and a TC80 for each TC of 10 bytes of Word
+// 6, whose four borders have 2 bytes.
+func word6DefTable(b []byte) []byte {
+	if len(b) < 3 {
+		return nil
+	}
+	n := min(int(b[2]), sprmTDefTableMaxCells)
+	head := 3 + 2*(n+1)
+	if head > len(b) {
+		return nil
+	}
+	out := make([]byte, head, head+tc80Size*n)
+	copy(out, b[:head])
+	tcs := b[head:]
+	for i := range n {
+		tc := make([]byte, tc80Size)
+		if len(tcs) >= word6TcSize*(i+1) {
+			old := tcs[word6TcSize*i:]
+			// fFirstMerged and fMerged, the bits of horzMerge
+			tc[0] = old[0] & 3
+			for k := range 4 {
+				copy(tc[4+4*k:], word6Brc80(old[2+2*k:]))
+			}
+		}
+		out = append(out, tc...)
+	}
+	le.PutUint16(out, uint16(len(out)-1))
+	return out
 }
 
 // sprmsOf iterates over the modifiers of grpprl of a document of Word 97,

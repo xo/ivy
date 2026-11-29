@@ -42,6 +42,7 @@ const (
 	sprmPJc80         = 0x2403
 	sprmPFKeep        = 0x2405
 	sprmPFKeepFollow  = 0x2406
+	sprmPFWidowCtl    = 0x2431
 	sprmPFPageBreak   = 0x2407
 	sprmPFNoLineNumb  = 0x240C
 	sprmPFInTable     = 0x2416
@@ -70,6 +71,8 @@ const (
 	sprmPWr           = 0x2423
 	sprmPDyaFromText  = 0x842E
 	sprmPDxaFromText  = 0x842F
+	sprmPShd80        = 0x442D
+	sprmPShd          = 0xC64D
 	sprmTDefTable     = 0xD608
 	sprmSBkc          = 0x3009
 	sprmSCcolumns     = 0x500B
@@ -79,6 +82,7 @@ const (
 	sprmSDxaLnn       = 0x9016
 	sprmSLnnMin       = 0x501B
 	sprmSFTitlePage   = 0x300A
+	sprmSGprfIhdt     = 0x3019
 	sprmSFPgnRestart  = 0x3011
 	sprmSPgnStart97   = 0x501C
 	sprmSDyaHdrTop    = 0xB017
@@ -234,7 +238,13 @@ type pap struct {
 	pageBreak           bool
 	// keep is set for a paragraph whose lines stay on one page, and
 	// keepNext for a paragraph that stays on the page of the next one.
-	keep, keepNext     bool
+	keep, keepNext bool
+	// noWidow is set for a paragraph whose sprmPFWidowControl turns the
+	// control of the widows and the orphans off, so that one line of it
+	// can stay alone at the top or at the bottom of a page.
+	noWidow bool
+	// shading is the shading of the paragraph.
+	shading            shd
 	left, right, first int // twips
 	before, after      int // twips
 	// lineMult is the spacing of the lines as a multiple of a single
@@ -496,6 +506,15 @@ func applyPap(p *pap, s sprm) {
 		p.keep = v != 0
 	case sprmPFKeepFollow:
 		p.keepNext = v != 0
+	case sprmPFWidowCtl:
+		p.noWidow = v == 0
+	case sprmPShd80:
+		p.shading = shd80(uint16(s.value()))
+	case sprmPShd:
+		// the size of the operand, then a SHD
+		if len(s.operand) > 0 {
+			p.shading = shd97(s.operand[1:])
+		}
 	case sprmPFNoLineNumb:
 		p.noLineNumb = v != 0
 	case sprmPDxaLeft, sprmPDxaLeft80:
@@ -575,12 +594,15 @@ var word6Sections = map[byte]uint16{
 	143: sprmSFTitlePage,
 	144: sprmSCcolumns,
 	145: sprmSDxaColumns,
+	150: sprmSFPgnRestart,
 	152: sprmSLnc,
+	153: sprmSGprfIhdt,
 	154: sprmSNLnnMod,
 	155: sprmSDxaLnn,
 	156: sprmSDyaHdrTop,
 	157: sprmSDyaHdrBottom,
 	160: sprmSLnnMin,
+	161: sprmSPgnStart97,
 	164: sprmSXaPage,
 	165: sprmSYaPage,
 	166: sprmSDxaLeft,

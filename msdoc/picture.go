@@ -2,6 +2,7 @@ package msdoc
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/xo/ivy/internal/odraw"
 )
@@ -13,8 +14,21 @@ import (
 // Office Drawing (MS-DOC 2.9.134). internal/odraw reads the shape and its
 // pictures, which are in the entries or in the stream WordDocument.
 
-// picfSize is the size of a PICF, the header of a picture.
-const picfSize = 0x44
+// picfSize is the size of a PICF, the header of a picture, and
+// word6PicfSize the size of the PICF of Word 6 and Word 95, whose borders
+// have 2 bytes. The fields up to the scale are at the same offsets in
+// both.
+const (
+	picfSize      = 0x44
+	word6PicfSize = 0x3A
+)
+
+// The mm of a PICF of Word 6 whose picture is a Windows metafile: the
+// mapping modes of Windows, from MM_TEXT to MM_ANISOTROPIC.
+const (
+	mmTextMode        = 1
+	mmAnisotropicMode = 8
+)
 
 // mmShape is the mm of a PICF whose picture is a shape with a name.
 const mmShape = 0x66
@@ -37,7 +51,12 @@ type media struct {
 // picture returns the picture of the character 0x01 with the properties c,
 // or nil for a picture that the package does not read, such as a PICT.
 func (p *parser) picture(ctx context.Context, c chp) *picture {
-	if c.data || p.s.data == nil {
+	data, minHeader := p.s.data, picfSize
+	if p.s.word6 {
+		// Word 6 keeps its pictures in the stream WordDocument
+		data, minHeader = p.s.word, word6PicfSize
+	}
+	if c.data || data == nil {
 		return nil
 	}
 	if pic, ok := p.pictures[c.picLocation]; ok {
@@ -47,14 +66,13 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 	if len(p.pictures) > p.lim.MaxObjects {
 		return nil
 	}
-	data := p.s.data
 	off := int(c.picLocation)
-	if off < 0 || off+picfSize > len(data) {
+	if off < 0 || off+minHeader > len(data) {
 		return nil
 	}
 	lcb := int(le.Uint32(data[off:]))
 	cbHeader := int(le.Uint16(data[off+4:]))
-	if cbHeader < picfSize || lcb < cbHeader || off+lcb > len(data) {
+	if cbHeader < minHeader || lcb < cbHeader || off+lcb > len(data) {
 		return nil
 	}
 	picf := data[off : off+lcb]
@@ -76,6 +94,11 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 	if w <= 0 || h <= 0 || w > 1584 || h > 1584 {
 		w, h = 0, 0
 	}
+	if p.s.word6 {
+		pic := p.word6Picture(picf[6:], rest, w, h)
+		p.pictures[c.picLocation] = pic
+		return pic
+	}
 	sh, entries := p.inlineShape(rest)
 	pics := odraw.NewPictures(entries, p.s.word, p.cfg)
 	var pic *picture
@@ -94,6 +117,26 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 	}
 	p.pictures[c.picLocation] = pic
 	return pic
+}
+
+// word6Picture returns the picture of Word 6 or Word 95 rest, after a PICF
+// whose METAFILEPICT is mfp, at the size w by h in points, or nil. The
+// package reads a Windows metafile, which a PICF of a mapping mode of
+// Windows holds after its header without a placeable header, and not a
+// bitmap or the name of a file.
+func (p *parser) word6Picture(mfp, rest []byte, w, h float64) *picture {
+	mm := le.Uint16(mfp)
+	if mm < mmTextMode || mm > mmAnisotropicMode || len(rest) < 18 {
+		return nil
+	}
+	// the METAHEADER: the type of the metafile, in memory or on disk, and
+	// its size in words, 9
+	if typ := le.Uint16(rest); typ != 1 && typ != 2 || le.Uint16(rest[2:]) != 9 {
+		return nil
+	}
+	name := "media/" + strconv.Itoa(len(p.media)+1) + ".wmf"
+	p.media = append(p.media, media{name: name, data: rest})
+	return &picture{name: name, width: w, height: h}
 }
 
 // pibProps returns the properties of a picture frame that shows the entry

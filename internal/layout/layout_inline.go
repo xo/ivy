@@ -1213,7 +1213,7 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 				newPositionX := newChild.PositionX + newChild.MarginWidth()
 				if newPositionX > maxX {
 					// Only calculate trailing space size if needed.
-					trailingSpace := trailingWhitespaceSize(lc, newChild)
+					trailingSpace := hangingSpaceSize(lc, newChild)
 					if newPositionX-trailingSpace > maxX {
 						// Text overflows, find previous break point.
 						previousResumeAt := breakWaitingChildren(
