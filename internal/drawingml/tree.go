@@ -784,9 +784,8 @@ func (t *Tree) frame(n roxmltree.Node, gs space, pics Pictures) {
 			t.log().Debug("drawingml: diagram without a drawing left out")
 			return
 		}
-		t.diagramBackground(dd.Data, fm, x.W, x.H)
 		// the shapes of the drawing are in the space of the frame
-		t.group(dd.Tree, rootSpace(m.PreTranslate(float32(x.X), float32(x.Y))), Paint{Kind: PaintNone}, 1, dd.Pictures)
+		t.DrawDiagram(dd, fm, x.W, x.H)
 	default:
 		// an object, such as OLE, can hold a picture of its content
 		found := false
@@ -814,6 +813,10 @@ type DiagramDrawing struct {
 	Data roxmltree.Node
 	// Pictures are the pictures of the part of the drawing.
 	Pictures Pictures
+	// Layout, Style and ColorsDef are the layout definition, the style
+	// and the colors of the diagram, which lay it out when its drawing is
+	// missing or empty. Style and ColorsDef can be the zero node.
+	Layout, Style, ColorsDef roxmltree.Node
 }
 
 // diagramBackground fills the box of the frame of a diagram, w by h points

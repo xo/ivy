@@ -465,48 +465,58 @@ func (s *slide) drawChart(frame roxmltree.Node, pics *partPictures, m okage.Tran
 
 // diagram returns the drawing of a diagram of SmartArt: the part
 // dsp:drawing that the extension dsp:dataModelExt of its data part names,
-// with that data part.
+// with that data part. A diagram without a drawing gives its layout
+// definition, its style and its colors instead, which internal/drawingml
+// lays out (D76).
 func (s *slide) diagram(frame roxmltree.Node, pics *partPictures) (drawingml.DiagramDrawing, bool) {
-	var dm string
+	var ids roxmltree.Node
 	for e := range frame.Descendants() {
 		if e.IsElement() && e.TagName().Name() == "relIds" {
-			for a := range e.Attributes() {
-				if a.Name() == "dm" {
-					dm = a.Value()
-				}
-			}
+			ids = e
 			break
 		}
 	}
-	r, ok := pics.rels[dm]
-	if dm == "" || !ok || r.External {
+	if ids.Document() == nil {
 		return drawingml.DiagramDrawing{}, false
 	}
-	data, err := s.p.part(r.Target)
-	if err != nil {
+	part := func(id string) (roxmltree.Node, string, bool) {
+		r, ok := pics.rels[id]
+		if id == "" || !ok || r.External {
+			return roxmltree.Node{}, "", false
+		}
+		doc, err := s.p.part(r.Target)
+		if err != nil {
+			return roxmltree.Node{}, "", false
+		}
+		return doc.RootElement(), r.Target, true
+	}
+	data, _, ok := part(ooxml.Attr(ids, "dm"))
+	if !ok {
 		return drawingml.DiagramDrawing{}, false
 	}
+	dd := drawingml.DiagramDrawing{Data: data}
 	var drawingID string
-	for e := range data.RootElement().Descendants() {
+	for e := range data.Descendants() {
 		if e.IsElement() && e.TagName().Name() == "dataModelExt" {
 			drawingID = ooxml.Attr(e, "relId")
 			break
 		}
 	}
-	d, ok := pics.rels[drawingID]
-	if drawingID == "" || !ok || d.External {
-		return drawingml.DiagramDrawing{}, false
-	}
-	drawing, err := s.p.part(d.Target)
-	if err != nil {
-		return drawingml.DiagramDrawing{}, false
-	}
-	for e := range drawing.RootElement().Children() {
-		if e.IsElement() && e.TagName().Name() == "spTree" {
-			return drawingml.DiagramDrawing{Tree: e, Data: data.RootElement(), Pictures: s.p.picturesOf(d.Target)}, true
+	if drawing, target, ok := part(drawingID); ok {
+		for e := range drawing.Children() {
+			if e.IsElement() && e.TagName().Name() == "spTree" {
+				dd.Tree, dd.Pictures = e, s.p.picturesOf(target)
+				break
+			}
 		}
 	}
-	return drawingml.DiagramDrawing{}, false
+	dd.Layout, _, _ = part(ooxml.Attr(ids, "lo"))
+	dd.Style, _, _ = part(ooxml.Attr(ids, "qs"))
+	dd.ColorsDef, _, _ = part(ooxml.Attr(ids, "cs"))
+	if dd.Tree.Document() == nil && dd.Layout.Document() == nil {
+		return drawingml.DiagramDrawing{}, false
+	}
+	return dd, true
 }
 
 // page is a slide on a page.

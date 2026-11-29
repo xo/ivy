@@ -208,6 +208,7 @@ On 2026-11-25 the repository holds these files:
 | `icc/` | the public package of color management for iv: an image converted to sRGB with an ICC profile, with the default CMYK profile, or with CICP code points, over `internal/moxcms` (D61) |
 | `internal/display/`, `internal/font/` | the display list and the fonts of D10. The layout also reads EMF and WMF, and draws the objects of a format, such as the charts |
 | `psd/internal/oovpsd/` | the copy of github.com/oov/psd (D7) |
+| `internal/smartart/` | the layout of SmartArt that has no drawing, phase 9 (D76): the data model, the layout definition, the style and the colors of a diagram, the constraints and the rules, and the algorithms of ECMA-376 Part 1, 21.4, as the shapes of a drawing of `internal/drawingml` |
 | `internal/formula/` | the equations of Office Math, MathML and the formulas of OpenDocument, laid out with `texmath` of okage and drawn as an object of the layout |
 | `internal/raster/`, `internal/zipdoc/`, `internal/ooxml/` | the code that the formats share: raster images and pages, zip archives, Office Open XML |
 | `internal/fixture/` | the files that the tests build in memory |

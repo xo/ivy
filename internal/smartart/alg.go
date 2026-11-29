@@ -1,0 +1,727 @@
+package smartart
+
+import (
+	"math"
+)
+
+// layout places the layout nodes of a tree with their algorithms.
+type layout struct {
+	s *solver
+	// steps counts the nodes that the layout placed, so that a layout
+	// definition cannot make it hang.
+	steps int
+}
+
+// place gives n the box x, y, w and h in the space of the diagram. The
+// box sets the scale of the values of the children of n: the size of the
+// box over the size that the constraints of n give.
+func (l *layout) place(n *node, x, y, w, h float64) {
+	w, h = finite(w), finite(h)
+	n.x, n.y, n.w, n.h = finite(x), finite(y), max(w, 0), max(h, 0)
+	n.placed = true
+	n.fx, n.fy = 1, 1
+	if n.parent != nil {
+		n.fx, n.fy = n.parent.fx, n.parent.fy
+	}
+	if v, ok := l.s.value(n, "w"); ok && v > 0 && !math.IsInf(v, 0) {
+		n.fx = n.w / v
+	}
+	if v, ok := l.s.value(n, "h"); ok && v > 0 && !math.IsInf(v, 0) {
+		n.fy = n.h / v
+	}
+}
+
+// scaled returns the value typ of c, scaled by fx along x and by fy along
+// y.
+func (l *layout) scaled(c *node, typ string, fx, fy float64) (float64, bool) {
+	v, ok := l.s.value(c, typ)
+	if !ok || math.IsInf(v, 0) {
+		return v, ok
+	}
+	switch typ {
+	case "w", "l", "r", "ctrX", "lOff", "rOff", "ctrXOff", "wOff":
+		return v * fx, true
+	case "h", "t", "b", "ctrY", "tOff", "bOff", "ctrYOff", "hOff":
+		return v * fy, true
+	}
+	return v * min(fx, fy), true
+}
+
+// val returns the value typ of c, a child of n, in the box of n.
+func (l *layout) val(n, c *node, typ string) (float64, bool) {
+	return l.scaled(c, typ, n.fx, n.fy)
+}
+
+// valOr returns the value typ of c, a child of n, in the box of n, or def.
+func (l *layout) valOr(n, c *node, typ string, def float64) float64 {
+	if v, ok := l.val(n, c, typ); ok && !math.IsInf(v, 0) {
+		return v
+	}
+	return def
+}
+
+// along returns the value typ of n along its line, horizontal or not, in
+// its box, or def.
+func (l *layout) along(n *node, typ string, horz bool, def float64) float64 {
+	v, ok := l.s.value(n, typ)
+	if !ok || math.IsInf(v, 0) {
+		return def
+	}
+	if horz {
+		return v * n.fx
+	}
+	return v * n.fy
+}
+
+// finite returns v, or 0 for a value that is not finite.
+func finite(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+
+// run lays out the children of n, which has its box, and then their
+// children.
+func (l *layout) run(n *node, depth int) {
+	if depth > maxDepth || l.steps > 1<<16 {
+		return
+	}
+	l.steps++
+	if len(n.children) > 0 {
+		switch n.alg {
+		case "lin":
+			l.lin(n)
+		case "snake":
+			l.snake(n)
+		case "pyra":
+			l.pyra(n)
+		case "cycle":
+			l.cycle(n)
+		case "hierRoot":
+			l.hierRoot(n)
+		case "hierChild":
+			l.hierChild(n)
+		default:
+			l.composite(n)
+		}
+		l.connectors(n)
+	}
+	for _, c := range n.children {
+		if !c.placed {
+			l.place(c, n.x, n.y, n.w, n.h)
+		}
+		l.run(c, depth+1)
+	}
+}
+
+// isTrans reports whether n stands for a transition, such as the space or
+// the arrow between two nodes.
+func isTrans(n *node) bool {
+	return n.pt.typ == "sibTrans" || n.pt.typ == "parTrans"
+}
+
+// isConn reports whether the algorithm conn places n.
+func isConn(n *node) bool {
+	return n.alg == "conn"
+}
+
+// span returns the place and the size of the child c along one axis of
+// the box of its parent, of the size full, from the values lo, ctr, hi and
+// size of the axis, such as l, ctrX, r and w.
+func (l *layout) span(c *node, lo, ctr, hi, size string, full, fx, fy float64) (float64, float64) {
+	w, okW := l.scaled(c, size, fx, fy)
+	a, okL := l.scaled(c, lo, fx, fy)
+	b, okR := l.scaled(c, hi, fx, fy)
+	m, okC := l.scaled(c, ctr, fx, fy)
+	if okW && math.IsInf(w, 0) {
+		okW = false
+	}
+	if !okW {
+		switch {
+		case okL && okR:
+			w = b - a
+		case okL && okC:
+			w = 2 * (m - a)
+		case okR && okC:
+			w = 2 * (b - m)
+		default:
+			w = full
+		}
+	}
+	var pos float64
+	switch {
+	case okL:
+		pos = a
+	case okC:
+		pos = m - w/2
+	case okR:
+		pos = b - w
+	}
+	return pos, w
+}
+
+// composite places each child of n where its constraints put it, in the
+// box of n. A set of children that is larger than the box shrinks to fit.
+func (l *layout) composite(n *node) {
+	bw, bh := n.w, n.h
+	fx, fy := n.fx, n.fy
+	ox, oy := 0.0, 0.0
+	if ar := parseFloat(n.param("ar", "0"), 0); ar > 0 && bw > 0 && bh > 0 {
+		// the children take the box of the ratio ar in the box of n
+		w2 := min(bw, bh*ar)
+		h2 := w2 / ar
+		ox, oy = (bw-w2)/2, (bh-h2)/2
+		fx, fy = fx*w2/bw, fy*h2/bh
+		bw, bh = w2, h2
+	}
+	type box struct {
+		c          *node
+		x, y, w, h float64
+	}
+	var boxes []box
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, c := range n.children {
+		if isConn(c) {
+			continue
+		}
+		x, w := l.span(c, "l", "ctrX", "r", "w", bw, fx, fy)
+		y, h := l.span(c, "t", "ctrY", "b", "h", bh, fx, fy)
+		x += fx * (l.s.valueOr(c, "lOff", 0) + l.s.valueOr(c, "ctrXOff", 0))
+		y += fy * (l.s.valueOr(c, "tOff", 0) + l.s.valueOr(c, "ctrYOff", 0))
+		w += fx * l.s.valueOr(c, "wOff", 0)
+		h += fy * l.s.valueOr(c, "hOff", 0)
+		boxes = append(boxes, box{c, x, y, w, h})
+		minX, minY = min(minX, x), min(minY, y)
+		maxX, maxY = max(maxX, x+w), max(maxY, y+h)
+	}
+	s, dx, dy := 1.0, 0.0, 0.0
+	if len(boxes) > 0 && maxX > minX && maxY > minY {
+		tol := 1e-3 * max(bw, bh, 1)
+		if minX < -tol || minY < -tol || maxX > bw+tol || maxY > bh+tol {
+			// the children do not fit: they shrink, and their box takes
+			// the middle of the box of n
+			s = min(bw/(maxX-minX), bh/(maxY-minY))
+			dx = (bw-(maxX-minX)*s)/2 - minX*s
+			dy = (bh-(maxY-minY)*s)/2 - minY*s
+		}
+	}
+	for _, b := range boxes {
+		l.place(b.c, n.x+ox+dx+b.x*s, n.y+oy+dy+b.y*s, b.w*s, b.h*s)
+	}
+}
+
+// align returns the fraction of the free space before a set of nodes, for
+// the alignment a, such as l, ctr or r.
+func align(a string) float64 {
+	switch a {
+	case "l", "t":
+		return 0
+	case "r", "b":
+		return 1
+	}
+	return 0.5
+}
+
+// lin places the children of n in a line. The children that do not fit
+// shrink along the line, and a size that the layout gives from that size,
+// such as a height from a width, shrinks with it.
+func (l *layout) lin(n *node) {
+	dir := n.param("linDir", "fromL")
+	horz := dir == "fromL" || dir == "fromR"
+	prim, cross := "w", "h"
+	avail, availCross := n.w, n.h
+	if !horz {
+		prim, cross = "h", "w"
+		avail, availCross = n.h, n.w
+	}
+	var kids []*node
+	for _, c := range n.children {
+		// a connector takes its space in the line, and connectors
+		// places it between its nodes
+		if isEmpty(c) {
+			// a node that holds nothing takes no space
+			l.place(c, n.x, n.y, 0, 0)
+			continue
+		}
+		kids = append(kids, c)
+	}
+	if len(kids) == 0 {
+		return
+	}
+	sizes := func() ([]float64, float64, float64, float64) {
+		ps := make([]float64, len(kids))
+		known, unknown := 0.0, 0
+		for i, c := range kids {
+			v, ok := l.val(n, c, prim)
+			if !ok || math.IsInf(v, 0) || v < 0 {
+				ps[i] = math.NaN()
+				unknown++
+				continue
+			}
+			ps[i] = v
+			known += v
+		}
+		beg := max(l.along(n, "begPad", horz, 0), 0)
+		end := max(l.along(n, "endPad", horz, 0), 0)
+		if unknown > 0 {
+			share := (avail - known - beg - end) / float64(unknown)
+			if share <= 0 {
+				share = avail / float64(len(kids))
+			}
+			for i := range ps {
+				if math.IsNaN(ps[i]) {
+					ps[i] = share
+					known += share
+				}
+			}
+		}
+		return ps, known, beg, end
+	}
+	ps, total, beg, end := sizes()
+	scale := 1.0
+	if t := total + beg + end; t > avail*(1+1e-9) && t > 0 {
+		// the line shrinks to fit the box
+		scale = avail / t
+		for i := range ps {
+			ps[i] *= scale
+		}
+		total, beg, end = total*scale, beg*scale, end*scale
+	}
+	qs := make([]float64, len(kids))
+	for i, c := range kids {
+		q, ok := l.val(n, c, cross)
+		if ok && l.derived(c, cross, prim) {
+			// a size that the layout gives from the size along the line
+			// shrinks with it
+			q *= scale
+		}
+		if !ok || math.IsInf(q, 0) || q < 0 || q > availCross {
+			q = availCross
+		}
+		qs[i] = q
+	}
+	// a line that does not fill the box starts where linDir starts it,
+	// unless horzAlign or vertAlign aligns it
+	var free float64
+	if horz {
+		free = (avail - total - beg - end) * align(n.param("horzAlign", "l"))
+	} else {
+		free = (avail - total - beg - end) * align(n.param("vertAlign", "t"))
+	}
+	crossAlign := align(n.param("nodeVertAlign", "mid"))
+	if !horz {
+		crossAlign = align(n.param("nodeHorzAlign", "ctr"))
+	}
+	at := max(free, 0) + beg
+	for i, c := range kids {
+		off := (availCross - qs[i]) * crossAlign
+		var x, y, w, h float64
+		switch dir {
+		case "fromL":
+			x, y, w, h = n.x+at, n.y+off, ps[i], qs[i]
+		case "fromR":
+			x, y, w, h = n.x+n.w-at-ps[i], n.y+off, ps[i], qs[i]
+		case "fromT":
+			x, y, w, h = n.x+off, n.y+at, qs[i], ps[i]
+		default:
+			x, y, w, h = n.x+off, n.y+n.h-at-ps[i], qs[i], ps[i]
+		}
+		l.place(c, x, y, w, h)
+		at += ps[i]
+	}
+}
+
+// snake places the children of n in rows or columns, with the number of
+// them in a row that gives them the largest size.
+func (l *layout) snake(n *node) {
+	var items, spaces []*node
+	for _, c := range n.children {
+		switch {
+		case isTrans(c):
+			spaces = append(spaces, c)
+		default:
+			items = append(items, c)
+		}
+	}
+	k := len(items)
+	if k == 0 {
+		return
+	}
+	row := n.param("flowDir", "row") == "row"
+	w0 := l.valOr(n, items[0], "w", n.w)
+	h0 := l.valOr(n, items[0], "h", n.h)
+	if w0 <= 0 || h0 <= 0 {
+		w0, h0 = n.w, n.h
+	}
+	gap := l.along(n, "sp", row, math.NaN())
+	if math.IsNaN(gap) {
+		gap = 0
+		if len(spaces) > 0 {
+			if row {
+				gap = l.valOr(n, spaces[0], "w", 0)
+			} else {
+				gap = l.valOr(n, spaces[0], "h", 0)
+			}
+		}
+	}
+	gap = max(gap, 0)
+	// the size along the flow, and the size across it
+	fw, fh, fW, fH := w0, h0, n.w, n.h
+	if !row {
+		fw, fh, fW, fH = h0, w0, n.h, n.w
+	}
+	fit := func(c int) float64 {
+		r := (k + c - 1) / c
+		tw := float64(c)*fw + float64(c-1)*gap
+		th := float64(r)*fh + float64(r-1)*gap
+		return min(fW/tw, fH/th)
+	}
+	cols, best := 1, -1.0
+	if n.param("bkpt", "endCnv") == "fixed" {
+		cols = min(max(atoiOr(n.param("bkPtFixedVal", "2"), 2), 1), k)
+		best = fit(cols)
+	} else {
+		for c := 1; c <= k; c++ {
+			if s := fit(c); s > best*(1+1e-9) {
+				cols, best = c, s
+			}
+		}
+	}
+	s := min(best, 1)
+	if !(s > 0) {
+		s = 1
+	}
+	fw, fh, gap = fw*s, fh*s, gap*s
+	rows := (k + cols - 1) / cols
+	blockW := float64(cols)*fw + float64(cols-1)*gap
+	blockH := float64(rows)*fh + float64(rows-1)*gap
+	gr := n.param("grDir", "tL")
+	rev := n.param("contDir", "sameDir") == "revDir"
+	ox, oy := (fW-blockW)/2, (fH-blockH)/2
+	for i, c := range items {
+		r, j := i/cols, i%cols
+		inRow := min(cols, k-r*cols)
+		if rev && r%2 == 1 {
+			j = inRow - 1 - j
+		}
+		rowW := float64(inRow)*fw + float64(inRow-1)*gap
+		// a short row takes the middle of the block
+		u := ox + (blockW-rowW)/2 + float64(j)*(fw+gap)
+		v := oy + float64(r)*(fh+gap)
+		if gr == "tR" || gr == "bR" {
+			u = fW - u - fw
+		}
+		if gr == "bL" || gr == "bR" {
+			v = fH - v - fh
+		}
+		if row {
+			l.place(c, n.x+u, n.y+v, fw, fh)
+		} else {
+			l.place(c, n.x+v, n.y+u, fh, fw)
+		}
+	}
+	for i, c := range spaces {
+		if i >= len(items) {
+			l.place(c, n.x, n.y, 0, 0)
+			continue
+		}
+		a := items[i]
+		if row {
+			l.place(c, a.x+a.w, a.y, gap, a.h)
+		} else {
+			l.place(c, a.x, a.y+a.h, a.w, gap)
+		}
+	}
+}
+
+// pyra stacks the children of n as the levels of a pyramid, the first at
+// the top. A level that is a composite holds the trapezoid of the level,
+// and the accent and its text at the side.
+func (l *layout) pyra(n *node) {
+	var levels []*node
+	for _, c := range n.children {
+		if !isTrans(c) && !isConn(c) {
+			levels = append(levels, c)
+		}
+	}
+	k := len(levels)
+	if k == 0 {
+		return
+	}
+	if n.param("linDir", "fromB") == "fromT" {
+		for i, j := 0, k-1; i < j; i, j = i+1, j-1 {
+			levels[i], levels[j] = levels[j], levels[i]
+		}
+	}
+	ratio := min(max(l.s.valueOr(n, "pyraAcctRatio", 0), 0), 0.9)
+	pw := n.w * (1 - ratio)
+	lh := n.h / float64(k)
+	before := n.param("pyraAcctPos", "aft") == "bef"
+	px := 0.0
+	if before {
+		px = n.w - pw
+	}
+	lvlName := n.param("pyraLvlNode", "")
+	bkgdName := n.param("pyraAcctBkgdNode", "")
+	txName := n.param("pyraAcctTxNode", "")
+	inset := pw / (2 * float64(k))
+	for i, c := range levels {
+		lw := pw * float64(i+1) / float64(k)
+		lx := px + (pw-lw)/2
+		y := float64(i) * lh
+		adj := map[string]float64{"adj": inset / max(min(lw, lh), 1e-9) * 100000}
+		if len(c.children) == 0 || c.alg != "composite" {
+			c.adj = adj
+			l.place(c, n.x+lx, n.y+y, lw, lh)
+			continue
+		}
+		l.place(c, n.x, n.y+y, n.w, lh)
+		// the values below are in the box of the composite
+		c.fx, c.fy = 1, 1
+		for _, g := range c.children {
+			var x, w float64
+			switch g.name {
+			case lvlName:
+				g.adj = adj
+				x, w = lx, lw
+			case bkgdName:
+				if before {
+					x, w = 0, px+pw/2
+				} else {
+					x, w = px+pw/2, n.w-px-pw/2
+				}
+			case txName:
+				if before {
+					x, w = 0, lx
+				} else {
+					x, w = lx+lw, n.w-lx-lw
+				}
+			default:
+				continue
+			}
+			w = max(w, 0)
+			l.s.set(g, "l", x)
+			l.s.set(g, "t", 0)
+			l.s.set(g, "w", w)
+			l.s.set(g, "h", lh)
+			l.s.set(g, "r", x+w)
+			l.s.set(g, "b", lh)
+			l.s.set(g, "ctrX", x+w/2)
+			l.s.set(g, "ctrY", lh/2)
+		}
+	}
+}
+
+// cycle places the children of n around a circle, from the angle stAng,
+// clockwise from the top, over the angle spanAng.
+func (l *layout) cycle(n *node) {
+	var items []*node
+	for _, c := range n.children {
+		if !isTrans(c) && !isConn(c) {
+			items = append(items, c)
+		}
+	}
+	k := len(items)
+	if k == 0 {
+		return
+	}
+	center := n.param("ctrShpMap", "none") == "fNode"
+	var mid *node
+	if center {
+		mid, items = items[0], items[1:]
+		k--
+	}
+	st := parseFloat(n.param("stAng", "0"), 0)
+	span := parseFloat(n.param("spanAng", "360"), 360)
+	w0 := l.valOr(n, firstOr(items, mid), "w", n.w/3)
+	h0 := l.valOr(n, firstOr(items, mid), "h", n.h/3)
+	size := max(w0, h0, 1e-9)
+	// the radius keeps the nodes apart
+	r := 0.0
+	if k > 1 {
+		step := span / float64(k)
+		if span < 360 {
+			step = span / float64(k-1)
+		}
+		chord := 2 * math.Sin(math.Min(step, 180)*math.Pi/360)
+		if chord > 0 {
+			r = size * 1.1 / chord
+		}
+	}
+	if d := l.along(n, "diam", true, 0); d > 0 {
+		r = d / 2
+	}
+	if center && mid != nil {
+		r = max(r, (max(l.valOr(n, mid, "w", w0), l.valOr(n, mid, "h", h0))+size)/2*1.1)
+	}
+	type spot struct {
+		c          *node
+		x, y, w, h float64
+	}
+	var spots []spot
+	if mid != nil {
+		mw, mh := l.valOr(n, mid, "w", w0), l.valOr(n, mid, "h", h0)
+		spots = append(spots, spot{mid, -mw / 2, -mh / 2, mw, mh})
+	}
+	for i, c := range items {
+		step := span / float64(k)
+		if span < 360 && k > 1 {
+			step = span / float64(k-1)
+		}
+		a := (st + float64(i)*step) * math.Pi / 180
+		cw, chh := l.valOr(n, c, "w", w0), l.valOr(n, c, "h", h0)
+		cx, cy := r*math.Sin(a), -r*math.Cos(a)
+		spots = append(spots, spot{c, cx - cw/2, cy - chh/2, cw, chh})
+		if n.param("rotPath", "none") == "alongPath" {
+			c.rot = st + float64(i)*step
+		}
+	}
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, p := range spots {
+		minX, minY = min(minX, p.x), min(minY, p.y)
+		maxX, maxY = max(maxX, p.x+p.w), max(maxY, p.y+p.h)
+	}
+	s := min(n.w/max(maxX-minX, 1e-9), n.h/max(maxY-minY, 1e-9), 1)
+	dx := n.x + (n.w-(maxX-minX)*s)/2 - minX*s
+	dy := n.y + (n.h-(maxY-minY)*s)/2 - minY*s
+	for _, p := range spots {
+		l.place(p.c, dx+p.x*s, dy+p.y*s, p.w*s, p.h*s)
+	}
+}
+
+// firstOr returns the first node of ns, or def.
+func firstOr(ns []*node, def *node) *node {
+	if len(ns) > 0 {
+		return ns[0]
+	}
+	return def
+}
+
+// hierRoot places the first child of n, the node of the root, above the
+// rest, the children of the root, and makes them fit.
+func (l *layout) hierRoot(n *node) {
+	l.stack(n, "fromT", "ctr")
+}
+
+// hierChild places the children of n in a line, as linDir says, with the
+// alignment chAlign.
+func (l *layout) hierChild(n *node) {
+	dir := n.param("linDir", "fromL")
+	a := n.param("chAlign", "t")
+	if dir == "fromT" || dir == "fromB" {
+		a = n.param("chAlign", "l")
+	}
+	l.stack(n, dir, a)
+}
+
+// stack places the children of n in a line in the direction dir, as lin
+// does, with the alignment a across the line.
+func (l *layout) stack(n *node, dir, a string) {
+	params := n.params
+	n.params = map[string]string{"linDir": dir}
+	if dir == "fromT" || dir == "fromB" {
+		n.params["nodeHorzAlign"] = a
+	} else {
+		n.params["nodeVertAlign"] = a
+	}
+	l.lin(n)
+	n.params = params
+}
+
+// connectors places the children of n that the algorithm conn draws: an
+// arrow from the node before each of them to the node after it.
+func (l *layout) connectors(n *node) {
+	for i, c := range n.children {
+		if !isConn(c) {
+			continue
+		}
+		src := siblingOf(n.children, i, -1, c.param("srcNode", ""))
+		dst := siblingOf(n.children, i, 1, c.param("dstNode", ""))
+		if src == nil || dst == nil || !src.placed || !dst.placed {
+			l.place(c, n.x, n.y, 0, 0)
+			continue
+		}
+		x0, y0 := src.x+src.w/2, src.y+src.h/2
+		x1, y1 := dst.x+dst.w/2, dst.y+dst.h/2
+		dx, dy := x1-x0, y1-y0
+		dist := math.Hypot(dx, dy)
+		if dist == 0 {
+			l.place(c, x0, y0, 0, 0)
+			continue
+		}
+		ux, uy := dx/dist, dy/dist
+		// the arrow starts at the edge of the source and ends at the edge
+		// of the destination
+		a := exit(src, ux, uy)
+		b := exit(dst, -ux, -uy)
+		length := dist - a - b
+		if length <= 0 {
+			length = dist * 0.2
+			a = (dist - length) / 2
+		}
+		w := length
+		if v, ok := l.val(n, c, "w"); ok && v > 0 && v < w && !math.IsInf(v, 0) {
+			w = v
+		}
+		h := l.valOr(n, c, "h", length*0.6)
+		if h <= 0 || h > 4*length {
+			h = length * 0.6
+		}
+		mx := x0 + ux*(a+length/2)
+		my := y0 + uy*(a+length/2)
+		c.rot = math.Atan2(dy, dx) * 180 / math.Pi
+		l.place(c, mx-w/2, my-h/2, w, h)
+	}
+}
+
+// exit returns the distance from the middle of the box of n to its edge,
+// in the direction ux, uy.
+func exit(n *node, ux, uy float64) float64 {
+	tx, ty := math.Inf(1), math.Inf(1)
+	if ux != 0 {
+		tx = n.w / 2 / math.Abs(ux)
+	}
+	if uy != 0 {
+		ty = n.h / 2 / math.Abs(uy)
+	}
+	return min(tx, ty)
+}
+
+// siblingOf returns the node of the name name in ns, or, for no name, the
+// nearest node in the direction step from i that is not a transition.
+func siblingOf(ns []*node, i, step int, name string) *node {
+	if name != "" {
+		for _, c := range ns {
+			if c.name == name {
+				return c
+			}
+		}
+	}
+	for j := i + step; j >= 0 && j < len(ns); j += step {
+		if !isTrans(ns[j]) && !isConn(ns[j]) {
+			return ns[j]
+		}
+	}
+	return nil
+}
+
+// derived reports whether the constraint of the value typ of c gives it
+// from the value from of c itself, such as a height from the width.
+func (l *layout) derived(c *node, typ, from string) bool {
+	d, ok := l.s.defs[key{c, typ}]
+	return ok && d.c.hasRef && d.c.refType == from && refOf(d.c, c) == c
+}
+
+// isEmpty reports whether n holds nothing to draw: no shape, no text and
+// no child, as a line of children for a point without children.
+func isEmpty(n *node) bool {
+	if len(n.children) > 0 || n.draws() || len(n.presOf) > 0 {
+		return false
+	}
+	switch n.alg {
+	case "sp", "tx", "conn":
+		return false
+	}
+	return true
+}

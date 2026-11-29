@@ -566,6 +566,24 @@ found these faults. Each item names a file of the corpus.
     The field is `ivy.Config.ArtBorders`. Source: chain 27 of the review,
     2026-11-29.
 
+64. Finish phase 9, the layout of SmartArt (D76):
+    - The layout list1 (`libreoffice/pptx/smartart-vertical-box-list.pptx`,
+      14.0): the negative space and the rule INF of the height.
+    - The values custScaleX, custScaleY and custLinFact* of the points of
+      presentation (`poi/pptx/60810.pptx`).
+    - The rule w with fact in lin: PowerPoint shrinks the nodes sp more
+      than the nodes when the text needs room (hProcess9, 97.6 where ivy
+      gives 89.1).
+    - The accent shapes of pyra, and the order of fromB and fromT.
+    - The connectors of cycle and conn: their routes, bends, arrowheads and
+      text along the path.
+    - hierAlign and the styles of the branches of hierRoot and hierChild.
+    - The rotation of the text: autoTxRot, txDir and vertical text.
+    - xlsx draws no diagram (`Tree.Diagram` is nil).
+    - A built-in layout without its part is still left out (D76 point 2).
+
+    Source: chain 28 of the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

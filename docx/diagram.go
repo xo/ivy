@@ -23,39 +23,46 @@ const diagramScale = 2
 // dgm:relIds is n, as an object of the layout. Word saves the drawing of
 // the diagram in a part dsp:drawing, which the extension dsp:dataModelExt
 // of the data part names. internal/drawingml draws its shapes, as for a
-// slide. A diagram without a drawing is left out.
+// slide. A diagram without a drawing takes the layout of its layout
+// definition (D76).
 func (c *converter) diagram(n roxmltree.Node, w, h float64) bool {
 	if !(w > 0 && h > 0) || math.IsInf(w, 0) || math.IsInf(h, 0) {
 		return false
 	}
-	r, ok := c.relationship(ooxml.Attr(n, "dm"))
-	if !ok || r.External {
+	part := func(id string) (roxmltree.Node, string, bool) {
+		r, ok := c.relationship(id)
+		if id == "" || !ok || r.External {
+			return roxmltree.Node{}, "", false
+		}
+		doc, err := c.readXML(r.Target)
+		if err != nil {
+			c.log.Debug("docx: diagram part left out", "part", r.Target, "err", err)
+			return roxmltree.Node{}, "", false
+		}
+		return doc.RootElement(), r.Target, true
+	}
+	data, _, ok := part(ooxml.Attr(n, "dm"))
+	if !ok {
 		return false
 	}
-	data, err := c.readXML(r.Target)
-	if err != nil {
-		c.log.Debug("docx: diagram left out", "part", r.Target, "err", err)
-		return false
-	}
+	dd := drawingml.DiagramDrawing{Data: data}
 	var drawingID string
-	for e := range data.RootElement().Descendants() {
+	for e := range data.Descendants() {
 		if e.IsElement() && e.TagName().Name() == "dataModelExt" {
 			drawingID = ooxml.Attr(e, "relId")
 			break
 		}
 	}
-	d, ok := c.relationship(drawingID)
-	if drawingID == "" || !ok || d.External {
-		c.log.Debug("docx: diagram without a drawing left out", "part", r.Target)
-		return false
+	if drawing, target, ok := part(drawingID); ok {
+		if tree, ok := child(drawing, "spTree"); ok {
+			dd.Tree, dd.Pictures = tree, c.partPictures(target)
+		}
 	}
-	drawing, err := c.readXML(d.Target)
-	if err != nil {
-		c.log.Debug("docx: diagram left out", "part", d.Target, "err", err)
-		return false
-	}
-	tree, ok := child(drawing.RootElement(), "spTree")
-	if !ok {
+	dd.Layout, _, _ = part(ooxml.Attr(n, "lo"))
+	dd.Style, _, _ = part(ooxml.Attr(n, "qs"))
+	dd.ColorsDef, _, _ = part(ooxml.Attr(n, "cs"))
+	if dd.Tree.Document() == nil && dd.Layout.Document() == nil {
+		c.log.Debug("docx: diagram without a drawing left out")
 		return false
 	}
 	c.objects++
@@ -68,9 +75,9 @@ func (c *converter) diagram(n roxmltree.Node, w, h float64) bool {
 		Config:   c.d.cfg,
 		Scene:    obj.scene,
 		Colors:   &drawingml.Colors{Theme: c.theme},
-		Pictures: c.partPictures(d.Target),
+		Pictures: dd.Pictures,
 	}
-	t.Draw(tree, okage.IdentityTransform())
+	t.DrawDiagram(dd, okage.IdentityTransform(), w, h)
 	if obj.scene.Len() == 0 {
 		return false
 	}
