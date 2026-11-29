@@ -3,7 +3,63 @@
 
 package engine
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
+
+// replaceHdotsfor replaces each \hdotsfor[spacing]{n} of src with n cells of
+// \cdots, the dots of the n columns that \hdotsfor of amsmath fills with one
+// row of dots. The maths layer has no \hdotsfor, and it dropped the whole
+// matrix, such as equation (11) of latex2e/tex/testmath.tex. It reports
+// false when src holds no \hdotsfor that it can read.
+func replaceHdotsfor(src string) (string, bool) {
+	const name = `\hdotsfor`
+	var b strings.Builder
+	done := false
+	for {
+		i := strings.Index(src, name)
+		if i < 0 {
+			break
+		}
+		j := i + len(name)
+		if j < len(src) && isLetterByte(src[j]) {
+			// another command, such as \hdotsforx
+			b.WriteString(src[:j])
+			src = src[j:]
+			continue
+		}
+		j = skipMathSpaces(src, j)
+		if j < len(src) && src[j] == '[' {
+			k := strings.IndexByte(src[j:], ']')
+			if k < 0 {
+				return "", false
+			}
+			j = skipMathSpaces(src, j+k+1)
+		}
+		var arg string
+		switch {
+		case j < len(src) && src[j] == '{':
+			k := strings.IndexByte(src[j:], '}')
+			if k < 0 {
+				return "", false
+			}
+			arg, j = src[j+1:j+k], j+k+1
+		case j < len(src):
+			arg, j = src[j:j+1], j+1
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(arg))
+		if err != nil || n < 1 || n > 64 {
+			return "", false
+		}
+		b.WriteString(src[:i])
+		b.WriteString(strings.TrimSuffix(strings.Repeat(`\cdots&`, n), "&"))
+		src = src[j:]
+		done = true
+	}
+	b.WriteString(src)
+	return b.String(), done
+}
 
 // ivyMath is the format of the macros of ivy for the theorems of amsthm.
 // Compile loads it after ivyLaTeX.
@@ -22,13 +78,16 @@ import "strings"
 // in the style plain, with a \medskip above and below it.
 //
 // The skips go through \addvspace, so the skip between two theorems is the
-// larger of the two, as in amsthm. The head ends with its period in the
-// font of the head, and with a space of 5pt plus 1pt minus 1pt,
+// larger of the two, as in amsthm. Right after a heading, \@nobreak is true,
+// and the theorem adds no skip above it, as \@nbitem of latex.ltx does. The
+// head ends with its period in the font of the head, and with a space of 5pt
+// plus 1pt minus 1pt,
 // \thm@headsep of amsthm. The number is upright, as \@upn of amsthm sets
 // it, so the number of a remark is in the upright medium font. The note of
 // a theorem is in parentheses in the upright medium font, as
-// \thm@notefont of amsthm sets it. The body ignores the spaces after the
-// head, as amsthm does.
+// \thm@notefont of amsthm sets it. The body ignores the spaces and the
+// blank lines after the head, as amsthm does: the \par of a list ends no
+// paragraph while the label of its \item waits for the text.
 const ivyMath = `\catcode64=11
 \newskip\gotex@ivythmskip
 \def\theoremstyle#1{\def\gotex@ivythmstyle{#1}}
@@ -45,15 +104,19 @@ const ivyMath = `\catcode64=11
 \def\newtheoremstyle#1#2#3#4#5#6#7#8#9{\@namedef{gotex@ivythm@#1}{%
   \def\gotex@ivythmhead{#7}\def\gotex@ivythmbody{#4}\let\gotex@ivythmnum\relax
   \gotex@ivythmskip\topsep}}
+\def\gotex@ivythmspace{\if@nobreak\else\addvspace\gotex@ivythmskip\fi}
 \def\@endtheorem{\par\addvspace\gotex@ivythmskip\endgroup}
 \def\@begintheorem#1#2{\edef\@currentreftype{\gotex@thmtype}\def\@currentlabelname{}%
   \noindent{\gotex@ivythmhead #1\ {\gotex@ivythmnum #2}}%
   \@ifnextbracket{\@opargbegintheorem}{\@stdbegintheorem}}
 \def\@beginthmnonum#1{\edef\@currentreftype{\gotex@thmtype}\def\@currentlabelname{}%
   \noindent{\gotex@ivythmhead #1}\@ifnextbracket{\@opargbegintheorem}{\@stdbegintheorem}}
-\def\@stdbegintheorem{{\gotex@ivythmhead .}\hskip5\p@\@plus\p@\@minus\p@\gotex@ivythmbody\ignorespaces}
-\def\@opargbegintheorem[#1]{\def\gotex@thmnote{#1}\ifx\gotex@thmnote\@empty\@stdbegintheorem
-  \else\ {\normalfont(#1)}\@stdbegintheorem\fi}
+\def\@stdbegintheorem{{\gotex@ivythmhead .}\hskip5\p@\@plus\p@\@minus\p@\gotex@ivythmbody\gotex@ivythmskippar}
+\def\gotex@ivythmskippar{\@ifnextchar\par{\gotex@ivythmeatpar}{\ignorespaces}}
+\def\gotex@ivythmeatpar\par{\gotex@ivythmskippar}
+\def\@opargbegintheorem[#1]{\def\gotex@thmnote{#1}\ifx\gotex@thmnote\@empty
+  \expandafter\@firstoftwo\else\expandafter\@secondoftwo\fi
+  {\@stdbegintheorem}{\ {\normalfont(#1)}\@stdbegintheorem}}
 \catcode64=12\relax
 `
 
@@ -61,10 +124,11 @@ const ivyMath = `\catcode64=11
 // \theoremstyle in a theorem, and add the skip of the style above it:
 //
 //	\gotex@ivythm@plain \csname gotex@ivythm@<style>\endcsname
-//	\addvspace\gotex@ivythmskip
+//	\gotex@ivythmspace
 //
-// A style that no macro defines is \relax, and the theorem keeps the style
-// plain.
+// \gotex@ivythmspace is \addvspace\gotex@ivythmskip, except after a
+// heading. A style that no macro defines is \relax, and the theorem keeps
+// the style plain.
 func (e *Engine) thmStyleToks() []tok {
 	style := "plain"
 	if m := e.eq["gotex@ivythmstyle"]; m != nil && m.kind == mMacro {
@@ -74,7 +138,7 @@ func (e *Engine) thmStyleToks() []tok {
 	}
 	t := []tok{csTok("gotex@ivythm@plain"), csTok("csname")}
 	t = append(t, stringToToks("gotex@ivythm@"+style)...)
-	return append(t, csTok("endcsname"), csTok("addvspace"), csTok("gotex@ivythmskip"))
+	return append(t, csTok("endcsname"), csTok("gotex@ivythmspace"))
 }
 
 // eqNumberHbox packs the number of an equation in \normalfont, as

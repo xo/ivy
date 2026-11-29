@@ -43,17 +43,18 @@ func (e *Engine) doVerbatim() {
 		line++
 	}
 
+	hmode := e.inPar // ivy: \partopsep only in vertical mode (ivyVerbatimTop)
 	e.endParagraph() // flush any open paragraph before the verbatim block
 	font := e.verbFont()
 	if font == nil {
 		return
 	}
-	e.mvlAppendGap() // a little space above the block
+	sep := e.ivyVerbatimTop(hmode) // ivy: the space of \@trivlist, with its glue
 	for _, ln := range strings.Split(content, "\n") {
 		e.appendToPage(e.verbatimLine(ln, font, line))
 		line++
 	}
-	e.mvlAppendGap()
+	e.addVSpaceToPage(sep) // ivy: \@endparenv
 }
 
 // doVerb implements \verb<c>…<c>: the delimiter is the first character after the
@@ -137,7 +138,10 @@ func (e *Engine) skipRawSpace() {
 // verbFont returns the tt font when one is bound, else the current font.
 func (e *Engine) verbFont() fontFace {
 	if m := e.eq["tt"]; m != nil && m.kind == mFont && m.font != nil {
-		return m.font
+		// ivy: at the size in force, as \verbatim@font is \normalfont\ttfamily.
+		// A verbatim in \footnotesize, as in latex2e/tex/cfgguide.tex, was set
+		// at the size of the text.
+		return e.faceAtCurrentSize(m.font)
 	}
 	return e.curFont
 }

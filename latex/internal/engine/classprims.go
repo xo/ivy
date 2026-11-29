@@ -226,7 +226,11 @@ const LaTeX2eClassLead = `
 % The marks default to \@gobble (latex.ltx:12870-12872), so this costs nothing
 % until a page style redefines them; \ps@headings does
 % \def\sectionmark##1{\markright{\MakeUppercase{…##1}}}.
-\def\@gxnum#1#2#3#4#5{\ifnum#2>\c@secnumdepth\csname #1mark\endcsname{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\else\refstepcounter{#1}\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{\csname the#1\endcsname}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tslabel{#1}\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\fi}
+% ivy: an unnumbered heading that is not starred goes in the contents too, without
+% a number. \@sect of latex.ltx runs \addcontentsline at each level, and
+% \numberline only at a level that has a number. latex2e/tex/cfgguide.tex sets
+% secnumdepth to 0, and its contents list was empty.
+\def\@gxnum#1#2#3#4#5{\ifnum#2>\c@secnumdepth\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\else\refstepcounter{#1}\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{\csname the#1\endcsname}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tslabel{#1}\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\fi}
 % titlesec hooks (\titleformat / \titlespacing store per-name macros, see
 % classkernel.go). With nothing stored they expand to the class's own argument, so
 % a document without titlesec sets exactly what it did before.
@@ -392,9 +396,17 @@ const LaTeX2eClassLead = `
 % une note donnait une marque et une ligne de pied que la référence n'a pas:
 % 2311.08855 passait de 19 pages à 20. \relax autant que le vide.
 \def\gotex@threlax{\relax}
+% ivy: the mark goes where \thanks is, and the text waits in \@thanks, as
+% \thanks of latex.ltx does it with \footnotemark and \footnotetext. The note
+% went in \@thanks whole, and its mark started the next paragraph, after the
+% title block. \@maketitle of article.cls has \let\footnote\thanks, so a
+% \footnote in \author, as in latex2e/tex/cfgguide.tex, is a \thanks. The
+% \relax stops the search of \footnotemark for its [n] before \the\c@footnote
+% expands, so the text takes the number of the mark.
 \def\thanks#1{\def\gotex@th{#1}%
   \ifx\gotex@th\@empty\else\ifx\gotex@th\gotex@threlax\else
-  \g@addto@macro\@thanks{\footnote{#1}}\fi\fi}
+  \footnotemark\relax\expandafter\gotex@addthanks\expandafter{\the\c@footnote}{#1}\fi\fi}
+\def\gotex@addthanks#1#2{\g@addto@macro\@thanks{\footnotetext[#1]{#2}}}
 % ── float environments (figure/table via the class's \@float) ────────────────
 % \@float{type}[placement] starts a centred float block and records \@captype so
 % \caption numbers it; \end@float closes it. \@dblfloat is the two-column (figure*/

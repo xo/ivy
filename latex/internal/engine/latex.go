@@ -468,9 +468,20 @@ const MiniLaTeXKernel = `
 % branch, which removes the glue before the \par. \@trivlist omits it here too,
 % so this macro keeps the engine's existing behaviour rather than mixing a
 % second change into a measured one.
+% ivy: the space is \addvspace of \@topsep, which is \@topsepadd plus \parskip,
+% and then \addvspace{-\parskip}, as \@item of latex.ltx adds it before the first
+% item. The paragraph of the item then adds its \parskip. After a larger skip,
+% such as the \vskip 2em of \@maketitle before its center, the list adds no
+% space and no \parskip. ltxguide sets \parskip to 6pt, and the title of
+% latex2e/tex/cfgguide.tex was 6pt lower than in LaTeX. Right after a heading,
+% \@nobreak is true and \@item takes \@nbitem, which adds no space: a theorem
+% after a \section starts below the heading, as in latex2e/tex/testmath.tex.
 \def\gotex@listtopspace{\@topsepadd\topsep
   \ifvmode\advance\@topsepadd\partopsep\else\par\fi
-  \addvspace\@topsepadd}
+  \if@nobreak\else
+    \@tempskipa\@topsepadd\advance\@tempskipa\parskip
+    \addvspace\@tempskipa\addvspace{-\parskip}%
+  \fi}
 \def\itemize{\gotex@listtopspace\begingroup\@listfirsttrue\advance\leftskip by24pt\advance\c@itemdepth by1\relax\ifcase\c@itemdepth\or\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemi}}\or\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemii}}\or\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemiii}}\else\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@bulletitem\labelitemiv}}\fi\@enumitemopt{itemize}}
 \def\enditemize{\par\endgroup\gotex@endparenv}
 \def\enumerate{\gotex@listtopspace\begingroup\@listfirsttrue\advance\leftskip by24pt\advance\c@enumdepth by1\relax\ifcase\c@enumdepth\or\c@enumi=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumi}\labelenumi}}\or\c@enumii=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumii}\labelenumii}}\or\c@enumiii=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumiii}\labelenumiii}}\else\c@enumiv=0\relax\def\item{\par\@iteminterspace\@ifnextbracket{\@itemopt}{\@listitem{enumiv}\labelenumiv}}\fi\@enumitemopt{enumerate}}

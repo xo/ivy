@@ -2352,6 +2352,13 @@ func (e *Engine) stepToken(t tok) bool {
 			}
 		case catMath:
 			e.doMath()
+		case catActive:
+			// ivy: an active character that means a primitive runs it, as the
+			// short verbatim of \MakeShortVerb{\|} does (ivy_verbatim.go). A
+			// macro is already expanded, and the character was dropped.
+			if m := e.meaningOf(t); m != nil && m.kind == mPrim {
+				return e.execCS(t)
+			}
 		}
 		return true
 	}
@@ -3868,21 +3875,36 @@ type glueSpec struct {
 // an internal glue register / \skipdef'd alias copied whole.
 func (e *Engine) scanGlue() glueSpec {
 	e.skipOptSpace()
+	// ivy: the signs come first, and a negative internal glue negates its
+	// stretch and its shrink too, as scan_glue does (tex.web §461). \@startsection
+	// writes \@tempskipa-\@tempskipa for a beforeskip such as -3.5ex plus -1ex
+	// minus -.2ex, and the space above a heading lost its stretch and its
+	// shrink, so a page could not shrink to hold the lines that TeX puts on it.
+	sign := e.scanSign()
 	// An internal glue quantity (\skip register or \skipdef alias) is copied whole.
 	if t, ok := e.getXToken(); ok {
 		if t.cs_ {
 			if m := e.eq[t.cs]; m != nil {
+				var g glueSpec
+				internal := true
 				switch {
 				case m.kind == mSkipRef:
-					return e.getSkip(m.code)
+					g = e.getSkip(m.code)
 				case m.kind == mPrim && m.name == "skip":
-					return e.getSkip(e.scanInt())
+					g = e.getSkip(e.scanInt())
+				default:
+					internal = false
+				}
+				if internal {
+					if sign < 0 {
+						g.width, g.stretch, g.shrink = -g.width, -g.stretch, -g.shrink
+					}
+					return g
 				}
 			}
 		}
 		e.back(t)
 	}
-	sign := e.scanSign()
 	w, _ := e.scanDimenValue(false)
 	// A \skip register or \skipdef'd alias used directly as a glue value.
 	g := glueSpec{width: sign * w}

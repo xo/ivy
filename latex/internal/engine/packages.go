@@ -687,6 +687,9 @@ func (e *Engine) doDocumentClass() {
 	// of latex2e/tex/cfgguide.tex, are \LoadClass{article} with commands of
 	// their own, and the emulation kept a text block of 466pt where article
 	// gives 345pt on letter at 10pt.
+	if name == "ltxguide" {
+		e.loadLtxguide() // ivy: the layout and the commands of ltxguide.cls
+	}
 	if name != "article" {
 		if data, _, ok := e.findTeXFile("article", []string{".cls"}); ok {
 			e.loadTeXFile(data, "article", ".cls", append(append([]string{}, opts...), e.takePassed(name)...))

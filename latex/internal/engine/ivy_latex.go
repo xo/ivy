@@ -358,6 +358,7 @@ func isPageCounterSet(n node) bool {
 // loadIvyPrims installs the primitives of ivy.
 func (e *Engine) loadIvyPrims() {
 	e.initClearDouble()
+	e.initShortVerb()
 	// \babelprovide[options]{language} of babel loads a language from its
 	// .ini file. With the option main, the language is the main language of
 	// the document, as \usepackage[language]{babel} makes it: French takes

@@ -40,6 +40,8 @@ upstream and keeps them:
 | `ivy_pdf.go` | `RenderPDF`, which returns an error |
 | `ivy_math.go` | the styles of the theorems of amsthm, the number of an equation in `\normalfont`, and a display centered beside its number as TeX centers it |
 | `ivy_mathbreak.go` | the breaks of a formula of the text after a relation or a binary operation, as TeX breaks it |
+| `ivy_ltxguide.go` | the class ltxguide of the LaTeX guides after article, for a tree that does not hold `ltxguide.cls`: its paragraphs, its contents, its commands and the short verbatim of `\|` |
+| `ivy_verbatim.go` | `\MakeShortVerb` and `\DeleteShortVerb` of shortvrb, and the space of `\@trivlist` around the environment verbatim |
 | `ivy_cleardouble.go` | the blank page of `\cleardoublepage` in a two-sided document, which upstream leaves out. `footnote.go`, `pagebuilder.go`, `twocolumn.go` and `toc.go` call it, and the contents print a page number in the style of its page, such as roman |
 
 ## The changes

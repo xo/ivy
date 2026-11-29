@@ -372,6 +372,14 @@ func (e *Engine) renderMathResolvingMacros(r *texmath.Renderer, src string, disp
 			src = replaceMathCS(src, name, sym)
 			continue
 		}
+		// ivy: the maths layer has no \hdotsfor of amsmath. A row of \cdots,
+		// one in each column that it spans, takes its place (ivy_math.go).
+		if name == "hdotsfor" {
+			if next, ok := replaceHdotsfor(src); ok {
+				src = next
+				continue
+			}
+		}
 		// A maths SPACE the layer does not know, at the width of one it does: \> is
 		// plain TeX's \:, \thinspace is \,, and so on. Here for the same reason as
 		// the symbols above — \thinspace and \negthinspace are DEFINED macros here

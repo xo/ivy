@@ -553,13 +553,13 @@ Each item names a file of the corpus.
    reference, such as `latex2e/tex/rotex.tex` and
    `latex2e/tex/grfguide.tex`. Then run `render` with `-retry`. Source: the
    review of LaTeX, 2026-11-21.
-6. Set the class ltxguide of `latex2e/tex/cfgguide.tex` as pdfLaTeX does.
-   The base tree of the review has no `ltxguide.cls`, and the engine now
-   loads article for a class that it does not find, which gives the text
-   block and the sections without numbers of `\setcounter{secnumdepth}{0}`.
-   The short verbatim of `|` and the `\parskip` of the class are still
-   missing, and ivy gives 21 pages where pdfLaTeX gives 12. Source: the
-   review of LaTeX, 2026-11-25 and 2026-11-29.
+6. Give a tabular in vertical mode the `\parskip` of a paragraph. The engine
+   starts no paragraph for it, so the author block on page 1 of
+   `latex2e/tex/cfgguide.tex` is 6 points higher than in pdfLaTeX. The
+   engine sets the class ltxguide, which the base tree does not hold, in
+   `ivy_ltxguide.go`. Give a paragraph of an item `\parsep`, not the
+   `\parskip` outside the list. Source: the review of LaTeX, 2026-11-25 and
+   2026-11-29.
 7. Keep a box of `\vbox{\hbox{X}}` as wide as its content in a centered
    paragraph. `contribute` of the engine wraps any box under a `\leftskip` of
    fil to `\hsize`. Source: the review of LaTeX, 2026-11-25.
@@ -573,10 +573,11 @@ Each item names a file of the corpus.
    contents entry in roman when its title switches to sans. Source: the review
    of LaTeX, 2026-11-25.
 10. Find the widths of `latex2e/tex/testmath.tex` that differ from pdfLaTeX,
-    such as `\eqref`, give a display the height and the depth of pdfLaTeX, and
-    set equation (11), a pmatrix with `\hdotsfor`, which ivy drops. Its page
-    breaks follow the heights of the displays: ivy gives 40 pages where
-    pdfLaTeX gives 41. Source: the review of LaTeX, 2026-11-25.
+    such as `\eqref`. Its page breaks follow the heights of the displays,
+    which items 3 and 4 of "Work for okage" hold: ivy gives 39 pages where
+    pdfLaTeX gives 41. The engine sets `\hdotsfor` as a row of `\cdots`
+    until item 5 of "Work for okage" is done. Source: the review of LaTeX,
+    2026-11-25 and 2026-11-29.
 11. Leave out the extra `\baselineskip` above the first row of an alignment
     display (gather, align) in `placeAlignmentDisplay`. A gather after a line
     is 45 pixels below it in ivy and 28 in pdfLaTeX. Let a display that is too
@@ -954,6 +955,14 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
    whose range is out of the table as a glyph without an outline (okage
    D67), and a glyph that does not parse can be one too. Source: the review,
    2026-11-29.
+3. Place the tall parentheses of a pmatrix of four rows in `texmath`. They
+   are out of place and clipped in `latex2e/tex/testmath.tex`. Source: the
+   review of LaTeX, 2026-11-29.
+4. Give a display with the limits of `\sum` and split rows the height and
+   the depth of pdfLaTeX in `texmath`. They are 2 to 4 points shorter, such
+   as 10.4 and 12.2 points where pdfLaTeX gives 10.5 and 14.2 points.
+   Source: the review of LaTeX, 2026-11-29.
+5. Add `\hdotsfor` to `texmath`. Source: the review of LaTeX, 2026-11-29.
 
 ## Work for magic
 

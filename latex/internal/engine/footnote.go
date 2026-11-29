@@ -166,6 +166,13 @@ func (e *Engine) queueFootnoteText(mark string, text []tok) {
 	// `1. Affiliation` and `2. Note ordinaire.` here.
 	text = e.footnoteStruts(text) // ivy: see ivy_pagebreak.go
 	e.pendingFootnotes = append(e.pendingFootnotes, e.typesetGroupToVbox(e.footnoteTextBody(mark, text)))
+	// ivy: in vertical mode the note goes on the list at once, as the \insert of
+	// TeX does, and as \insert does in amssubstrate.go. The \@thanks of \maketitle
+	// put it there in LaTeX, after the \vskip 1.5em, so the \addvspace of a
+	// \section that follows finds no skip, and adds its own space to the 1.5em.
+	if !e.inPar {
+		e.flushFootnotes()
+	}
 }
 
 // footnoteTextBody assembles the note the way latex.ltx:13198 does — by CALLING the
