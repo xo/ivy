@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -624,5 +625,109 @@ func TestLimitText(t *testing.T) {
 	sh = &Sheet{Rows: []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "abcdef"}, {Col: 1, Text: "ghi"}}}}}
 	if !limitText(sh, 7) || sh.Rows[0].Cells[0].Text != "abcdef" || sh.Rows[0].Cells[1].Text != "" {
 		t.Errorf("expected the second cell to lose its text past the budget, got %+v", sh.Rows[0].Cells)
+	}
+}
+
+func TestTitlesInPlace(t *testing.T) {
+	// the print titles are the rows 2 and 3, below a heading: Excel prints
+	// the rows of page 1 in their order, and the titles above the rows of
+	// the next pages, as poi/xls/59830.xls shows
+	sh := &Sheet{Name: "Titles", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage}
+	sh.TitleRows = &Span{First: 2, Last: 3}
+	for i := range 120 {
+		sh.Rows = append(sh.Rows, Row{Index: i, Cells: []Cell{{Col: 0, Text: "r" + strconv.Itoa(i)}}})
+	}
+	src, err := (&Workbook{Sheets: []*Sheet{sh}}).Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	if n := strings.Count(doc, `<table class="sh"`); n != 2 {
+		t.Errorf("expected a table for page 1 and a table for the next pages, got %d tables", n)
+	}
+	first, rest, _ := strings.Cut(doc, "</table>")
+	if strings.Contains(first, "<thead>") || !strings.Contains(first, ">r1</td></tr><tr><td>r2</td></tr><tr><td>r3</td></tr><tr><td>r4<") {
+		t.Errorf("expected the titles in place on page 1:\n%s", first)
+	}
+	if !strings.Contains(rest, "<thead><tr><td>r2</td></tr><tr><td>r3</td></tr></thead>") {
+		t.Errorf("expected the titles in the head of the next pages:\n%s", rest)
+	}
+	if n := pageCount(t, src); n != 3 {
+		t.Errorf("expected 3 pages, got: %d", n)
+	}
+}
+
+func TestSuperscriptCell(t *testing.T) {
+	// a cell of a superscript font raises its text, and not the cell: the
+	// mark "a" of poi/xls/59830.xls, before a run of a normal font
+	font := Font{Family: "Arial", Size: 10}
+	sup := font
+	sup.VertAlign = 1
+	wb := &Workbook{Styles: []Style{{Font: font}, {Font: sup, HAlign: "right"}}}
+	sh := &Sheet{Name: "Sup", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage, Rows: []Row{{Index: 0, Cells: []Cell{{
+		Col: 0, Text: "a50%", Style: 1,
+		Runs: []Run{{Text: "a"}, {Text: "50%", Font: &font}},
+	}}}}}
+	wb.Sheets = []*Sheet{sh}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	if strings.Contains(doc, "vertical-align:super;font-size:7pt;text-align") {
+		t.Error("expected no vertical-align on the cell")
+	}
+	if !strings.Contains(doc, `<span style="vertical-align:super;font-size:7pt;">a</span><span style="font-family:&#34;Arial&#34;, sans-serif;font-size:10pt;">50%</span>`) {
+		t.Errorf("expected the mark raised and the run on the baseline:\n%s", doc)
+	}
+}
+
+func TestMergeEdgeBorders(t *testing.T) {
+	// a merged cell of Excel draws the right border of its cell at the
+	// right, as poi/xlsx/structured-refs-lots-with-lookups.xlsx shows
+	thin := Border{Width: 0.75, Line: "solid"}
+	medium := Border{Width: 1.5, Line: "solid"}
+	wb := &Workbook{Excel: true, Styles: []Style{
+		{},
+		{Borders: [4]Border{0: thin, 3: thin}},
+		{Borders: [4]Border{0: thin, 1: medium}},
+	}}
+	sh := &Sheet{
+		Name: "Merged", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+		Merges: []Range{{Row0: 0, Col0: 0, Row1: 0, Col1: 1}},
+		Rows:   []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "name", Style: 1}, {Col: 1, Style: 2}}}},
+	}
+	wb.Sheets = []*Sheet{sh}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	if !strings.Contains(doc, `<td class="s3 c" colspan="2">name</td>`) || !strings.Contains(doc, "border-right:1.5pt solid #000000;") {
+		t.Errorf("expected the merged cell with the right border of its second cell:\n%s", doc)
+	}
+}
+
+func TestWrapNearlyTwoLines(t *testing.T) {
+	// Excel wraps a text of Arial of 10 points into 2 lines in rows of
+	// 1.94 lines, as poi/xls/57925.xls shows
+	wb := &Workbook{Excel: true, Styles: []Style{
+		{Font: Font{Family: "Arial", Size: 10}},
+		{Font: Font{Family: "Arial", Size: 10}, Wrap: true},
+	}}
+	rows := NewExcelRows(nil, Font{Family: "Arial", Size: 10})
+	sh := &Sheet{
+		Name: "Wrap", DefaultColWidth: 48, DefaultRowHeight: 12, Page: DefaultPage,
+		FixedRows: true, Lines: rows, RowScale: rows.Scale(),
+		Rows: []Row{{Index: 0, Height: 23.99, Cells: []Cell{{Col: 0, Text: "a text that wraps", Style: 1}}}},
+	}
+	wb.Sheets = []*Sheet{sh}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	if strings.Contains(doc, "white-space:pre;overflow-wrap:normal") || !strings.Contains(doc, `<div class="wc"`) {
+		t.Errorf("expected the text in 2 lines:\n%s", doc)
 	}
 }

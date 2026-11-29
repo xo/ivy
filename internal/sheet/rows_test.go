@@ -141,9 +141,56 @@ func TestWrappedLines(t *testing.T) {
 		{"aaa bbb", 30, 2},
 		// a word of 47.18 points in lines of 20 points
 		{"wwwwww", 20, 3},
+		// the spaces at the end of a line hang past the width
+		{"aaa bbb ", 35.7, 1},
+		{"aaa  bbb", 30, 2},
 	} {
 		if got := wrappedLines(test.text, 11, test.width, TextWidth); got != test.want {
 			t.Errorf("%q in %v points: expected %d lines, got: %d", test.text, test.width, test.want, got)
+		}
+	}
+}
+
+func TestFitPixels(t *testing.T) {
+	// Excel wraps on the screen: a column of 148.25 points of Arial of 10
+	// points is 188 pixels, and "Total Revenue / Total Assets CmB" in
+	// Arial of 9 points is 185 pixels at 12 pixels per em, as in
+	// poi/xls/42464-exp-ptg-ok.xls. The text takes 2 lines, although its
+	// 138 points fit in the 145.25 points of the column without the
+	// padding.
+	e := NewExcelRows(nil, Font{Family: "Arial", Size: 10})
+	styles := []Style{
+		DefaultStyle,
+		{Font: Font{Family: "Arial", Size: 9}, Wrap: true},
+	}
+	sh := &Sheet{
+		DefaultColWidth: 148.25,
+		Rows: []Row{
+			{Index: 0, Fit: true, Cells: []Cell{{Col: 0, Text: "Total Revenue / Total Assets CmB", Style: 1}}},
+			{Index: 1, Fit: true, Cells: []Cell{{Col: 0, Text: "Total Revenue / Total Assets", Style: 1}}},
+		},
+	}
+	e.Fit(sh, styles)
+	line := float64(e.metrics(Font{Family: "Arial", Size: 9}).screen)
+	for i, want := range []float64{e.printed(2 * line), e.printed(line)} {
+		if got := sh.Rows[i].Height; got != want {
+			t.Errorf("row %d: expected %v, got: %v", i, want, got)
+		}
+	}
+}
+
+func TestMeasuredFonts(t *testing.T) {
+	// the exports of Excel give P of the default fonts of old workbooks
+	for _, test := range []struct {
+		font Font
+		want float64
+	}{
+		{Font{Family: "Courier", Size: 9.5}, 98},
+		{Font{Family: "MS Sans Serif", Size: 10}, 103},
+		{Font{Family: "宋体", Size: 12}, 122},
+	} {
+		if got := NewExcelRows(nil, test.font).Default(); math.Abs(got-test.want*72/600) > 1e-9 {
+			t.Errorf("%v: expected the default height of %v dots, got: %v points", test.font, test.want, got)
 		}
 	}
 }

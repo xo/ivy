@@ -212,9 +212,11 @@ func TestBandsAndTitles(t *testing.T) {
 	_, docs := sourceOf(t, d)
 	doc := docs[0]
 	// The columns of 145 pixels, 108.75 points: 4 fit in the 511.2 points
-	// of a letter page. The title column repeats in the next bands.
-	if n := strings.Count(doc, `<table class="sh"`); n != 4 {
-		t.Errorf("expected 4 bands, got: %d", n)
+	// of a letter page. The title column repeats in the next bands. The
+	// first page of each band is a table of its own, with the title row
+	// in place.
+	if n := strings.Count(doc, `<table class="sh"`); n != 8 {
+		t.Errorf("expected 2 tables in each of 4 bands, got: %d", n)
 	}
 	if n := strings.Count(doc, "<thead>"); n != 4 {
 		t.Errorf("expected the title row in each band, got: %d", n)

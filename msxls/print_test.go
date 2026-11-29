@@ -3,6 +3,7 @@ package msxls
 import (
 	"bytes"
 	"encoding/binary"
+	"image/color"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -50,6 +51,51 @@ func builtinName(kind byte, itab int, rgce []byte) []byte {
 // area3d returns a PtgArea3d of the class ref.
 func area3d(r0, r1, c0, c1 int) []byte {
 	return append([]byte{ptgArea3d}, u16(0, r0, r1, c0|0xC000, c1|0xC000)...)
+}
+
+func TestPatternFill(t *testing.T) {
+	// a pattern draws as the blend of its colors, as Excel prints the
+	// light patterns of poi/xls/42464-exp-ptg-ok.xls
+	w := &workbook{palette: defaultPalette}
+	icv := func(fore, back int) uint16 { return uint16(fore | back<<7) }
+	for _, test := range []struct {
+		fls  int
+		icv  uint16
+		want color.NRGBA
+	}{
+		{0, icv(12, 65), color.NRGBA{}},
+		{1, icv(12, 65), color.NRGBA{0, 0, 255, 255}},
+		{1, icv(64, 65), color.NRGBA{}},
+		// 50% gray of blue on white
+		{2, icv(12, 65), color.NRGBA{128, 128, 255, 255}},
+		// 25% gray of black on yellow
+		{4, icv(8, 13), color.NRGBA{191, 191, 0, 255}},
+		// 6.25% gray of the color of the text on white
+		{18, icv(64, 65), color.NRGBA{239, 239, 239, 255}},
+	} {
+		if got := w.fill(test.fls, test.icv); got != test.want {
+			t.Errorf("pattern %d of %#x: expected %v, got: %v", test.fls, test.icv, test.want, got)
+		}
+	}
+}
+
+func TestWindowsFontNames(t *testing.T) {
+	// Windows draws Arial Cyr, a font of the name of a character set, with
+	// Arial, as the cells of poi/xls/57925.xls show
+	var b biff
+	b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(0, 0))
+	b.record(recFont, u16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 204, 0}, []byte{9, 0}, []byte("Arial Cyr"))
+	b.record(recXF, u16(0, 0), make([]byte, 16))
+	pos := b.record(recBoundSheet, u32(0), []byte{0, 0}, []byte{3, 0}, []byte("One"))
+	b.record(recEOF)
+	binary.LittleEndian.PutUint32(b.buf[pos+4:], uint32(len(b.buf)))
+	b.record(recBOF, u16(biff8, bofWorksheet, 0, 0), u32(0, 0))
+	b.record(recNumber, u16(0, 0, 0), float(1))
+	b.record(recEOF)
+	book := bookOf(t, fixture.CFB(fixture.CFBEntry{Name: "Workbook", Data: b.buf}))
+	if got := book.Styles[0].Font.Family; got != "Arial" {
+		t.Errorf("expected the family Arial, got: %q", got)
+	}
 }
 
 // bookOf returns the model of the sheets of the workbook buf.

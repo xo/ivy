@@ -200,6 +200,9 @@ type derivedKey struct {
 	style int
 	diffs string
 	fill  color.NRGBA
+	// edges are the styles of the cells at the right and at the bottom
+	// of a merged cell, plus 1, or 0 (mergeStyle)
+	edges [2]int
 }
 
 // newWriter returns the writer of sh.
@@ -552,22 +555,25 @@ func (w *writer) overThenDown(r Range, bands [][]int, titleCols []int) error {
 }
 
 // rowPages cuts the rows of the range r into the runs of rows that fit on
-// a page, below the rows of the print titles. A manual break starts a
-// run when breaks is set. A run leaves 2 points free for the borders of
-// the table.
+// a page, below the rows of the print titles. A run that starts at or
+// before the print titles holds them in place, as Excel prints them
+// (titlesInPlace). A manual break starts a run when breaks is set. A run
+// leaves 2 points free for the borders of the table.
 func (w *writer) rowPages(r Range, breaks bool) []Range {
 	sh := w.sh
 	_, ph := w.printable()
-	avail := ph/w.scale - 2
+	full := ph/w.scale - 2
+	avail := full
 	if t := sh.TitleRows; t != nil {
 		for i := max(0, t.First); i <= min(t.Last, MaxRows-1) && i-t.First < 4096; i++ {
 			avail -= sh.rowHeight(sh.row(i))
 		}
 	}
-	avail = max(avail, 1)
+	full, avail = max(full, 1), max(avail, 1)
 	var out []Range
 	run := r
 	used := 0.0
+	inPlace := w.titlesInPlace(run.Row0, r.Row1)
 	ri := sort.Search(len(sh.Rows), func(i int) bool { return sh.Rows[i].Index >= r.Row0 })
 	for i := r.Row0; i <= r.Row1; i++ {
 		var row *Row
@@ -578,18 +584,36 @@ func (w *writer) rowPages(r Range, breaks bool) []Range {
 			row = &sh.Rows[ri]
 		}
 		h := sh.rowHeight(row)
-		if w.isTitle(i) {
+		if w.isTitle(i) && !inPlace {
 			h = 0
 		}
-		if i > run.Row0 && ((used > 0 && used+h > avail) || (breaks && w.rowBreaks[i] && h > 0)) {
+		room := avail
+		if inPlace {
+			room = full
+		}
+		if i > run.Row0 && ((used > 0 && used+h > room) || (breaks && w.rowBreaks[i] && h > 0)) {
 			run.Row1 = i - 1
 			out = append(out, run)
 			run.Row0, used = i, 0
+			inPlace = w.titlesInPlace(i, r.Row1)
+			if w.isTitle(i) && !inPlace {
+				h = 0
+			}
 		}
 		used += h
 	}
 	run.Row1 = r.Row1
 	return append(out, run)
+}
+
+// titlesInPlace reports whether a page that starts at the row row0, of
+// rows that end at the row row1, holds the rows of the print titles in
+// place: Excel prints the rows of a page that starts at or before the
+// print titles in their order, and prints the print titles above the rows
+// of the later pages only.
+func (w *writer) titlesInPlace(row0, row1 int) bool {
+	t := w.sh.TitleRows
+	return t != nil && row0 <= t.First && t.Last <= row1
 }
 
 // lastRow returns the last row of the range r that shows something in the
@@ -856,12 +880,28 @@ func fontCSS(b *strings.Builder, f, def Font, s float64) {
 	if f.Color.A != 0 {
 		b.WriteString("color:" + hex(f.Color) + ";")
 	}
+	b.WriteString(vertAlignCSS(f, def, s))
+}
+
+// vertAlignCSS returns the declarations that raise the text of a
+// superscript font f, or lower the text of a subscript one, at 0.7 of its
+// size at the scale s. def is the default font. It returns "" for another
+// font.
+func vertAlignCSS(f, def Font, s float64) string {
+	size := f.Size
+	if size <= 0 {
+		size = def.Size
+	}
+	if size <= 0 {
+		size = 11
+	}
 	switch f.VertAlign {
 	case 1:
-		b.WriteString("vertical-align:super;font-size:" + pt(size*s*0.7) + ";")
+		return "vertical-align:super;font-size:" + pt(size*s*0.7) + ";"
 	case 2:
-		b.WriteString("vertical-align:sub;font-size:" + pt(size*s*0.7) + ";")
+		return "vertical-align:sub;font-size:" + pt(size*s*0.7) + ";"
 	}
+	return ""
 }
 
 // css writes the style sheet of the document.
@@ -920,7 +960,11 @@ func (w *writer) styleCSS(b *strings.Builder, st *Style, own bool) {
 	s := w.scale
 	def := w.style(0)
 	if own {
-		fontCSS(b, st.Font, def.Font, s)
+		// a cell is not raised or lowered: the text of a cell of a
+		// superscript or a subscript font goes in a span (content)
+		f := st.Font
+		f.VertAlign = 0
+		fontCSS(b, f, def.Font, s)
 		w.resetCSS(b, st, def)
 	}
 	if st.Fill.A != 0 {
@@ -1110,8 +1154,37 @@ func (w *writer) marginBoxes(b *strings.Builder, hf HeaderFooter, side string, e
 }
 
 // table writes the table of the range r for the columns of band. The rows
-// of the print titles go in its head.
+// of the print titles go in its head. When r starts at or before the print
+// titles, the rows of its first page go in a table of their own, with the
+// print titles in place, and the head of the next table repeats them on
+// the later pages (titlesInPlace).
 func (w *writer) table(r Range, band []int) error {
+	if !w.titlesInPlace(r.Row0, r.Row1) {
+		return w.tableOf(r, band, true)
+	}
+	first := w.rowPages(r, true)[0]
+	// The next table starts at no merged cell: the layout cuts a merged
+	// cell at the end of a page as Excel does, and the parts of a long
+	// sheet repeat the first row of a table (D55).
+	for moved := true; moved; {
+		moved = false
+		for _, m := range w.sh.Merges {
+			if m.Row0 > w.sh.TitleRows.Last && m.Row0 <= first.Row1 && m.Row1 > first.Row1 {
+				first.Row1, moved = m.Row0-1, true
+			}
+		}
+	}
+	if err := w.tableOf(first, band, false); err != nil || first.Row1 >= r.Row1 || w.stopped {
+		return err
+	}
+	r.Row0 = first.Row1 + 1
+	return w.tableOf(r, band, true)
+}
+
+// tableOf writes the table of the range r for the columns of band, with
+// the rows of the print titles in its head when titles is set, or else
+// with the rows of the print titles in place.
+func (w *writer) tableOf(r Range, band []int, titles bool) error {
 	sh := w.sh
 	if !w.spend(2 + len(band)) {
 		return nil
@@ -1133,7 +1206,7 @@ func (w *writer) table(r Range, band []int) error {
 		b.WriteString(`<col style="width:` + pt(sh.colWidth(c)*w.scale) + `">`)
 	}
 	b.WriteString("</colgroup>")
-	if t := sh.TitleRows; t != nil {
+	if t := sh.TitleRows; t != nil && titles {
 		head := Range{Row0: max(0, t.First), Row1: min(t.Last, MaxRows-1), Col0: r.Col0, Col1: r.Col1}
 		if head.Row0 <= head.Row1 {
 			b.WriteString("<thead>")
@@ -1157,7 +1230,7 @@ func (w *writer) table(r Range, band []int) error {
 	b.WriteString("<tbody>")
 	span.body = b.Len()
 	w.rec = &span
-	err := w.rows(r, band, sh.TitleRows != nil)
+	err := w.rows(r, band, sh.TitleRows != nil && titles)
 	w.rec = nil
 	span.rowsEnd = b.Len()
 	b.WriteString("</tbody></table>")
@@ -1426,6 +1499,11 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		}
 		cell = srcRowp.cell(srcCol)
 		style := w.cellStyle(srcRowp, cell, srcCol)
+		if m != nil && w.wb.Excel && (m.hi-m.lo > 1 || m.m.Row1 > m.m.Row0) {
+			rc, br := band[m.hi-1], min(m.m.Row1, MaxRows-1)
+			bottom := w.sh.row(br)
+			style = w.mergeStyle(style, w.cellStyle(srcRowp, srcRowp.cell(rc), rc), w.cellStyle(bottom, bottom.cell(srcCol), srcCol))
+		}
 		res := w.cond[[2]int{srcRow, srcCol}]
 		if res != nil {
 			style = w.derive(style, res)
@@ -1668,6 +1746,41 @@ func (w *writer) derive(style int, res *condResult) int {
 	return i
 }
 
+// mergeStyle returns the style of a merged cell of Excel of the style
+// style: Excel draws the right border of its cell at the right, of the
+// style right, and the bottom border of its cell at the bottom, of the
+// style bottom, as poi/xlsx/structured-refs-lots-with-lookups.xlsx shows.
+// A merged cell keeps a border of its own where those cells have none.
+func (w *writer) mergeStyle(style, right, bottom int) int {
+	st := w.style(style)
+	r, b := w.style(right).Borders[1], w.style(bottom).Borders[2]
+	if r.Width <= 0 {
+		r = st.Borders[1]
+	}
+	if b.Width <= 0 {
+		b = st.Borders[2]
+	}
+	if r == st.Borders[1] && b == st.Borders[2] {
+		return style
+	}
+	k := derivedKey{style: style, edges: [2]int{right + 1, bottom + 1}}
+	if i, ok := w.derived[k]; ok {
+		return i
+	}
+	if len(w.extra) >= maxDerived {
+		return style
+	}
+	if w.derived == nil {
+		w.derived = map[derivedKey]int{}
+	}
+	merged := *st
+	merged.Borders[1], merged.Borders[2] = r, b
+	w.extra = append(w.extra, merged)
+	i := max(1, len(w.wb.Styles)) + len(w.extra) - 1
+	w.derived[k] = i
+	return i
+}
+
 // iconSize returns the size of the icon of a conditional format in a row
 // of the height h, and iconRoom the room that the text leaves for it.
 func iconSize(h float64) float64 { return max(1, min(h-2, 12)) }
@@ -1811,10 +1924,12 @@ func (w *writer) room(cell *Cell, st *Style, h float64) (size, avail float64) {
 // (Sheet.Lines). Without Lines, a line is 1.22 times the size of the font, at
 // the scale of the rows (Sheet.RowScale). The borders of the rows do not
 // count: Excel fits 2 lines of MS PGothic of 11 points in a row of 27
-// points, twice its default height.
+// points, twice its default height. Rows that miss a line by less than a
+// tenth of it hold it: Excel wraps the text of Arial Bold of 10 points of
+// poi/xls/57925.xls into 2 lines in a merged cell of 1.94 lines.
 func (w *writer) lines(cell *Cell, st *Style, h float64) int {
 	if line := w.line(cell, st); line > 0 {
-		return int(h/line + 0.01)
+		return int(h/line + 0.1)
 	}
 	size, _ := w.room(cell, st, h)
 	scale := w.sh.RowScale
@@ -2120,6 +2235,14 @@ func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 		}
 		return html.EscapeString(s)
 	}
+	// own is the text of the font of the cell, raised or lowered for a
+	// superscript or a subscript font
+	own := func(s string) string {
+		if st.Font.VertAlign == 0 {
+			return text(s)
+		}
+		return `<span style="` + vertAlignCSS(st.Font, w.style(0).Font, w.scale) + `">` + text(s) + "</span>"
+	}
 	rot := st.Rotation
 	switch {
 	case rot == 255:
@@ -2135,13 +2258,13 @@ func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 		defer b.WriteString("</span>")
 	}
 	if len(cell.Runs) == 0 {
-		b.WriteString(text(cell.Text))
+		b.WriteString(own(cell.Text))
 		return
 	}
 	def := w.style(0).Font
 	for _, r := range cell.Runs {
 		if r.Font == nil {
-			b.WriteString(text(r.Text))
+			b.WriteString(own(r.Text))
 			continue
 		}
 		// A run takes the family, the size and the color of the cell

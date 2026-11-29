@@ -81,3 +81,10 @@ func fromHLS(h, l, s float64) color.NRGBA {
 	}
 	return color.NRGBA{conv(h + 1.0/3), conv(h), conv(h - 1.0/3), 255}
 }
+
+// Blend returns the color of a share t of fg over bg. It draws a pattern
+// fill of a cell as one color, at the quality of a review.
+func Blend(fg, bg color.NRGBA, t float64) color.NRGBA {
+	mix := func(a, b uint8) uint8 { return uint8(math.Round(float64(a)*t + float64(b)*(1-t))) }
+	return color.NRGBA{mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B), 255}
+}

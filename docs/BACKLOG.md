@@ -332,23 +332,29 @@ found these faults. Each item names a file of the corpus.
     Source: the layout, 2026-11-29.
 
 53. Print the sheets as Excel does in these cases:
-    - The title rows of `poi/xls/59830.xls` are below the first rows.
-      Excel prints them in place on page 1 and repeats them on the later
-      pages. ivy prints them first on page 1.
     - A text box of `poi/xls/external-name.xls` runs past the page, and
       Excel prints a second band for it.
     - The bottom edge of the chart of `poi/xlsx/45540-classic-header.xlsx`
       falls onto a second page, and Excel prints an empty band. ivy gives
       9 pages where Excel gives 11.
-    - The rows of Arial 10 and MS Sans Serif of `poi/xls/28772.xls` and
-      `poi/xls/59830.xls` are about 1% higher than in Excel.
-    - The superscript runs of `poi/xls/59830.xls` are lower than in Excel.
     - ivy extends the print range for a text that overflows the last
       column, as `poi/xls/28772.xls` and
       `poi/xls/basic-expense-template-2011.xls` show. Find the rule of
       Excel with more files.
+    - Print the headings of the rows and the columns (`printOptions
+      headings` and the record PRINTHEADERS), as
+      `libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx` does.
+    - Find the height of a row on the screen in pixels. It is probably
+      `tmHeight` plus 2, or the VDMX table: Excel gives 15 pixels for
+      Arial 8 and ivy 14 (`poi/xls/57925.xls`).
+    - Find the padding of a wrapped cell. `poi/xls/42464-exp-ptg-ok.xls`
+      needs at least 4 pixels, and `poi/xls/51626.xls` looks closer to 2.
+    - The thin borders of xls print darker and thicker than in Excel
+      (`poi/xls/landscape-a4-drawing.xls`).
 
-    Source: the review, 2026-11-29.
+    The Windows VM lacks Aptos Narrow, so the reference of
+    `repo/xlsx/chart-data-table.xlsx` is wrong. Source: the review,
+    2026-11-29.
 
 54. Lay out the text of Word as Word does in these cases:
     - Word fits 0.3 to 1.2% more text on a justified line than the advances

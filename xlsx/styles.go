@@ -9,6 +9,7 @@ import (
 	"github.com/xo/okage/roxmltree"
 
 	"github.com/xo/ivy/internal/drawingml"
+	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/numfmt"
 	"github.com/xo/ivy/internal/sheet"
 )
@@ -218,7 +219,9 @@ func (s *styles) font(n roxmltree.Node) sheet.Font {
 	for c := range n.Children() {
 		switch local(c) {
 		case "name", "rFont":
-			f.Family = attr(c, "val")
+			// Windows draws a font of the name of a character set, such
+			// as Arial Cyr, with its font
+			f.Family = ivyfont.WindowsFamily(attr(c, "val"))
 		case "sz":
 			f.Size = math.Min(409, math.Max(0, number(c, "val", 0)))
 		case "b":
@@ -297,7 +300,7 @@ func (s *styles) fill(n roxmltree.Node) color.NRGBA {
 		if !hasBg {
 			bg = rgb(0xffffff)
 		}
-		return blend(fg, bg, cover)
+		return sheet.Blend(fg, bg, cover)
 	}
 	if g, ok := child(n, "gradientFill"); ok {
 		var r, gr, b, k float64
@@ -313,12 +316,6 @@ func (s *styles) fill(n roxmltree.Node) color.NRGBA {
 		}
 	}
 	return color.NRGBA{}
-}
-
-// blend returns the color of a share t of fg over bg.
-func blend(fg, bg color.NRGBA, t float64) color.NRGBA {
-	mix := func(a, b uint8) uint8 { return uint8(math.Round(float64(a)*t + float64(b)*(1-t))) }
-	return color.NRGBA{mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B), 255}
 }
 
 // borderStyles maps the styles of the borders of SpreadsheetML to a width

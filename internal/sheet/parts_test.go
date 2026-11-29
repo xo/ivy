@@ -337,8 +337,10 @@ func TestPartsOverThenDown(t *testing.T) {
 func TestPartsBandsDown(t *testing.T) {
 	skipRace(t)
 	// two bands of columns in the order down, then over, with a title
-	// column, and print titles of rows: the second band is a table that
-	// starts a page
+	// column, and print titles of rows: the first page of each band is a
+	// table with the print titles in place, and the next table of each
+	// band starts a page. Parts of 4 pages start in the first two tables
+	// and in the last table.
 	sh := plainSheet(400)
 	sh.Cols = []Col{{Min: 0, Max: 0, Width: 150}, {Min: 1, Max: 1, Width: 400}}
 	sh.TitleCols = &Span{First: 0, Last: 0}
@@ -348,8 +350,8 @@ func TestPartsBandsDown(t *testing.T) {
 	for _, c := range s.sheets["sheet1.html"].parts {
 		tables[c.t] = true
 	}
-	if len(tables) != 2 {
-		t.Errorf("expected parts in 2 tables, got %d", len(tables))
+	if len(tables) != 3 || !tables[0] || !tables[1] || !tables[3] {
+		t.Errorf("expected parts in the tables 0, 1 and 3, got: %v", tables)
 	}
 }
 

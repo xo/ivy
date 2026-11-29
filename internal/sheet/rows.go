@@ -34,8 +34,11 @@ type ExcelRows struct {
 	// print and screen are P and S of the default font.
 	print, screen int
 	def           Font
-	db            *svg.FontDatabase
-	cache         map[rowFont]rowMetrics
+	// digit is the digit of the default font, which converts the width of
+	// a column to the pixels of the screen
+	digit Digit
+	db    *svg.FontDatabase
+	cache map[rowFont]rowMetrics
 }
 
 // rowFont is a font of the cache of ExcelRows: its family in lower case,
@@ -58,20 +61,31 @@ type rowMetrics struct {
 // Century Gothic and 2 dots less for MS PGothic. The fonts that stand in
 // for the fonts of Windows, such as Liberation Mono for Courier New, give
 // P up to 6 dots away. S has no formula that fits all the fonts.
+//
+// The exports of Excel of the review give P of three more fonts, from the
+// rows of S pixels: Courier of 9.5 points in poi/xls/59830.xls, MS Sans
+// Serif of 10 points in poi/xls/28772.xls and SimSun of 12 points, the
+// default font of Excel in Chinese, in poi/xls/19599-2.xls. Windows draws
+// MS Sans Serif with Microsoft Sans Serif.
 var measuredRows = map[rowFont]rowMetrics{
-	{family: "arial", size: 10}:           {103, 17},
-	{family: "arial", size: 12}:           {123, 20},
-	{family: "calibri", size: 8}:          {90, 15},
-	{family: "calibri", size: 11}:         {121, 20},
-	{family: "calibri", size: 16}:         {171, 28},
-	{family: "century gothic", size: 9}:   {99, 19},
-	{family: "century gothic", size: 11}:  {119, 22},
-	{family: "courier new", size: 10}:     {96, 18},
-	{family: "courier new", size: 12}:     {115, 21},
-	{family: "ms pgothic", size: 11}:      {102, 18},
-	{family: "ｍｓ ｐゴシック", size: 11}:        {102, 18},
-	{family: "times new roman", size: 12}: {126, 21},
-	{family: "verdana", size: 10}:         {108, 17},
+	{family: "courier", size: 9.5}:             {98, 17},
+	{family: "ms sans serif", size: 10}:        {103, 17},
+	{family: "microsoft sans serif", size: 10}: {103, 17},
+	{family: "simsun", size: 12}:               {122, 19},
+	{family: "宋体", size: 12}:                   {122, 19},
+	{family: "arial", size: 10}:                {103, 17},
+	{family: "arial", size: 12}:                {123, 20},
+	{family: "calibri", size: 8}:               {90, 15},
+	{family: "calibri", size: 11}:              {121, 20},
+	{family: "calibri", size: 16}:              {171, 28},
+	{family: "century gothic", size: 9}:        {99, 19},
+	{family: "century gothic", size: 11}:       {119, 22},
+	{family: "courier new", size: 10}:          {96, 18},
+	{family: "courier new", size: 12}:          {115, 21},
+	{family: "ms pgothic", size: 11}:           {102, 18},
+	{family: "ｍｓ ｐゴシック", size: 11}:             {102, 18},
+	{family: "times new roman", size: 12}:      {126, 21},
+	{family: "verdana", size: 10}:              {108, 17},
 }
 
 // A row that Excel fits keeps the height of its file when that height is
@@ -96,7 +110,7 @@ func NewExcelRows(db *svg.FontDatabase, def Font) *ExcelRows {
 	if !(def.Size > 0) || def.Size > 409 {
 		def.Size = 11
 	}
-	e := &ExcelRows{def: def, db: db, cache: make(map[rowFont]rowMetrics)}
+	e := &ExcelRows{def: def, db: db, digit: DigitOf(def, 11), cache: make(map[rowFont]rowMetrics)}
 	m := e.metrics(def)
 	e.print, e.screen = m.print, m.screen
 	return e
@@ -238,10 +252,36 @@ func (e *ExcelRows) cellPixels(sh *Sheet, c *Cell, st *Style) float64 {
 		w := TextWidth(longestLine(text), f.Size) * screenDPI / 72
 		return math.Abs(sin)*w + math.Abs(cos)*line
 	case wraps(st):
-		width := sh.colWidth(c.Col) - 2*cellPadding - st.Indent
-		return line * float64(wrappedLines(text, f.Size, width, widthFunc(f.Family)))
+		// Excel wraps the text on the screen: the column in pixels, less
+		// the padding and the indent, and the advances of the font
+		// rounded to pixels at the size in whole pixels
+		width := sh.colWidth(c.Col)/e.digit.Print*e.digit.Pixels - wrapPadding - st.Indent*screenDPI/72
+		ppem := math.Round(f.Size * screenDPI / 72)
+		return line * float64(wrappedLines(text, ppem, width, pixelWidthFunc(f.Family)))
 	}
 	return line
+}
+
+// wrapPadding is the width of a column of Excel on the screen that the
+// text of a cell that wraps does not take, in pixels. With it, the rows of
+// poi/xls/42464-exp-ptg-ok.xls take as many lines as in Excel.
+const wrapPadding = 4
+
+// pixelWidthFunc returns the function that measures a text in the font
+// family family on the screen, in pixels at ppem pixels per em: the
+// advances of widthFunc, each rounded to a pixel, as GDI gives them.
+func pixelWidthFunc(family string) func(string, float64) float64 {
+	widths := &calibriWidths
+	if isArial(family) {
+		widths = &arialWidths
+	}
+	return func(s string, ppem float64) float64 {
+		px := 0.0
+		for _, r := range s {
+			px += math.Round(float64(runeUnits(widths, r)) * ppem / 2048)
+		}
+		return px
+	}
 }
 
 // longestLine returns the longest line of the text s.
@@ -256,9 +296,11 @@ func longestLine(s string) string {
 }
 
 // wrappedLines returns the number of lines of the text s that wraps at the
-// spaces in a width of width points, in Calibri of the size size
-// (TextWidth). A word that is wider than the width breaks between its
-// characters.
+// spaces in a width of width, with the widths of measure at the size size.
+// A word that is wider than the width breaks between its characters. The
+// spaces at the end of a line hang past the width, so a space never starts
+// a line: the text "State  leave blank " of poi/xlsx/51626.xlsx takes 2
+// lines in Excel.
 func wrappedLines(s string, size, width float64, measure func(string, float64) float64) int {
 	n := 0
 	space := measure(" ", size)
@@ -270,6 +312,10 @@ func wrappedLines(s string, size, width float64, measure func(string, float64) f
 		x := 0.0
 		for i, word := range strings.Split(para, " ") {
 			w := measure(word, size)
+			if i > 0 && word == "" {
+				x += space
+				continue
+			}
 			if i > 0 {
 				if x+space+w <= width {
 					x += space + w

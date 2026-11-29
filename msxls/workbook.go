@@ -8,6 +8,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/drawingml"
+	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/odraw"
 	"github.com/xo/ivy/internal/sheet"
 )
@@ -235,7 +236,9 @@ func (w *workbook) readFont(r *reader) sheet.Font {
 	}
 	family := r.u8()
 	r.skip(2) // the character set and a reserved byte
-	f.Family = r.shortString(w.version, w.codePage)
+	// Windows draws a font of the name of a character set, such as Arial
+	// Cyr, with its font
+	f.Family = ivyfont.WindowsFamily(r.shortString(w.version, w.codePage))
 	if r.bad {
 		f.Family = ""
 	}

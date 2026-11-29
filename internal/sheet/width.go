@@ -89,11 +89,19 @@ func ArialTextWidth(s string, size float64) float64 {
 // metrics, and TextWidth for the other fonts. Arial is about a tenth wider
 // than Calibri, so a text of Arial wraps into more lines.
 func widthFunc(family string) func(string, float64) float64 {
-	switch strings.ToLower(strings.TrimSpace(family)) {
-	case "arial", "helvetica", "liberation sans", "arimo":
+	if isArial(family) {
 		return ArialTextWidth
 	}
 	return TextWidth
+}
+
+// isArial reports whether the font family family has the metrics of Arial.
+func isArial(family string) bool {
+	switch strings.ToLower(strings.TrimSpace(family)) {
+	case "arial", "helvetica", "liberation sans", "arimo":
+		return true
+	}
+	return false
 }
 
 // textWidth returns the width in points of the text s of the size size,

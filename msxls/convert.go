@@ -130,14 +130,40 @@ func (w *workbook) style(xf []byte) sheet.Style {
 		w.border(int(dg>>12&0x0F), int(more>>7&0x7F)),
 		w.border(int(dg&0x0F), int(icv&0x7F)),
 	}
-	if fls := more >> 26; fls != 0 {
-		// a pattern is drawn as its color in front
-		fore := int(le.Uint16(xf[18:]) & 0x7F)
-		if fore != 64 {
-			st.Fill = w.color(fore)
-		}
-	}
+	st.Fill = w.fill(int(more>>26), le.Uint16(xf[18:]))
 	return st
+}
+
+// patternCover is the share of the color in front of each pattern of a
+// fill, by its number (MS-XLS 2.5.12). 0 is no fill, and 1 is solid.
+var patternCover = [...]float64{
+	2: 0.5, 3: 0.75, 4: 0.25, 5: 0.5, 6: 0.5, 7: 0.5, 8: 0.5, 9: 0.5,
+	10: 0.75, 11: 0.25, 12: 0.25, 13: 0.25, 14: 0.25, 15: 0.25, 16: 0.25,
+	17: 0.125, 18: 0.0625,
+}
+
+// fill returns the color of the fill of an XF with the pattern fls and the
+// colors icv, the color in front in bits 0 to 6 and the color behind in
+// bits 7 to 13. A solid fill is the color in front. Another pattern is the
+// blend of its two colors (sheet.Blend). The system color 64 in front of a
+// solid fill is no fill, and the system colors behind a pattern are white.
+func (w *workbook) fill(fls int, icv uint16) color.NRGBA {
+	fore, back := int(icv&0x7F), int(icv>>7&0x7F)
+	switch {
+	case fls == 0:
+		return color.NRGBA{}
+	case fls == 1 || fls >= len(patternCover):
+		if fore == 64 {
+			return color.NRGBA{}
+		}
+		return w.color(fore)
+	}
+	fg := w.color(fore)
+	bg := color.NRGBA{255, 255, 255, 255}
+	if back < 64 {
+		bg = w.color(back)
+	}
+	return sheet.Blend(fg, bg, patternCover[fls])
 }
 
 // numberFormatOf returns the code of the number format of the XF xf.
