@@ -447,6 +447,7 @@ func (d *Document) source() (src layout.Source, err error) {
 		FS:          fsys,
 		Documents:   docs,
 		StyleSheets: styles,
+		MediaType:   ebook.BookMediaType,
 		Title:       title,
 		TOC:         d.toc(replaced),
 	}, nil

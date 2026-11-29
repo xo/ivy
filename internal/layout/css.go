@@ -3266,6 +3266,10 @@ type cssShared struct {
 	layers    *[]string
 	layer     string
 	hasLayer  bool
+	// namespaces are the prefixes of the @namespace rules of the style
+	// sheet, with "" for the default namespace. Upstream reads no
+	// @namespace rule.
+	namespaces cssselect2.Namespaces
 }
 
 // cssContext holds what the style sheets of a document share while they are
@@ -3399,6 +3403,15 @@ func preprocessStylesheet(ctx *cssContext, deviceMediaType, baseURL string, styl
 			if !ok {
 				continue
 			}
+			if atRule.LowerAtKeyword == "namespace" {
+				// Port: upstream ignores @namespace, and so drops each rule
+				// whose selector has a prefix, such as [epub|type~=toc].
+				// Browsers and calibre read it before the style rules.
+				if ignoreImports || !addNamespace(atRule.Prelude, shared) {
+					log.warning("Ignored @namespace rule at %d:%d", atRule.SourceLine, atRule.SourceColumn)
+				}
+				continue
+			}
 			if atRule.LowerAtKeyword != "import" && atRule.LowerAtKeyword != "layer" {
 				log.warning("Unknown empty rule %s at %d:%d", rule, atRule.SourceLine, atRule.SourceColumn)
 				continue
@@ -3492,12 +3505,60 @@ func preprocessStylesheet(ctx *cssContext, deviceMediaType, baseURL string, styl
 	}
 }
 
+// addNamespace adds the prefix of the prelude of an @namespace rule to
+// shared, such as epub "http://www.idpf.org/2007/ops". A prelude without a
+// prefix gives the default namespace. The namespace of XHTML is the empty
+// namespace of the elements of HTML in the tree. It reports false for a
+// prelude that is not valid.
+func addNamespace(prelude []tinycss2.Node, shared *cssShared) bool {
+	tokens := removeWhitespace(prelude)
+	prefix := ""
+	if len(tokens) == 2 {
+		ident, ok := tokens[0].(*tinycss2.IdentToken)
+		if !ok {
+			return false
+		}
+		prefix, tokens = ident.Value, tokens[1:]
+	}
+	if len(tokens) != 1 {
+		return false
+	}
+	var u string
+	switch t := tokens[0].(type) {
+	case *tinycss2.StringToken:
+		u = t.Value
+	case *tinycss2.URLToken:
+		u = t.Value
+	case *tinycss2.FunctionBlock:
+		args := removeWhitespace(t.Arguments)
+		if t.LowerName != "url" || len(args) != 1 {
+			return false
+		}
+		s, ok := args[0].(*tinycss2.StringToken)
+		if !ok {
+			return false
+		}
+		u = s.Value
+	default:
+		return false
+	}
+	if u == nsHTML {
+		// the elements of HTML and XHTML have no namespace in the tree
+		u = ""
+	}
+	if shared.namespaces == nil {
+		shared.namespaces = cssselect2.Namespaces{}
+	}
+	shared.namespaces[prefix] = u
+	return true
+}
+
 // preprocessStyleRule is the part of preprocess_stylesheet for a qualified
 // rule. It returns true when the rule makes the next @import rules ignored.
 func preprocessStyleRule(ctx *cssContext, baseURL string, rule *tinycss2.QualifiedRule, shared *cssShared) bool {
 	log := ctx.log
 	contents := tinycss2.ParseBlocksContents(rule.Content)
-	selectorsDeclarations, err := preprocessRuleDeclarations(log, baseURL, contents, rule.Prelude, ctx.budget)
+	selectorsDeclarations, err := preprocessRuleDeclarations(log, baseURL, contents, rule.Prelude, shared.namespaces, ctx.budget)
 	debug := false
 	if err == nil && len(selectorsDeclarations) > 0 {
 		// Group the declarations of each list of selectors, as groupby of
@@ -3631,6 +3692,8 @@ func preprocessImport(ctx *cssContext, deviceMediaType, baseURL string, rule *ti
 	}
 	inner := *shared
 	inner.layer, inner.hasLayer = newLayer, newLayer != ""
+	// an imported style sheet declares its own namespaces
+	inner.namespaces = nil
 	ctx.importDepth++
 	_, err := newCSSFromURL(ctx, u, deviceMediaType, &inner, false)
 	ctx.importDepth--

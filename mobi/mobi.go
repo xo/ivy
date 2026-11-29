@@ -379,6 +379,7 @@ func (d *Document) convert() (layout.Source, error) {
 	src := layout.Source{
 		FS:          fsys,
 		StyleSheets: []string{ebook.BookStyleFor(d.cfg.Paper), mobiStyle},
+		MediaType:   ebook.BookMediaType,
 		Title:       h.info(d.db).Title,
 	}
 	res := newResources(d, fsys, d.firstResource)

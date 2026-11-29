@@ -162,7 +162,7 @@ func rootTokens() []tinycss2.Node {
 func preprocessDeclarations(log *logger, baseURL string, declarations []tinycss2.Node) []Declaration {
 	var result []Declaration
 	// Without a prelude, no error can come.
-	_ = preprocessDeclarationsTo(log, baseURL, declarations, nil, nil, func(_ []*cssselect2.CompiledSelector, _ int, d Declaration) {
+	_ = preprocessDeclarationsTo(log, baseURL, declarations, nil, nil, nil, func(_ []*cssselect2.CompiledSelector, _ int, d Declaration) {
 		result = append(result, d)
 	})
 	return result
@@ -172,9 +172,10 @@ func preprocessDeclarations(log *logger, baseURL string, declarations []tinycss2
 // weasyprint/css/validation/__init__.py with the prelude of a rule. It
 // returns the declarations with their selectors, also those of the nested
 // rules, or a *cssselect2.SelectorError for a selector that is not valid.
-func preprocessRuleDeclarations(log *logger, baseURL string, declarations, prelude []tinycss2.Node, budget *cascadeBudget) ([]selectorDeclaration, error) {
+// namespaces are the prefixes of the @namespace rules of the style sheet.
+func preprocessRuleDeclarations(log *logger, baseURL string, declarations, prelude []tinycss2.Node, namespaces cssselect2.Namespaces, budget *cascadeBudget) ([]selectorDeclaration, error) {
 	var result []selectorDeclaration
-	err := preprocessDeclarationsTo(log, baseURL, declarations, prelude, budget, func(selectors []*cssselect2.CompiledSelector, group int, d Declaration) {
+	err := preprocessDeclarationsTo(log, baseURL, declarations, prelude, namespaces, budget, func(selectors []*cssselect2.CompiledSelector, group int, d Declaration) {
 		result = append(result, selectorDeclaration{selectors, group, d})
 	})
 	return result, err
@@ -183,7 +184,7 @@ func preprocessRuleDeclarations(log *logger, baseURL string, declarations, prelu
 // preprocessDeclarationsTo is preprocess_declarations in
 // weasyprint/css/validation/__init__.py. It calls yield for each
 // declaration. A nil prelude is the None of upstream.
-func preprocessDeclarationsTo(log *logger, baseURL string, declarations, prelude []tinycss2.Node, budget *cascadeBudget, yield func([]*cssselect2.CompiledSelector, int, Declaration)) error {
+func preprocessDeclarationsTo(log *logger, baseURL string, declarations, prelude []tinycss2.Node, namespaces cssselect2.Namespaces, budget *cascadeBudget, yield func([]*cssselect2.CompiledSelector, int, Declaration)) error {
 	// Compile list of selectors.
 	var selectors []*cssselect2.CompiledSelector
 	group := 0
@@ -203,7 +204,7 @@ func preprocessDeclarationsTo(log *logger, baseURL string, declarations, prelude
 			}
 		}
 		var err error
-		selectors, err = cssselect2.CompileSelectorList(prelude, nil)
+		selectors, err = cssselect2.CompileSelectorList(prelude, namespaces)
 		if err != nil {
 			return &cssselect2.SelectorError{Message: "'" + tinycss2.Serialize(prelude) + "'"}
 		}
@@ -253,7 +254,7 @@ func preprocessDeclarationsTo(log *logger, baseURL string, declarations, prelude
 			}
 			err := preprocessDeclarationsTo(
 				log, baseURL, tinycss2.ParseBlocksContents(rule.Content),
-				declarationPrelude[:len(declarationPrelude)-1], budget, yield)
+				declarationPrelude[:len(declarationPrelude)-1], namespaces, budget, yield)
 			budget.unnest()
 			if err != nil {
 				return err

@@ -315,14 +315,15 @@ func (d *Document) source() (src layout.Source, err error) {
 	if err != nil {
 		return layout.Source{}, err
 	}
-	style := ebook.PaperStyleFor(d.paper)
-	if d.archive != nil {
-		style = ebook.BookStyleFor(d.paper)
-	}
-	return layout.Source{
+	src = layout.Source{
 		FS:          d.fsys,
 		Documents:   []string{d.index},
-		StyleSheets: []string{style},
+		StyleSheets: []string{ebook.PaperStyleFor(d.paper)},
 		Title:       info.Title,
-	}, nil
+	}
+	if d.archive != nil {
+		src.StyleSheets = []string{ebook.BookStyleFor(d.paper)}
+		src.MediaType = ebook.BookMediaType
+	}
+	return src, nil
 }

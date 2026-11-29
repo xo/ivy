@@ -639,7 +639,7 @@ func (b *Book) buildWith(path string, before int, p *Part, fc *FontConfiguration
 			doc, err = nil, fmt.Errorf("%w: panic in %s: %v", ivy.ErrFormat, path, r)
 		}
 	}()
-	h, err := LoadHTML(b.src, path, HTMLOptions{Limits: b.lim, Logger: b.opts.Logger})
+	h, err := LoadHTML(b.src, path, HTMLOptions{MediaType: b.src.MediaType, Limits: b.lim, Logger: b.opts.Logger})
 	if err != nil {
 		return nil, err
 	}

@@ -37,7 +37,13 @@ import (
 //   - A word that is wider than the column breaks at any letter.
 //   - The code of the generic monospace family is 16/15 of the text, as
 //     Chromium draws it.
-//   - An image is at most as high as the page area.
+//   - An image is at most as high as the page area. An SVG image is too,
+//     so that a page of the cover that shows its image in an SVG of
+//     height 100% shows the whole image. calibre fits such a page, and cuts
+//     a high SVG in the text over two pages, which is hard to review.
+//   - An element with the attribute hidden shows, with the display that it
+//     has without the attribute, such as the hidden list of a table of
+//     contents of EPUB 3.
 //   - A line break ends the line whatever its display, as in Chromium. A
 //     book can give it display: block, which would add an empty line.
 var BookStyle = BookStyleFor(ivy.Paper{})
@@ -63,14 +69,79 @@ html {
 img, svg, video {
   max-width: 100%;
 }
-img {
+img, svg {
   max-height: ` + points(h) + `;
 }
-br {
+` + svgPageStyle + `br {
   display: inline !important;
 }
-`
+` + hiddenStyle
 }
+
+// svgPageStyle gives the html and the body elements the height of the page
+// area when the body holds only an SVG image, alone or in one block, as
+// calibre does. The
+// block and an SVG of height 100%, as in the page of the cover of a book of
+// Project Gutenberg, then fill the page area, and the SVG centers its image.
+// Each :has() holds one combinator, because the selectors of okage do not
+// match a relative selector with two, such as :has(> a > b).
+const svgPageStyle = `html:has(> body:has(> svg:only-child)),
+html:has(> body:has(> :only-child:has(> svg:only-child))),
+body:has(> svg:only-child),
+body:has(> :only-child:has(> svg:only-child)) {
+  height: 100%;
+}
+`
+
+// hiddenStyle gives an element with the attribute hidden the display of the
+// default style sheet of the layout without it. The rules are in the user
+// origin, so they win over the display: none of the default style sheet.
+const hiddenStyle = `[hidden] {
+  display: inline;
+}
+:is(address, article, aside, blockquote, body, center, dd, details, dir, div, dl, dt, frame, frameset, fieldset, figure, figcaption, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, html, legend, listing, main, menu, nav, ol, p, plaintext, pre, section, summary, ul, xmp)[hidden] {
+  display: block;
+}
+li[hidden] {
+  display: list-item;
+}
+table[hidden] {
+  display: table;
+}
+caption[hidden] {
+  display: table-caption;
+}
+colgroup[hidden] {
+  display: table-column-group;
+}
+col[hidden] {
+  display: table-column;
+}
+thead[hidden] {
+  display: table-header-group;
+}
+tbody[hidden] {
+  display: table-row-group;
+}
+tfoot[hidden] {
+  display: table-footer-group;
+}
+tr[hidden] {
+  display: table-row;
+}
+:is(td, th)[hidden] {
+  display: table-cell;
+}
+:is(colgroup, col, thead, tbody, tfoot, tr, td, th)[hidden] {
+  visibility: visible;
+}
+`
+
+// BookMediaType is the media type of the style sheets of an ebook. calibre
+// applies the rules of @media screen of a book and leaves out those of
+// @media print, as a reading system does, so an ebook takes the rules that
+// its author made for the screen.
+const BookMediaType = "screen"
 
 // BodyStyle is the rule of the body that calibre applies to each book and
 // each document that it converts: the body has no margin, and no padding on

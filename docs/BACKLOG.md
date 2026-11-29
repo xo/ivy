@@ -422,6 +422,32 @@ found these faults. Each item names a file of the corpus.
     `pdfjs/pdf/issue7454.pdf` and `pdfjs/pdf/text-cjk-nonembedded.pdf`.
     Source: the review, 2026-11-29.
 
+58. Set the ebooks as calibre does in these cases:
+    - D68 keeps a line break before "\n　　", and calibre does not. It
+      gives most of the extra pages of `gutenberg/epub/pg24264-images-3.epub`
+      (444 where calibre gives 421).
+    - calibre reads XHTML as HTML, so `xml:lang` does not count for
+      `:lang()`. ivy counts it, so `html:lang(ja)` of jlreq applies only
+      in ivy.
+    - The fixed line height 1.1333 of the book style fits Liberation
+      Serif. calibre takes the normal height of the font: the FreeSerif of
+      `idpf/epub/accessible-epub-3.epub` gives lines of 20 pixels in
+      calibre and 17 in ivy (see item 10 of "Left by the speed of
+      2026-11-18").
+    - calibre takes DejaVu Sans for Arabic serif text and a Gothic face for
+      CJK text, where ivy takes Times New Roman and a Song face.
+    - The MathML of the linear algebra book is larger than in Chromium: 533
+      pages where calibre gives 457.
+    - calibre drops the `margin-left: 2em` of the header and footer divs of
+      Gutenberg. Find the trigger.
+    - calibre applies `@media not print` and `@media amzn-kf8`, and ivy
+      ignores both.
+    - The selector `:has(> a > b)` with two combinators never matches in
+      cssselect2 of okage, and `:has(> a:has(> b))` does.
+
+    epub, mobi and HTMLZ lay out with the media type screen, as calibre
+    does. Source: the review, 2026-11-29.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`
