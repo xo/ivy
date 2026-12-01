@@ -14,7 +14,9 @@
 // pages of its own size and margins, with its headers, its footers and its
 // columns. The layout makes the margins of a page larger for a header or a
 // footer that needs it. A section break starts a new page, unless the next
-// section is continuous on a page of the same size. The tables have the
+// section is continuous on a page of the same size. The paragraphs that
+// follow each other with the same borders share one box of borders, as in
+// Word (D85). The tables have the
 // borders, the shading and the merged cells of their rows. The lists have
 // their numbers and their bullets, with the indents and the tab stops of
 // their levels. A table or a frame that floats is at its position, and the

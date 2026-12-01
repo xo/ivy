@@ -85,6 +85,12 @@ type paragraph struct {
 	// mark holds the character properties of the mark of the paragraph,
 	// which give an empty paragraph the height of its line.
 	mark chp
+	// joinPrev and joinNext are set for a paragraph that shares the box of
+	// its borders with the paragraph before it or after it, and gapBefore
+	// is the spacing in twips in the box before a paragraph that joins the
+	// box of the paragraph before it.
+	joinPrev, joinNext bool
+	gapBefore          int
 }
 
 // parser reads the text and the properties of a document.

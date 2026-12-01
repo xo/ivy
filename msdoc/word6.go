@@ -31,9 +31,13 @@ const (
 	// word6SprmCPicLocation is sprmCPicLocation of Word 6, whose operand
 	// starts with its size, 4, before the offset of the picture.
 	word6SprmCPicLocation = 68
-	// The modifiers of the tables of Word 6 whose operands hold borders of
-	// 2 bytes, where those of Word 97 hold a Brc80 of 4 bytes, and whose
-	// cells have a TC of 10 bytes, where a TC80 has 20 bytes.
+	// The modifiers of the paragraphs and the tables of Word 6 whose
+	// operands hold borders of 2 bytes, where those of Word 97 hold a Brc80
+	// of 4 bytes: the borders of a paragraph from sprmPBrcTop to
+	// sprmPBrcBar, and those of the tables, whose cells have a TC of 10
+	// bytes, where a TC80 has 20 bytes.
+	word6SprmPBrcTop       = 38
+	word6SprmPBrcBar       = 43
 	word6SprmTTableBorders = 187
 	word6SprmTDefTable     = 190
 	word6SprmTSetBrc       = 193
@@ -48,7 +52,8 @@ var word6Sprms97 = map[byte]uint16{
 	15: sprmPChgTabsPapx, 16: sprmPDxaRight, 17: sprmPDxaLeft,
 	19: sprmPDxaLeft1, 20: sprmPDyaLine, 21: sprmPDyaBefore, 22: sprmPDyaAfter, 23: sprmPChgTabs,
 	24: sprmPFInTable, 25: sprmPFTtp, 26: sprmPDxaAbs, 27: sprmPDyaAbs, 28: sprmPDxaWidth, 29: sprmPPc,
-	37: sprmPWr, 47: sprmPShd80, 48: sprmPDyaFromText, 49: sprmPDxaFromText, 51: sprmPFWidowCtl,
+	37: sprmPWr, word6SprmPBrcTop: sprmPBrcTop80, 39: sprmPBrcLeft80, 40: sprmPBrcBottom80, 41: sprmPBrcRight80,
+	42: sprmPBrcBetween80, word6SprmPBrcBar: sprmPBrcBar80, 47: sprmPShd80, 48: sprmPDyaFromText, 49: sprmPDxaFromText, 51: sprmPFWidowCtl,
 	182: sprmTJc, 184: sprmTDxaGapHalf, 186: sprmTTableHeader, word6SprmTTableBorders: sprmTTableBorders80,
 	189: sprmTDyaRowHeight, word6SprmTDefTable: sprmTDefTable, 191: sprmTDefTableShd80, word6SprmTSetBrc: sprmTSetBrc80,
 	word6SprmCPicLocation: sprmCPicLocation, 71: sprmCFData, word6SprmCSymbol: sprmCSymbol, 80: sprmCIstd, 85: sprmCFBold, 86: sprmCFItalic, 87: sprmCFStrike,
@@ -119,6 +124,9 @@ func word6Sprms(grpprl []byte) iter.Seq[sprm] {
 				if n == 5 {
 					s.operand = rest[1:5]
 				}
+			case word6SprmPBrcTop, word6SprmPBrcTop + 1, word6SprmPBrcTop + 2, word6SprmPBrcTop + 3,
+				word6SprmPBrcTop + 4, word6SprmPBrcBar:
+				s.operand = word6Brc80(rest)
 			case word6SprmTTableBorders:
 				// six borders, after the size of the operand of Word 97
 				s.operand = []byte{24}

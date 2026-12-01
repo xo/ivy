@@ -92,6 +92,43 @@ func TestParagraphSpacing(t *testing.T) {
 	}
 }
 
+// TestParagraphBorderBox checks that the paragraphs that follow each other
+// with the same borders share one box, with the border between them, as in
+// Word and in libreoffice/docx/tdf139948.docx, and that a border at the
+// left is outside the indent.
+func TestParagraphBorderBox(t *testing.T) {
+	boxed := `<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="8" w:space="4" w:color="FF0000"/>` +
+		`<w:left w:val="single" w:sz="8" w:space="4" w:color="FF0000"/><w:bottom w:val="single" w:sz="8" w:space="4" w:color="FF0000"/>` +
+		`<w:between w:val="dotted" w:sz="4" w:space="0" w:color="auto"/></w:pBdr><w:spacing w:before="120" w:after="240"/>` +
+		`<w:ind w:left="720"/></w:pPr><w:r><w:t>Text</w:t></w:r></w:p>`
+	plain := `<w:p><w:r><w:t>Plain</w:t></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(boxed+boxed+boxed+plain))
+	parts := strings.Split(html, "<p ")[1:]
+	if len(parts) != 4 {
+		t.Fatalf("got %d paragraphs, want 4:\n%s", len(parts), html)
+	}
+	for i, tt := range []struct {
+		want, not []string
+	}{
+		{[]string{"border-top: 1pt solid rgba(255,0,0,1.000)", "padding-top: 4pt", "margin-top: 6pt", "padding-bottom: 12pt", "margin-left: 31pt"}, []string{"border-bottom"}},
+		{[]string{"border-top: 0.5pt dotted", "padding-bottom: 12pt"}, []string{"border-bottom", "margin-top", "padding-top"}},
+		{[]string{"border-top: 0.5pt dotted", "border-bottom: 1pt solid rgba(255,0,0,1.000)", "margin-bottom: 12pt"}, nil},
+		{nil, []string{"border"}},
+	} {
+		style := parts[i][:strings.IndexByte(parts[i], '>')]
+		for _, w := range tt.want {
+			if !strings.Contains(style, w) {
+				t.Errorf("paragraph %d: expected %q in\n%s", i, w, style)
+			}
+		}
+		for _, w := range tt.not {
+			if strings.Contains(style, w) {
+				t.Errorf("paragraph %d: did not expect %q in\n%s", i, w, style)
+			}
+		}
+	}
+}
+
 // TestSectionEndBreak checks that an empty paragraph that ends a section
 // does not break the page before it, so that the next section starts the
 // next page, and no page is blank.

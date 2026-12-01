@@ -66,9 +66,12 @@ func (c *converter) word(s *state, t token) {
 		return
 	}
 	switch t.word {
-	case "brdrt", "brdrb", "brdrl", "brdrr", "box":
+	case "brdrt", "brdrb", "brdrl", "brdrr", "brdrbtw", "brdrbar", "box":
 		// a border of a paragraph, not of a cell
 		c.row.side = 0
+	case "pgbrdrt", "pgbrdrb", "pgbrdrl", "pgbrdrr", "clbrdrt", "clbrdrb", "clbrdrl", "clbrdrr":
+		// a border of the page or of a cell, not of the paragraph
+		s.par.side = 0
 	case "brdrnone":
 		if c.row.side != 0 {
 			// the border of a cell that the border word before it starts
@@ -518,16 +521,14 @@ func (c *converter) paraWord(s *state, t token) bool {
 		p.inTable = p.itap > 0
 	case "cbpat":
 		p.shading = t.param
-	case "brdrt":
-		p.borderTop, p.side = true, 't'
-	case "brdrb":
-		p.borderBottom, p.side = true, 'b'
-	case "brdrl":
-		p.borderLeft, p.side = true, 'l'
-	case "brdrr":
-		p.borderRight, p.side = true, 'r'
+	case "brdrt", "brdrl", "brdrb", "brdrr", "brdrbtw", "brdrbar":
+		i := borderWords[t.word]
+		p.side, p.borders[i] = borderSides[i], border{on: true}
 	case "box":
-		p.borderTop, p.borderBottom, p.borderLeft, p.borderRight = true, true, true, true
+		p.side = 'x'
+		for i := range sideBetween {
+			p.borders[i] = border{on: true}
+		}
 	case "tqc", "tqr", "tqdec":
 		p.tab.align = map[string]byte{"tqc": 'c', "tqr": 'r', "tqdec": 'd'}[t.word]
 	case "tldot", "tlmdot", "tlhyph", "tlul", "tlth", "tleq":
@@ -542,20 +543,62 @@ func (c *converter) paraWord(s *state, t token) bool {
 		// a bar is a line, not a stop
 		p.tab = tabStop{}
 	case "brdrnone":
-		switch p.side {
-		case 't':
-			p.borderTop = false
-		case 'b':
-			p.borderBottom = false
-		case 'l':
-			p.borderLeft = false
-		case 'r':
-			p.borderRight = false
+		p.setBorder(func(b *border) { b.on = false })
+	case "brdrw", "brsp", "brdrcf":
+		if p.side == 0 || c.row.side != 0 {
+			// the width or the color of the border of a cell
+			return false
 		}
+		v := min(max(t.param, 0), 1440)
+		p.setBorder(func(b *border) {
+			switch t.word {
+			case "brdrw":
+				b.width = v
+			case "brsp":
+				b.space = v
+			default:
+				b.color = t.param
+			}
+		})
 	default:
+		if style, ok := strings.CutPrefix(t.word, "brdr"); ok && p.side != 0 && c.row.side == 0 && borderStyles[style] {
+			p.setBorder(func(b *border) { b.style = style })
+			return true
+		}
 		return p.frame.word(t)
 	}
 	return true
+}
+
+// borderWords maps the control words of the borders of a paragraph to
+// their sides.
+var borderWords = map[string]int{
+	"brdrt": sideTop, "brdrl": sideLeft, "brdrb": sideBottom, "brdrr": sideRight,
+	"brdrbtw": sideBetween, "brdrbar": sideBar,
+}
+
+// borderStyles holds the styles of the borders of RTF 1.9.1 that the
+// package reads, as their control words without "brdr".
+var borderStyles = map[string]bool{
+	"s": true, "th": true, "sh": true, "db": true, "dot": true, "dash": true, "hair": true,
+	"dashsm": true, "dashd": true, "dashdd": true, "dashdotstr": true, "triple": true,
+	"tnthsg": true, "thtnsg": true, "tnthtnsg": true, "tnthmg": true, "thtnmg": true,
+	"tnthtnmg": true, "tnthlg": true, "thtnlg": true, "tnthtnlg": true, "wavy": true,
+	"wavydb": true, "emboss": true, "engrave": true, "inset": true, "outset": true, "frame": true,
+}
+
+// setBorder calls set for the border of the side that the last border
+// word started, or for the four sides of \box.
+func (p *paraProps) setBorder(set func(b *border)) {
+	if p.side == 'x' {
+		for i := range sideBetween {
+			set(&p.borders[i])
+		}
+		return
+	}
+	if i := strings.IndexByte(borderSides, p.side); i >= 0 {
+		set(&p.borders[i])
+	}
 }
 
 // tableWord handles a control word of a table. It returns false for

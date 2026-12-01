@@ -41,6 +41,71 @@ func TestEndBreak(t *testing.T) {
 	}
 }
 
+// TestParagraphBorders checks that the paragraphs that follow each other
+// with the same borders share one box, with the border between them, that
+// a border has the style, the width, the color and the distance from the
+// text of its words, outside the indent, and that the words of the border
+// of a cell do not change the border of the paragraph.
+func TestParagraphBorders(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\colortbl;\red255\green0\blue0;}
+\pard\li720\sb120\sa240\box\brdrs\brdrw20\brsp80\brdrcf1\brdrbtw\brdrdot\brdrw10 a\par
+b\par
+\pard\li720\sb120\sa240\box\brdrs\brdrw20\brsp80\brdrcf1\brdrbtw\brdrdot\brdrw10 c\par
+\pard\box\brdrdb\brdrw10 d\par
+\trowd\clbrdrt\brdrs\brdrw40\cellx2000\pard\intbl\brdrb\brdrs e\cell\row
+\pard f\par}`))
+	parts := strings.Split(html, "<p ")[1:]
+	paras := make([]string, 0, len(parts))
+	for _, p := range parts {
+		paras = append(paras, p[:strings.IndexByte(p, '>')])
+	}
+	if len(paras) != 6 {
+		t.Fatalf("got %d paragraphs, want 6:\n%s", len(paras), html)
+	}
+	for i, tt := range []struct {
+		want, not []string
+	}{
+		{
+			[]string{"margin-left: 31pt", "border-top: 1pt solid #ff0000", "padding-top: 4pt", "margin-top: 6pt", "padding-bottom: 12pt", "border-left: 1pt solid #ff0000; padding-left: 4pt"},
+			[]string{"border-bottom", "margin-bottom"},
+		},
+		{
+			// the border between the paragraphs, after the spacing of
+			// both
+			[]string{"border-top: 0.5pt dotted black", "padding-top: 6pt", "padding-bottom: 12pt"},
+			[]string{"border-bottom", "margin-top"},
+		},
+		{
+			[]string{"border-top: 0.5pt dotted black", "border-bottom: 1pt solid #ff0000", "padding-bottom: 4pt", "margin-bottom: 12pt"},
+			nil,
+		},
+		{
+			// other borders, another box
+			[]string{"border-top: 1.5pt double black", "border-bottom: 1.5pt double black", "margin-left: -1.5pt"},
+			nil,
+		},
+		{
+			[]string{"border-bottom: 0.5pt solid black"},
+			[]string{"border-top"},
+		},
+		{nil, []string{"border"}},
+	} {
+		for _, w := range tt.want {
+			if !strings.Contains(paras[i], w) {
+				t.Errorf("paragraph %d: expected %q in\n%s", i, w, paras[i])
+			}
+		}
+		for _, w := range tt.not {
+			if strings.Contains(paras[i], w) {
+				t.Errorf("paragraph %d: did not expect %q in\n%s", i, w, paras[i])
+			}
+		}
+	}
+	if !strings.Contains(html, "border-top: 2pt solid") {
+		t.Errorf("expected the top border of 2 points of the cell:\n%s", html)
+	}
+}
+
 // TestRunLines checks that a run of a font with taller lines than the font
 // of the mark of its paragraph has the height of a line of its own font,
 // times the multiple of the spacing, and that lines of a height in points

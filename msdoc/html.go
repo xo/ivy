@@ -582,6 +582,8 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 		closeTable()
 		closeFrame()
 	}
+	paras = slices.Clone(paras)
+	p.joinBoxes(paras)
 	for _, para := range paras {
 		// a section starts between the rows of a table at the earliest
 		if section != nil && len(cells) == 0 && cell.Len() == 0 {
@@ -638,28 +640,148 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 	return b.String()
 }
 
-// spacingStyle returns the declarations of the spacing before and after
-// the paragraph, and of its shading. The spacing before is a padding when
-// Word adds it to the spacing after the paragraph before, which is a
-// margin, but not before a shading, which starts below the spacing, as in
+// boxStyle returns the declarations of the spacing before and after the
+// paragraph, and of its borders and its shading. Word draws one box around
+// the paragraphs of a group, see joinBoxes: the top border on the first,
+// the bottom border on the last, and the border between paragraphs on the
+// top of each other one. The spacing between the paragraphs of a group is
+// in the box. The spacing before is a padding when Word adds it to the
+// spacing after the paragraph before, which is a margin, but not before a
+// border or a shading, which starts below the spacing, as in
 // libreoffice/doc/tdf123433-fill-style-stop.doc.
-func (p *parser) spacingStyle(para paragraph) []string {
-	var style []string
+func (p *parser) boxStyle(para paragraph) []string {
 	pp := para.pap
+	sides := paraSides(para)
+	boxed := pp.shading.set
+	for _, br := range sides {
+		boxed = boxed || !br.none()
+	}
+	before, after := 0, 0
 	if pp.before > 0 && pp.before < 14400 {
-		side := "margin-top: "
-		if p.addSpacing && !pp.shading.set {
-			side = "padding-top: "
-		}
-		style = append(style, side+pt(pp.before))
+		before = pp.before
 	}
 	if pp.after > 0 && pp.after < 14400 {
-		style = append(style, "margin-bottom: "+pt(pp.after))
+		after = pp.after
+	}
+	var style []string
+	switch top := sides[sideTop]; {
+	case para.joinPrev:
+		if v := para.gapBefore + brcSpace(top); v > 0 {
+			style = append(style, "padding-top: "+pt(v))
+		}
+	case !top.none():
+		style = append(style, "padding-top: "+pt(brcSpace(top)))
+		if before > 0 {
+			style = append(style, "margin-top: "+pt(before))
+		}
+	case before > 0 && p.addSpacing && !boxed:
+		style = append(style, "padding-top: "+pt(before))
+	case before > 0:
+		style = append(style, "margin-top: "+pt(before))
+	}
+	switch bottom := sides[sideBottom]; {
+	case para.joinNext:
+		if after > 0 {
+			style = append(style, "padding-bottom: "+pt(after))
+		}
+	case !bottom.none():
+		style = append(style, "padding-bottom: "+pt(brcSpace(bottom)))
+		if after > 0 {
+			style = append(style, "margin-bottom: "+pt(after))
+		}
+	case after > 0:
+		style = append(style, "margin-bottom: "+pt(after))
+	}
+	for k, br := range sides {
+		if br.none() {
+			continue
+		}
+		side := [4]string{"top", "left", "bottom", "right"}[k]
+		style = append(style, "border-"+side+": "+br.cssOf(br.paraWidth()))
+		if k == sideLeft || k == sideRight {
+			style = append(style, "padding-"+side+": "+pt(brcSpace(br)))
+		}
 	}
 	if pp.shading.set {
 		style = append(style, fmt.Sprintf("background-color: #%06x", pp.shading.color))
 	}
 	return style
+}
+
+// paraSides returns the borders that the paragraph draws at the top, the
+// left, the bottom and the right. A paragraph that joins the box of the
+// paragraph before it has the border between paragraphs at the top, and
+// one that joins the box of the paragraph after it has no border at the
+// bottom. The bar is at the left of a paragraph without a border there.
+func paraSides(para paragraph) [4]brc {
+	b := para.pap.borders
+	sides := [4]brc{b[sideTop], b[sideLeft], b[sideBottom], b[sideRight]}
+	if para.joinPrev {
+		sides[sideTop] = b[sideBetween]
+	}
+	if para.joinNext {
+		sides[sideBottom] = brc{}
+	}
+	if sides[sideLeft].none() {
+		sides[sideLeft] = b[sideBar]
+	}
+	return sides
+}
+
+// paraEdges returns the widths in twips of the borders at the left and at
+// the right of the paragraph, with their distances from the text, or 0 for
+// a side without a border. Word draws them outside the indents.
+func paraEdges(para paragraph) (left, right int) {
+	sides := paraSides(para)
+	edge := func(br brc) int {
+		if br.none() {
+			return 0
+		}
+		return int(math.Round(br.paraWidth()*20)) + brcSpace(br)
+	}
+	return edge(sides[sideLeft]), edge(sides[sideRight])
+}
+
+// brcSpace returns the distance of the border br from the text in twips,
+// or 0 for no border.
+func brcSpace(br brc) int {
+	if br.none() {
+		return 0
+	}
+	return 20 * br.space
+}
+
+// joinBoxes sets the fields joinPrev, joinNext and gapBefore of the
+// paragraphs that share one box of borders with the paragraph before or
+// after them. Word groups the paragraphs that follow each other with the
+// same borders, of which one at least draws a line, and the same indents:
+// in the same cell, or out of the tables in the same frame or out of the
+// frames. gapBefore is the spacing between two paragraphs of a group, in
+// the box: the spacing after the first one and the spacing before the
+// second one, or the larger of the two without addSpacing.
+func (p *parser) joinBoxes(paras []paragraph) {
+	for i := 1; i < len(paras); i++ {
+		a, b := &paras[i-1], &paras[i]
+		bordered := false
+		for _, br := range b.pap.borders {
+			bordered = bordered || !br.none()
+		}
+		if !bordered || a.pap.borders != b.pap.borders || a.pap.left != b.pap.left || a.pap.right != b.pap.right ||
+			a.end == 0x07 || a.pap.ttp || b.pap.ttp || a.pap.inTable != b.pap.inTable || a.pap.itap != b.pap.itap ||
+			a.pap.framed != b.pap.framed || a.pap.framed && !sameFrame(a.pap, b.pap) ||
+			b.pageBreak || b.pap.pageBreak || b.columnBreak {
+			continue
+		}
+		a.joinNext, b.joinPrev = true, true
+		before := 0
+		if b.pap.before > 0 && b.pap.before < 14400 {
+			before = b.pap.before
+		}
+		if !p.addSpacing && a.pap.after > 0 && a.pap.after < 14400 {
+			before = max(before-a.pap.after, 0)
+		}
+		b.gapBefore = before
+	}
 }
 
 // writeParagraph writes one paragraph: its tag, its style and its runs.
@@ -710,17 +832,19 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 		style = append(style, "text-align: justify")
 	}
 	// a negative indent moves the text into the margin of the page or the
-	// padding of the cell, as in Word
-	if para.pap.left != 0 && abs(para.pap.left) < 14400 {
-		style = append(style, "margin-left: "+pt(para.pap.left))
+	// padding of the cell, as in Word. A border at the left or at the
+	// right is outside the indent, at its distance from the text
+	edgeLeft, edgeRight := paraEdges(para)
+	if left := para.pap.left - edgeLeft; left != 0 && abs(left) < 14400 {
+		style = append(style, "margin-left: "+pt(left))
 	}
-	if para.pap.right != 0 && abs(para.pap.right) < 14400 {
-		style = append(style, "margin-right: "+pt(para.pap.right))
+	if right := para.pap.right - edgeRight; right != 0 && abs(right) < 14400 {
+		style = append(style, "margin-right: "+pt(right))
 	}
 	if para.pap.first != 0 && abs(para.pap.first) < 14400 {
 		style = append(style, "text-indent: "+pt(para.pap.first))
 	}
-	style = append(style, p.spacingStyle(para)...)
+	style = append(style, p.boxStyle(para)...)
 	// a single line of Word has the ascent, the descent and the line gap
 	// of the font of the mark of the paragraph. The layout leaves out the
 	// line gap

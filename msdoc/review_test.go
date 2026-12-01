@@ -108,3 +108,93 @@ func TestEndBreak(t *testing.T) {
 		t.Errorf("expected a line after the break:\n%s", html)
 	}
 }
+
+// TestParagraphBorders checks that the paragraphs that follow each other
+// with the same borders share one box, with the border between them, as in
+// Word, and that the borders at the left and at the right are outside the
+// indents, as in libreoffice/doc/tdf36711-inline-frames.doc and
+// poi/doc/20-force-on-a-current-s00.doc.
+func TestParagraphBorders(t *testing.T) {
+	var pp pap
+	pp.left = 720
+	pp.before, pp.after = 120, 240
+	for _, s := range []sprm{
+		// half a point, single, black, 4 points from the text, of Word 97
+		{op: sprmPBrcTop80, operand: []byte{4, 1, 1, 4}},
+		{op: sprmPBrcLeft80, operand: []byte{4, 1, 1, 4}},
+		// 3/4 of a point, red, of Word 2000, after the size of the operand
+		{op: sprmPBrcBottom, operand: []byte{8, 0xFF, 0, 0, 0, 6, 1, 4, 0}},
+		{op: sprmPBrcBetween80, operand: []byte{6, 6, 1, 0}},
+	} {
+		applyPap(&pp, s)
+	}
+	if b := pp.borders[sideBottom]; b.none() || b.color != 0xFF0000 || b.width != 0.75 || b.space != 4 {
+		t.Fatalf("got the bottom border %+v, want a red line of 3/4 of a point", b)
+	}
+	other := pp
+	other.left = 0
+	text := func(s string) []run {
+		return []run{{text: s, chp: defaultChp()}}
+	}
+	paras := []paragraph{
+		{runs: text("a"), pap: pp, end: 0x0D},
+		{runs: text("b"), pap: pp, end: 0x0D},
+		{runs: text("c"), pap: pp, end: 0x0D},
+		{runs: text("d"), pap: other, end: 0x0D},
+	}
+	p := testParser(nil, nil)
+	html := p.body(paras, nil)
+	lines := strings.Split(strings.TrimSpace(html), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("got %d paragraphs, want 4:\n%s", len(lines), html)
+	}
+	for i, tt := range []struct {
+		want, not []string
+	}{
+		{
+			[]string{"margin-left: 31.5pt", "border-top: 0.5pt solid #000000", "padding-top: 4pt", "margin-top: 6pt", "padding-bottom: 12pt"},
+			[]string{"border-bottom"},
+		},
+		{
+			// the border between the paragraphs, below the spacing of 12
+			// points after a, the larger of it and the 6 points before b
+			[]string{"border-top: 0.75pt dotted #000000", "padding-bottom: 12pt"},
+			[]string{"border-bottom", "margin-top", "padding-top"},
+		},
+		{
+			[]string{"border-top: 0.75pt dotted", "border-bottom: 0.75pt solid #ff0000", "padding-bottom: 4pt", "margin-bottom: 12pt"},
+			nil,
+		},
+		{
+			// other indents, another box
+			[]string{"border-top: 0.5pt solid #000000", "margin-left: -4.5pt"},
+			nil,
+		},
+	} {
+		for _, w := range tt.want {
+			if !strings.Contains(lines[i], w) {
+				t.Errorf("paragraph %d: expected %q in\n%s", i, w, lines[i])
+			}
+		}
+		for _, w := range tt.not {
+			if strings.Contains(lines[i], w) {
+				t.Errorf("paragraph %d: did not expect %q in\n%s", i, w, lines[i])
+			}
+		}
+	}
+}
+
+// TestWord6ParagraphBorders checks that the borders of 2 bytes of the
+// paragraphs of Word 6 become the borders of Word 97.
+func TestWord6ParagraphBorders(t *testing.T) {
+	// sprmPBrcBottom of Word 6: a single line of 3/4 of a point, blue, 1
+	// point from the text
+	v := uint16(1) | 1<<3 | 2<<6 | 1<<11
+	var pp pap
+	for s := range word6Sprms([]byte{40, byte(v), byte(v >> 8)}) {
+		applyPap(&pp, s)
+	}
+	if b := pp.borders[sideBottom]; b.none() || b.color != icoColors[2] || b.width != 0.75 || b.space != 1 {
+		t.Errorf("got the bottom border %+v, want a blue line of 3/4 of a point", b)
+	}
+}

@@ -375,12 +375,16 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 55. Lay out Word 97 to 2003 and RTF as Word does in these cases:
-    - Draw the paragraph borders of msdoc (D85). The export of Word draws
-      none in the 5 files of the corpus that have them, such as
-      `poi/doc/n325936.doc`. Add a file with paragraph borders and a
-      reference of Word. The code of the borders waits in
-      `/home/ken/.cache/ivy-ci/c22/paragraph-borders.patch` of the machine
-      of the review.
+    - The export of Word to PDF draws no paragraph border in any format,
+      but it keeps their space: 9 doc files and 5 docx files of the corpus
+      show it, such as `poi/doc/n325936.doc` and
+      `libreoffice/docx/tdf139948.docx`. The review needs a reference of
+      Word made on the screen, or through another export, for paragraph
+      borders.
+    - Draw the borders thin-thick and thick-thin (`tnth*`, `thtn*`) with
+      their two widths. ivy draws an even double line.
+    - Group the paragraphs with the same shading and no border in msdoc, as
+      docx does with its group of shading.
     - msdoc puts the frame "Textbox" of page 6 of
       `libreoffice/doc/tdf36117-vertical-adjustment.doc` on page 5.
     - `sprmSGprfIhdt` is 0x3019 in `msdoc/sprm.go`, and its Word 6 code 153

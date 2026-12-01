@@ -67,6 +67,11 @@ func (b brc) none() bool {
 
 // css returns the border as a value of CSS.
 func (b brc) css() string {
+	return b.cssOf(b.cssWidth())
+}
+
+// cssOf returns the border as a value of CSS, of the width in points.
+func (b brc) cssOf(width float64) string {
 	if b.none() {
 		return "none"
 	}
@@ -79,7 +84,22 @@ func (b brc) css() string {
 	case 7, 8, 9, 22, 23:
 		style = "dashed"
 	}
-	return fmt.Sprintf("%spt %s #%06x", num(b.cssWidth()), style, b.color)
+	return fmt.Sprintf("%spt %s #%06x", num(width), style, b.color)
+}
+
+// paraWidth returns the width in points of the border of a paragraph: a
+// double line has three times the width of its line, and a thin line
+// keeps its width, which cssWidth makes larger for a cell.
+func (b brc) paraWidth() float64 {
+	if b.none() {
+		return 0
+	}
+	width := b.width
+	switch b.typ {
+	case 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21:
+		width *= 3
+	}
+	return min(width, 6)
 }
 
 // cssWidth returns the width in points of the border that css gives: a

@@ -314,6 +314,49 @@ func (c *converter) shadeGroup(n roxmltree.Node, shd string) (props, bool) {
 	return pp, true
 }
 
+// boxKey returns the properties of the element n when it is a paragraph
+// with a border, with the key of its borders and its indents. Word draws
+// one box around the paragraphs that follow each other with the same key.
+func (c *converter) boxKey(n roxmltree.Node) (props, string, bool) {
+	if n.TagName().Name() != "p" {
+		return nil, "", false
+	}
+	pp := c.paraProps(n)
+	on := false
+	var b strings.Builder
+	for _, side := range [...]string{"top", "left", "bottom", "right", "between", "bar"} {
+		v := pp["bdr."+side]
+		if w, _ := border(v); w != "" {
+			on = true
+		}
+		b.WriteString(v + "|")
+	}
+	b.WriteString(pp["ind.left"] + "|" + pp["ind.right"])
+	return pp, b.String(), on
+}
+
+// boxJoins reports whether the paragraph p shares the box of its borders
+// with the paragraph before it and with the paragraph after it, and gives
+// the spacing after the paragraph before it, in points. A break of the
+// page before a paragraph starts a new box.
+func (c *converter) boxJoins(p roxmltree.Node) (prev, next bool, prevAfter float64) {
+	pp, key, ok := c.boxKey(p)
+	if !ok {
+		return false, false, 0
+	}
+	if n, ok := p.PrevSiblingElement(); ok && !pp.on("pageBreakBefore") {
+		if np, k, ok := c.boxKey(n); ok && k == key {
+			prev, prevAfter = true, np.num("spacing.after", 0)/20
+		}
+	}
+	if n, ok := p.NextSiblingElement(); ok {
+		if np, k, ok := c.boxKey(n); ok && k == key && !np.on("pageBreakBefore") {
+			next = true
+		}
+	}
+	return prev, next, prevAfter
+}
+
 // paragraph converts a w:p element.
 func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	if c.endsBeforePage(p) {
@@ -731,18 +774,58 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 			after = 0
 		}
 	}
+	// A paragraph in a box of borders with the paragraph before it has
+	// the border between them at the top, and the spacing between them in
+	// the box. Word draws a border at the left or at the right outside the
+	// indent, at its distance from the text.
+	joinPrev, joinNext, prevAfter := c.boxJoins(p)
 	boxed := ppr["shd"] != "" && ppr["shd"] != "none"
+	topSpace, hasTop := 0.0, false
 	for _, side := range [...]string{"top", "right", "bottom", "left"} {
-		v, space := border(ppr["bdr."+side])
+		key := side
+		switch {
+		case side == "top" && joinPrev:
+			key = "between"
+		case side == "bottom" && joinNext:
+			continue
+		}
+		v, space := border(ppr["bdr."+key])
 		if v == "" {
 			continue
 		}
 		boxed = true
 		s.set("border-"+side, v)
-		s.set("padding-"+side, pt(space))
-		if side == "left" {
-			left -= space
+		width, _ := borderLine(ppr["bdr."+key])
+		switch side {
+		case "top":
+			topSpace, hasTop = space, true
+		case "left":
+			left -= space + width
+		case "right":
+			right -= space + width
 		}
+		if side != "top" {
+			s.set("padding-"+side, pt(space))
+		}
+	}
+	if joinNext {
+		if after > 0 {
+			s.set("padding-bottom", pt(after))
+		}
+		after = 0
+	}
+	switch {
+	case joinPrev:
+		gap := before
+		if !c.addSpacing {
+			gap = max(before-prevAfter, 0)
+		}
+		if gap+topSpace > 0 {
+			s.set("padding-top", pt(gap+topSpace))
+		}
+		before = 0
+	case hasTop:
+		s.set("padding-top", pt(topSpace))
 	}
 	if left != 0 {
 		s.set("margin-left", pt(left))

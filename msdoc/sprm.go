@@ -73,6 +73,18 @@ const (
 	sprmPDxaFromText  = 0x842F
 	sprmPShd80        = 0x442D
 	sprmPShd          = 0xC64D
+	sprmPBrcTop80     = 0x6424
+	sprmPBrcLeft80    = 0x6425
+	sprmPBrcBottom80  = 0x6426
+	sprmPBrcRight80   = 0x6427
+	sprmPBrcBetween80 = 0x6428
+	sprmPBrcBar80     = 0x6629
+	sprmPBrcTop       = 0xC64E
+	sprmPBrcLeft      = 0xC64F
+	sprmPBrcBottom    = 0xC650
+	sprmPBrcRight     = 0xC651
+	sprmPBrcBetween   = 0xC652
+	sprmPBrcBar       = 0xC653
 	sprmTDefTable     = 0xD608
 	sprmSBkc          = 0x3009
 	sprmSCcolumns     = 0x500B
@@ -228,6 +240,28 @@ type chp struct {
 	border brc
 }
 
+// The sides of the borders of a paragraph: the border between two
+// paragraphs of the same borders, and the bar, a line at the left of the
+// paragraph that continues through the paragraphs of the same bar.
+const (
+	sideTop = iota
+	sideLeft
+	sideBottom
+	sideRight
+	sideBetween
+	sideBar
+	sideCount
+)
+
+// brcSides maps the modifiers of the borders of a paragraph to their
+// sides.
+var brcSides = map[uint16]int{
+	sprmPBrcTop80: sideTop, sprmPBrcLeft80: sideLeft, sprmPBrcBottom80: sideBottom,
+	sprmPBrcRight80: sideRight, sprmPBrcBetween80: sideBetween, sprmPBrcBar80: sideBar,
+	sprmPBrcTop: sideTop, sprmPBrcLeft: sideLeft, sprmPBrcBottom: sideBottom,
+	sprmPBrcRight: sideRight, sprmPBrcBetween: sideBetween, sprmPBrcBar: sideBar,
+}
+
 // pap holds the paragraph properties that the package reads.
 type pap struct {
 	istd int
@@ -244,8 +278,10 @@ type pap struct {
 	// control of the widows and the orphans off, so that one line of it
 	// can stay alone at the top or at the bottom of a page.
 	noWidow bool
-	// shading is the shading of the paragraph.
+	// shading is the shading of the paragraph, and borders its borders,
+	// at the indexes of the sides.
 	shading            shd
+	borders            [sideCount]brc
 	left, right, first int // twips
 	before, after      int // twips
 	// lineMult is the spacing of the lines as a multiple of a single
@@ -515,6 +551,13 @@ func applyPap(p *pap, s sprm) {
 		// the size of the operand, then a SHD
 		if len(s.operand) > 0 {
 			p.shading = shd97(s.operand[1:])
+		}
+	case sprmPBrcTop80, sprmPBrcLeft80, sprmPBrcBottom80, sprmPBrcRight80, sprmPBrcBetween80, sprmPBrcBar80:
+		p.borders[brcSides[s.op]] = brc80(s.operand)
+	case sprmPBrcTop, sprmPBrcLeft, sprmPBrcBottom, sprmPBrcRight, sprmPBrcBetween, sprmPBrcBar:
+		// the size of the operand, then a Brc
+		if len(s.operand) > 0 {
+			p.borders[brcSides[s.op]] = brc97(s.operand[1:])
 		}
 	case sprmPFNoLineNumb:
 		p.noLineNumb = v != 0

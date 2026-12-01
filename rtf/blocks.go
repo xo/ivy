@@ -1,6 +1,7 @@
 package rtf
 
 import (
+	"bytes"
 	"slices"
 	"sort"
 	"strconv"
@@ -240,8 +241,9 @@ func (c *converter) runStyle(p charProps) string {
 }
 
 // paraStyle returns the style attribute of a paragraph with the properties
-// p, whose mark has the properties ch.
-func (c *converter) paraStyle(p paraProps, ch charProps, brk string) string {
+// p, whose mark has the properties ch, at the place bx in a box of
+// borders.
+func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) string {
 	var s css
 	if brk != "" {
 		s.set("break-before", brk)
@@ -258,36 +260,66 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string) string {
 		size = 12
 	}
 	s.set("font-size", num(size)+"pt")
-	if p.left != 0 {
-		s.set("margin-left", pt(p.left))
+	// Word draws a border at the left or at the right outside the
+	// indent, at its distance from the text
+	sides := paraSides(p, bx)
+	if left := p.left - c.borderEdge(sides[sideLeft]); left != 0 {
+		s.set("margin-left", pt(left))
 	}
-	if p.right != 0 {
-		s.set("margin-right", pt(p.right))
+	if right := p.right - c.borderEdge(sides[sideRight]); right != 0 {
+		s.set("margin-right", pt(right))
 	}
 	if p.first != 0 {
 		s.set("text-indent", pt(p.first))
 	}
 	s.set("-ivy-tab-stops", tabStops(p))
-	boxed := p.shading > 0 || p.borderTop || p.borderBottom || p.borderLeft || p.borderRight
+	boxed := p.shading > 0
+	for _, b := range sides {
+		boxed = boxed || b.on
+	}
 	// With \htmautsp, the spacing before is a margin, which collapses with
 	// the margin of the spacing after, as Word puts the larger of the two.
 	// Else it is a padding, which does not collapse, as Word adds the two.
 	// A paragraph with a border or a shading keeps a margin, which its
 	// border and its shading do not hold. The spacing after is a margin,
 	// which the bottom of a page cuts, as in Word.
-	if p.before > 0 {
+	// A paragraph in a box of borders with the paragraph before it holds
+	// the spacing between them in the box, below the border between them.
+	switch top := sides[sideTop]; {
+	case bx.joinPrev:
+		if v := bx.gap + borderSpace(top); v > 0 {
+			s.set("padding-top", pt(v))
+		}
+	case top.on:
+		s.set("padding-top", pt(borderSpace(top)))
+		if p.before > 0 {
+			s.set("margin-top", pt(p.before))
+		}
+	case p.before > 0:
 		s.set(map[bool]string{true: "margin-top", false: "padding-top"}[boxed || c.htmlSpacing], pt(p.before))
 	}
-	if p.after > 0 {
+	switch bottom := sides[sideBottom]; {
+	case bx.joinNext:
+		if p.after > 0 {
+			s.set("padding-bottom", pt(p.after))
+		}
+	case bottom.on:
+		s.set("padding-bottom", pt(borderSpace(bottom)))
+		if p.after > 0 {
+			s.set("margin-bottom", pt(p.after))
+		}
+	case p.after > 0:
 		s.set("margin-bottom", pt(p.after))
 	}
-	for _, b := range [...]struct {
-		on   bool
-		side string
-	}{{p.borderTop, "top"}, {p.borderRight, "right"}, {p.borderBottom, "bottom"}, {p.borderLeft, "left"}} {
-		if b.on {
-			s.set("border-"+b.side, "0.5pt solid black")
-			s.set("padding-"+b.side, "1pt")
+	for k, b := range sides {
+		if !b.on {
+			continue
+		}
+		side := [...]string{"top", "left", "bottom", "right"}[k]
+		v, _ := c.borderCSS(b)
+		s.set("border-"+side, v)
+		if k == sideLeft || k == sideRight {
+			s.set("padding-"+side, pt(borderSpace(b)))
 		}
 	}
 	if v := c.color(p.shading); v != "" {
@@ -471,7 +503,24 @@ func (c *converter) endParagraph(s *state) {
 	if frame != t.frame {
 		c.openFrame(t, frame)
 	}
-	out.WriteString(`<p style="` + attrText(c.paraStyle(s.par, s.chr, t.breakNext)) + `">`)
+	var bx box
+	if joinBox(&t.box, out, s.par, frame, t.breakNext) {
+		// the paragraph before shares the box, with no border at its
+		// bottom and its spacing after in the box
+		l := &t.box
+		l.bx.joinNext = true
+		out.Truncate(l.at)
+		out.WriteString(`<p style="` + attrText(c.paraStyle(l.par, l.chr, l.brk, l.bx)) + `"` + l.rest)
+		bx.joinPrev, bx.gap = true, s.par.before
+		if c.htmlSpacing {
+			bx.gap = max(s.par.before-l.par.after, 0)
+		}
+	}
+	at := out.Len()
+	brk := t.breakNext
+	out.WriteString(`<p style="` + attrText(c.paraStyle(s.par, s.chr, brk, bx)) + `"`)
+	rest := out.Len()
+	out.WriteString(">")
 	t.breakNext = ""
 	// a paragraph that holds only shapes that float has the line of its
 	// mark, as in Word
@@ -490,6 +539,128 @@ func (c *converter) endParagraph(s *state) {
 	out.WriteString("</p>")
 	t.para.Reset()
 	t.floats = 0
+	t.box = lastBox{}
+	for _, b := range s.par.borders {
+		if b.on {
+			html := string(out.Bytes()[at:])
+			t.box = lastBox{
+				out: out, at: at, html: html, rest: html[rest-at:],
+				par: s.par, chr: s.chr, brk: brk, bx: bx, frame: frame,
+			}
+			break
+		}
+	}
+}
+
+// box is the place of a paragraph in a box of borders that it shares with
+// the paragraphs before and after it. joinPrev and joinNext are set when it
+// shares the box with the paragraph before it or after it, and gap is the
+// spacing in twips in the box before a paragraph of joinPrev.
+type box struct {
+	joinPrev, joinNext bool
+	gap                int
+}
+
+// lastBox is the last paragraph of a target with a border, which waits for
+// the next paragraph, so that the two share a box when they have the same
+// borders. out is the buffer of the paragraph, or nil when the last
+// paragraph has no border, html its XHTML from at, and rest its XHTML
+// after the style.
+type lastBox struct {
+	out   *bytes.Buffer
+	at    int
+	html  string
+	rest  string
+	par   paraProps
+	chr   charProps
+	brk   string
+	bx    box
+	frame frameProps
+}
+
+// paraSides returns the borders of the paragraph p at the top, the left,
+// the bottom and the right, at the place bx in a box. A paragraph that
+// shares the box of the paragraph before it has the border between
+// paragraphs at the top, and one that shares the box of the paragraph
+// after it has no border at the bottom. The bar is at the left of a
+// paragraph without a border there.
+func paraSides(p paraProps, bx box) [4]border {
+	b := p.borders
+	sides := [4]border{b[sideTop], b[sideLeft], b[sideBottom], b[sideRight]}
+	if bx.joinPrev {
+		sides[sideTop] = b[sideBetween]
+	}
+	if bx.joinNext {
+		sides[sideBottom] = border{}
+	}
+	if !sides[sideLeft].on {
+		sides[sideLeft] = b[sideBar]
+	}
+	return sides
+}
+
+// borderCSS returns the value of CSS of the border b, and its width in
+// twips. A border without \brdrw has the width of half a point. A double
+// line has three times the width of its line, and a line of \brdrth twice
+// its width.
+func (c *converter) borderCSS(b border) (string, int) {
+	w := b.width
+	if w <= 0 {
+		w = 10
+	}
+	style := "solid"
+	switch {
+	case b.style == "db" || b.style == "triple" || strings.HasPrefix(b.style, "tnth") || strings.HasPrefix(b.style, "thtn"):
+		style = "double"
+		w *= 3
+	case b.style == "th":
+		w *= 2
+	case b.style == "dot":
+		style = "dotted"
+	case strings.HasPrefix(b.style, "dash"):
+		style = "dashed"
+	}
+	w = min(w, 120)
+	color := c.color(b.color)
+	if color == "" {
+		color = "black"
+	}
+	return pt(w) + " " + style + " " + color, w
+}
+
+// borderEdge returns the width of the border b with its distance from the
+// text, in twips, or 0 for no border.
+func (c *converter) borderEdge(b border) int {
+	if !b.on {
+		return 0
+	}
+	_, w := c.borderCSS(b)
+	return w + borderSpace(b)
+}
+
+// borderSpace returns the distance of the border b from the text in twips,
+// or 0 for no border.
+func borderSpace(b border) int {
+	if !b.on {
+		return 0
+	}
+	return b.space
+}
+
+// joinBox reports whether the paragraph p shares the box of its borders
+// with the last paragraph l, in the frame f. Word groups the paragraphs
+// that follow each other in the same cell, or out of the tables in the same
+// frame, with the same borders, of which one at least draws a line, and the
+// same indents. A break of the page before p starts a new box.
+func joinBox(l *lastBox, out *bytes.Buffer, p paraProps, f frameProps, brk string) bool {
+	if l.out == nil || l.out != out || out.Len() != l.at+len(l.html) || brk != "" || p.pageBrk {
+		return false
+	}
+	a := l.par
+	if a.borders != p.borders || a.left != p.left || a.right != p.right || paraLevel(a) != paraLevel(p) || l.frame != f {
+		return false
+	}
+	return string(out.Bytes()[l.at:]) == l.html
 }
 
 // endsWithBreak reports whether the HTML of a paragraph ends with a line
@@ -513,7 +684,7 @@ func endsWithBreak(para string) bool {
 type tableLevel struct {
 	open bool
 	row  []string
-	cell strings.Builder
+	cell bytes.Buffer
 	rows []tableRow
 }
 
@@ -644,7 +815,7 @@ func (c *converter) closeTables(t *target, lvl int) {
 // cells of its own. When float is set, a table whose first row has a
 // position floats there, see tableFloatCSS. float is set for a table of
 // the body, out of another table, in a section of one column.
-func (c *converter) writeTable(out *strings.Builder, l *tableLevel, float bool) {
+func (c *converter) writeTable(out *bytes.Buffer, l *tableLevel, float bool) {
 	l.open = false
 	rows := l.rows
 	l.rows = nil
@@ -750,7 +921,7 @@ func rowSpan(rows []tableRow, k, x int) int {
 
 // writeRow writes the row k of the rows of a table. column returns the
 // column of the grid at an edge, when grid is set.
-func (c *converter) writeRow(out *strings.Builder, rows []tableRow, k int, column func(int) int, grid bool) {
+func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column func(int) int, grid bool) {
 	row := rows[k]
 	r := row.def
 	edges := r.edges()

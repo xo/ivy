@@ -1,6 +1,7 @@
 package rtf
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -105,12 +106,13 @@ type paraProps struct {
 	inTable bool
 	// itap is the level of the table of the paragraph, from 1, for a
 	// table that nests in a cell.
-	itap                    int
-	shading                 int
-	borderTop, borderBottom bool
-	borderLeft, borderRight bool
-	// side is the side of the border that the next border word sets.
-	side byte
+	itap    int
+	shading int
+	// borders holds the borders of the paragraph, at the indexes of the
+	// sides, and side is the side of the border that the next border word
+	// sets, a letter of borderSides, or 'x' for the four sides of \box.
+	borders [sideCount]border
+	side    byte
 	// noLine is set for a paragraph whose lines have no numbers.
 	noLine bool
 	// frame holds the properties of the frame of the paragraph.
@@ -121,6 +123,33 @@ type paraProps struct {
 	// the states of the groups share it.
 	tabs []tabStop
 	tab  tabStop
+}
+
+// The sides of the borders of a paragraph: the border between two
+// paragraphs of the same borders, of \brdrbtw, and the bar of \brdrbar, a
+// line at the side of the paragraph. borderSides holds the letters of the
+// sides, in the same order.
+const (
+	sideTop = iota
+	sideLeft
+	sideBottom
+	sideRight
+	sideBetween
+	sideBar
+	sideCount
+)
+
+const borderSides = "tlbrwa"
+
+// border is a border of a paragraph: its style, the control word of RTF
+// without "brdr", such as "s" or "db", its width and its distance from the
+// text in twips, and its color, an index in the color table. A border is
+// drawn when on is set.
+type border struct {
+	on           bool
+	style        string
+	width, space int
+	color        int
 }
 
 // tabStop is a tab stop: its position from the left edge of the column in
@@ -292,7 +321,7 @@ type styleEntry struct {
 
 // target is a flow of blocks: the body, a header, a footer or a footnote.
 type target struct {
-	out  strings.Builder
+	out  bytes.Buffer
 	para strings.Builder
 	// run holds the text of the current run, with the properties runProps.
 	run      strings.Builder
@@ -312,6 +341,9 @@ type target struct {
 	frame frameProps
 	// floats is the end of the shapes that float at the start of para.
 	floats int
+	// box is the last paragraph of the target, for the box of its
+	// borders.
+	box lastBox
 }
 
 // converter converts RTF into XHTML.
