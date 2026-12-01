@@ -1247,6 +1247,9 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 			resumeAt = nil
 		}
 	}
+	// Port: upstream has no -ivy-page-align. The content of the flow moves
+	// before the floats that the page before cut join it (D82).
+	alignPage(page, rootBox, len(lc.currentPageFootnotes) > 0)
 	rootBox.Children = append(outOfFlowBoxes, rootBox.Children...)
 	pageFloats := lc.finishPageFloats(rootBox)
 	runningElements := runningElementsOfPage(lc, pageNumber)

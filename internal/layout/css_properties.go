@@ -312,6 +312,8 @@ var InitialValues = map[string]Value{
 	"line_rule":      String("auto"),
 	"line_break":     String("auto"),
 	"break_justify":  String("none"),
+	"page_align":     String("top"),
+	"text_stroke":    String("none"),
 }
 
 // knownProperties is KNOWN_PROPERTIES in weasyprint/css/properties.py: the
@@ -387,6 +389,7 @@ var Inherited = map[string]bool{
 	"text_align_last":         true,
 	"text_indent":             true,
 	"text_outline":            true,
+	"text_stroke":             true,
 	"text_transform":          true,
 	"text_underline_offset":   true,
 	"visibility":              true,

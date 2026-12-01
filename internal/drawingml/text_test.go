@@ -337,3 +337,43 @@ func TestRTLAlign(t *testing.T) {
 		}
 	}
 }
+
+// TestTextStroke checks that a:ln of the properties of a run gives the run
+// -ivy-text-stroke in the color of its paint and its width, at the scale of
+// the autofit, that a line of the width 0 is the thinnest line, and that a
+// line without a paint or of a:noFill draws nothing (D82,
+// libreoffice/pptx/tdf114848.pptx).
+func TestTextStroke(t *testing.T) {
+	c := &Colors{Theme: testTheme}
+	for _, tt := range []struct {
+		name, rPr string
+		scale     float64
+		want      string
+	}{
+		{"solid", `<a:rPr><a:ln w="25400"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></a:rPr>`, 1,
+			"-ivy-text-stroke:2pt rgba(255,255,255,1.000);"},
+		{"scale", `<a:rPr><a:ln w="25400"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:rPr>`, 0.5,
+			"-ivy-text-stroke:1pt rgba(68,114,196,1.000);"},
+		{"thin", `<a:rPr><a:ln w="0"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></a:rPr>`, 1,
+			"-ivy-text-stroke:0.25pt rgba(255,0,0,1.000);"},
+		{"no paint", `<a:rPr><a:ln w="11430"/></a:rPr>`, 1, ""},
+		{"no fill", `<a:rPr><a:ln w="11430"><a:noFill/></a:ln></a:rPr>`, 1, ""},
+		{"none", `<a:rPr/>`, 1, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := c.ParseRunStyle(parse(t, tt.rPr))
+			var sb strings.Builder
+			writeRunStyle(&sb, &s, testTheme, tt.scale)
+			got := sb.String()
+			if tt.want == "" {
+				if strings.Contains(got, "-ivy-text-stroke") {
+					t.Errorf("expected no stroke: %s", got)
+				}
+				return
+			}
+			if !strings.Contains(got, tt.want) {
+				t.Errorf("expected %q: %s", tt.want, got)
+			}
+		})
+	}
+}

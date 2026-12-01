@@ -201,8 +201,8 @@ func (p *parser) sectionCSS(secs []docSection) string {
 		// height of the header, and the same holds for the footer at the
 		// bottom. The layout makes the margins of a page larger when its
 		// header or its footer needs it.
-		fmt.Fprintf(&b, "@page %s { size: %s; margin: %s %s %s %s; -ivy-margin-box-fit: grow; %s }\n", s.name, pg.size(),
-			pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), rules(storyOddHeader, storyOddFooter))
+		fmt.Fprintf(&b, "@page %s { size: %s; margin: %s %s %s %s; -ivy-margin-box-fit: grow;%s %s }\n", s.name, pg.size(),
+			pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), pageAlign(pg.vjc), rules(storyOddHeader, storyOddFooter))
 		if p.facingPages() {
 			fmt.Fprintf(&b, "@page %s:left { %s }\n", s.name, rules(storyEvenHeader, storyEvenFooter))
 		}
@@ -228,6 +228,21 @@ func (p *parser) sectionCSS(secs []docSection) string {
 		}
 	}
 	return b.String()
+}
+
+// pageAlign returns the declaration of -ivy-page-align, with a space
+// before it, for the vertical alignment vjc of a section, or "" for the
+// top (D82).
+func pageAlign(vjc byte) string {
+	switch vjc {
+	case 1:
+		return " -ivy-page-align: center;"
+	case 2:
+		return " -ivy-page-align: justify;"
+	case 3:
+		return " -ivy-page-align: bottom;"
+	}
+	return ""
 }
 
 // boxRules returns the rules of the margin boxes of a page of the section:

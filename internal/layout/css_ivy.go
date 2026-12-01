@@ -59,6 +59,13 @@
 //   - -ivy-break-justify justifies a line that ends in a forced break, as
 //     Word justifies a line that ends in a break of text wrapping, see
 //     layout_word_rules.go (D77).
+//   - -ivy-page-align places the content of a page at the top, in the
+//     middle or at the bottom of the page area, or spreads its blocks over
+//     the page area, as Word aligns the text of a section vertically, see
+//     layout_page_align.go (D82).
+//   - -ivy-text-stroke strokes the outlines of the glyphs of a text with a
+//     color and a width, over the fill of the glyphs, as PowerPoint and
+//     Word draw the line of a run, see drawFirstLine (D82).
 
 package layout
 
@@ -94,6 +101,8 @@ var ivyProperties = map[string]bool{
 	"line-rule":      true,
 	"line-break":     true,
 	"break-justify":  true,
+	"page-align":     true,
+	"text-stroke":    true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -533,3 +542,47 @@ var validateLineBreak = singleKeyword(func(keyword string) bool {
 var validateBreakJustify = singleKeyword(func(keyword string) bool {
 	return keyword == "none" || keyword == "justify"
 })
+
+// validatePageAlign validates -ivy-page-align: 'top', 'center', 'bottom'
+// or 'justify'. A page rule sets it. With 'center' or 'bottom', the layout
+// moves the content of the page down by half of the space below it or by
+// all of it. With 'justify', the layout spreads that space between the
+// blocks of the page. The property is not inherited (D82).
+var validatePageAlign = singleKeyword(func(keyword string) bool {
+	return keyword == "top" || keyword == "center" || keyword == "bottom" || keyword == "justify"
+})
+
+// validateTextStroke validates -ivy-text-stroke: 'none', or the width of
+// the stroke, a length that is not negative, and a color, which is
+// currentcolor when it is not given. The layout draws the stroke over the
+// fill of the glyphs, centered on their outlines. The property is
+// inherited (D82).
+func validateTextStroke(tokens []tinycss2.Node, _ string) (Value, error) {
+	if getSingleKeyword(tokens) == "none" {
+		return String("none"), nil
+	}
+	if len(tokens) < 1 || len(tokens) > 2 {
+		return nil, nil
+	}
+	width, ok := getLength(tokens[0], false, false).(Dimension)
+	if !ok {
+		return nil, nil
+	}
+	var color Value = String("currentcolor")
+	if len(tokens) == 2 {
+		if color = parseColorToken(tokens[1]); color == nil {
+			return nil, nil
+		}
+	}
+	return Tuple{width, color}, nil
+}
+
+// computeTextStroke computes -ivy-text-stroke: the width in pixels, and the
+// color as it is, which the drawing resolves for currentcolor (D82).
+func computeTextStroke(style *Style, name string, value Value) Value {
+	t, ok := value.(Tuple)
+	if !ok || len(t) != 2 {
+		return value
+	}
+	return Tuple{computeLength(style, name, t[0], -1, true), t[1]}
+}

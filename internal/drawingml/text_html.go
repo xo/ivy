@@ -553,9 +553,41 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 		color = RGBA{}
 	}
 	sb.WriteString("color:" + color.CSS() + ";")
+	if v, ok := textStroke(s, scale); ok {
+		sb.WriteString(v)
+	}
 	if h := s.Highlight; h.OK {
 		sb.WriteString("background-color:" + h.V.CSS() + ";")
 	}
+}
+
+// thinTextStroke is the width in points of the stroke of a text whose line
+// has the width 0, the thinnest line.
+const thinTextStroke = 0.25
+
+// textStroke returns the declaration of -ivy-text-stroke of the line of the
+// glyphs of a run, a:ln of its properties, and true. PowerPoint draws the
+// line over the fill of the glyphs, centered on their outlines, in the
+// color of its paint, and the mean color of a gradient stands for it here.
+// It returns false for a run without a line, or with a line of a:noFill,
+// which is the line of a:ln without a paint (D82).
+func textStroke(s *RunStyle, scale float64) (string, bool) {
+	line := s.Outline.V
+	if !s.Outline.OK || !line.Paint.Visible() {
+		return "", false
+	}
+	c := line.Paint.Mean()
+	if c.A == 0 {
+		return "", false
+	}
+	width := line.Width
+	if width <= 0 {
+		width = thinTextStroke
+	}
+	if scale > 0 && scale < 1 {
+		width *= scale
+	}
+	return "-ivy-text-stroke:" + num(width) + "pt " + c.CSS() + ";", true
 }
 
 // escapeText escapes the text of a run for HTML, with the capitals of its

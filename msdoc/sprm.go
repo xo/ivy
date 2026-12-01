@@ -93,6 +93,7 @@ const (
 	sprmSYaPage       = 0xB020
 	sprmSDxaLeft      = 0xB021
 	sprmSDxaRight     = 0xB022
+	sprmSVjc          = 0x301A
 )
 
 // sprm is one property modifier and its operand.
@@ -601,6 +602,7 @@ var word6Sections = map[byte]uint16{
 	155: sprmSDxaLnn,
 	156: sprmSDyaHdrTop,
 	157: sprmSDyaHdrBottom,
+	159: sprmSVjc,
 	160: sprmSLnnMin,
 	161: sprmSPgnStart97,
 	164: sprmSXaPage,

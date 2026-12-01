@@ -381,8 +381,11 @@ found these faults. Each item names a file of the corpus.
       reference of Word. The code of the borders waits in
       `/home/ken/.cache/ivy-ci/c22/paragraph-borders.patch` of the machine
       of the review.
-    - Align a page vertically (`sprmSVjc`, `\vertalc` and `w:vAlign`), as
-      `poi/doc/57843.doc` does (12.25), with the property of D82.
+    - msdoc puts the frame "Textbox" of page 6 of
+      `libreoffice/doc/tdf36117-vertical-adjustment.doc` on page 5.
+    - `sprmSGprfIhdt` is 0x3019 in `msdoc/sprm.go`, and its Word 6 code 153
+      does not follow the offset of the other codes of Word 6, which gives
+      0x3014. Check it against [MS-DOC].
     - The header of `poi/doc/bug47958.doc` (23.58) with text of 5 points
       is about 7 pixels off, Word places the page of `poi/doc/64132.doc`
       (15.00) about 16 points left of its `dxaLeft`, and
@@ -401,8 +404,8 @@ found these faults. Each item names a file of the corpus.
       PowerPoint for a spacing in percent.
     - PowerPoint draws Wingdings 0x2D, a mailbox, for a bullet of U+272D.
       ivy has no font for it.
-    - Draw a run with a line (`a:ln`) with its fill and a stroke, with the
-      property of D82 (`libreoffice/pptx/tdf114848.pptx`).
+    - Draw the shadows of the runs (`outerShdw`), the rest of
+      `libreoffice/pptx/tdf114848.pptx`.
     - The warps `textArch*` with an `adj` value differ from PowerPoint
       (`libreoffice/pptx/tdf116350.pptx`, 9.58).
     - A 3D bar chart with `barDir="bar"`, `crossBetween="midCat"` and one

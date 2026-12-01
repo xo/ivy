@@ -266,9 +266,13 @@ func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis V
 			// The stroke grows the outlines by a 48th of an em on each
 			// side, as FreeType emboldens a glyph.
 			s.fillBoldGlyphs(glyphRun, run.Size/24)
-			continue
+		} else {
+			s.fillGlyphs(glyphRun)
 		}
-		s.fillGlyphs(glyphRun)
+		if width, c, ok := textStroke(style); ok {
+			// Port: upstream has no -ivy-text-stroke.
+			s.strokeGlyphsOver(glyphRun, width, c)
+		}
 	}
 }
 
@@ -309,6 +313,29 @@ func textOutline(style *Style) (float64, bool) {
 		return float64(v), v > 0
 	}
 	return 0, false
+}
+
+// textStroke returns the width and the color of the stroke of the glyphs
+// of a text of style with -ivy-text-stroke, and true. It returns false for
+// a text without a stroke, or with a stroke that draws nothing.
+func textStroke(style *Style) (float64, *tinycss2.Color, bool) {
+	t, ok := style.Get("text_stroke").(Tuple)
+	if !ok || len(t) != 2 {
+		return 0, nil, false
+	}
+	width := num(t[0])
+	if !(width > 0) {
+		return 0, nil, false
+	}
+	value := t[1]
+	if isStr(value, "currentcolor") {
+		value = style.Get("color")
+	}
+	c, ok := value.(Color)
+	if !ok || c.Color == nil {
+		return 0, nil, false
+	}
+	return width, c.Color, true
 }
 
 // setRunText gives run the bytes lo to hi of text, and makes the range of

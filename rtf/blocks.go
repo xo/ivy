@@ -973,7 +973,7 @@ func (c *converter) closeSection() {
 	}
 	c.sheet.WriteString("@page " + name + " { size: " + size +
 		"; margin: " + pt(top) + " " + pt(sec.right) + " " + pt(bottom) + " " + pt(sec.left) +
-		"; -ivy-margin-box-fit: " + fit + "; " +
+		"; -ivy-margin-box-fit: " + fit + "; " + pageAlign(sec.pageAlign) +
 		margins(box("header", "headerr"), box("footer", "footerr")) + " }\n")
 	if _, ok := c.running["headerl"]; ok {
 		c.sheet.WriteString("@page " + name + ":left { " + margins(box("headerl", "header"), box("footerl", "footer")) + " }\n")
@@ -983,6 +983,15 @@ func (c *converter) closeSection() {
 	}
 	c.closeFrame(c.body)
 	c.body.out.WriteString("</div>")
+}
+
+// pageAlign returns the declaration of -ivy-page-align of the value v, with
+// a space after it, or "" for the top (D82).
+func pageAlign(v string) string {
+	if v == "" {
+		return ""
+	}
+	return "-ivy-page-align: " + v + "; "
 }
 
 // endNested writes a header, a footer or a footnote that a group ended.

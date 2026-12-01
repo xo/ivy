@@ -118,9 +118,46 @@ func parseRPr(n roxmltree.Node) props {
 			if v := borderOf(c); v != "" {
 				p["bdr"] = v
 			}
+		case name == "textOutline":
+			p["textOutline"] = textOutline(c)
 		}
 	}
 	return p
+}
+
+// textOutline returns the line of the glyphs of a run, from w14:textOutline
+// of Word 2010: its width in EMUs and the hex or the theme color of its
+// solid fill, such as "9525 FF0000" or "9525 theme:accent1", or "none" for
+// a line of w14:noFill or without a fill. A gradient takes its first color
+// (D82).
+func textOutline(n roxmltree.Node) string {
+	w := number(ooxml.Attr(n, "w"), 0)
+	if !(w >= 0) || w > 12700*100 {
+		w = 0
+	}
+	for e := range n.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "solidFill", "gradFill":
+			for d := range e.Descendants() {
+				if !d.IsElement() {
+					continue
+				}
+				switch d.TagName().Name() {
+				case "srgbClr":
+					return strconv.FormatFloat(w, 'f', -1, 64) + " " + ooxml.Attr(d, "val")
+				case "schemeClr":
+					return strconv.FormatFloat(w, 'f', -1, 64) + " theme:" + ooxml.Attr(d, "val")
+				}
+			}
+			return "none"
+		case "noFill":
+			return "none"
+		}
+	}
+	return "none"
 }
 
 // fonts reads the fonts of w:rFonts into p: "font" for the Latin text,

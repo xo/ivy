@@ -152,6 +152,10 @@ type sectionProps struct {
 	// "section" or "continuous".
 	lineMod, lineX, lineStart int
 	lineRestart               string
+	// pageAlign is the value of -ivy-page-align of the pages of the
+	// section, from \vertalc, \vertalj or \vertalb, or "" for the top
+	// (D82).
+	pageAlign string
 }
 
 // lineNumbers returns the value of -ivy-line-numbers of the section, or ""

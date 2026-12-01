@@ -60,6 +60,9 @@ type section struct {
 	// lineNumbers is the value of -ivy-line-numbers of the section, from
 	// w:lnNumType, or "" when its lines have no numbers.
 	lineNumbers string
+	// pageAlign is the value of -ivy-page-align of the pages of the
+	// section, from w:vAlign, or "" for the top (D82).
+	pageAlign string
 }
 
 // parseSection reads a w:sectPr element. A missing value takes the value
@@ -108,6 +111,8 @@ func parseSection(n roxmltree.Node, paper ivy.Paper) *section {
 			}
 		case "lnNumType":
 			s.lineNumbers = lineNumbers(c)
+		case "vAlign":
+			s.pageAlign = pageAligns[ooxml.Attr(c, "val")]
 		case "pgNumType":
 			if v, err := strconv.Atoi(ooxml.Attr(c, "start")); err == nil && v >= 0 {
 				s.pageRestart, s.pageStart = true, min(v, 1<<20)
@@ -145,6 +150,15 @@ func parseSection(n roxmltree.Node, paper ivy.Paper) *section {
 	s.width = min(max(s.width, 72), 14400)
 	s.height = min(max(s.height, 72), 14400)
 	return s
+}
+
+// pageAligns maps the values of w:vAlign of a section (ECMA-376 Part 1,
+// 17.6.23) to the values of -ivy-page-align. The value "both" spreads the
+// paragraphs between the top and the bottom margins.
+var pageAligns = map[string]string{
+	"center": "center",
+	"both":   "justify",
+	"bottom": "bottom",
 }
 
 // lineNumbers returns the value of -ivy-line-numbers of a w:lnNumType
@@ -458,6 +472,9 @@ func (c *converter) pageRules(s *section) {
 	w.WriteString("@page " + s.name + " { size: " + pt(s.width) + " " + pt(s.height) +
 		"; margin: " + pt(s.top) + " " + pt(s.right) + " " + pt(s.bottom) + " " + pt(s.left+s.gutter) +
 		"; -ivy-margin-box-fit: grow; ")
+	if s.pageAlign != "" {
+		w.WriteString("-ivy-page-align: " + s.pageAlign + "; ")
+	}
 	if c.pageColor != "" {
 		w.WriteString("background-color: " + c.pageColor + "; ")
 	}

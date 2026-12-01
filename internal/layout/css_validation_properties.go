@@ -357,6 +357,8 @@ func init() {
 	property("line-rule", validateLineRule)
 	property("line-break", validateLineBreak)
 	property("break-justify", validateBreakJustify)
+	property("page-align", validatePageAlign)
+	property("text-stroke", validateTextStroke)
 	property("hyphens", validateHyphens, optUnstable)
 	property("hyphenate-character", validateHyphenateCharacter, optUnstable)
 	property("hyphenate-limit-zone", validateHyphenateLimitZone, optUnstable)

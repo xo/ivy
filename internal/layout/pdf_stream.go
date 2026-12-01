@@ -1047,6 +1047,34 @@ func (s *stream) strokeGlyphs(run display.GlyphRun, width float64) {
 	})
 }
 
+// strokeGlyphsOver strokes the outlines of a run of glyphs with color and a
+// line of width points, over the fill that drew them, for
+// -ivy-text-stroke. The stroke is a path, so that a writer of PDF does not
+// give the text of the run twice (D58, D82).
+//
+// Port: upstream has no -ivy-text-stroke.
+func (s *stream) strokeGlyphsOver(run display.GlyphRun, width float64, color *tinycss2.Color) {
+	if run.Face == nil || len(run.Glyphs) == 0 {
+		return
+	}
+	saved := s.state.stroke
+	s.setColor(color, true)
+	shader := s.shader(s.state.stroke)
+	s.state.stroke = saved
+	p := run.Path()
+	if shader == nil || p == nil {
+		return
+	}
+	s.record(func(d display.Device) {
+		if sh := shader(); sh != nil {
+			st := okage.DefaultStroke()
+			st.Width = float32(width)
+			st.LineJoin = okage.LineJoinRound
+			d.StrokePath(p, st, sh)
+		}
+	})
+}
+
 // drawGlyphBitmap draws the bitmap of a glyph whose origin is at (x, y), at
 // the font size size: a color bitmap as an image, and a mask with the color
 // of the filling.

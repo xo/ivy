@@ -713,6 +713,14 @@ func (c *converter) sectionWord(t token) bool {
 		if s.width < s.height {
 			s.width, s.height = s.height, s.width
 		}
+	case "vertalt":
+		s.pageAlign = ""
+	case "vertalc":
+		s.pageAlign = "center"
+	case "vertalj":
+		s.pageAlign = "justify"
+	case "vertalb":
+		s.pageAlign = "bottom"
 	case "sbknone":
 		s.breakKind = "none"
 	case "sbkpage", "sbkcol":

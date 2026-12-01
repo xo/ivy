@@ -239,6 +239,30 @@ func (c *converter) color(p props) string {
 	return "#000000"
 }
 
+// textStroke returns the value of -ivy-text-stroke of the properties, from
+// w14:textOutline: the width and the color of the line that Word draws over
+// the fill of the glyphs, or "none". A line of the width 0 is the thinnest
+// line (D82).
+func (c *converter) textStroke(p props) string {
+	w, color, ok := strings.Cut(p["textOutline"], " ")
+	if !ok {
+		return "none"
+	}
+	width := number(w, 0) / 12700
+	if width <= 0 {
+		width = 0.25
+	}
+	if v, ok := hexColor(color); ok {
+		return pt(width) + " " + v
+	}
+	if t, ok := strings.CutPrefix(color, "theme:"); ok {
+		if v, ok := c.theme.Color(t); ok {
+			return pt(width) + " " + drawingml.RGBAFrom(v).CSS()
+		}
+	}
+	return "none"
+}
+
 // dark reports whether Word draws the text of the automatic color white on
 // the shading s, such as "1F497D": when its luma is below 40 percent.
 func dark(s string) bool {
@@ -261,7 +285,7 @@ func hexColor(s string) (string, bool) {
 
 // inherited returns the declarations of the properties of a run that a
 // child element inherits: the font, the size, the weight, the style, the
-// color and the case.
+// color, the case and the stroke of the glyphs.
 func (c *converter) inherited(p props) []decl {
 	size := fontSize(p)
 	if va := p["vertAlign"]; va == "superscript" || va == "subscript" {
@@ -280,6 +304,7 @@ func (c *converter) inherited(p props) []decl {
 		{"text-transform", map[bool]string{true: "uppercase", false: "none"}[p.on("caps")]},
 		{"font-variant", map[bool]string{true: "small-caps", false: "normal"}[p.on("smallCaps") && !p.on("caps")]},
 	}
+	out = append(out, decl{"-ivy-text-stroke", c.textStroke(p)})
 	spacing := p.num("spacing", 0) / 20
 	if spacing != 0 {
 		out = append(out, decl{"letter-spacing", pt(spacing)})

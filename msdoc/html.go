@@ -181,6 +181,8 @@ func (p *parser) sectionPage(i int, paper ivy.Paper) sectionPage {
 			sp.columns = min(v, 15) + 1
 		case sprmSDxaColumns:
 			sp.columnGap = v
+		case sprmSVjc:
+			sp.vjc = s.byteValue()
 		}
 	}
 	// a page must hold some text: a value out of range takes the default
@@ -199,8 +201,8 @@ func (p *parser) sectionPage(i int, paper ivy.Paper) sectionPage {
 
 // sectionPage is the page of a section, with the distances of its header
 // from the top of the paper and of its footer from the bottom, in twips,
-// the numbers of its lines, and the number of its columns and the space
-// between them in twips.
+// the numbers of its lines, the number of its columns and the space
+// between them in twips, and the vertical alignment of its text.
 type sectionPage struct {
 	page
 	header, footer int
@@ -212,6 +214,10 @@ type sectionPage struct {
 	lines       lineNumbering
 	columns     int
 	columnGap   int
+	// vjc is the vertical alignment of the text on the pages of the
+	// section, from sprmSVjc (MS-DOC 2.6.4): 0 for the top, 1 for the
+	// middle, 2 to justify and 3 for the bottom.
+	vjc byte
 }
 
 // lineNumbering is the numbering of the lines of a section (MS-DOC 2.6.4):
