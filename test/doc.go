@@ -12,5 +12,8 @@
 // oracles, and writes a report that shows the pages side by side (D69).
 // It gives each page a vector of scores and a class, from the edges, the
 // colors and the words of the pages, after the references agree (D80).
+// Each conversion of the document, such as the export of Microsoft Office
+// or of LibreOffice, gives one vote in that agreement, and an element that
+// moved is a class of its own (D81).
 // Its README.md says how to run it.
 package test

@@ -415,8 +415,15 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 57. Settle these points of the review of D80:
-    - Count one vote for each conversion in the outlier rule, and add the
-      class "moved" (D81).
+    - The class "moved" of D81 pairs only 7 pages, because most elements
+      move by less than their own size, such as a title 7 pixels to the
+      left, and leave edges of other shapes at their two ends. A search of
+      the shift on the map of distances would pair them, but can call a
+      missing word moved. It needs a decision.
+    - A page whose words moved and that has moved elements outside the
+      words stays mixed. Must it be reflow?
+    - Must a high confidence need two conversions? Two programs that draw
+      one PDF still give a high confidence.
     - A metafile compared by GDI+ and Inkscape has no PDF for a third vote,
       so 105 documents have a low confidence.
     - Look at the 396 documents under 3 whose new class is a fault with a

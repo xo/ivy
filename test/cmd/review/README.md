@@ -975,22 +975,37 @@ vector of scores and a class. `report.json` keeps `worst` and
 `worst_by_renderer` beside them, until the maintainers compare the two on
 the whole corpus (D80, point 6).
 
-The references of a page agree first:
+The references of a page agree first. A conversion is the PDF file that
+one program made from the document, such as the export of Microsoft Office
+or the export of LibreOffice. For the kind `pdf`, the document itself is
+the one conversion. Each column of a reference is a renderer of a
+conversion, such as `msoffice/mupdf` and `msoffice/chrome`. The renderers
+of a conversion draw the same PDF file, so they nearly always agree. The
+review counts one vote for each conversion, not for each renderer (D81):
 
-1. With three references or more, the review measures the blurred
-   difference of each pair. The median of a reference is its lower median
-   difference to the others. A reference whose median is more than 2.5
-   times the smallest median, and more than 2, is an outlier. It does not
-   count.
-2. If a page has two references that differ by more than 4, Poppler Splash
-   draws the PDF file of the first one as a third reference, the vote.
-   The rule of the outliers then tells which one is wrong. The image is
+1. The rule of the outliers takes the blurred difference of each pair of
+   images. The median of an image is its lower median difference to the
+   others. An image whose median is more than 2.5 times the smallest
+   median, and more than 2, is an outlier. The rule needs three images or
+   more.
+2. If the two renderers of a conversion differ by more than 4, Poppler
+   Splash draws the PDF file of the conversion as a third renderer, the
+   vote. The rule of the outliers on the three renderers then tells which
+   renderer is wrong, and that renderer does not count. The image is
    `d/<id>/p<N>-<ref>-splash-vote.png`. For example, MuPDF draws
    `pdfjs/pdf/colorspace-cos.pdf` blank, and Chrome and Poppler agree
    with ivy.
-3. A page has a high confidence when two references or more count and
-   agree. It has a low confidence with one reference, or with references
-   that disagree.
+3. Two conversions that disagree get no vote of Poppler. Poppler draws the
+   PDF file of one of them, so it always agrees with that one.
+4. Each conversion then gives one vote: the median of the images of its
+   renderers that count, for each channel of each pixel. The median of two
+   images is their mean. With three conversions or more, the rule of the
+   outliers runs on these votes, and a conversion that is an outlier does
+   not count with any of its renderers. With two conversions, both count,
+   so LibreOffice is not an outlier where it disagrees with Microsoft
+   Office.
+5. A page has a high confidence when two columns or more count and agree.
+   It has a low confidence with one column, or with columns that disagree.
 
 The references that count give a band for each pixel: the darkest and the
 lightest grey of the references, widened by one pixel and by a tolerance
@@ -1008,6 +1023,22 @@ of 24 grey levels. Then the review compares the page of ivy with them:
   counts its whole box, and a missing outline counts its line.
   `missing_area` and `extra_area` are the sums of the elements, in percent
   of the page.
+- An element that moved leaves a missing element and an extra element of
+  the same shape (D81). The review pairs them. Each element of a pair has
+  36 pixels or more at 96 dpi, because a small element, such as the dot of
+  an i, looks like many others. Two elements have the same size when their widths and their heights differ by at most 3 pixels at
+  96 dpi plus 10 percent, and when their numbers of pixels differ by at
+  most a factor of 2. Both boxes are cut into the same grid of cells, at
+  most 24 by 24 and of 2 pixels or more. The grey levels of the darkest
+  reference in the missing element and of ivy in the extra element must
+  have a Pearson correlation of 0.8 or more over the mean levels of the
+  cells. Two flat elements, such as two lines, have the same shape when
+  their mean levels differ by 24 or less. The centers of the two elements
+  are 6 pixels or more apart, else the element changed its size. Each
+  missing element, the largest first, takes the nearest extra element of
+  the same size and shape. A pair counts the larger area of its two
+  elements in `moved_area`, and not in `missing_area` and `extra_area`.
+  Its edges do not count in the mean distances.
 - The style is the difference of the colors of ivy from the band of the
   colors of the references, where ivy or a reference fills the page. The
   edges, and the boxes of the missing and the extra elements, do not
@@ -1039,9 +1070,10 @@ Each page gets a class:
 | `pass` | no fault |
 | `missing` | the missing elements cover 0.15 percent of the page, or the mean distance of the missing edges is 0.8 pixels or more. A page that ivy does not have is missing |
 | `extra` | the same for the extra elements. A page that the references do not have is extra |
+| `moved` | the elements that moved cover 0.15 percent of the page, and no other fault remains |
 | `style` | the colors differ by 12 grey levels on average, on 1 percent of the page or more |
 | `reflow` | 60 percent of the words of the reference are in ivy, 15 percent of them moved to another line or page, and no fault remains outside the words that moved. Or 60 percent of the words of ivy are in the reference, and 15 percent of them on another page |
-| `mixed` | more than one fault, or words that moved and a fault outside them |
+| `mixed` | more than one fault, or words that moved and a fault outside them. Elements that moved are a fault. They do not count when the words of both pages cover them and the words moved |
 
 The severity of a page is the largest score of its faults divided by its
 threshold, so a page with a fault has a severity of 1 or more. A document
@@ -1053,7 +1085,9 @@ fault on a page with a low confidence still shows, with the confidence
 
 The report shows the class of each document in its table, the class and
 the scores of each page over its row, and the missing elements as red
-boxes and the extra elements as blue boxes over the image of ivy. The
+boxes and the extra elements as blue boxes over the image of ivy. An
+element that moved shows as a purple box: dashed where the reference has
+it, and solid where ivy has it. The
 field "Class" filters the documents by class. The table of the kinds counts
 the documents of each class.
 
@@ -1066,7 +1100,7 @@ the documents of each class.
 | `kinds[].classes`, `kinds[].page_classes` | the number of the documents and of the pages of each class |
 | `documents[].classes` | the number of the pages of each class |
 | `documents[].class`, `severity`, `worst_page`, `confidence` | the class, the severity, the number and the confidence of the worst page, as the text above says. `severity` is -1 without a page with a score |
-| `documents[].rows[].score` | the scores of the page: `class`, `confidence`, `severity`, `counted` and `outliers` (the columns of the references), `vote`, `reference_page` (the page of the references that it compares with, when it is not its own), `references_diff`, `band`, `missing_area`, `missing_parts`, `missing_distance`, `missing_outside_text`, the same keys for `extra`, `style`, `style_area`, `text` (the words: `ivy_words`, `reference_words`, `matched`, `other_line`, `other_page`, `ivy_matched`, `ivy_other_page`), and the largest elements `missing_boxes` and `extra_boxes`, in the pixels of `size` |
+| `documents[].rows[].score` | the scores of the page: `class`, `confidence`, `severity`, `counted` and `outliers` (the columns of the references), `votes` (the images of Poppler), `reference_page` (the page of the references that it compares with, when it is not its own), `references_diff`, `band`, `missing_area`, `missing_parts`, `missing_distance`, `missing_outside_text`, the same keys for `extra`, `moved_area`, `moved_parts`, `moved_outside_text`, `style`, `style_area`, `text` (the words: `ivy_words`, `reference_words`, `matched`, `other_line`, `other_page`, `ivy_matched`, `ivy_other_page`), and the largest elements `missing_boxes`, `extra_boxes` and `moved_boxes` (each pair with its box `from` in the reference and `to` in ivy), in the pixels of `size` |
 
 ## Add a format
 

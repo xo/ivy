@@ -129,7 +129,7 @@ func TestWriteHTML(t *testing.T) {
 <p class="muted">2 documents · <span class="bad">1 failed</span> · mean worst <span class="fair">4.50</span> over 1 documents</p>
 <table class="sum">`,
 		`<div class="fnote">known fault of the reference, not counted: LibreOffice draws square corners.</div>`,
-		`<tr><td>vsdx</td><td>1</td><td>1</td><td class="bad">1</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`,
+		`<tr><td>vsdx</td><td>1</td><td>1</td><td class="bad">1</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`,
 		`<p class="err">ivy PDF: page 2: rendering: a font is missing</p>`,
 		`<div class="row" style="--cols:3">`,
 		`alt="page of ivy"></a></div>

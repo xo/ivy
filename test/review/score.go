@@ -102,16 +102,13 @@ func scoreDoc(ctx context.Context, d *DocReport, ds docScoring) {
 				// the reference has fewer pages
 				size := ivyImg.Bounds().Size()
 				s := &PageScore{Confidence: ConfidenceHigh, RefsDiff: -1, ExtraArea: 100, ExtraParts: 1, Size: size,
-					MissingOutsideText: -1, ExtraOutsideText: -1, ExtraBoxes: []image.Rectangle{{Max: size}}}
+					MissingOutsideText: -1, ExtraOutsideText: -1, MovedOutsideText: -1, ExtraBoxes: []image.Rectangle{{Max: size}}}
 				s.Classify(ds.th)
 				row.Score = s
 			}
 			continue
 		}
-		vote := ""
-		if valid == 2 {
-			refs, names, faults, vote = addVote(ctx, d, refRow, refs, names, faults, ds)
-		}
+		refs, names, faults, votes := addVotes(ctx, d, refRow, refs, names, faults, ds)
 		in := pageImages{ivy: ivyImg, refs: refs, names: names, faults: faults, scale: ds.scale}
 		t := ds.text[i]
 		if tx != nil && t.ivyOK && ds.text[q].refOK {
@@ -121,7 +118,7 @@ func scoreDoc(ctx context.Context, d *DocReport, ds docScoring) {
 		if s == nil {
 			continue
 		}
-		s.Vote = vote
+		s.Votes = votes
 		if q != i {
 			s.RefPage = refRow.Page
 		}
@@ -223,42 +220,59 @@ func loadRefs(root string, row *PageRow) (refs []image.Image, names []string, fa
 // reference.
 const voteRenderer = "splash-vote"
 
-// addVote adds a third reference to a page whose two references disagree,
-// so that the rule of the outliers can tell which one is wrong: the PDF
-// file of the first of them drawn by Poppler Splash. It writes the image
-// next to the images of the row and returns its path in the report.
-func addVote(ctx context.Context, d *DocReport, row *PageRow, refs []image.Image, names []string, faults []bool, ds docScoring) ([]image.Image, []string, []bool, string) {
-	var two []image.Image
-	first := ""
+// addVotes adds a third renderer to each conversion of the page whose two
+// renderers disagree, so that the rule of the outliers can tell which
+// renderer is wrong: the PDF file of the conversion drawn by Poppler
+// Splash (D81). Two conversions that disagree get no vote, because Poppler
+// draws the PDF file of one of them and always agrees with it. It writes
+// each image next to the images of the row and returns their paths in the
+// report.
+func addVotes(ctx context.Context, d *DocReport, row *PageRow, refs []image.Image, names []string, faults []bool, ds docScoring) ([]image.Image, []string, []bool, []string) {
+	var convs []string
+	groups := map[string][]int{}
 	for k, img := range refs {
-		if img != nil && !faults[k] {
-			two = append(two, img)
-			if first == "" {
-				first = row.Refs[k].Ref
-			}
+		if img == nil || faults[k] {
+			continue
 		}
+		c := row.Refs[k].Ref
+		if _, ok := groups[c]; !ok {
+			convs = append(convs, c)
+		}
+		groups[c] = append(groups[c], k)
 	}
-	m, _ := Compare(two[1], two[0], false)
-	pdf := ds.pdfs[first]
-	if m.Blurred <= ds.th.Disagree || pdf == "" || ds.dpi <= 0 {
-		return refs, names, faults, ""
+	var votes []string
+	for _, c := range convs {
+		g := groups[c]
+		if len(g) != 2 || ds.pdfs[c] == "" || ds.dpi <= 0 {
+			continue
+		}
+		if m, _ := Compare(refs[g[1]], refs[g[0]], false); m.Blurred <= ds.th.Disagree {
+			continue
+		}
+		pw := ""
+		if c == pdfRoute.id {
+			pw = ds.password
+		}
+		rel := filepath.ToSlash(filepath.Join("d", d.ID, fmt.Sprintf("p%d-%s-%s", row.Page, c, voteRenderer)))
+		base := filepath.Join(ds.root, filepath.FromSlash(rel))
+		img, err := splashPage(ctx, ds.pdfs[c], pw, row.Page, ds.dpi, base)
+		if err != nil {
+			continue
+		}
+		refs, names, faults = append(refs, img), append(names, c+"/"+voteRenderer), append(faults, false)
+		votes = append(votes, rel+".png")
 	}
-	pw := ""
-	if first == pdfRoute.id {
-		pw = ds.password
-	}
-	rel := filepath.ToSlash(filepath.Join("d", d.ID, fmt.Sprintf("p%d-%s-%s", row.Page, first, voteRenderer)))
-	base := filepath.Join(ds.root, filepath.FromSlash(rel))
-	img, err := splashPage(ctx, pdf, pw, row.Page, ds.dpi, base)
-	if err != nil {
-		return refs, names, faults, ""
-	}
-	return append(refs, img), append(names, first+"/"+voteRenderer), append(faults, false), rel + ".png"
+	return refs, names, faults, votes
 }
 
 // splashPage draws page n, from 1, of the PDF file pdf with Poppler Splash
 // at dpi, from its CropBox, into the PNG file base.png, and returns it.
 func splashPage(ctx context.Context, pdf, password string, n, dpi int, base string) (image.Image, error) {
+	// The file can be a hard link to the image of the earlier report of
+	// Score, which must not change.
+	if err := os.Remove(base + ".png"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("removing the earlier vote: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	page := strconv.Itoa(n)

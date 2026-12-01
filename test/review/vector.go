@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // The comparison of D80. The references of a page agree first: a reference
@@ -27,12 +28,15 @@ const (
 	// ClassStyle is a page whose colors differ in the filled areas, such
 	// as a fill of another color, or a page without its color.
 	ClassStyle = "style"
+	// ClassMoved is a page whose faults are elements that moved: each
+	// missing element has an extra element of the same shape (D81).
+	ClassMoved = "moved"
 	// ClassMixed is a page with more than one fault.
 	ClassMixed = "mixed"
 )
 
 // classes are the classes, in the order of the report.
-var classes = []string{ClassPass, ClassReflow, ClassStyle, ClassMissing, ClassExtra, ClassMixed}
+var classes = []string{ClassPass, ClassReflow, ClassMoved, ClassStyle, ClassMissing, ClassExtra, ClassMixed}
 
 // The confidences of a page (D80).
 const (
@@ -126,11 +130,11 @@ type PageScore struct {
 	// divided by its threshold. A page with a fault has a severity of 1
 	// or more.
 	Severity float64 `json:"severity"`
-	// Vote is the image of the page of the PDF file of the first reference
-	// drawn by Poppler Splash, when the two references of the page
-	// disagree: a third reference, so that the rule of the outliers can
-	// tell which one is wrong.
-	Vote string `json:"vote,omitempty"`
+	// Votes are the images of the page drawn by Poppler Splash, one for
+	// each conversion whose two renderers disagree: a third renderer of
+	// its PDF file, so that the rule of the outliers can tell which
+	// renderer is wrong (D81).
+	Votes []string `json:"votes,omitempty"`
 	// RefPage is the page of the references, from 1, that the page of ivy
 	// is compared with, when the alignment of the pages gives another page
 	// than its own.
@@ -166,6 +170,16 @@ type PageScore struct {
 	ExtraArea        float64 `json:"extra_area"`
 	ExtraParts       int     `json:"extra_parts"`
 	ExtraOutsideText float64 `json:"extra_outside_text"`
+	// MovedArea is the area of the pairs of a missing element and an
+	// extra element of the same shape, the elements that moved, in percent
+	// of the page (D81). Each pair counts the larger area of its two
+	// elements. MovedParts counts the pairs, and MovedOutsideText is the
+	// area of the pairs whose two elements are not both covered by the
+	// words, or -1 without text. The elements that moved are not in the
+	// missing and the extra elements.
+	MovedArea        float64 `json:"moved_area"`
+	MovedParts       int     `json:"moved_parts"`
+	MovedOutsideText float64 `json:"moved_outside_text"`
 	// Style is the mean difference of the colors, from 0 to 255, in the
 	// areas that ivy or the references fill, without the edges and the
 	// faults. StyleArea is the area where the colors differ, in
@@ -179,6 +193,8 @@ type PageScore struct {
 	// in the pixels of Size.
 	MissingBoxes []image.Rectangle `json:"missing_boxes,omitempty"`
 	ExtraBoxes   []image.Rectangle `json:"extra_boxes,omitempty"`
+	// MovedBoxes are the largest pairs of the elements that moved.
+	MovedBoxes []MovedBox `json:"moved_boxes,omitempty"`
 }
 
 // TextShift is the shift of the words of a page of ivy from the words of
@@ -219,25 +235,30 @@ func (t *TextShift) Moved(th Thresholds) bool {
 
 // Classify sets the class and the severity of s from its scores. The
 // faults of the elements that words cover do not count for a page whose
-// words moved, because they are the words that moved.
+// words moved, because they are the words that moved. Elements that moved
+// are a fault of their own, so a page whose only fault is elements that
+// moved is in the class moved (D81).
 func (s *PageScore) Classify(th Thresholds) {
-	missing, extra := s.MissingArea, s.ExtraArea
-	rm := max(missing/th.Area, s.MissingDistance/th.Distance)
-	re := max(extra/th.Area, s.ExtraDistance/th.Distance)
-	moved := s.Text.Moved(th)
-	if moved {
+	rm := max(s.MissingArea/th.Area, s.MissingDistance/th.Distance)
+	re := max(s.ExtraArea/th.Area, s.ExtraDistance/th.Distance)
+	rv := s.MovedArea / th.Area
+	reflow := s.Text.Moved(th)
+	if reflow {
 		if s.MissingOutsideText >= 0 {
 			rm = s.MissingOutsideText / th.Area
 		}
 		if s.ExtraOutsideText >= 0 {
 			re = s.ExtraOutsideText / th.Area
 		}
+		if s.MovedOutsideText >= 0 {
+			rv = s.MovedOutsideText / th.Area
+		}
 	}
 	rs := 0.0
 	if s.StyleArea >= th.StyleArea {
 		rs = s.Style / th.Style
 	}
-	s.Severity = max(rm, re, rs)
+	s.Severity = max(rm, re, rv, rs)
 	var faults []string
 	if rm >= 1 {
 		faults = append(faults, ClassMissing)
@@ -245,13 +266,16 @@ func (s *PageScore) Classify(th Thresholds) {
 	if re >= 1 {
 		faults = append(faults, ClassExtra)
 	}
+	if rv >= 1 {
+		faults = append(faults, ClassMoved)
+	}
 	if rs >= 1 {
 		faults = append(faults, ClassStyle)
 	}
 	switch {
-	case moved && len(faults) == 0:
+	case reflow && len(faults) == 0:
 		s.Class = ClassReflow
-	case moved || len(faults) > 1:
+	case reflow || len(faults) > 1:
 		s.Class = ClassMixed
 	case len(faults) == 1:
 		s.Class = faults[0]
@@ -299,9 +323,9 @@ func scorePage(in pageImages, th Thresholds) *PageScore {
 	if len(refs) == 0 || size.X == 0 || size.Y == 0 {
 		return nil
 	}
-	s := &PageScore{MissingOutsideText: -1, ExtraOutsideText: -1, RefsDiff: -1, Size: size}
+	s := &PageScore{MissingOutsideText: -1, ExtraOutsideText: -1, MovedOutsideText: -1, RefsDiff: -1, Size: size}
 	diff := pairDiffs(refs)
-	counted := agree(diff, th)
+	counted := agree(refs, names, diff, th)
 	for i, name := range names {
 		if slices.Contains(counted, i) {
 			s.Counted = append(s.Counted, name)
@@ -359,19 +383,95 @@ func pairDiffs(refs []*image.RGBA) [][]float64 {
 	return diff
 }
 
-// agree returns the indexes of the references that count, from the
-// differences diff of each pair: each one with fewer than three
-// references, else each one that is not an outlier.
-func agree(diff [][]float64, th Thresholds) []int {
-	n := len(diff)
-	if n < 3 {
-		all := make([]int, n)
-		for i := range all {
-			all[i] = i
+// conversionOf returns the conversion of the column name: the id of its
+// reference, such as "msoffice" for "msoffice/mupdf". The renderers of a
+// conversion draw the same PDF file.
+func conversionOf(name string) string {
+	conv, _, _ := strings.Cut(name, "/")
+	return conv
+}
+
+// agree returns the indexes of the references refs that count, from their
+// columns names and the differences diff of each pair (D81). The
+// renderers of each conversion agree first: with three renderers or more,
+// such as MuPDF, Chrome and the vote of Poppler, a renderer far from the
+// others of its conversion is an outlier. Then each conversion gives one
+// vote, the median of the pages of its renderers that count. With three
+// conversions or more, a conversion far from the others is an outlier,
+// with each of its renderers.
+func agree(refs []*image.RGBA, names []string, diff [][]float64, th Thresholds) []int {
+	var convs []string
+	groups := map[string][]int{}
+	for i, n := range names {
+		c := conversionOf(n)
+		if _, ok := groups[c]; !ok {
+			convs = append(convs, c)
 		}
-		return all
+		groups[c] = append(groups[c], i)
 	}
-	return outliersOut(diff, th)
+	kept := make([][]int, len(convs))
+	for k, c := range convs {
+		g := groups[c]
+		kept[k] = g
+		if len(g) < 3 {
+			continue
+		}
+		sub := make([][]float64, len(g))
+		for a, i := range g {
+			sub[a] = make([]float64, len(g))
+			for b, j := range g {
+				sub[a][b] = diff[i][j]
+			}
+		}
+		kept[k] = nil
+		for _, a := range outliersOut(sub, th) {
+			kept[k] = append(kept[k], g[a])
+		}
+	}
+	keep := make([]int, len(convs))
+	for k := range keep {
+		keep[k] = k
+	}
+	if len(convs) >= 3 {
+		votes := make([]*image.RGBA, len(convs))
+		for k := range convs {
+			votes[k] = median(refs, kept[k])
+		}
+		keep = outliersOut(pairDiffs(votes), th)
+	}
+	var out []int
+	for _, k := range keep {
+		out = append(out, kept[k]...)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// median returns the median of the images of refs at the indexes idx, all
+// of the same size, for each channel of each pixel. The median of an even
+// number of values is the mean of the two in the middle.
+func median(refs []*image.RGBA, idx []int) *image.RGBA {
+	if len(idx) == 1 {
+		return refs[idx[0]]
+	}
+	first := refs[idx[0]]
+	out := image.NewRGBA(first.Rect)
+	v := make([]int, len(idx))
+	h := len(idx) / 2
+	for y := range first.Rect.Dy() {
+		for x := range 4 * first.Rect.Dx() {
+			for k, i := range idx {
+				v[k] = int(refs[i].Pix[y*refs[i].Stride+x])
+			}
+			slices.Sort(v)
+			m := v[h]
+			if len(v)%2 == 0 {
+				m = (v[h-1] + v[h] + 1) / 2
+			}
+			out.Pix[y*out.Stride+x] = uint8(m)
+		}
+	}
+	return out
 }
 
 // outliersOut returns the indexes of the references that count from the
@@ -587,16 +687,17 @@ type element struct {
 
 // elements returns the connected elements of mask, an image of w by h: two
 // set pixels within join pixels of each other, along each axis, are in one
-// element.
-func elements(mask []bool, w, h, join int) []element {
-	seen := make([]bool, len(mask))
-	var out []element
+// element. labels holds, for each pixel, the index of its element plus
+// one, or 0.
+func elements(mask []bool, w, h, join int) (els []element, labels []int32) {
+	labels = make([]int32, len(mask))
 	var queue []int
 	for start, m := range mask {
-		if !m || seen[start] {
+		if !m || labels[start] != 0 {
 			continue
 		}
-		seen[start] = true
+		label := int32(len(els) + 1)
+		labels[start] = label
 		queue = append(queue[:0], start)
 		e := element{box: image.Rect(start%w, start/w, start%w+1, start/w+1)}
 		for len(queue) > 0 {
@@ -616,64 +717,213 @@ func elements(mask []bool, w, h, join int) []element {
 						continue
 					}
 					j := yy*w + xx
-					if mask[j] && !seen[j] {
-						seen[j] = true
+					if mask[j] && labels[j] == 0 {
+						labels[j] = label
 						queue = append(queue, j)
 					}
 				}
 			}
 		}
-		out = append(out, e)
+		els = append(els, e)
 	}
-	return out
+	return els, labels
 }
 
 // maxBoxes is the number of the boxes of each fault that a score keeps.
 const maxBoxes = 8
 
-// faultArea returns the area of the elements of the fault mask that have
-// at least the minimum number of pixels, in percent of the page, and their
-// number, the area of those that no box of words covers, and the boxes of
-// the largest. The area of an element is the number of the pixels of its
-// box that differ, from differ, and at least the minimum area. A missing
-// fill counts its whole box, and a missing outline of a box counts its
-// line. words are the boxes of the words in pixels, or nil, and the area
-// outside the words is then -1.
-func faultArea(mask []bool, differ *integral, w, h int, words []image.Rectangle, minPixels, minArea, join int) (area float64, parts int, outside float64, boxes []image.Rectangle) {
+// fault is an element of a fault that counts.
+type fault struct {
+	element
+	// label is the label of the element in the labels of elements.
+	label int32
+	// area is the area of the element in percent of the page.
+	area float64
+	// covered reports whether a box of words covers the element.
+	covered bool
+	// moved reports whether the element is in a pair of an element that
+	// moved.
+	moved bool
+}
+
+// faultElements returns the elements of the fault mask, an image of w by
+// h, that have at least minPixels pixels, the largest box first, and the
+// labels of the pixels of mask. The area of an element is the number of
+// the pixels of its box that differ, from differ, and at least minArea. A
+// missing fill counts its whole box, and a missing outline of a box counts
+// its line. words are the boxes of the words in pixels, or nil.
+func faultElements(mask []bool, differ *integral, w, h int, words []image.Rectangle, minPixels, minArea, join int) ([]fault, []int32) {
 	page := float64(w) * float64(h)
-	outside = -1
-	if words != nil {
-		outside = 0
-	}
-	els := elements(mask, w, h, join)
-	sort.Slice(els, func(i, j int) bool {
-		return els[i].box.Dx()*els[i].box.Dy() > els[j].box.Dx()*els[j].box.Dy()
-	})
-	for _, e := range els {
+	els, labels := elements(mask, w, h, join)
+	var out []fault
+	for i, e := range els {
 		if e.pixels < minPixels {
 			continue
 		}
-		a := float64(max(differ.sum(e.box), minArea)) / page * 100
-		area += a
-		parts++
-		if len(boxes) < maxBoxes {
-			boxes = append(boxes, e.box)
-		}
-		if words == nil {
-			continue
-		}
-		covered := false
+		f := fault{element: e, label: int32(i + 1), area: float64(max(int(differ.sum(e.box)), minArea)) / page * 100}
 		for _, b := range words {
 			if b.Overlaps(e.box) {
-				covered = true
+				f.covered = true
 				break
 			}
 		}
-		if !covered {
-			outside += a
+		out = append(out, f)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].box.Dx()*out[i].box.Dy() > out[j].box.Dx()*out[j].box.Dy()
+	})
+	return out, labels
+}
+
+// faultArea returns the sums of the elements faults that did not move:
+// their area in percent of the page, their number, the area of those that
+// no box of words covers, or -1 when words is false, a page without text,
+// and the boxes of the largest.
+func faultArea(faults []fault, words bool) (area float64, parts int, outside float64, boxes []image.Rectangle) {
+	outside = -1
+	if words {
+		outside = 0
+	}
+	for _, f := range faults {
+		if f.moved {
+			continue
+		}
+		area += f.area
+		parts++
+		if len(boxes) < maxBoxes {
+			boxes = append(boxes, f.box)
+		}
+		if words && !f.covered {
+			outside += f.area
 		}
 	}
 	return min(area, 100), parts, min(outside, 100), boxes
+}
+
+// MovedBox is an element that moved: its box in the reference and its box
+// in ivy (D81).
+type MovedBox struct {
+	From image.Rectangle `json:"from"`
+	To   image.Rectangle `json:"to"`
+}
+
+// The numbers of the pairs of the elements that moved (D81).
+const (
+	// maxPairing is the number of the largest missing elements and extra
+	// elements that pairMoved compares.
+	maxPairing = 300
+	// sameCorrelation is the least correlation of the grey levels of two
+	// elements of the same shape.
+	sameCorrelation = 0.8
+	// flatDeviation is the standard deviation of the grey levels of the
+	// cells of an element below which the element is flat, such as a line.
+	flatDeviation = 4
+	// gridCells is the largest number of the cells of an element along
+	// each axis, and gridPixels the smallest size of a cell.
+	gridCells  = 24
+	gridPixels = 2
+	// pairPixels is the least number of the pixels of an element that
+	// pairMoved pairs, in times the minimum number of pixels of an
+	// element. A small element, such as the dot of an i, looks like many
+	// others.
+	pairPixels = 3
+)
+
+// pairMoved pairs each missing element of miss with an extra element of
+// extra of the same size and shape, and marks the two elements moved
+// (D81). It returns the pairs, as indexes of miss and of extra.
+//
+// Two elements have the same size when their widths and their heights
+// differ by at most slack pixels plus 10 percent, and when their numbers
+// of pixels differ by at most a factor of 2. A line that moved can differ
+// a little in length, where other content covers its ends. They have the
+// same shape when sameShape gives a correlation of sameCorrelation or more
+// for the grey levels of the reference ref in the missing element and of
+// ivy in the extra element. Their centers must be at least far pixels
+// apart, else the element changed its size and did not move. Each missing
+// element, the largest first, takes the nearest extra element of the same
+// size and shape, because an element moves less often far than near. An
+// element with fewer than least pixels has no pair.
+func pairMoved(miss, extra []fault, ref, ivy *integral, slack, least int, far float64, tol int) [][2]int {
+	near := func(a, b int) bool {
+		return abs(a-b) <= slack+max(a, b)/10
+	}
+	used := make([]bool, len(extra))
+	var pairs [][2]int
+	for i := range miss[:min(len(miss), maxPairing)] {
+		m := &miss[i]
+		if m.pixels < least {
+			continue
+		}
+		best, bestD := -1, math.Inf(1)
+		for j := range extra[:min(len(extra), maxPairing)] {
+			e := &extra[j]
+			if used[j] || e.pixels < least || !near(m.box.Dx(), e.box.Dx()) || !near(m.box.Dy(), e.box.Dy()) ||
+				2*min(m.pixels, e.pixels) < max(m.pixels, e.pixels) {
+				continue
+			}
+			// twice the distance of the centers
+			c := m.box.Min.Add(m.box.Max).Sub(e.box.Min.Add(e.box.Max))
+			d := math.Hypot(float64(c.X), float64(c.Y))
+			if d < 2*far || d >= bestD {
+				continue
+			}
+			if sameShape(ref, ivy, m.box, e.box, tol) >= sameCorrelation {
+				best, bestD = j, d
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		used[best] = true
+		m.moved, extra[best].moved = true, true
+		pairs = append(pairs, [2]int{i, best})
+	}
+	return pairs
+}
+
+// sameShape returns the correlation of the grey levels of ref in the box a
+// with the grey levels of ivy in the box b. Both boxes are cut into the
+// same grid of cells, of gridPixels or more along each axis and at most
+// gridCells by gridCells. The correlation is the Pearson correlation of
+// the mean levels of the cells. Two flat elements, such as two lines, have
+// a correlation of 1 when their mean levels differ by tol or less, else 0.
+// A flat element and one that is not flat have a correlation of 0.
+func sameShape(ref, ivy *integral, a, b image.Rectangle, tol int) float64 {
+	gw := min(gridCells, max(1, min(a.Dx(), b.Dx())/gridPixels))
+	gh := min(gridCells, max(1, min(a.Dy(), b.Dy())/gridPixels))
+	cell := func(r image.Rectangle, i, j int) image.Rectangle {
+		return image.Rect(r.Min.X+i*r.Dx()/gw, r.Min.Y+j*r.Dy()/gh, r.Min.X+(i+1)*r.Dx()/gw, r.Min.Y+(j+1)*r.Dy()/gh)
+	}
+	n := gw * gh
+	va, vb := make([]float64, 0, n), make([]float64, 0, n)
+	var ma, mb float64
+	for j := range gh {
+		for i := range gw {
+			ca, cb := cell(a, i, j), cell(b, i, j)
+			x := float64(ref.sum(ca)) / float64(max(1, ca.Dx()*ca.Dy()))
+			y := float64(ivy.sum(cb)) / float64(max(1, cb.Dx()*cb.Dy()))
+			va, vb = append(va, x), append(vb, y)
+			ma, mb = ma+x, mb+y
+		}
+	}
+	ma, mb = ma/float64(n), mb/float64(n)
+	var sa, sb, cov float64
+	for k := range va {
+		da, db := va[k]-ma, vb[k]-mb
+		sa, sb, cov = sa+da*da, sb+db*db, cov+da*db
+	}
+	fa, fb := math.Sqrt(sa/float64(n)) < flatDeviation, math.Sqrt(sb/float64(n)) < flatDeviation
+	switch {
+	case fa && fb:
+		if math.Abs(ma-mb) <= float64(tol) {
+			return 1
+		}
+		return 0
+	case fa || fb:
+		return 0
+	}
+	return cov / math.Sqrt(sa*sb)
 }
 
 // wordBoxes returns the boxes of words in the pixels of an image of size,
@@ -787,17 +1037,43 @@ func compareImages(s *PageScore, ivy *image.RGBA, refs []*image.RGBA, in pageIma
 			}
 		}
 	}
-	if cntM > 0 {
-		s.MissingDistance = sumM / float64(cntM) / scale
-	}
-	if cntE > 0 {
-		s.ExtraDistance = sumE / float64(cntE) / scale
-	}
 	size := image.Pt(w, h)
 	pad := join
 	refWords, ivyWords := wordBoxes(in.refWords, size, pad), wordBoxes(in.ivyWords, size, pad)
-	s.MissingArea, s.MissingParts, s.MissingOutsideText, s.MissingBoxes = faultArea(missing, newIntegral(w, h, outRefs), w, h, refWords, minPixels, minArea, join)
-	s.ExtraArea, s.ExtraParts, s.ExtraOutsideText, s.ExtraBoxes = faultArea(extra, newIntegral(w, h, outIvy), w, h, ivyWords, minPixels, minArea, join)
+	miss, missLabels := faultElements(missing, newIntegral(w, h, outRefs), w, h, refWords, minPixels, minArea, join)
+	more, moreLabels := faultElements(extra, newIntegral(w, h, outIvy), w, h, ivyWords, minPixels, minArea, join)
+
+	// A missing element and an extra element of the same shape are an
+	// element that moved, and their edges do not count as far (D81).
+	slack := max(1, int(math.Round(3*scale)))
+	pairs := pairMoved(miss, more, greyIntegral(grey{w: w, h: h, pix: refMin}), greyIntegral(gi), slack, pairPixels*minPixels, float64(far), tol)
+	if len(pairs) > 0 && refWords != nil && ivyWords != nil {
+		s.MovedOutsideText = 0
+	}
+	for _, p := range pairs {
+		m, e := miss[p[0]], more[p[1]]
+		a := max(m.area, e.area)
+		s.MovedArea += a
+		s.MovedParts++
+		// a word that moved is in the words of both pages
+		if s.MovedOutsideText >= 0 && (!m.covered || !e.covered) {
+			s.MovedOutsideText += a
+		}
+		if len(s.MovedBoxes) < maxBoxes {
+			s.MovedBoxes = append(s.MovedBoxes, MovedBox{From: m.box, To: e.box})
+		}
+		sumM -= labelDistance(missLabels, m, di, capD, w)
+		sumE -= labelDistance(moreLabels, e, dr, capD, w)
+	}
+	s.MovedArea, s.MovedOutsideText = min(s.MovedArea, 100), min(s.MovedOutsideText, 100)
+	if cntM > 0 {
+		s.MissingDistance = max(0, sumM) / float64(cntM) / scale
+	}
+	if cntE > 0 {
+		s.ExtraDistance = max(0, sumE) / float64(cntE) / scale
+	}
+	s.MissingArea, s.MissingParts, s.MissingOutsideText, s.MissingBoxes = faultArea(miss, refWords != nil)
+	s.ExtraArea, s.ExtraParts, s.ExtraOutsideText, s.ExtraBoxes = faultArea(more, ivyWords != nil)
 	style(s, ivy, refs, gi, gr, di, dr, tol, float32(2*scale))
 }
 
@@ -809,7 +1085,11 @@ func compareImages(s *PageScore, ivy *image.RGBA, refs []*image.RGBA, in pageIma
 func style(s *PageScore, ivy *image.RGBA, refs []*image.RGBA, gi grey, gr []grey, di, dr []float32, tol int, edge float32) {
 	w, h := gi.w, gi.h
 	skip := make([]bool, w*h)
-	for _, b := range slices.Concat(s.MissingBoxes, s.ExtraBoxes) {
+	boxes := slices.Concat(s.MissingBoxes, s.ExtraBoxes)
+	for _, m := range s.MovedBoxes {
+		boxes = append(boxes, m.From, m.To)
+	}
+	for _, b := range boxes {
 		b = b.Intersect(image.Rect(0, 0, w, h))
 		for y := b.Min.Y; y < b.Max.Y; y++ {
 			for x := b.Min.X; x < b.Max.X; x++ {
@@ -860,35 +1140,63 @@ func style(s *PageScore, ivy *image.RGBA, refs []*image.RGBA, gi grey, gr []grey
 	s.StyleArea = float64(differ) / page * 100
 }
 
-// integral is the table of the sums of a mask of pixels, so that the
-// number of the set pixels of a box takes four reads.
+// integral is the table of the sums of the values of the pixels of an
+// image, so that the sum of a box takes four reads.
 type integral struct {
 	w, h int
-	sums []int32
+	sums []int64
 }
 
-// newIntegral returns the table of the pixels i of an image of w by h for
-// which set returns true.
+// newIntegral returns the table of an image of w by h whose pixel i is 1
+// when set returns true for it, else 0.
 func newIntegral(w, h int, set func(i int) bool) *integral {
-	t := &integral{w: w, h: h, sums: make([]int32, (w+1)*(h+1))}
+	return integralOf(w, h, func(i int) int64 {
+		if set(i) {
+			return 1
+		}
+		return 0
+	})
+}
+
+// greyIntegral returns the table of the grey levels of g.
+func greyIntegral(g grey) *integral {
+	return integralOf(g.w, g.h, func(i int) int64 { return int64(g.pix[i]) })
+}
+
+// integralOf returns the table of an image of w by h whose pixel i has
+// the value value(i).
+func integralOf(w, h int, value func(i int) int64) *integral {
+	t := &integral{w: w, h: h, sums: make([]int64, (w+1)*(h+1))}
 	for y := range h {
-		var row int32
+		var row int64
 		for x := range w {
-			if set(y*w + x) {
-				row++
-			}
+			row += value(y*w + x)
 			t.sums[(y+1)*(w+1)+x+1] = t.sums[y*(w+1)+x+1] + row
 		}
 	}
 	return t
 }
 
-// sum returns the number of the set pixels of the box b.
-func (t *integral) sum(b image.Rectangle) int {
+// sum returns the sum of the values of the pixels of the box b.
+func (t *integral) sum(b image.Rectangle) int64 {
 	b = b.Intersect(image.Rect(0, 0, t.w, t.h))
 	if b.Empty() {
 		return 0
 	}
-	at := func(x, y int) int32 { return t.sums[y*(t.w+1)+x] }
-	return int(at(b.Max.X, b.Max.Y) - at(b.Min.X, b.Max.Y) - at(b.Max.X, b.Min.Y) + at(b.Min.X, b.Min.Y))
+	at := func(x, y int) int64 { return t.sums[y*(t.w+1)+x] }
+	return at(b.Max.X, b.Max.Y) - at(b.Min.X, b.Max.Y) - at(b.Max.X, b.Min.Y) + at(b.Min.X, b.Min.Y)
+}
+
+// labelDistance returns the sum of the distances d, each capped at capD,
+// of the pixels of the element f in labels, an image of width w.
+func labelDistance(labels []int32, f fault, d []float32, capD float32, w int) float64 {
+	var sum float64
+	for y := f.box.Min.Y; y < f.box.Max.Y; y++ {
+		for x := f.box.Min.X; x < f.box.Max.X; x++ {
+			if i := y*w + x; labels[i] == f.label {
+				sum += float64(min(d[i], capD))
+			}
+		}
+	}
+	return sum
 }

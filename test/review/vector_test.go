@@ -35,6 +35,19 @@ func colored(c color.Color, boxes []image.Rectangle) *image.RGBA {
 	return img
 }
 
+// picture returns the boxes of a picture of 40 by 40 pixels at x, y: a
+// frame with a cross and a block in a corner.
+func picture(x, y int) []image.Rectangle {
+	boxes := []image.Rectangle{
+		image.Rect(0, 0, 40, 3), image.Rect(0, 37, 40, 40), image.Rect(0, 0, 3, 40), image.Rect(37, 0, 40, 40),
+		image.Rect(18, 0, 22, 40), image.Rect(0, 18, 40, 22), image.Rect(26, 26, 34, 34),
+	}
+	for i := range boxes {
+		boxes[i] = boxes[i].Add(image.Pt(x, y))
+	}
+	return boxes
+}
+
 // bars is a block of dark bars, as the lines of a paragraph.
 var bars = []image.Rectangle{
 	image.Rect(20, 20, 200, 26), image.Rect(20, 34, 180, 40), image.Rect(20, 48, 210, 54),
@@ -207,6 +220,33 @@ func TestScorePage(t *testing.T) {
 					t.Errorf("expected no outlier with two references, got: %v", s.Outliers)
 				}
 			}},
+		{name: "a picture that moved", ivy: blankPage(color.Black, append(slices.Clone(bars), picture(150, 100)...)...),
+			refs: []image.Image{blankPage(color.Black, append(slices.Clone(bars), picture(30, 100)...)...)}, class: ClassMoved, confidence: ConfidenceLow,
+			check: func(t *testing.T, s *PageScore) {
+				if s.MovedParts != 1 || s.MissingParts != 0 || s.ExtraParts != 0 {
+					t.Errorf("expected one element that moved and no missing or extra one, got: %+v", s)
+				}
+				if s.MissingDistance != 0 || s.ExtraDistance != 0 {
+					t.Errorf("expected the edges of the element that moved not to count, got: %g and %g", s.MissingDistance, s.ExtraDistance)
+				}
+				if len(s.MovedBoxes) != 1 || !s.MovedBoxes[0].From.Overlaps(image.Rect(30, 100, 70, 140)) || !s.MovedBoxes[0].To.Overlaps(image.Rect(150, 100, 190, 140)) {
+					t.Errorf("expected the boxes of the picture, got: %v", s.MovedBoxes)
+				}
+			}},
+		{name: "another picture at another place", ivy: blankPage(color.Black, append(slices.Clone(bars), image.Rect(150, 100, 190, 140))...),
+			refs: []image.Image{blankPage(color.Black, append(slices.Clone(bars), picture(30, 100)...)...)}, class: ClassMixed, confidence: ConfidenceLow,
+			check: func(t *testing.T, s *PageScore) {
+				if s.MovedParts != 0 || s.MissingParts != 1 || s.ExtraParts != 1 {
+					t.Errorf("expected one missing and one extra element, got: %+v", s)
+				}
+			}},
+		{name: "a picture that grew", ivy: blankPage(color.Black, append(slices.Clone(bars), image.Rect(20, 90, 80, 150))...),
+			refs: []image.Image{blankPage(color.Black, append(slices.Clone(bars), image.Rect(30, 100, 70, 140))...)}, class: ClassMixed, confidence: ConfidenceLow,
+			check: func(t *testing.T, s *PageScore) {
+				if s.MovedParts != 0 {
+					t.Errorf("expected no element that moved, got: %v", s.MovedBoxes)
+				}
+			}},
 		{name: "no page of ivy", ivy: nil, refs: []image.Image{ref, ref}, class: ClassMissing, confidence: ConfidenceHigh,
 			check: func(t *testing.T, s *PageScore) {
 				if s.MissingArea != 100 {
@@ -248,6 +288,11 @@ func TestClassify(t *testing.T) {
 			Text: &TextShift{IvyWords: 50, IvyMatched: 48, IvyOtherPage: 48}}, ClassReflow},
 		{"too few words matched", PageScore{MissingArea: 5, MissingOutsideText: 0, ExtraOutsideText: 0,
 			Text: &TextShift{RefWords: 100, Matched: 40, OtherLine: 40}}, ClassMissing},
+		{"elements that moved", PageScore{MovedArea: 2, MovedParts: 3}, ClassMoved},
+		{"elements that moved and a missing one", PageScore{MovedArea: 2, MissingArea: 1}, ClassMixed},
+		{"elements that moved a little", PageScore{MovedArea: th.Area / 2}, ClassPass},
+		{"words that moved, in pairs", PageScore{MovedArea: 5, MovedOutsideText: 0, MissingOutsideText: 0, ExtraOutsideText: 0, Text: moved}, ClassReflow},
+		{"words and a picture that moved", PageScore{MovedArea: 5, MovedOutsideText: 2, MissingOutsideText: 0, ExtraOutsideText: 0, Text: moved}, ClassMixed},
 	} {
 		s := tc.s
 		s.Classify(th)
@@ -257,5 +302,73 @@ func TestClassify(t *testing.T) {
 		if (s.Severity >= 1) != (tc.want != ClassPass && tc.want != ClassReflow) {
 			t.Errorf("%s: expected a severity of 1 or more only for a fault, got: %g", tc.name, s.Severity)
 		}
+	}
+}
+
+func TestAgree(t *testing.T) {
+	ref := blankPage(color.Black, bars...)
+	blank := blankPage(color.White)
+	other := blankPage(color.Black, image.Rect(20, 100, 220, 170))
+	for _, tc := range []struct {
+		name  string
+		refs  []*image.RGBA
+		names []string
+		want  []int
+	}{
+		{
+			"two renderers of one conversion and another conversion",
+			[]*image.RGBA{ref, ref, blank}, []string{"msoffice/mupdf", "msoffice/chrome", "soffice/mupdf"},
+			[]int{0, 1, 2},
+		},
+		{
+			"a renderer far from the others of its conversion",
+			[]*image.RGBA{blank, ref, ref}, []string{"pdf/mupdf", "pdf/chrome", "pdf/splash-vote"},
+			[]int{1, 2},
+		},
+		{
+			"a conversion far from two others",
+			[]*image.RGBA{ref, ref, blank, blank, ref}, []string{"a/mupdf", "a/chrome", "b/mupdf", "b/chrome", "c/mupdf"},
+			[]int{0, 1, 4},
+		},
+		{
+			"a renderer far from the others of its conversion, and another conversion",
+			[]*image.RGBA{ref, ref, other, ref, ref}, []string{"a/mupdf", "a/chrome", "b/mupdf", "b/chrome", "b/splash-vote"},
+			[]int{0, 1, 3, 4},
+		},
+	} {
+		if got := agree(tc.refs, tc.names, pairDiffs(tc.refs), DefaultThresholds); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: expected %v to count, got: %v", tc.name, tc.want, got)
+		}
+	}
+}
+
+func TestMedian(t *testing.T) {
+	all := image.Rect(0, 0, 240, 180)
+	a, b, c := blankPage(color.Gray{Y: 10}, all), blankPage(color.Gray{Y: 200}, all), blankPage(color.Gray{Y: 40}, all)
+	refs := []*image.RGBA{a, b, c}
+	if got := median(refs, []int{0, 1, 2}).RGBAAt(5, 5); got.R != 40 {
+		t.Errorf("expected the median of three to be 40, got: %d", got.R)
+	}
+	if got := median(refs, []int{0, 2}).RGBAAt(5, 5); got.R != 25 {
+		t.Errorf("expected the median of two to be their mean, 25, got: %d", got.R)
+	}
+}
+
+func TestSameShape(t *testing.T) {
+	page := greyIntegral(greyOf(blankPage(color.Black, append(picture(20, 20), picture(120, 100)...)...)))
+	frame := greyIntegral(greyOf(blankPage(color.Black, image.Rect(120, 100, 160, 103), image.Rect(120, 100, 123, 140))))
+	a, b := image.Rect(19, 19, 61, 61), image.Rect(119, 99, 161, 141)
+	if r := sameShape(page, page, a, b, 24); r < 0.99 {
+		t.Errorf("expected two copies of the picture to correlate, got: %g", r)
+	}
+	if r := sameShape(page, frame, a, b, 24); r >= sameCorrelation {
+		t.Errorf("expected the picture and a corner of a frame not to correlate, got: %g", r)
+	}
+	line := greyIntegral(greyOf(blankPage(color.Black, image.Rect(10, 10, 200, 11), image.Rect(10, 50, 200, 51))))
+	if r := sameShape(line, line, image.Rect(10, 10, 200, 11), image.Rect(10, 50, 200, 51), 24); r != 1 {
+		t.Errorf("expected two flat lines to have the same shape, got: %g", r)
+	}
+	if r := sameShape(line, page, image.Rect(10, 10, 200, 11), image.Rect(10, 30, 200, 31), 24); r != 0 {
+		t.Errorf("expected a dark line and a white line not to have the same shape, got: %g", r)
 	}
 }
