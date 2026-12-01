@@ -100,8 +100,9 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D78 | [A fix that PDFium and pdf.js agree on can differ from hayro](D078-a-fix-that-pdfium-and-pdfjs-agree-on-can-differ-from-hayro.md) | Decided. Amends D14 |
 | D79 | [The art borders of Word are a module of their own](D079-the-art-borders-of-word-are-a-module-of-their-own.md) | Decided |
 | D80 | [The review compares pages by their content and the agreement of the references](D080-the-review-compares-pages-by-their-content-and-the-agreement-of-the-references.md) | Decided. Amends D69. Amended by D81 |
-| D81 | [The review counts one vote for each conversion](D081-the-review-counts-one-vote-for-each-conversion.md) | Decided. Amends D80 |
+| D81 | [The review counts one vote for each conversion](D081-the-review-counts-one-vote-for-each-conversion.md) | Decided. Amends D80. Amended by D86 |
 | D82 | [The layout aligns a page vertically and strokes the outline of text](D082-the-layout-aligns-a-page-vertically-and-strokes-the-outline-of-text.md) | Decided |
 | D83 | [ivy draws the pages of binary Visio and Publisher files](D083-ivy-draws-the-pages-of-binary-visio-and-publisher-files.md) | Decided. Amends D30 |
 | D84 | [Ebooks take the media screen, and a CJK text file joins its English lines](D084-ebooks-take-the-media-screen-and-a-cjk-text-file-joins-its-english-lines.md) | Decided. Amends D68 |
 | D85 | [msdoc draws the borders of paragraphs](D085-msdoc-draws-the-borders-of-paragraphs.md) | Decided |
+| D86 | [The review searches the shift of an element, and counts conversions for confidence](D086-the-review-searches-the-shift-of-an-element-and-counts-conversions-for-confidence.md) | Decided. Amends D81 |

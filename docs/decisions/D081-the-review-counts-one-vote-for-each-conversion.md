@@ -1,6 +1,6 @@
 # D81. The review counts one vote for each conversion
 
-Status: Decided. Amends D80.
+Status: Decided. Amends D80. Amended by D86.
 
 D80 drops a reference that the other references disagree with. On
 2026-11-29 the review counted one vote for each program that draws a PDF.
