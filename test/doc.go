@@ -17,8 +17,13 @@
 // moved is a class of its own (D81). The review searches a small shift of
 // each missing element, and pairs it with an extra element only when their
 // text agrees, so a missing word stays missing. A page whose words moved
-// and whose other faults are elements that moved is in the class reflow.
-// A page has a high confidence only when two conversions agree, and a
-// medium confidence when only the renderers of one conversion agree (D86).
-// Its README.md says how to run it.
+// and whose other faults are elements that moved is in the class reflow,
+// and so is a page whose only faults are elements that moved (D93). A page
+// of ivy of a PDF file takes the words of the file, so a line of text does
+// not pair with the line next to it. A page has a high confidence only
+// when two conversions agree, and a medium confidence when only the
+// renderers of one conversion agree (D86). pdf.js, under node, draws a PDF
+// file as a renderer next to MuPDF and Chrome, because D78 asks whether
+// PDFium and pdf.js agree. It draws the same PDF file, so it is not a
+// conversion of its own. Its README.md says how to run it.
 package test

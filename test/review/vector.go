@@ -24,21 +24,24 @@ const (
 	ClassExtra = "extra"
 	// ClassReflow is a page whose words are on other lines or on other
 	// pages, without a fault apart from the text and the elements that
-	// moved (D86).
+	// moved (D86), or a page whose only faults are elements that moved
+	// (D93).
 	ClassReflow = "reflow"
 	// ClassStyle is a page whose colors differ in the filled areas, such
 	// as a fill of another color, or a page without its color.
 	ClassStyle = "style"
-	// ClassMoved is a page whose faults are elements that moved: each
-	// missing element has an extra element of the same shape (D81), or
-	// extra elements that cover it with a small shift (D86).
+	// ClassMoved is the fault of the elements that moved: each missing
+	// element has an extra element of the same shape (D81), or extra
+	// elements that cover it with a small shift (D86). No page has it as
+	// its class since D93. A page whose only fault is elements that moved
+	// is in the class reflow, and MovedParts counts the elements.
 	ClassMoved = "moved"
 	// ClassMixed is a page with more than one fault.
 	ClassMixed = "mixed"
 )
 
 // classes are the classes, in the order of the report.
-var classes = []string{ClassPass, ClassReflow, ClassMoved, ClassStyle, ClassMissing, ClassExtra, ClassMixed}
+var classes = []string{ClassPass, ClassReflow, ClassStyle, ClassMissing, ClassExtra, ClassMixed}
 
 // The confidences of a page (D80, D86).
 const (
@@ -254,9 +257,9 @@ func (t *TextShift) Moved(th Thresholds) bool {
 // Classify sets the class and the severity of s from its scores. The
 // faults of the elements that words cover do not count for a page whose
 // words moved, because they are the words that moved. Elements that moved
-// are a fault of their own, so a page whose only fault is elements that
-// moved is in the class moved (D81). A page whose words moved and whose
-// only other fault is elements that moved is in the class reflow (D86).
+// are a fault of their own (D81), but a page whose only fault is elements
+// that moved is in the class reflow (D93), as is a page whose words moved
+// and whose only other fault is elements that moved (D86).
 func (s *PageScore) Classify(th Thresholds) {
 	rm := max(s.MissingArea/th.Area, s.MissingDistance/th.Distance)
 	re := max(s.ExtraArea/th.Area, s.ExtraDistance/th.Distance)
@@ -291,8 +294,9 @@ func (s *PageScore) Classify(th Thresholds) {
 	if rs >= 1 {
 		faults = append(faults, ClassStyle)
 	}
+	onlyMoved := len(faults) == 1 && faults[0] == ClassMoved
 	switch {
-	case reflow && (len(faults) == 0 || len(faults) == 1 && faults[0] == ClassMoved):
+	case onlyMoved || reflow && len(faults) == 0:
 		s.Class = ClassReflow
 	case reflow || len(faults) > 1:
 		s.Class = ClassMixed

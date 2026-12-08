@@ -85,23 +85,28 @@ type RenderOptions struct {
 	// document.
 	Worst int
 	// Text gives the comparison of D80 the words of the pages: of ivy, for
-	// a kind that ivy lays out, and of the PDF file of the first reference
-	// that has one, through pdftotext.
+	// a kind that ivy lays out or a PDF file, and of the PDF file of the
+	// first reference that has the page, through pdftotext.
 	Text bool
 	// Thresholds are the thresholds of the comparison of D80. The zero
 	// value is DefaultThresholds.
 	Thresholds Thresholds
+	// PDFJS is the folder whose folder node_modules holds pdfjs-dist and
+	// @napi-rs/canvas, for pdf.js. An empty PDFJS is the folder pdfjs of
+	// Cache. Without pdf.js, a note of the report says why.
+	PDFJS string
 }
 
 // The choices of RenderOptions.Refs.
 const (
 	// RefsPrimary shows the primary oracle of each kind, drawn by MuPDF and
 	// by Chrome when it is a PDF file, and at most one secondary oracle,
-	// drawn by MuPDF (D69).
+	// drawn by MuPDF (D69). pdf.js draws a PDF file of the kinds pdf and ai
+	// too (D78).
 	RefsPrimary = "primary"
 	// RefsAll shows every reference: each conversion, each external
 	// reference, and each PDF file drawn by MuPDF, Poppler Splash, Poppler
-	// Cairo and Chrome.
+	// Cairo, Chrome and pdf.js.
 	RefsAll = "all"
 )
 
@@ -438,6 +443,9 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 			rep.Programs = append(rep.Programs, Program{Name: name, Version: v})
 		}
 	}
+	if t := env.pdfjs; t != nil && contains(env.used(), "node") {
+		rep.Programs = append(rep.Programs, Program{Name: "pdf.js", Version: "pdfjs-dist " + t.version + ", @napi-rs/canvas " + t.canvas})
+	}
 	rep.Elapsed = time.Since(start).Seconds()
 	if err := writeReport(opts.Out, rep, opts.Worst); err != nil {
 		return rep, err
@@ -613,6 +621,9 @@ func toolEnv(ctx context.Context, opts RenderOptions, home string) (*refEnv, []s
 		fonts: hex.EncodeToString(sum[:4]), keys: map[string]string{}, versions: map[string]string{},
 		all: opts.Refs == RefsAll}
 	var notes []string
+	if e.pdfjs, err = findPDFJS(pdfjsFolder(opts.PDFJS, opts.Cache), home); err != nil {
+		notes = append(notes, "pdf.js does not draw the PDF files: "+err.Error())
+	}
 	out, err := runTool(ctx, env, "", "fc-list", ":", "family")
 	if err != nil {
 		notes = append(notes, "fc-list did not run, so the fonts of LibreOffice and calibre are not known: "+err.Error())
@@ -817,16 +828,12 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 	// the words of the pages, and the PDF file of each reference, for the
 	// comparison of D80
 	pdfs := map[string]string{}
-	textPDF := ""
 	for _, g := range groups {
 		if g.prep != nil && g.skip == "" && slices.ContainsFunc(g.renderers, func(pr pageRenderer) bool { return pdfRenderer(pr.id) }) {
 			pdfs[g.id] = g.prep.in
-			if textPDF == "" {
-				textPDF = g.prep.in
-			}
 		}
 	}
-	textOn := opts.Text && textKind(e.Kind)
+	textOn := opts.Text && (textKind(e.Kind) || pdfText(e.Kind))
 	var texts []rowText
 
 	var renderTime time.Duration
@@ -881,14 +888,22 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 
 		// the words of the page
 		var rt rowText
-		if textOn && ivyImg != nil && !stuck {
-			if words, err := doc.words(ivyCtx, n); err == nil {
-				rt.ivy, rt.ivyOK = words, words != nil
+		if textPDF := rowTextSource(row, pdfs); textOn && textPDF != "" {
+			pw := ""
+			if pdfText(e.Kind) {
+				pw = e.Password()
+			}
+			if words, err := pdfWords(refCtx, textPDF, pw, n+1); err == nil {
+				rt.ref, rt.refOK = words, true
 			}
 		}
-		if textOn && textPDF != "" && slices.ContainsFunc(refImgs, func(img image.Image) bool { return img != nil }) {
-			if words, err := pdfWords(refCtx, textPDF, n+1); err == nil {
-				rt.ref, rt.refOK = words, true
+		switch {
+		case !textOn || ivyImg == nil || stuck:
+		case pdfText(e.Kind):
+			rt.ivy, rt.ivyOK = slices.Clone(rt.ref), rt.refOK
+		default:
+			if words, err := doc.words(ivyCtx, n); err == nil {
+				rt.ivy, rt.ivyOK = words, words != nil
 			}
 		}
 		texts = append(texts, rt)
@@ -981,7 +996,8 @@ func extraGroups(ctx context.Context, d *DocReport, job *refJob, path string, e 
 // secondary oracle, unless the external reference leaves the route out,
 // as Apple iWork does. Without such a file, the route is the primary
 // oracle. The primary oracle draws a PDF file with MuPDF and Chrome, and
-// the secondary oracle draws it with MuPDF.
+// the secondary oracle draws it with MuPDF. pdf.js draws the file of a
+// document of the route pdf too, and with -refs all each PDF file (D78).
 func refGroups(ctx context.Context, d *DocReport, job *refJob, route *refGroup, extra []*refGroup, paper *Paper) []*refGroup {
 	var first, last []*refGroup
 	keepRoute := true
@@ -1034,7 +1050,13 @@ func refGroups(ctx context.Context, d *DocReport, job *refJob, route *refGroup, 
 		groups = groups[:2]
 	}
 	for i, g := range groups {
-		g.renderers = pickRenderers(g.renderers, job.all, i == 0)
+		// pdf.js draws the file of the route pdf, and with -refs all each
+		// PDF file
+		var pdfjs *pdfjsTool
+		if job.all || g.id == pdfRoute.id {
+			pdfjs = job.pdfjs
+		}
+		g.renderers = pickRenderers(g.renderers, job.all, i == 0, pdfjs)
 		for _, pr := range g.renderers {
 			d.RefNames = append(d.RefNames, refColumn(g.name, pr.name))
 		}
@@ -1045,9 +1067,9 @@ func refGroups(ctx context.Context, d *DocReport, job *refJob, route *refGroup, 
 // pickRenderers returns the page renderers of a reference whose renderers
 // are rs. For a PDF file, -refs all gives MuPDF, Poppler Splash, Poppler
 // Cairo and Chrome. Without it, the primary oracle gets MuPDF and Chrome,
-// and the secondary oracle gets MuPDF (D69). The renderers of another file
-// do not change.
-func pickRenderers(rs []pageRenderer, all, primary bool) []pageRenderer {
+// and the secondary oracle gets MuPDF (D69). A PDF file gets pdf.js last
+// when pdfjs is not nil. The renderers of another file do not change.
+func pickRenderers(rs []pageRenderer, all, primary bool, pdfjs *pdfjsTool) []pageRenderer {
 	if !slices.ContainsFunc(rs, func(pr pageRenderer) bool { return pr.id == mupdfRenderer.id }) {
 		return rs
 	}
@@ -1058,19 +1080,29 @@ func pickRenderers(rs []pageRenderer, all, primary bool) []pageRenderer {
 	if all || primary {
 		out = append(out, chromeRenderer)
 	}
+	if pdfjs != nil {
+		out = append(out, pdfjs.renderer())
+	}
 	return out
 }
 
 // primaryRenderer returns the id of the renderer of a reference that Worst
-// uses: the first one that is not Chrome, because the maintainers compare
-// Chrome with MuPDF before it can count (D69).
+// uses: the first one that is not Chrome or pdf.js, because the maintainers
+// compare Chrome with MuPDF before it can count (D69), and pdf.js came
+// after Worst.
 func primaryRenderer(rs []pageRenderer) string {
 	for _, pr := range rs {
-		if pr.id != chromeRenderer.id {
+		if worstRenderer(pr.id) {
 			return pr.id
 		}
 	}
 	return ""
+}
+
+// worstRenderer reports whether Worst can use the renderer with the id id:
+// a renderer that is not Chrome or pdf.js.
+func worstRenderer(id string) bool {
+	return id != chromeRenderer.id && id != pdfjsID
 }
 
 // refColumn returns the name of a column of a reference: the name of the
@@ -1201,14 +1233,14 @@ func rowMetrics(row *PageRow, refImgs []image.Image, groups []*refGroup) rowMetr
 		}
 	}
 	// the metric of a reference is the metric of its first renderer with a
-	// metric that is not Chrome
+	// metric that is not Chrome or pdf.js
 	renderer := map[string]string{}
 	for _, c := range row.Refs {
 		if c.Metric == nil || c.Fault != "" {
 			continue
 		}
 		m.byRenderer[c.Ref+"/"+c.Renderer] = c.Metric.Blurred
-		if _, ok := m.by[c.Ref]; !ok && c.Renderer != chromeRenderer.id {
+		if _, ok := m.by[c.Ref]; !ok && worstRenderer(c.Renderer) {
 			m.by[c.Ref], renderer[c.Ref] = c.Metric.Blurred, c.Renderer
 		}
 	}

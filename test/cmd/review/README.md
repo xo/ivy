@@ -92,6 +92,7 @@ that is not in the cache, and names it.
 | `-refs CHOICE` | `primary` | the references: `primary`, the primary oracle and at most one secondary oracle of each kind, or `all`, every reference. See "The oracles of a kind" |
 | `-worst N` | 25 | show in `index.html` the N worst documents of each group of kinds, and each document that ivy did not render. The rank of a document takes the smallest `worst` of the renderers of each reference, and the largest of these numbers, so that a fault of MuPDF alone does not rank a document high. 0 shows each document. `report.json` holds each document |
 | `-text` | on | give the classes of D80 the words of the pages of ivy and of the references. `-text=false` turns it off |
+| `-pdfjs DIR` | `test/review/cache/pdfjs` | the folder whose folder `node_modules` holds pdf.js. See "pdf.js" |
 
 `score -from DIR -out DIR [flags]` compares the pages of the report in the
 folder of `-from` again, from its images, as "The classes of the pages"
@@ -104,7 +105,7 @@ each image of the earlier report. `score` takes the flags `-cache`,
 | --- | --- | --- |
 | `-from DIR` | none | the folder of the earlier report. It is required |
 | `-out DIR` | none | the folder of the new report. It is required, and it must not be the folder of `-from` |
-| `-text` | on | read the words of the pages. ivy opens each document again, and pdftotext reads the PDF file of the references from the cache |
+| `-text` | on | read the words of the pages. ivy opens each document again, and pdftotext reads the PDF file of the references from the cache. A document of the kind `pdf` or `ai` gives pdftotext the file itself, for ivy and for the references |
 | `-timeout DUR` | `2m` | the time that ivy can take to read the words of one document |
 | `-system-fonts`, `-font-dirs` | as `render` | the fonts of ivy. Give the fonts of the earlier render |
 
@@ -137,13 +138,13 @@ the report shows by default.
 
 | Kinds | Conversion | Pages | ivy PDF |
 | --- | --- | --- | --- |
-| pdf, ai | none | MuPDF, Poppler Splash, Poppler Cairo, Chrome | no |
-| Office, OpenDocument, rtf, Visio, Publisher, iWork | LibreOffice to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome | yes |
-| csv, tsv, tab | LibreOffice to PDF through UNO, on the page of ivy | MuPDF, Poppler Splash, Poppler Cairo, Chrome | yes |
-| html, htm, xhtml | WeasyPrint to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome | yes |
-| tex, latex, ltx | pdfLaTeX, or pdfTeX for plain TeX, to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome | yes |
-| epub, mobi, azw3, azw4, fb2, chm, txt | calibre to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome | yes |
-| md, markdown | markdown-it in Chrome to PDF, then calibre to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome | yes |
+| pdf, ai | none | MuPDF, Poppler Splash, Poppler Cairo, Chrome, pdf.js | no |
+| Office, OpenDocument, rtf, Visio, Publisher, iWork | LibreOffice to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome, pdf.js | yes |
+| csv, tsv, tab | LibreOffice to PDF through UNO, on the page of ivy | MuPDF, Poppler Splash, Poppler Cairo, Chrome, pdf.js | yes |
+| html, htm, xhtml | WeasyPrint to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome, pdf.js | yes |
+| tex, latex, ltx | pdfLaTeX, or pdfTeX for plain TeX, to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome, pdf.js | yes |
+| epub, mobi, azw3, azw4, fb2, chm, txt | calibre to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome, pdf.js | yes |
+| md, markdown | markdown-it in Chrome to PDF, then calibre to PDF | MuPDF, Poppler Splash, Poppler Cairo, Chrome, pdf.js | yes |
 | xps, oxps | none | libgxps (`xpstopng`) | no |
 | ps, eps | Ghostscript draws each page | Ghostscript | no |
 | emf, wmf | none | Inkscape | no |
@@ -179,12 +180,14 @@ kind, and at most one secondary oracle.
 MuPDF and Chrome draw the PDF file of the primary oracle. MuPDF alone draws
 the PDF file of the secondary oracle. D69 keeps Chrome next to MuPDF until
 the maintainers compare the two renderers. A PDF file of the kind `pdf` is
-its own primary oracle, so MuPDF and Chrome draw the file itself. A row of
-the MediaBox shows MuPDF alone.
+its own primary oracle, so MuPDF and Chrome draw the file itself. pdf.js
+draws it too, because D78 lets a fix of the port of hayro differ from
+hayro when PDFium and pdf.js agree. A row of the MediaBox shows MuPDF
+alone.
 
 `-refs all` shows every reference of the table above: each conversion,
 each external reference, and each PDF file drawn by MuPDF, Poppler Splash,
-Poppler Cairo and Chrome. The rows of the MediaBox then show MuPDF, Poppler
+Poppler Cairo, Chrome and pdf.js. The rows of the MediaBox then show MuPDF, Poppler
 Splash and Poppler Cairo. The cache keeps the pages of every reference, so
 a run with `-refs all` after a default run draws only the pages that are
 not in the cache. The same holds the other way.
@@ -245,6 +248,47 @@ configuration of fontconfig of "The fonts", and with `TMPDIR` in a new
 folder of the temporary folder of the system. Chrome makes a socket in
 `TMPDIR`, and the path of a socket must be short. The cache key of a page
 of Chrome holds the tag `pdfium4` and the key of the program of Chrome.
+
+### pdf.js
+
+pdf.js is the PDF engine of Firefox. node runs it with the script
+`test/review/pdfjs.mjs`, which the command writes into the folder of the
+run. The script draws one page with the package `pdfjs-dist` on a canvas
+of the package `@napi-rs/canvas`, and writes a PNG file. It draws the
+CropBox with the rotation of the page, on white, at DPI/72 pixels for a
+point, as MuPDF does. It draws the appearance streams of the annotations,
+with the fields of a form. A page takes about 0.4 seconds.
+
+The command looks for `node` on the PATH, and for the two packages in the
+folder `node_modules` of the folder of `-pdfjs`, by default the folder
+`pdfjs` of the cache. The review used `pdfjs-dist` 4.10.38 and
+`@napi-rs/canvas` 0.1.69. To install them from the registry of npm, run
+this command in the folder `test`:
+
+```sh
+npm install --prefix review/cache/pdfjs pdfjs-dist@4.10.38 @napi-rs/canvas@0.1.69
+```
+
+If node or one of the packages is not there, the report has no column of
+pdf.js, and a note of the report says what is missing. The other
+references do not change.
+
+pdf.js applies a transfer function (`/TR`) and the transfer function of a
+soft mask with the SVG filters of a browser. Under node it has no such
+filters, so it draws the page without them. On
+`pdfjs/pdf/perf-structure-transfer-functions.pdf`, MuPDF and pdf.js then
+outvote Chrome, which draws the page as ivy does. So pdf.js under node
+cannot show whether PDFium and pdf.js agree on a transfer function (D78).
+Chrome and pdf.js also draw the knockout groups (`/K true`) of
+`pdfjs/pdf/knockout-groups.pdf` without the hatched backdrop that MuPDF
+and ivy show through them, so MuPDF is the outlier on pages 1 and 2.
+
+The cache key of a page of pdf.js holds a hash of the script and of the
+versions of the two packages, and the key of the program of node. The
+report names pdf.js and its packages in the programs of the run. The
+test `TestPDFJS` draws a page with pdf.js and with MuPDF, and makes sure
+that the two pages have the same size and differ by less than 3 after the
+blur.
 
 ### markdown-it
 
@@ -988,13 +1032,16 @@ review counts one vote for each conversion, not for each renderer (D81):
    others. An image whose median is more than 2.5 times the smallest
    median, and more than 2, is an outlier. The rule needs three images or
    more.
-2. If the two renderers of a conversion differ by more than 4, Poppler
+2. If a conversion has two renderers that differ by more than 4, Poppler
    Splash draws the PDF file of the conversion as a third renderer, the
    vote. The rule of the outliers on the three renderers then tells which
    renderer is wrong, and that renderer does not count. The image is
    `d/<id>/p<N>-<ref>-splash-vote.png`. For example, MuPDF draws
    `pdfjs/pdf/colorspace-cos.pdf` blank, and Chrome and Poppler agree
-   with ivy.
+   with ivy. pdf.js draws the PDF file that it reads, so it is a renderer
+   of that conversion, and not a conversion of its own (D81). A file of
+   the kind `pdf` has three renderers, MuPDF, Chrome and pdf.js, so it
+   gets no vote of Poppler.
 3. Two conversions that disagree get no vote of Poppler. Poppler draws the
    PDF file of one of them, so it always agrees with that one.
 4. Each conversion then gives one vote: the median of the images of its
@@ -1051,8 +1098,9 @@ of 24 grey levels. Then the review compares the page of ivy with them:
   12 pixels, 2 pixels and 80 percent. Most of them were a line of text
   that landed on the next line. The settings above keep three quarters of
   the shifts that the text accepts, and drop nearly three quarters of the
-  ones that it rejects. A kind whose page of ivy has no words, such as
-  PDF, has no check of the text.
+  ones that it rejects. A page of ivy of a PDF file takes the words of the
+  file at their places, as the text below says, so a line of text cannot
+  move to the line next to it.
 - The text of a pair must agree when the review knows the words of the two
   pages, so a missing word stays missing (D86). A word is under an element
   when its box holds 12 pixels of the element or more. Each word of the
@@ -1085,8 +1133,19 @@ of 24 grey levels. Then the review compares the page of ivy with them:
 - The shift of the text comes from the words of ivy and of the reference.
   The review reads the words of a page of ivy from its display list,
   for a kind that ivy lays out. pdftotext reads the words of the PDF file
-  of the first reference that has one. A kind whose page of ivy has no
-  words, such as PDF, PostScript or an image, has no shift. The words of
+  of the first reference that has the page without a known fault. So a
+  page past the last page of the export of Microsoft Office takes the
+  words of LibreOffice, and the shift search and the alignment of the
+  pages keep the words. For example, page 33 of ivy of
+  `poi/docx/stress011.docx` compared with page 42 of LibreOffice without
+  words, and its words now give it page 34 of the export of Office.
+  ivy draws the glyphs of a PDF file without their text, at the places
+  that the file gives them. So a page
+  of ivy of the kind `pdf` or `ai` takes the words that pdftotext reads
+  from the file itself, the same words as the reference. Its words do not
+  move, and a pair of a shift must keep the words of the element at their
+  places (item 57 of the backlog). A kind whose page of ivy has no words,
+  such as PostScript or an image, has no shift. The words of
   the rendered pages are aligned with Needleman-Wunsch. A matched word is
   on another line when most words of its line of the reference are on
   another line of ivy, or when it moved by more than its height. A word
@@ -1108,15 +1167,15 @@ Each page gets a class:
 | `pass` | no fault |
 | `missing` | the missing elements cover 0.15 percent of the page, or the mean distance of the missing edges is 0.8 pixels or more. A page that ivy does not have is missing |
 | `extra` | the same for the extra elements. A page that the references do not have is extra |
-| `moved` | the elements that moved cover 0.15 percent of the page, and no other fault remains |
 | `style` | the colors differ by 12 grey levels on average, on 1 percent of the page or more |
-| `reflow` | 60 percent of the words of the reference are in ivy, 15 percent of them moved to another line or page, and no fault remains outside the words that moved, apart from elements that moved (D86). Or 60 percent of the words of ivy are in the reference, and 15 percent of them on another page |
+| `reflow` | 60 percent of the words of the reference are in ivy, 15 percent of them moved to another line or page, and no fault remains outside the words that moved, apart from elements that moved (D86). Or 60 percent of the words of ivy are in the reference, and 15 percent of them on another page. Or the elements that moved cover 0.15 percent of the page, and no other fault remains (D93) |
 | `mixed` | more than one fault, or words that moved and a fault outside them other than elements that moved. Elements that moved are a fault. They do not count when the words of both pages cover them and the words moved |
 
-The severity of a page is the largest score of its faults divided by its
-threshold, so a page with a fault has a severity of 1 or more. A page of
-the class reflow with elements that moved has the severity of those
-elements. A document takes the class of its worst page with a high
+Elements that moved are a fault, but no page has the class `moved` since
+D93. `moved_parts` of the scores of a page counts them. The severity of a
+page is the largest score of its faults divided by its threshold, so a
+page with a fault has a severity of 1 or more. A page of the class reflow
+with elements that moved has the severity of those elements. A document takes the class of its worst page with a high
 confidence when that page has a fault, and else the class of its worst
 page with a medium confidence when that page has a fault. Else it takes
 the class of its worst page with a fault, so a fault on a page with a low

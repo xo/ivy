@@ -221,7 +221,7 @@ func TestScorePage(t *testing.T) {
 				}
 			}},
 		{name: "a picture that moved", ivy: blankPage(color.Black, append(slices.Clone(bars), picture(150, 100)...)...),
-			refs: []image.Image{blankPage(color.Black, append(slices.Clone(bars), picture(30, 100)...)...)}, class: ClassMoved, confidence: ConfidenceLow,
+			refs: []image.Image{blankPage(color.Black, append(slices.Clone(bars), picture(30, 100)...)...)}, class: ClassReflow, confidence: ConfidenceLow,
 			check: func(t *testing.T, s *PageScore) {
 				if s.MovedParts != 1 || s.MissingParts != 0 || s.ExtraParts != 0 {
 					t.Errorf("expected one element that moved and no missing or extra one, got: %+v", s)
@@ -288,7 +288,7 @@ func TestClassify(t *testing.T) {
 			Text: &TextShift{IvyWords: 50, IvyMatched: 48, IvyOtherPage: 48}}, ClassReflow},
 		{"too few words matched", PageScore{MissingArea: 5, MissingOutsideText: 0, ExtraOutsideText: 0,
 			Text: &TextShift{RefWords: 100, Matched: 40, OtherLine: 40}}, ClassMissing},
-		{"elements that moved", PageScore{MovedArea: 2, MovedParts: 3}, ClassMoved},
+		{"elements that moved (D93)", PageScore{MovedArea: 2, MovedParts: 3}, ClassReflow},
 		{"elements that moved and a missing one", PageScore{MovedArea: 2, MissingArea: 1}, ClassMixed},
 		{"elements that moved a little", PageScore{MovedArea: th.Area / 2}, ClassPass},
 		{"words that moved, in pairs", PageScore{MovedArea: 5, MovedOutsideText: 0, MissingOutsideText: 0, ExtraOutsideText: 0, Text: moved}, ClassReflow},
@@ -391,6 +391,7 @@ func TestShiftMoved(t *testing.T) {
 	line := func(text string, dx int) []Word {
 		return []Word{wordAt("first", image.Rect(20, 20, 200, 26)), wordAt(text, from.Add(image.Pt(dx, 0)))}
 	}
+	pdfLine := []Word{wordAt("first", image.Rect(20, 20, 200, 26)), wordAt("logo", image.Rect(30, 100, 70, 112))}
 	for _, tc := range []struct {
 		name             string
 		ivy              image.Image
@@ -398,12 +399,18 @@ func TestShiftMoved(t *testing.T) {
 		class            string
 		moved, missed    int
 	}{
-		{name: "without text", ivy: ivy, class: ClassMoved, moved: 1},
-		{name: "with the same word", ivy: ivy, refText: line("logo", 0), ivyText: line("logo", 8), class: ClassMoved, moved: 1},
+		{name: "without text", ivy: ivy, class: ClassReflow, moved: 1},
+		{name: "with the same word", ivy: ivy, refText: line("logo", 0), ivyText: line("logo", 8), class: ClassReflow, moved: 1},
 		{name: "with another word", ivy: ivy, refText: line("logo", 0), ivyText: line("mark", 8), class: ClassMixed, missed: 1},
 		{name: "a missing word", ivy: blankPage(color.Black, bars...), refText: line("logo", 0), ivyText: line("logo", 0)[:1],
 			class: ClassMissing, missed: 1},
-		{name: "a picture 10 pixels lower", ivy: blankPage(color.Black, append(slices.Clone(bars), picture(30, 110)...)...), class: ClassMoved, moved: 1},
+		{name: "a picture 10 pixels lower", ivy: blankPage(color.Black, append(slices.Clone(bars), picture(30, 110)...)...), class: ClassReflow, moved: 1},
+		// a page of ivy of a PDF file takes the words of the file, at their
+		// places, so a line 10 pixels lower does not pair (item 57)
+		{name: "a line 10 pixels lower, with the words of a PDF file", ivy: blankPage(color.Black, append(slices.Clone(bars), picture(30, 110)...)...),
+			refText: pdfLine, ivyText: pdfLine, class: ClassMixed, missed: 1},
+		{name: "a line 10 pixels lower, with the words of a layout", ivy: blankPage(color.Black, append(slices.Clone(bars), picture(30, 110)...)...),
+			refText: pdfLine, ivyText: []Word{pdfLine[0], wordAt("logo", image.Rect(30, 110, 70, 122))}, class: ClassReflow, moved: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := pageImages{ivy: tc.ivy, refs: []image.Image{ref, ref}, names: []string{"a/mupdf", "b/mupdf"}, faults: []bool{false, false}, scale: 1,

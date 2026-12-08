@@ -201,3 +201,25 @@ func TestPageWords(t *testing.T) {
 		t.Errorf("expected two lines, got: %+v", ws)
 	}
 }
+
+// TestRowTextSource checks that a row takes the words of the first
+// reference that has a page there without a known fault, so a row past
+// the last page of the export of Office takes the words of LibreOffice
+// (item 57).
+func TestRowTextSource(t *testing.T) {
+	pdfs := map[string]string{"msoffice": "office.pdf", "soffice": "lo.pdf"}
+	both := &PageRow{Refs: []*Cell{{Ref: "msoffice", Image: "a.png"}, {Ref: "msoffice", Image: "b.png"}, {Ref: "soffice", Image: "c.png"}}}
+	past := &PageRow{Refs: []*Cell{{Ref: "msoffice"}, {Ref: "msoffice"}, {Ref: "soffice", Image: "c.png"}}}
+	none := &PageRow{Refs: []*Cell{{Ref: "msoffice"}, {Ref: "soffice"}}}
+	fault := &PageRow{Refs: []*Cell{{Ref: "msoffice", Image: "a.png", Fault: "A4 on Letter"}, {Ref: "soffice", Image: "c.png"}}}
+	for _, tc := range []struct {
+		row  *PageRow
+		want string
+	}{
+		{both, "office.pdf"}, {past, "lo.pdf"}, {none, ""}, {fault, "lo.pdf"},
+	} {
+		if got := rowTextSource(tc.row, pdfs); got != tc.want {
+			t.Errorf("expected %q, got: %q", tc.want, got)
+		}
+	}
+}

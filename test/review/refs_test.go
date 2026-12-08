@@ -189,7 +189,8 @@ func TestRenderPassword(t *testing.T) {
 // TestRefGroups checks the references of a document without and with
 // -refs all (D69): the primary oracle with MuPDF and Chrome, at most one
 // secondary oracle with MuPDF, and the route alone without the file of
-// the primary external reference.
+// the primary external reference. pdf.js draws a PDF file of the kind pdf,
+// and with -refs all each PDF file (D78).
 func TestRefGroups(t *testing.T) {
 	if _, err := exec.LookPath("pdfinfo"); err != nil {
 		t.Fatalf("oracle pdfinfo is not installed: %v", err)
@@ -227,21 +228,30 @@ func TestRefGroups(t *testing.T) {
 		name, kind string
 		all        bool
 		want       string
+		pdfjs      bool
 	}{
-		{"a.docx", "docx", false, "msoffice/mupdf msoffice/chrome soffice/mupdf"},
-		{"b.docx", "docx", false, "soffice/mupdf soffice/chrome"},
-		{"a.odt", "odt", false, "soffice/mupdf soffice/chrome"},
-		{"a.odt", "odt", true, "soffice/mupdf soffice/splash soffice/cairo soffice/chrome msoffice/mupdf msoffice/splash msoffice/cairo msoffice/chrome"},
-		{"a.pages", "pages", false, "iwork/mupdf iwork/chrome"},
-		{"b.pages", "pages", false, "soffice/mupdf soffice/chrome"},
-		{"a.pages", "pages", true, "iwork/mupdf iwork/splash iwork/cairo iwork/chrome soffice/mupdf soffice/splash soffice/cairo soffice/chrome"},
-		{"a.pdf", "pdf", false, "pdf/mupdf pdf/chrome"},
-		{"a.xps", "xps", false, "xps/xpstopng"},
-		{"a.md", "md", false, "markdownit/mupdf markdownit/chrome"},
-		{"a.md", "md", true, "markdownit/mupdf markdownit/splash markdownit/cairo markdownit/chrome calibre/mupdf calibre/splash calibre/cairo calibre/chrome"},
+		{"a.docx", "docx", false, "msoffice/mupdf msoffice/chrome soffice/mupdf", false},
+		{"b.docx", "docx", false, "soffice/mupdf soffice/chrome", false},
+		{"a.odt", "odt", false, "soffice/mupdf soffice/chrome", false},
+		{"a.odt", "odt", true, "soffice/mupdf soffice/splash soffice/cairo soffice/chrome msoffice/mupdf msoffice/splash msoffice/cairo msoffice/chrome", false},
+		{"a.pages", "pages", false, "iwork/mupdf iwork/chrome", false},
+		{"b.pages", "pages", false, "soffice/mupdf soffice/chrome", false},
+		{"a.pages", "pages", true, "iwork/mupdf iwork/splash iwork/cairo iwork/chrome soffice/mupdf soffice/splash soffice/cairo soffice/chrome", false},
+		{"a.pdf", "pdf", false, "pdf/mupdf pdf/chrome", false},
+		{"a.pdf", "pdf", false, "pdf/mupdf pdf/chrome pdf/pdfjs", true},
+		{"a.pdf", "pdf", true, "pdf/mupdf pdf/splash pdf/cairo pdf/chrome pdf/pdfjs", true},
+		{"a.docx", "docx", false, "msoffice/mupdf msoffice/chrome soffice/mupdf", true},
+		{"a.docx", "docx", true, "msoffice/mupdf msoffice/splash msoffice/cairo msoffice/chrome msoffice/pdfjs " +
+			"soffice/mupdf soffice/splash soffice/cairo soffice/chrome soffice/pdfjs", true},
+		{"a.xps", "xps", false, "xps/xpstopng", false},
+		{"a.md", "md", false, "markdownit/mupdf markdownit/chrome", false},
+		{"a.md", "md", true, "markdownit/mupdf markdownit/splash markdownit/cairo markdownit/chrome calibre/mupdf calibre/splash calibre/cairo calibre/chrome", false},
 	}
 	for _, tt := range tests {
 		env := &refEnv{cache: cache, dpi: 96, all: tt.all, keys: map[string]string{}}
+		if tt.pdfjs {
+			env.pdfjs = &pdfjsTool{version: "4.10.38", canvas: "0.1.69"}
+		}
 		j := &refJob{refEnv: env, kind: tt.kind, hash: strings.Repeat("ab", 32), tmp: t.TempDir()}
 		r := routeFor(tt.kind)
 		route := &refGroup{id: r.id, name: r.name, job: j, pages: -1, renderers: r.renderers}
@@ -253,7 +263,7 @@ func TestRefGroups(t *testing.T) {
 			}
 		}
 		if got := columns(refGroups(t.Context(), d, j, route, extra, nil)); got != tt.want {
-			t.Errorf("%s, all %t: expected %q, got: %q", tt.name, tt.all, tt.want, got)
+			t.Errorf("%s, all %t, pdf.js %t: expected %q, got: %q", tt.name, tt.all, tt.pdfjs, tt.want, got)
 		}
 		if len(d.RefNames) != len(strings.Fields(tt.want)) {
 			t.Errorf("%s, all %t: expected a name for each column, got: %q", tt.name, tt.all, d.RefNames)

@@ -60,6 +60,17 @@ func textKind(kind string) bool {
 	return true
 }
 
+// pdfText reports whether the page of ivy of a document of the kind takes
+// the words of the PDF file that ivy draws, for the shift search of D86.
+// ivy draws the glyphs of a PDF file without their text, at the places that
+// the file gives them, so pdftotext gives the words of the file at those
+// places for the two pages (item 57 of the backlog). A missing element that
+// a shift pairs must then keep its words at their places, and a line of
+// text cannot pair with the line next to it.
+func pdfText(kind string) bool {
+	return routeFor(kind) == pdfRoute
+}
+
 // pageWords returns the words of the runs of glyphs that page draws, in
 // the order of the runs, with their lines. It returns nil for a page that
 // has no display list.
@@ -266,10 +277,15 @@ func setLines(words []Word) {
 }
 
 // pdfWords returns the words of page n, from 1, of the PDF file at path,
-// with their lines, as pdftotext of Poppler reads them from the CropBox.
-func pdfWords(ctx context.Context, path string, n int) ([]Word, error) {
+// with their lines, as pdftotext of Poppler reads them from the CropBox. A
+// file with a password takes password, and another file an empty one.
+func pdfWords(ctx context.Context, path, password string, n int) ([]Word, error) {
 	page := strconv.Itoa(n)
-	cmd := exec.CommandContext(ctx, "pdftotext", "-tsv", "-cropbox", "-enc", "UTF-8", "-f", page, "-l", page, path, "-")
+	args := []string{"-tsv", "-cropbox", "-enc", "UTF-8", "-f", page, "-l", page}
+	if password != "" {
+		args = append(args, "-upw", password)
+	}
+	cmd := exec.CommandContext(ctx, "pdftotext", append(args, path, "-")...)
 	killGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()

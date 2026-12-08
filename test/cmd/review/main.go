@@ -10,6 +10,7 @@
 //		[-kind LIST] [-pages N] [-dpi N] [-j N] [-timeout DUR] [-retry]
 //		[-papers LIST] [-system-fonts=BOOL] [-font-dirs LIST] [-faults FILE]
 //		[-tex TREE] [-art-borders=BOOL] [-refs primary|all] [-text=BOOL]
+//		[-pdfjs DIR]
 //	review score -from DIR -out DIR [-cache DIR] [-match REGEXP]
 //		[-kind LIST] [-j N] [-text=BOOL] [-timeout DUR]
 //	review bundle -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
@@ -41,6 +42,10 @@
 // renders once on each paper of -papers (D32). ivy draws the art borders
 // of Word with the pictures of the module github.com/xo/ivy/artborders,
 // unless -art-borders is false (D79).
+//
+// render draws a PDF file of the kinds pdf and ai with pdf.js too, under
+// node, from the packages in the folder of -pdfjs (D78). Without node or
+// the packages, the report has no column of pdf.js, and says why.
 //
 // render and score compare each page of ivy with the references as D80
 // says: the references agree first, then the page gets a vector of scores
@@ -101,7 +106,7 @@ Usage:
 	review render -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
 		[-kind LIST] [-pages N] [-dpi N] [-j N] [-timeout DUR] [-retry]
 		[-papers LIST] [-system-fonts=BOOL] [-font-dirs LIST] [-faults FILE]
-		[-tex TREE] [-refs primary|all] [-text=BOOL]
+		[-tex TREE] [-refs primary|all] [-text=BOOL] [-pdfjs DIR]
 	review score -from DIR -out DIR [-cache DIR] [-match REGEXP]
 		[-kind LIST] [-j N] [-text=BOOL] [-timeout DUR]
 	review bundle -out DIR [-cache DIR] [-manifest FILE] [-match REGEXP]
@@ -181,12 +186,14 @@ func run(ctx context.Context, args []string) error {
 		tex := fs.String("tex", review.TeXBase, "the `tree` of TeX files of a TeX document: base, the standard classes as kpsewhich finds them; "+
 			"dist, the whole TeX distribution; or none (D65)")
 		refs := fs.String("refs", review.RefsPrimary, "the `references`: primary, the primary oracle of each kind and at most one secondary oracle; "+
-			"or all, every conversion drawn by MuPDF, Poppler Splash, Poppler Cairo and Chrome (D69)")
+			"or all, every conversion drawn by MuPDF, Poppler Splash, Poppler Cairo, Chrome and pdf.js (D69)")
 		faults := fs.String("faults", filepath.Join(repo, "test", "review", "reference-faults.tsv"),
 			"the `file` of the known faults of the references")
 		worst := fs.Int("worst", 25, "show in index.html the `N` worst documents of each group and each document that ivy did not render; "+
 			"0 shows each document")
 		text := fs.Bool("text", true, "give the comparison of D80 the words of the pages of ivy and of the references")
+		pdfjs := fs.String("pdfjs", "", "the `folder` whose node_modules holds pdfjs-dist and @napi-rs/canvas, for pdf.js; "+
+			"the default is the folder pdfjs of the cache")
 		fs.Usage = func() {
 			_, _ = fmt.Fprint(fs.Output(), "Usage: review render -out DIR [flags]\n\nRenders the corpus with ivy and with the references, and writes the report.\n\n")
 			fs.PrintDefaults()
@@ -201,7 +208,7 @@ func run(ctx context.Context, args []string) error {
 		opts := review.RenderOptions{
 			Repo: repo, Cache: *cache, Out: *out, Pages: *pages, DPI: *dpi, Jobs: *jobs,
 			Timeout: *timeout, Retry: *retry, Log: os.Stdout, SystemFonts: *systemFonts, Refs: *refs,
-			Worst: *worst, Text: *text,
+			Worst: *worst, Text: *text, PDFJS: *pdfjs,
 		}
 		if *artBorders {
 			opts.ArtBorders = artborders.FS()

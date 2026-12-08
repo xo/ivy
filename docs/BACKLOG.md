@@ -406,9 +406,12 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 57. Settle these points of the review of D80:
-    - A kind whose page of ivy has no words, such as pdf, gets no check of
-      the text in the shift search, so a parallel line can pair in a wrong
-      way, as on page 33 of `poi/docx/stress011.docx`.
+    - `test/review/reference-faults.tsv` marks a whole reference, not one
+      program that draws it, so a fault of pdf.js alone cannot be marked.
+    - pdf.js under node applies no transfer functions
+      (`pdfjs/pdf/perf-structure-transfer-functions.pdf`).
+      Chrome and pdf.js draw no hatched backdrop through the knockout
+      groups of `pdfjs/pdf/knockout-groups.pdf`, and MuPDF and ivy do.
     - Most mixed pages drift by more than 12 pixels, such as rows that
       grow, or hold other content. The shift search cannot change them.
     - A metafile compared by GDI+ and Inkscape has no PDF for a third vote,
@@ -521,10 +524,6 @@ found these faults. Each item names a file of the corpus.
       the page of `microsoft/xps/mb02.xps`, and ivy and libgxps draw it.
     - `tika/ai/test-ai-ps.ai` holds only comments: Ghostscript gives no
       page, and ivy gives one blank page.
-    - Add pdf.js as an oracle of the test module, because D78 depends on
-      it. It runs from the cache of yarn with pdfjs-dist 4.10.38 and
-      @napi-rs/canvas, in `/home/ken/.cache/ivy-ci/c39/tools` of the
-      machine of the review.
     - GDI+ draws the text of `poi/emf/simple-emf-windows.emf` bold and the
       edges of its AlphaBlend icons opaque. Inkscape scores 13.3.
     - The font "Euclid Symbol" of `poi/wmf/64716-image3.wmf` is not a

@@ -64,6 +64,8 @@ type refEnv struct {
 	all bool
 	// chrome is the Chrome process of the run.
 	chrome chromeBrowser
+	// pdfjs is pdf.js, or nil when the run did not find it.
+	pdfjs *pdfjsTool
 	// pageSrv serves the page of markdown-it to Chrome (D70).
 	pageSrv pageServer
 }
@@ -399,7 +401,7 @@ var versionArgs = map[string][]string{
 	"mutool": {"-v"}, "pdftoppm": {"-v"}, chromeProgram: {"--version"}, "pdftocairo": {"-v"}, "pdfinfo": {"-v"},
 	"gs": {"--version"}, "soffice": {"--version"}, "ebook-convert": {"--version"}, "weasyprint": {"--version"},
 	"inkscape": {"--version"}, "magick": {"-version"}, "xpstopng": {"--version"},
-	"djvused": {"--help"}, "pdflatex": {"--version"},
+	"djvused": {"--help"}, "pdflatex": {"--version"}, "node": {"--version"},
 }
 
 // version returns the first line of the version of the program name that

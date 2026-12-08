@@ -735,7 +735,7 @@ func scoreFromDisk(ctx context.Context, d *DocReport, from, out string, dpi int,
 	}
 	ds.pdfs = refPDFs(e, rows, from, opts.Repo, opts.Cache)
 	ds.text = make([]rowText, len(rows))
-	if opts.Text && textKind(d.Kind) && (d.Status == StatusOK || d.Status == StatusPartial) {
+	if opts.Text && (textKind(d.Kind) || pdfText(d.Kind)) && (d.Status == StatusOK || d.Status == StatusPartial) {
 		readText(ctx, d, e, rows, ds, ropts, fonts, opts.Timeout)
 	}
 	scoreDoc(ctx, d, ds)
@@ -744,14 +744,32 @@ func scoreFromDisk(ctx context.Context, d *DocReport, from, out string, dpi int,
 
 // readText reads the words of the rows of d into ds.text: the words of
 // ivy, from the document that ivy opens again, and the words of the PDF
-// file of the first reference that has one.
+// file of the first reference of each row that has a page there
+// (rowTextSource). A page of ivy of a PDF file takes the words of the
+// file (pdfText).
 func readText(ctx context.Context, d *DocReport, e Entry, rows []*PageRow, ds docScoring, ropts RenderOptions, fonts fs.FS, timeout time.Duration) {
-	ref := textSource(rows, ds.pdfs)
-	if ref == "" {
+	if textSource(rows, ds.pdfs) == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if pdfText(d.Kind) {
+		for i, row := range rows {
+			ref := rowTextSource(row, ds.pdfs)
+			if ref == "" {
+				continue
+			}
+			words, err := pdfWords(ctx, ref, ds.password, row.Page)
+			if err != nil {
+				continue
+			}
+			ds.text[i].ref, ds.text[i].refOK = words, true
+			if row.Ivy != nil && row.Ivy.Image != "" {
+				ds.text[i].ivy, ds.text[i].ivyOK = slices.Clone(words), true
+			}
+		}
+		return
+	}
 	path := e.Path(ropts.Repo, ropts.Cache)
 	doc, _, err := openIvy(ctx, path, d.Kind, ivyConfig(ropts, fonts, d.Password(), d.Paper))
 	if doc != nil && !errors.Is(err, errStuck) {
@@ -766,17 +784,28 @@ func readText(ctx context.Context, d *DocReport, e Entry, rows []*PageRow, ds do
 				ds.text[i].ivy, ds.text[i].ivyOK = words, words != nil
 			}
 		}
-		if hasRefImage(row) {
-			if words, err := pdfWords(ctx, ref, row.Page); err == nil {
+		if ref := rowTextSource(row, ds.pdfs); ref != "" {
+			if words, err := pdfWords(ctx, ref, "", row.Page); err == nil {
 				ds.text[i].ref, ds.text[i].refOK = words, true
 			}
 		}
 	}
 }
 
-// hasRefImage reports whether a cell of a reference of row has an image.
-func hasRefImage(row *PageRow) bool {
-	return slices.ContainsFunc(row.Refs, func(c *Cell) bool { return c.Image != "" })
+// rowTextSource returns the PDF file whose words are the words of the
+// references on row: the PDF file of the first reference of the row whose
+// cell has an image and no known fault, from pdfs, or an empty string. A
+// reference with fewer pages, such as the export of Office of a document whose
+// LibreOffice has more pages, then does not leave the row without words,
+// so the shift search keeps its check of the text (item 57 of the
+// backlog).
+func rowTextSource(row *PageRow, pdfs map[string]string) string {
+	for _, c := range row.Refs {
+		if p := pdfs[c.Ref]; p != "" && c.Image != "" && c.Fault == "" {
+			return p
+		}
+	}
+	return ""
 }
 
 // textSource returns the PDF file of the first reference of rows that has
@@ -822,7 +851,7 @@ func entryOf(d *DocReport) Entry {
 
 // pdfRenderer reports whether the renderer with the id id draws a PDF file.
 func pdfRenderer(id string) bool {
-	return id == mupdfRenderer.id || id == splashRenderer.id || id == cairoRenderer.id || id == chromeRenderer.id
+	return id == mupdfRenderer.id || id == splashRenderer.id || id == cairoRenderer.id || id == chromeRenderer.id || id == pdfjsID
 }
 
 // findPDF returns the PDF file that the cell c of the document of the
