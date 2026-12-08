@@ -1,6 +1,6 @@
 # D89. SmartArt follows PowerPoint on a stale drawing
 
-Status: Decided. Amends D76.
+Status: Decided. Amends D76. Amended by D100.
 
 D76 point 3 says that the drawing that a file keeps of a SmartArt wins, and
 that ivy lays out a diagram only when its drawing is missing or empty.

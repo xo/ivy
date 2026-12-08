@@ -218,6 +218,9 @@ func TestSource(t *testing.T) {
 	}
 	doc := d.(*Document)
 	src := doc.source()
+	if src.MaxShrink != 0 {
+		t.Errorf("expected a plain text file not to shrink (D95), got %v", src.MaxShrink)
+	}
 	if !slices.Equal(src.Documents, []string{"text.html"}) || src.Title != "" {
 		t.Errorf("expected the document without a title, got: %q %q", src.Documents, src.Title)
 	}
@@ -259,6 +262,9 @@ func TestTXTZ(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := d.source()
+	if src.MaxShrink != layout.ShrinkFactor {
+		t.Errorf("expected a TXTZ file to shrink as an ebook (D92), got %v", src.MaxShrink)
+	}
 	if !slices.Equal(src.Documents, []string{"index.txt.html"}) || src.Title != "Plain & Simple" {
 		t.Errorf("expected the document next to the text and the title, got: %q %q", src.Documents, src.Title)
 	}

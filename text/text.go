@@ -538,17 +538,20 @@ func (d *Document) Describe(ctx context.Context) (ivy.Info, error) {
 
 // source returns the file as a source for the layout: the document of HTML,
 // the files of a TXTZ file, and the style sheets. A TXTZ file is an ebook,
-// and takes the page of an ebook. A text file takes textStyle.
+// and takes the page of an ebook. A text file takes textStyle. Only a TXTZ
+// file shrinks a document wider than its page (D92): a plain text file
+// wraps its long lines, and the shrink would lay out the whole file before
+// its first page (D95).
 func (d *Document) source() layout.Source {
 	src := layout.Source{
 		FS:          d.fsys,
 		Documents:   []string{d.doc},
 		StyleSheets: []string{textStyle(d.paper), ebook.BrowserStyle, ebook.BodyStyle},
-		MaxShrink:   layout.ShrinkFactor,
 	}
 	if d.archive != nil {
 		src.StyleSheets = []string{ebook.BookStyleFor(d.paper), bookStyle}
 		src.FontSize = ebook.BookFontSize
+		src.MaxShrink = layout.ShrinkFactor
 	}
 	if d.pkg != nil {
 		src.Title = d.pkg.Metadata.Title

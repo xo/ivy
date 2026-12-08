@@ -405,8 +405,8 @@ found these faults. Each item names a file of the corpus.
 57. Settle these points of the review of D80:
     - `test/review/reference-faults.tsv` marks a whole reference, not one
       program that draws it, so a fault of pdf.js alone cannot be marked.
-    - pdf.js under node applies no transfer functions
-      (`pdfjs/pdf/perf-structure-transfer-functions.pdf`).
+    - Run pdf.js in Chrome (D96): under node it applies no transfer
+      functions (`pdfjs/pdf/perf-structure-transfer-functions.pdf`).
       Chrome and pdf.js draw no hatched backdrop through the knockout
       groups of `pdfjs/pdf/knockout-groups.pdf`, and MuPDF and ivy do.
     - Most mixed pages drift by more than 12 pixels, such as rows that
@@ -584,6 +584,18 @@ found these faults. Each item names a file of the corpus.
       unreachable. Let `ivy-vm.sh` use the remote `local`.
 
     Source: the review, 2026-12-08 and 2026-12-09.
+66. Build the decisions of 2026-12-09:
+    - D96: run pdf.js inside headless Chrome in the review.
+    - D97: keep the signatures of Unicode and of code pages of each font
+      in the table of D91, and prefer a font that covers the text.
+    - D98: a float at a position of the page inside a section with
+      columns belongs to the page (`libreoffice/odt/tdf152106.odt`).
+    - D99: the footnotes of each column (`tdf145826.odt`), the borders of
+      two widths (`tnth*`, `thtn*` of Word), and the skewed shadows of text
+      (`sx`, `sy`, `kx` of `libreoffice/pptx/tdf114848.pptx`).
+
+    Source: the review, 2026-12-09.
+
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

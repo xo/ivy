@@ -1,6 +1,6 @@
 # D92. A book shrinks a file wider than its page
 
-Status: Decided.
+Status: Decided. Amended by D95.
 
 Chromium shrinks a file of an ebook whose content is wider than the page, by
 up to 1.5 times, before it puts the file on pages. calibre prints with
