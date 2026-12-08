@@ -15,7 +15,9 @@ import (
 
 // TestPageFloatFiles checks the position on the page of the frames of the
 // files of D60, which LibreOffice wrote from the .docx files of the tests
-// of docx, with style:vertical-rel page-content and wrap (D60).
+// of docx, with style:vertical-rel page-content and wrap (D60). Each frame
+// goes to the next page with its paragraph when it pushes the paragraph
+// there (D88).
 func TestPageFloatFiles(t *testing.T) {
 	for _, tt := range []struct {
 		name, want string
@@ -42,6 +44,9 @@ func TestPageFloatFiles(t *testing.T) {
 			}
 			if got := strings.Count(string(b), "-ivy-float-position"); got != 1 || !strings.Contains(string(b), tt.want) {
 				t.Errorf("got %d positions, want %q", got, tt.want)
+			}
+			if !strings.Contains(string(b), tt.want+"; -ivy-float-follow: anchor") {
+				t.Errorf("the frame does not follow its paragraph")
 			}
 		})
 	}

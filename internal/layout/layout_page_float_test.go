@@ -697,3 +697,65 @@ func TestPageFloatStaysBeforeBreak(t *testing.T) {
 		t.Errorf("pages = %s, want %s", got, want)
 	}
 }
+
+func TestFloatFollowValidation(t *testing.T) {
+	for _, tt := range []struct {
+		value, want string
+	}{
+		{"none", "none"},
+		{"anchor", "anchor"},
+		// The values that are not valid keep the initial value.
+		{"page", "none"},
+		{"anchor anchor", "none"},
+	} {
+		page := renderPages(t, `<style>@page { size: 100px } div { -ivy-float-follow: `+tt.value+` }</style><div></div>`)[0]
+		var got Value
+		page.Descendants(func(d *Box) bool {
+			if d.ElementTag == "div" {
+				got = d.Style.Get("float_follow")
+			}
+			return got == nil
+		})
+		if !Equal(got, String(tt.want)) {
+			t.Errorf("-ivy-float-follow: %s = %v, want %s", tt.value, got, tt.want)
+		}
+	}
+}
+
+func TestPageFloatFollow(t *testing.T) {
+	// The float of P10 is as wide as the page area, at 20px from its top,
+	// so it covers P2 to P4. With the float before the flow, P8 to P10 go
+	// to page 2.
+	body := func(follow string) string {
+		return pageFloatStyle + paragraphs(1, 9) + `<p><span class=f id=a style="-ivy-float-position: margin 20px; width: 200px; -ivy-float-follow: ` +
+			follow + `"></span>P10</p>` + paragraphs(11, 2)
+	}
+	for _, tt := range []struct {
+		follow, want string
+		layouts      int
+	}{{
+		// The float stays on page 1, and P10 goes to page 2 (D60).
+		"none",
+		"Fa@50,70 P1@50,50 P2@50,130 P3@50,150 P4@50,170 P5@50,190 P6@50,210 P7@50,230 | " +
+			"P8@50,50 P9@50,70 P10@50,90 P11@50,110 P12@50,130",
+		3,
+	}, {
+		// The float goes to page 2 with P10, as LibreOffice moves a
+		// frame with its paragraph (D88). Page 1 has a third layout, which
+		// stops before P10.
+		"anchor",
+		"P1@50,50 P2@50,70 P3@50,90 P4@50,110 P5@50,130 P6@50,150 P7@50,170 P8@50,190 P9@50,210 | " +
+			"Fa@50,70 P10@50,50 P11@50,130 P12@50,150",
+		4,
+	}} {
+		t.Run(tt.follow, func(t *testing.T) {
+			pages, layouts := renderPageFloats(t, body(tt.follow))
+			if got := describePages(pages); got != tt.want {
+				t.Errorf("pages =\n%s\nwant\n%s", got, tt.want)
+			}
+			if layouts != tt.layouts {
+				t.Errorf("%d layouts, want %d", layouts, tt.layouts)
+			}
+		})
+	}
+}

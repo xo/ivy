@@ -127,7 +127,7 @@ func (c *odtConverter) inherited(p odtProps) []odtDecl {
 	}
 	color := odtColor(p["color"])
 	if color == "" {
-		color = "#000000"
+		color = c.autoColor(p)
 	}
 	transform := "none"
 	if t := p["text-transform"]; t == "uppercase" || t == "lowercase" || t == "capitalize" {
@@ -151,6 +151,38 @@ func (c *odtConverter) inherited(p odtProps) []odtDecl {
 		{"font-variant", variant},
 		{"letter-spacing", spacing},
 	}
+}
+
+// autoColor returns the automatic color of the text with the properties
+// p: white on a dark background of the text, of its paragraph or of its
+// table cell, and black on another background.
+func (c *odtConverter) autoColor(p odtProps) string {
+	back := odtColor(p["text-background-color"])
+	if back == "" {
+		back = c.back
+	}
+	if odtDark(back) {
+		return "#ffffff"
+	}
+	return "#000000"
+}
+
+// odtDark reports whether LibreOffice draws the text of the automatic
+// color white on the background color v, such as "#ff4000": when its luma
+// is below one half. In the corpus, LibreOffice 26.8 draws white text on
+// #ff4000 (luma 113.8, libreoffice/odt/tdf148897.odt) and on #ff0000
+// (76.2, i94666.odt), and black text on #999999 (153,
+// split-table-merged-border.odt).
+func odtDark(v string) bool {
+	if v == "" {
+		return false
+	}
+	n, err := strconv.ParseUint(v[1:], 16, 32)
+	if err != nil {
+		return false
+	}
+	r, g, b := n>>16, n>>8&0xff, n&0xff
+	return 299*r+587*g+114*b < 1000*255/2
 }
 
 // odtOwn returns the declarations of the text properties that a child element
@@ -555,6 +587,10 @@ func odtTabStopsCSS(stops string, left float64) string {
 func (c *odtConverter) paragraph(n roxmltree.Node) {
 	name := c.styleName(n)
 	p := c.st.props("paragraph", name)
+	if v := odtColor(p["background-color"]); v != "" {
+		defer func(back string) { c.back = back }(c.back)
+		c.back = v
+	}
 	list := c.list
 	c.list = nil
 	defer func() { c.list = list }()
@@ -1596,6 +1632,10 @@ func (c *odtConverter) cell(n roxmltree.Node, width float64) {
 	mark := c.w.Len()
 	c.lastBottom = 0
 	c.cells++
+	if v := odtColor(p["background-color"]); v != "" {
+		defer func(back string) { c.back = back }(c.back)
+		c.back = v
+	}
 	area := c.area
 	c.area = odtCellArea{width: width, cells: c.cells, nested: c.nested}
 	c.blocks(n)
@@ -2083,6 +2123,9 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		c.floatSide(&s, anchor, g, x, w)
 		if p := odtFloatPosition(g, y); p != "" {
 			s.set("-ivy-float-position", p)
+			// LibreOffice moves a frame that pushes its paragraph to the
+			// next page to that page with it (tdf148897.odt, D88).
+			s.set("-ivy-float-follow", "anchor")
 		} else if c.belowTop(anchor, g, y) {
 			// As with the wrap none, LibreOffice puts a frame below the
 			// top of its paragraph at its svg:y, and the lines of the

@@ -672,3 +672,71 @@ func TestTextListTabStop(t *testing.T) {
 		t.Log(html)
 	}
 }
+
+func TestTextAutoColor(t *testing.T) {
+	// LibreOffice draws the text of the automatic color white on a dark
+	// background of its characters, of its paragraph or of its cell, and
+	// black on a light one, such as #999999.
+	styles := `<style:style style:name="Dark" style:family="text"><style:text-properties fo:background-color="#ff4000"/></style:style>
+<style:style style:name="Gray" style:family="text"><style:text-properties fo:background-color="#999999"/></style:style>
+<style:style style:name="Red" style:family="text"><style:text-properties fo:background-color="#ff4000" fo:color="#ff0000"/></style:style>
+<style:style style:name="DarkPara" style:family="paragraph"><style:paragraph-properties fo:background-color="#1f497d"/></style:style>
+<style:style style:name="DarkCell" style:family="table-cell"><style:table-cell-properties fo:background-color="#003d73"/></style:style>`
+	body := `<text:p text:style-name="Body">a <text:span text:style-name="Dark">dark</text:span> <text:span text:style-name="Gray">gray</text:span> <text:span text:style-name="Red">red</text:span></text:p>
+<text:p text:style-name="DarkPara">para</text:p>
+<table:table table:style-name="Tbl"><table:table-column table:style-name="Tbl.A"/><table:table-row><table:table-cell table:style-name="DarkCell"><text:p text:style-name="Body">cell</text:p></table:table-cell></table:table-row></table:table>
+<text:p text:style-name="Body">after</text:p>`
+	html, _ := odtHTML(t, odtStyledFile(styles, body))
+	for _, want := range []string{
+		`<span style="color: #ffffff; background-color: #ff4000">dark</span>`,
+		`<span style="background-color: #999999">gray</span>`,
+		`<span style="color: #ff0000; background-color: #ff4000">red</span>`,
+		`color: #ffffff; text-transform: none; font-variant: normal; letter-spacing: normal; background-color: #1f497d`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected the xhtml to hold %q", want)
+		}
+	}
+	_, cell, _ := strings.Cut(html, "<td")
+	cell, after, _ := strings.Cut(cell, "</td>")
+	if !strings.Contains(cell, "color: #ffffff") {
+		t.Errorf("the text of the dark cell is not white: %s", cell)
+	}
+	if strings.Contains(after, "#ffffff") {
+		t.Errorf("the text after the cell is white: %s", after)
+	}
+	if t.Failed() {
+		t.Log(html)
+	}
+}
+
+func TestTextFooterTable(t *testing.T) {
+	// The estimate of the height of a footer counts a row of a table as
+	// its tallest cell, so a footer of one row with three cells of one
+	// line is as tall as a footer of one line (libreoffice/odt/birt-min.odt).
+	margin := func(footer string) string {
+		t.Helper()
+		styles := strings.Replace(odtStylesXML, `<style:master-page style:name="Standard" style:page-layout-name="pm1">`,
+			`<style:master-page style:name="Standard" style:page-layout-name="pm1"><style:footer>`+footer+`</style:footer>`, 1)
+		_, sheet := odtHTML(t, fixture.Zip(
+			fixture.Entry{Name: "mimetype", Data: []byte(mimePrefix + "text")},
+			fixture.Entry{Name: "content.xml", Data: []byte(odtContent(`<text:p>Text</text:p>`))},
+			fixture.Entry{Name: "styles.xml", Data: []byte(styles)},
+		))
+		_, rule, _ := strings.Cut(sheet, "@page m1 { ")
+		_, rule, _ = strings.Cut(rule, "margin: ")
+		rule, _, _ = strings.Cut(rule, ";")
+		return rule
+	}
+	line := margin(`<text:p>Page</text:p>`)
+	cells := `<table:table><table:table-column table:number-columns-repeated="3"/><table:table-row>` +
+		`<table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell>` +
+		`<table:table-cell><table:table><table:table-column/><table:table-row><table:table-cell><text:p>c</text:p></table:table-cell></table:table-row></table:table></table:table-cell>` +
+		`</table:table-row></table:table>`
+	if got := margin(cells); got != line {
+		t.Errorf("the margins of a page with a footer of one row are %s, want %s", got, line)
+	}
+	if got := margin(cells + cells); got == line {
+		t.Errorf("the margins of a page with a footer of two rows are %s, want more", got)
+	}
+}

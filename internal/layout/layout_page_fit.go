@@ -137,9 +137,12 @@ func makePage(index int, lc *layoutContext, rootBox *Box, html *HTML) (*Box, ski
 // flow, the float covers content that the page placed before it. The page
 // is then made again from the state before the page, with these floats
 // placed before the flow. A page float that the second layout places
-// above the flow stays where it is, so a page has at most two layouts
-// here (D60). The page floats of -ivy-float-page that waited for the page
-// are placed before the flow in each layout.
+// above the flow stays where it is (D60). When the second layout pushes
+// the block of the anchor of a float of -ivy-float-follow: anchor to the
+// next page, a third layout leaves out the float and stops the flow before
+// that block (D88). So a page has at most three layouts here. The page
+// floats of -ivy-float-page that waited for the page are placed before the
+// flow in each layout.
 func makePageFloats(index int, lc *layoutContext, rootBox *Box, html *HTML, grow pageGrowth, state *pageState) (*Box, skipStack) {
 	// The page floats of -ivy-float-page that waited for this page go
 	// before its flow.
@@ -155,7 +158,19 @@ func makePageFloats(index int, lc *layoutContext, rootBox *Box, html *HTML, grow
 		order = append(order, f.box)
 	}
 	state.restore(lc, index)
-	lc.startPageFloats(append(slices.Clip(due), above...), order, waiting)
+	before := append(slices.Clip(due), above...)
+	lc.startPageFloats(before, order, waiting)
+	page, resumeAt = makePageGrown(index, lc, rootBox, html, grow)
+	moved := lc.movedPageFloats(page)
+	if len(moved) == 0 {
+		return page, resumeAt
+	}
+	before = slices.DeleteFunc(before, func(f pageFloat) bool {
+		return slices.ContainsFunc(moved, func(m pageFloat) bool { return m.box == f.box })
+	})
+	state.restore(lc, index)
+	lc.startPageFloats(before, order, waiting)
+	lc.pageFloats.moved = moved
 	return makePageGrown(index, lc, rootBox, html, grow)
 }
 

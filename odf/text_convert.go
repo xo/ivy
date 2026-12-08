@@ -117,6 +117,9 @@ type odtConverter struct {
 	forced     bool
 	// cells counts the table cells around the current block.
 	cells int
+	// back is the background color behind the current block, from its
+	// table cell or its paragraph, or "". See inherited.
+	back string
 	// paraW and paraMark are the writer and its length after the start of
 	// the last paragraph, and paraTop is the spacing above that
 	// paragraph, in points. See place.
@@ -740,23 +743,48 @@ func (c *odtConverter) headerFooter(n roxmltree.Node, minHeight float64) (string
 	c.blocks(n)
 	c.nested--
 	c.w.WriteString("</div>")
-	// The height of the part is the height of its lines, a line for each
-	// paragraph.
-	height := 0.0
-	for d := range n.Descendants() {
-		if d.IsElement() && (d.TagName().Name() == "p" || d.TagName().Name() == "h") {
-			p := c.st.props("paragraph", c.styleName(d))
-			family, _ := c.st.font(p)
-			size := odtFontSize(p)
-			height += size * odtLineRatio(family, size, c.tight)
-		}
-	}
+	height := c.partHeight(n, 0)
 	c.part, c.lastBottom = part, last
 	if c.runningHeights == nil {
 		c.runningHeights = map[string]float64{}
 	}
 	c.runningHeights[key] = height
 	return name, height, true
+}
+
+// partHeight returns the estimate of the height of the content of n, a
+// part of a master page, in points: a line for each paragraph, and the
+// lines of the paragraphs in it, such as those of a text box. A row of a
+// table counts its tallest cell, as its cells are side by side
+// (libreoffice/odt/birt-min.odt).
+func (c *odtConverter) partHeight(n roxmltree.Node, depth int) float64 {
+	if depth > 64 {
+		return 0
+	}
+	height := 0.0
+	for d := range n.Children() {
+		if !d.IsElement() {
+			continue
+		}
+		switch d.TagName().Name() {
+		case "p", "h":
+			p := c.st.props("paragraph", c.styleName(d))
+			family, _ := c.st.font(p)
+			size := odtFontSize(p)
+			height += size*odtLineRatio(family, size, c.tight) + c.partHeight(d, depth+1)
+		case "table-row":
+			row := 0.0
+			for cell := range d.Children() {
+				if cell.IsElement() {
+					row = max(row, c.partHeight(cell, depth+1))
+				}
+			}
+			height += row
+		default:
+			height += c.partHeight(d, depth+1)
+		}
+	}
+	return height
 }
 
 // file copies an entry of the package into the FS of the source, and

@@ -465,22 +465,21 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 60. Lay out OpenDocument as LibreOffice does in these cases:
-    - LibreOffice moves a paragraph and its page frame to the next page
-      together (pages 3 and 4 of `libreoffice/odt/tdf148897.odt`, 30.1),
-      as D88 decides.
     - LibreOffice wraps the text of both columns of a section around a
-      page frame (`libreoffice/odt/tdf152106.odt`). It needs a design of
-      the layout.
-    - LibreOffice draws white text on a dark background of a character,
-      such as #ff4000 (page 1 of `tdf148897.odt`). Measure the threshold.
+      page frame (`libreoffice/odt/tdf152106.odt`).
     - Put the footnotes of a page with columns in their columns
-      (`libreoffice/odt/tdf145826.odt`), and split the rows of a table
-      across pages as LibreOffice does (`libreoffice/odt/birt-min.odt`).
+      (`libreoffice/odt/tdf145826.odt`, 10.86). Column 2 also drops the
+      space before its first heading, where LibreOffice keeps it.
+    - Measure the threshold of the automatic color of the text with a file
+      of grays between the lumas 114 and 153 (ivy takes 127.5), and take
+      the backgrounds of frames and pages into account.
+    - LibreOffice draws small pictures that it enlarges without smoothing,
+      and ivy blurs them (`tdf148897.odt`).
 
     The MuPDF reference of `libreoffice/odt/tdf122800.odt` is wrong (the
     Chrome reference scores 2.6), and the cache holds failed references of
-    LibreOffice for 9 odt documents. Source: the review, 2026-11-29 and
-    2026-12-08.
+    LibreOffice for some odt documents, such as `tdf152307.odt`. Source:
+    the review, 2026-11-29 to 2026-12-09.
 61. Lay out Word documents as Word does in these cases:
     - A floating table whose only row holds a nested table cannot split
       as a float (`libreoffice/docx/tdf170630.docx`, `tdf170620.docx`).

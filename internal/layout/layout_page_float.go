@@ -25,6 +25,14 @@
 // the anchor of the float. A page that breaks the rest again holds no
 // flow. Another page float moves up until it fits, as it cannot break.
 //
+// A page float with -ivy-float-follow: anchor that the page placed before
+// its flow goes to the next page with its anchor, when the flow of that
+// layout does not reach the block of its anchor, as LibreOffice moves a
+// frame that pushes its paragraph to the next page (D88). The page is then
+// made a third time without the float, and the flow stops before the
+// block of its anchor, unless that block starts the page. The next page
+// meets the float again.
+//
 // A page float with -ivy-float-page waits for the page of that number,
 // when the flow meets it on a page before. That page places it before its
 // flow. When the flow ends before that page, blank pages follow until
@@ -72,6 +80,9 @@ type pageFloat struct {
 	// float that is a block of the flow.
 	broken bool
 	anchor *Element
+	// block is the element of the block of the float, for a float of
+	// -ivy-float-follow: anchor of the formatting context of the page.
+	block *Element
 }
 
 // floatRoot names the formatting context of a page float: the page, a
@@ -122,6 +133,10 @@ type pageFloatState struct {
 	// later page: those that waited at the start of the page, and those
 	// that the flow of the page met.
 	waiting []pageFloat
+	// moved holds the page floats of -ivy-float-follow: anchor that go to
+	// the next page with the block of their anchor. The flow stops before
+	// that block.
+	moved []pageFloat
 	// layouts counts the layouts of pages, for the tests.
 	layouts int
 }
@@ -139,6 +154,7 @@ func (lc *layoutContext) startPageFloats(before []pageFloat, order []*Box, waiti
 	s.shapes, s.sources = nil, nil
 	s.order = order
 	s.waiting = slices.Clone(waiting)
+	s.moved = nil
 	s.layouts++
 }
 
@@ -263,6 +279,9 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 	}
 	lc.addPageFloatShape(box, newBox)
 	f := pageFloat{box: box, containingBlock: containingBlock.Copy(), newBox: newBox, at: at, root: root}
+	if rootBox == nil && isStr(box.Style.Get("float_follow"), "anchor") {
+		f.block = containingBlock.Element
+	}
 	if len(resumeAt) > 0 {
 		lc.addBrokenOutOfFlow(newBox, box, containingBlock, resumeAt)
 		lc.markPageFloatRest(newBox)
@@ -359,11 +378,15 @@ func (lc *layoutContext) placePageFloatsBefore(absoluteBoxes, fixedBoxes *[]*Box
 // stopsBefore reports whether the flow stops before its child box, as box
 // is the anchor of a page float that the page placed before its flow and
 // that broke at the bottom of the page: the float itself, or the block of
-// its line.
+// its line. The flow stops before the block of a float that goes to the
+// next page with it too.
 func (lc *layoutContext) stopsBefore(box *Box) bool {
 	s := &lc.pageFloats
 	if !s.flow || lc.lines.recorder != nil {
 		return false
+	}
+	if slices.ContainsFunc(s.moved, func(f pageFloat) bool { return box.Element == f.block && box.IsInNormalFlow() }) {
+		return true
 	}
 	return slices.ContainsFunc(s.before, func(f pageFloat) bool {
 		if !f.broken || f.root.box != nil {
@@ -374,6 +397,37 @@ func (lc *layoutContext) stopsBefore(box *Box) bool {
 		}
 		return box == f.box
 	})
+}
+
+// movedPageFloats returns the page floats of -ivy-float-follow: anchor that
+// the laid out page placed before its flow, and whose block the flow of
+// the page does not hold, as the float pushed it to the next page (D88).
+func (lc *layoutContext) movedPageFloats(page *Box) []pageFloat {
+	s := &lc.pageFloats
+	if !slices.ContainsFunc(s.before, func(f pageFloat) bool { return f.block != nil }) {
+		return nil
+	}
+	// held holds the elements of the boxes of the flow of the page, and
+	// not those of the floats and of the absolute boxes.
+	held := map[*Element]bool{}
+	var walk func(*Box)
+	walk = func(b *Box) {
+		if b.IsFloated() || b.IsAbsolutelyPositioned() {
+			return
+		}
+		held[b.Element] = true
+		for _, child := range b.Children {
+			walk(child)
+		}
+	}
+	walk(page)
+	var moved []pageFloat
+	for _, f := range s.before {
+		if f.block != nil && !held[f.block] {
+			moved = append(moved, f)
+		}
+	}
+	return moved
 }
 
 // placeLocalFloatsBefore lays out the page floats that the page places

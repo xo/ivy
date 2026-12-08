@@ -32,6 +32,9 @@
 //     page that it covers, see layout_page_float.go (D60).
 //   - -ivy-float-page puts such a float on the page of a number, see
 //     layout_page_float.go (D60).
+//   - -ivy-float-follow moves such a float to the next page with its
+//     anchor when it pushes its anchor there, as LibreOffice moves a
+//     frame, see layout_page_float.go (D88).
 //   - -ivy-wrap-flow puts the text on both sides of a float, or on one
 //     side of it, as a word processor wraps the text around a picture,
 //     see layout_wrap_flow.go (D63).
@@ -98,6 +101,7 @@ var ivyProperties = map[string]bool{
 	"float-position": true,
 	"float-overlap":  true,
 	"float-page":     true,
+	"float-follow":   true,
 	"wrap-flow":      true,
 	"wrap-shape":     true,
 	"stroke-adjust":  true,
@@ -359,6 +363,14 @@ var validateFloatPage = singleToken(func(token tinycss2.Node, _ string) (Value, 
 // with w:tblOverlap 'never'. The property is not inherited (D60).
 var validateFloatOverlap = singleKeyword(func(keyword string) bool {
 	return keyword == "allow" || keyword == "avoid"
+})
+
+// validateFloatFollow validates -ivy-float-follow: 'none' or 'anchor'.
+// With 'anchor', a page float of -ivy-float-position that pushes the block
+// of its anchor to the next page goes to that page with it, as LibreOffice
+// moves a frame with its paragraph. The property is not inherited (D88).
+var validateFloatFollow = singleKeyword(func(keyword string) bool {
+	return keyword == "none" || keyword == "anchor"
 })
 
 // computeFloatPosition computes -ivy-float-position: a length in pixels.

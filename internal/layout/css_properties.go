@@ -303,6 +303,7 @@ var InitialValues = map[string]Value{
 	"float_position": String("auto"),
 	"float_overlap":  String("allow"),
 	"float_page":     String("auto"),
+	"float_follow":   String("none"),
 	"wrap_flow":      String("auto"),
 	"wrap_shape":     String("none"),
 	"stroke_adjust":  String("none"),
@@ -409,8 +410,8 @@ var Inherited = map[string]bool{
 // properties that are not inherited are listed.
 //
 // Port: upstream has no -ivy-float-position, no -ivy-float-overlap, no
-// -ivy-float-page, no -ivy-wrap-flow and no -ivy-wrap-shape. They go to
-// the wrapper, which floats (D60, D63).
+// -ivy-float-page, no -ivy-float-follow, no -ivy-wrap-flow and no
+// -ivy-wrap-shape. They go to the wrapper, which floats (D60, D63, D88).
 var TableWrapperBoxProperties = map[string]bool{
 	"bottom":              true,
 	"break_after":         true,
@@ -423,6 +424,7 @@ var TableWrapperBoxProperties = map[string]bool{
 	"float_position":      true,
 	"float_overlap":       true,
 	"float_page":          true,
+	"float_follow":        true,
 	"left":                true,
 	"margin_block_end":    true,
 	"margin_block_start":  true,
