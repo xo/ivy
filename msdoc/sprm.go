@@ -13,6 +13,7 @@ import (
 const (
 	sprmCFRMarkDel    = 0x0800
 	sprmCFData        = 0x0806
+	sprmCFOle2        = 0x080A
 	sprmCFSpec        = 0x0855
 	sprmCPicLocation  = 0x6A03
 	sprmCSymbol       = 0x6A09
@@ -231,9 +232,10 @@ type chp struct {
 	// special is set for a character that stands for an object, such as
 	// the character 0x01 of a picture, and data for the character of the
 	// data of a form field. picLocation is the offset of the picture in the
-	// stream Data.
-	special, data bool
-	picLocation   uint32
+	// stream Data, or for an OLE object, which ole2 marks, the number of
+	// its storage in the storage ObjectPool.
+	special, data, ole2 bool
+	picLocation         uint32
 	// symbol is set for a special character that stands for the code
 	// symbolCode of the font symbolFtc, from sprmCSymbol.
 	symbol     bool
@@ -494,6 +496,8 @@ func applyChp(c *chp, s sprm, base *chp) {
 		c.special = v != 0
 	case sprmCFData:
 		c.data = v != 0
+	case sprmCFOle2:
+		c.ole2 = v != 0
 	case sprmCPicLocation:
 		c.picLocation = uint32(s.value())
 	case sprmCSymbol:

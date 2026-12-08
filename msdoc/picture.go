@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/xo/ivy/internal/msole"
 	"github.com/xo/ivy/internal/odraw"
 )
 
@@ -56,6 +57,9 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 	if p.s.word6 {
 		// Word 6 keeps its pictures in the stream WordDocument
 		data, minHeader = p.s.word, word6PicfSize
+	}
+	if c.ole2 && !p.s.word6 {
+		return p.olePicture(c.picLocation)
 	}
 	if c.data || data == nil {
 		return nil
@@ -163,6 +167,45 @@ func (p *parser) word6Picture(mfp, rest []byte, w, h float64) *picture {
 	name := "media/" + strconv.Itoa(len(p.media)+1) + ".wmf"
 	p.media = append(p.media, media{name: name, data: rest})
 	return &picture{name: name, width: w, height: h}
+}
+
+// olePicture returns the picture that an OLE object of Word 97 shows, from
+// the storage _id of the storage ObjectPool, or nil. The stream \x03META
+// holds a METAFILEPICT of 8 bytes and a Windows metafile, which Word draws,
+// as for the equations of poi/doc/20-force-on-a-current-s00.doc. The
+// stream \x03PIC holds the size of the object in twips at the offsets 20
+// and 24, and its scale in thousandths at 44 and 48. Without it, the
+// object has the size of the METAFILEPICT, in hundredths of a millimeter.
+func (p *parser) olePicture(id uint32) *picture {
+	if pic, ok := p.olePictures[id]; ok {
+		return pic
+	}
+	if p.olePictures == nil {
+		p.olePictures = map[uint32]*picture{}
+	}
+	p.olePictures[id] = nil
+	if p.s.file == nil || len(p.olePictures) > p.lim.MaxObjects {
+		return nil
+	}
+	dir := "ObjectPool/_" + strconv.FormatUint(uint64(id), 10) + "/"
+	meta, err := msole.ReadStream(p.s.file, dir+"\x03META", p.lim)
+	if err != nil || len(meta) < 8+18 {
+		return nil
+	}
+	w := float64(int16(le.Uint16(meta[2:]))) * 72 / 2540
+	h := float64(int16(le.Uint16(meta[4:]))) * 72 / 2540
+	if pic, err := msole.ReadStream(p.s.file, dir+"\x03PIC", p.lim); err == nil && len(pic) >= 52 {
+		mx, my := float64(le.Uint32(pic[44:]))/1000, float64(le.Uint32(pic[48:]))/1000
+		if gw, gh := float64(le.Uint32(pic[20:]))/20*mx, float64(le.Uint32(pic[24:]))/20*my; gw > 0 && gh > 0 {
+			w, h = gw, gh
+		}
+	}
+	if !(w > 0 && h > 0 && w < 1584 && h < 1584) {
+		return nil
+	}
+	pic := p.word6Picture(meta[:8], meta[8:], w, h)
+	p.olePictures[id] = pic
+	return pic
 }
 
 // pibProps returns the properties of a picture frame that shows the entry

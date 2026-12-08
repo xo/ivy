@@ -198,3 +198,32 @@ func TestLongWord(t *testing.T) {
 		t.Errorf("expected the paragraphs to break a long word:\n%s", styleSheet)
 	}
 }
+
+// TestTableIndent checks that a row without \trleft takes its left edge
+// from \tblind less the padding of its cells, as the table of the footer
+// of libreoffice/rtf/tdf153195.rtf, and that \trleft comes first.
+func TestTableIndent(t *testing.T) {
+	for _, tt := range []struct {
+		row, want string
+	}{
+		{`\trowd\trpaddl108\tblind-1134\tblindtype3\cellx3266`, "margin-left: -62.1pt"},
+		{`\trowd\trleft-500\trpaddl108\tblind-1134\tblindtype3\cellx3266`, "margin-left: -25pt"},
+		{`\trowd\trgaph70\tblind720\tblindtype3\cellx3266`, "margin-left: 32.5pt"},
+	} {
+		html, _ := convertHTML(t, []byte(`{\rtf1\ansi `+tt.row+`\pard\intbl a\cell\row\pard b\par}`))
+		if !strings.Contains(html, tt.want) {
+			t.Errorf("%s: expected %q in the xhtml:\n%s", tt.row, tt.want, html)
+		}
+	}
+}
+
+// TestWindowsLineRatios checks that a font of Windows that documents use
+// besides the fonts of Office, such as Arial Black, has the height of its
+// lines in Word.
+func TestWindowsLineRatios(t *testing.T) {
+	for name, want := range map[string]float64{"arial black": 1.4102, "georgia": 1.1362, "segoe ui": 1.3301} {
+		if got := lineRatios[name]; got != want {
+			t.Errorf("%s: got the line ratio %g, want %g", name, got, want)
+		}
+	}
+}

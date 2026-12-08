@@ -23,6 +23,13 @@ var lineRatios = map[string]float64{
 	"times new roman": 1.1499, "liberation serif": 1.1499, "times": 1.1499,
 	"courier new": 1.1328, "liberation mono": 1.1328, "courier": 1.1328,
 	"verdana": 1.2153, "tahoma": 1.207,
+	// the fonts of Windows that documents use besides, from the ascent,
+	// the descent and the line gap of their hhea tables
+	"arial black": 1.4102, "comic sans ms": 1.3936, "consolas": 1.1709,
+	"constantia": 1.2207, "candara": 1.2207, "franklin gothic medium": 1.1338,
+	"georgia": 1.1362, "impact": 1.2197, "lucida console": 1,
+	"lucida sans unicode": 1.5366, "microsoft sans serif": 1.1318,
+	"palatino linotype": 1.3491, "segoe ui": 1.3301, "trebuchet ms": 1.1611,
 	"century gothic": 1.2261, "urw gothic": 1.2261,
 }
 
@@ -833,11 +840,28 @@ type tableRow struct {
 // than its cells.
 func (r *rowDef) edges() []int {
 	out := make([]int, 0, len(r.cells)+1)
-	out = append(out, r.left)
+	out = append(out, r.leftEdge())
 	for _, cell := range r.cells {
 		out = append(out, max(cell.right, out[len(out)-1]))
 	}
 	return out
+}
+
+// leftEdge returns the left edge of the row r in twips: \trleft, or else
+// the indent of \tblind less the left padding of the cells. The indent
+// puts the text of the first cell, and not its edge, at that place. Word
+// places the table of the footer of libreoffice/rtf/tdf153195.rtf, which
+// has \tblind-1134 and no \trleft, at the left edge of -1242 twips of the
+// tables of its body.
+func (r *rowDef) leftEdge() int {
+	if r.hasLeft || !r.hasIndent || r.indentType != 3 {
+		return r.left
+	}
+	pad := r.gap
+	if r.pad[0] >= 0 {
+		pad = r.pad[0]
+	}
+	return r.indent - pad
 }
 
 // closeTable closes the tables of a target.

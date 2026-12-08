@@ -112,11 +112,13 @@ type parser struct {
 	dbcs  string
 	pairs map[uint16]rune
 	// pictures holds the pictures by their offset in the stream Data,
-	// media their files, and objects the objects of the shapes of Office
-	// Drawing.
-	pictures map[uint32]*picture
-	media    []media
-	objects  map[string]layout.Object
+	// olePictures those of the OLE objects by the numbers of their
+	// storages, media their files, and objects the objects of the shapes
+	// of Office Drawing.
+	pictures    map[uint32]*picture
+	olePictures map[uint32]*picture
+	media       []media
+	objects     map[string]layout.Object
 	// lists holds the lists of a document of Word 97, or nil.
 	lists *lists
 	// page is the page of the section that the conversion writes,
@@ -129,6 +131,10 @@ type parser struct {
 	// conversion writes from the top of the paper in twips, or 0 outside
 	// a header.
 	headerTop int
+	// pageShapes is set while the conversion writes a footer. It holds
+	// the shapes of the footer that the margin or the page places, which
+	// go into the header (shapeBuilder).
+	pageShapes *strings.Builder
 	// notes holds the ranges of the text of the footnotes and of the
 	// endnotes by the characters of their references, once read.
 	notes []map[uint32][2]uint32
@@ -141,6 +147,9 @@ type parser struct {
 	// pictureLine is set while it writes a paragraph whose only content is
 	// pictures in the line.
 	pictureLine bool
+	// tabLine is set while it writes a paragraph whose only text is tabs,
+	// in lines of a multiple of a single line (tabLine).
+	tabLine bool
 	// spacing is the spacing of the lines of the paragraph that it
 	// writes.
 	spacing lineSpacing

@@ -438,8 +438,10 @@ func (p *parser) lineNumberFont() string {
 // of its text, or those of its mark when it shows no text. Word does not
 // make a line of text taller for a larger mark, as the header of 5 points
 // with a mark of 10 points of poi/doc/bug47958.doc shows, and the package
-// docx does the same. A superscript, a subscript and hidden text do not
-// count.
+// docx does the same. A superscript, a subscript, hidden text and tabs do
+// not count: a line of tabs has the height of the font of its mark, as the
+// paragraph of two tabs of 10 points with a mark of 7 points between the
+// tables of poi/doc/bug51834.doc shows (tabLine).
 func lineFont(para paragraph) chp {
 	type font struct {
 		ftc, ftcEA, hps int
@@ -447,7 +449,7 @@ func lineFont(para paragraph) chp {
 	count := map[font]int{}
 	best, most := para.mark, 0
 	for _, r := range para.runs {
-		if r.text == "" || r.chp.hidden || r.chp.deleted || r.chp.iss != 0 {
+		if r.text == "" || r.chp.hidden || r.chp.deleted || r.chp.iss != 0 || onlyTabs(r.text) {
 			continue
 		}
 		k := font{r.chp.ftc, r.chp.ftcEA, r.chp.hps}
@@ -457,6 +459,30 @@ func lineFont(para paragraph) chp {
 		}
 	}
 	return best
+}
+
+// onlyTabs reports whether s holds tabs and nothing else.
+func onlyTabs(s string) bool {
+	return s != "" && strings.Trim(s, "\t") == ""
+}
+
+// tabLine reports whether the text of runs is tabs and nothing else. The
+// tabs of such a line take no height, and the line has the height of the
+// font of the mark of its paragraph (lineFont).
+func tabLine(runs []run) bool {
+	tabs := false
+	for _, r := range runs {
+		switch {
+		case r.pic != nil || r.note != nil:
+			return false
+		case r.text == "" || r.chp.hidden || r.chp.deleted:
+		case !onlyTabs(r.text):
+			return false
+		default:
+			tabs = true
+		}
+	}
+	return tabs
 }
 
 // fontFamily returns the font family of CSS for the font ftc, then the
@@ -541,6 +567,13 @@ var lineRatios = map[string]float64{
 	"courier new": 1.1328, "liberation mono": 1.1328, "courier": 1.1328,
 	"verdana": 1.2153, "tahoma": 1.207,
 	"century gothic": 1.2261, "urw gothic": 1.2261,
+	// the fonts of Windows that documents use besides, from the ascent,
+	// the descent and the line gap of their hhea tables
+	"arial black": 1.4102, "comic sans ms": 1.3936, "consolas": 1.1709,
+	"constantia": 1.2207, "candara": 1.2207, "franklin gothic medium": 1.1338,
+	"georgia": 1.1362, "impact": 1.2197, "lucida console": 1,
+	"lucida sans unicode": 1.5366, "microsoft sans serif": 1.1318,
+	"palatino linotype": 1.3491, "segoe ui": 1.3301, "trebuchet ms": 1.1611,
 	// Word gives a line of Symbol the ascent and the descent of Symbol,
 	// 1.005 em and 0.22 em, whichever font draws its characters.
 	"symbol": 1.225,
@@ -817,7 +850,8 @@ func brcSpace(br brc) int {
 // joinBoxes sets the fields joinPrev, joinNext and gapBefore of the
 // paragraphs that share one box of borders with the paragraph before or
 // after them. Word groups the paragraphs that follow each other with the
-// same borders, of which one at least draws a line, and the same indents:
+// same borders, of which one at least draws a line, or with the same
+// shading and no border, and the same indents:
 // in the same cell, or out of the tables in the same frame or out of the
 // frames. gapBefore is the spacing between two paragraphs of a group, in
 // the box: the spacing after the first one and the spacing before the
@@ -829,7 +863,10 @@ func (p *parser) joinBoxes(paras []paragraph) {
 		for _, br := range b.pap.borders {
 			bordered = bordered || !br.none()
 		}
-		if !bordered || a.pap.borders != b.pap.borders || a.pap.left != b.pap.left || a.pap.right != b.pap.right ||
+		// paragraphs with the same shading and no border share a box of
+		// shading too, as in the package docx
+		shaded := !bordered && b.pap.shading.set && a.pap.shading == b.pap.shading
+		if !bordered && !shaded || a.pap.borders != b.pap.borders || a.pap.left != b.pap.left || a.pap.right != b.pap.right ||
 			a.end == 0x07 || a.pap.ttp || b.pap.ttp || a.pap.inTable != b.pap.inTable || a.pap.itap != b.pap.itap ||
 			a.pap.framed != b.pap.framed || a.pap.framed && !sameFrame(a.pap, b.pap) ||
 			b.pageBreak || b.pap.pageBreak || b.columnBreak {
@@ -997,14 +1034,15 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 		p.spacing = prev
 	}
 	// a footnote writes its paragraphs within this one
-	prevLine, prevSpacing := p.pictureLine, p.spacing
+	prevLine, prevTabs, prevSpacing := p.pictureLine, p.tabLine, p.spacing
 	p.pictureLine, p.spacing = !numbered && pictureLine(para.runs), spacing
+	p.tabLine = !numbered && spacing.mult > 0 && tabLine(para.runs)
 	for i, r := range para.runs {
 		p.joinBorder = [2]bool{i > 0 && joinsBorder(para.runs[i-1], r), i+1 < len(para.runs) && joinsBorder(r, para.runs[i+1])}
 		p.writeRun(b, r)
 	}
 	p.joinBorder = [2]bool{}
-	p.pictureLine, p.spacing = prevLine, prevSpacing
+	p.pictureLine, p.tabLine, p.spacing = prevLine, prevTabs, prevSpacing
 	if empty || endsWithBreak(para.runs) {
 		// an empty paragraph has the line of the font of its mark. A line
 		// break at the end of a paragraph starts a line of its own in
@@ -1163,6 +1201,10 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 	case 2:
 		style = append(style, "vertical-align: sub", "line-height: 0")
 	default:
+		if p.tabLine {
+			style = append(style, "line-height: 0")
+			break
+		}
 		v := p.borderLineHeight(c)
 		if v == "" {
 			v = p.runLineHeight(c.ftc)

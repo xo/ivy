@@ -364,25 +364,22 @@ found these faults. Each item names a file of the corpus.
       `libreoffice/docx/tdf139948.docx`. The review needs a reference of
       Word made on the screen, or through another export, for paragraph
       borders.
-    - Draw the borders thin-thick and thick-thin (`tnth*`, `thtn*`) with
-      their two widths. ivy draws an even double line.
-    - Group the paragraphs with the same shading and no border in msdoc, as
-      docx does with its group of shading.
-    - `sprmSGprfIhdt` is now 0x3014, from the Word 6 code 153. Check it
-      against [MS-DOC].
-    - The body of `poi/doc/64132.doc` (11.52) is about 6 pixels right and
-      low, and the vertical text box "Página 1" of its footer is missing.
-      `poi/doc/bug51834.doc` (17.46) is a few pixels low.
+    - Check `sprmSGprfIhdt` (0x3014, from the Word 6 code 153) and the
+      offsets of the stream `\x03PIC` (the size at 20 and 24, the scale at
+      44 and 48, measured from one file) against [MS-DOC].
+    - The body lines of Times New Roman of 12 points of
+      `poi/doc/20-force-on-a-current-s00.doc` are about 13.1 points high in
+      Word, and 13.8 in ivy.
     - The linked pictures of `poi/doc/bug51890.doc` (12.97) wrap the text
       in another way than Word.
-    - Word gives the table of the footer of
-      `libreoffice/rtf/tdf153195.rtf` the `\trleft` -1242 of the body, and
-      draws the pictures of `tdf153613-anchored-after-pg-break5.rtf` on
-      page 1.
-    - Word draws `repo/doc/float-t-loop2.doc` and `float-t-loop3.doc` (17)
-      with the floating table below P09, broken across pages.
-    - Draw the previews of the OLE equations of
-      `poi/doc/20-force-on-a-current-s00.doc`.
+    - Word gives the cells of the footer table of
+      `libreoffice/rtf/tdf153195.rtf` 8 points of space after them, and
+      not those of the body. Two floats of
+      `tdf153613-anchored-after-pg-break5.rtf` placed from their paragraph
+      cannot sit side by side within their distances of wrap.
+    - Word puts the floating table of `repo/doc/float-t-loop2.doc`,
+      `float-t-loop3.doc` and `float-t-late.doc` at the place of its anchor
+      in the text, and breaks it, even above the anchor.
 
     Source: the review, 2026-11-29.
 

@@ -510,6 +510,7 @@ func (p *parser) writeDrawn(b *strings.Builder, d *drawn) {
 			style = append(style, shape)
 		}
 	}
+	b = p.shapeBuilder(b, &f, style)
 	if len(d.texts) > 0 {
 		// the text boxes of a group are on the object of the group
 		if !slices.Contains(style, "position: absolute") {
@@ -590,14 +591,76 @@ func (p *parser) writeTextbox(b *strings.Builder, d *drawn, f *floating) {
 		pad = f.pic.pad
 	}
 	f.left, f.top = f.left-int(math.Round(pad*20)), f.top-int(math.Round(pad*20))
-	style := p.floatStyle(f, f.pic.width+2*pad, f.pic.height+2*pad)
-	style = append(style, textInsets(d.shape, pad)...)
-	if d.obj != "" {
-		style = append(style, "background: url("+d.obj+") no-repeat", "background-size: 100% 100%")
+	w, h := f.pic.width+2*pad, f.pic.height+2*pad
+	style := p.floatStyle(f, w, h)
+	out := p.shapeBuilder(b, f, style)
+	background := func() {
+		if d.obj != "" {
+			style = append(style, "background: url("+d.obj+") no-repeat", "background-size: 100% 100%")
+		}
 	}
-	b.WriteString(`<div style="` + attr(strings.Join(style, "; ")) + `">`)
-	b.WriteString(p.body(d.paras, nil))
-	b.WriteString("</div>")
+	c := odraw.Chain{&d.shape.Props}
+	flow := c.Value(odraw.PropTextFlow, odraw.TextFlowHorz)
+	if flow != odraw.TextFlowBtoT && flow != odraw.TextFlowTtoBA && flow != odraw.TextFlowTtoBN {
+		style = append(style, textInsets(d.shape, pad)...)
+		background()
+		out.WriteString(`<div style="` + attr(strings.Join(style, "; ")) + `">`)
+		out.WriteString(p.body(d.paras, nil))
+		out.WriteString("</div>")
+		return
+	}
+	// The text of a vertical text box goes up from the bottom of the box,
+	// or down from its top, and the box keeps the insets of its sides
+	// (MS-ODRAW 2.4.5). The text goes in a block of the turned size, which
+	// turns into the box. The anchor of the text puts its lines across
+	// the box, as on the footer of poi/doc/64132.doc.
+	inset := func(id uint16, def uint32) float64 {
+		return float64(int32(c.Value(id, def)))/odraw.EMUPerPoint + pad
+	}
+	left, top := inset(odraw.PropTextLeft, 91440), inset(odraw.PropTextTop, 45720)
+	right, bottom := inset(odraw.PropTextRight, 91440), inset(odraw.PropTextBottom, 45720)
+	turn := "translate(0, " + num(h) + "pt) rotate(-90deg)"
+	// the insets of the turned block: its top, right, bottom and left
+	sides := [4]float64{left, top, right, bottom}
+	if flow != odraw.TextFlowBtoT {
+		turn = "translate(" + num(w) + "pt, 0) rotate(90deg)"
+		sides = [4]float64{right, bottom, left, top}
+	}
+	style = append(style, "box-sizing: border-box", "overflow: visible")
+	background()
+	out.WriteString(`<div style="` + attr(strings.Join(style, "; ")) + `">`)
+	fmt.Fprintf(out, `<div style="width: %spt; height: %spt; transform-origin: 0 0; transform: %s">`, num(h), num(w), turn)
+	fmt.Fprintf(out, `<div style="display: table; width: 100%%; height: 100%%; box-sizing: border-box; padding: %spt %spt %spt %spt">`,
+		num(sides[0]), num(sides[1]), num(sides[2]), num(sides[3]))
+	out.WriteString(`<div style="display: table-cell; vertical-align: ` + anchorAlign(c.Value(odraw.PropAnchorText, 0)) + `">`)
+	out.WriteString(p.body(d.paras, nil))
+	out.WriteString("</div></div></div></div>")
+}
+
+// anchorAlign returns the vertical-align of the text of a shape for its
+// anchorText, an MSOANCHOR of MS-ODRAW.
+func anchorAlign(anchor uint32) string {
+	switch anchor {
+	case 1, 4:
+		return "middle"
+	case 2, 5, 7, 9:
+		return "bottom"
+	}
+	return "top"
+}
+
+// shapeBuilder returns the builder that a shape with the style style,
+// which floats at f, goes into: b, or the shapes of the page while the
+// conversion writes a footer. The footer is at the bottom of the page,
+// and the layout moves its content to there. So a shape of the footer that
+// the margin or the page places goes into the header of the page, whose
+// place does not change, as the text box of the footer of
+// poi/doc/64132.doc.
+func (p *parser) shapeBuilder(b *strings.Builder, f *floating, style []string) *strings.Builder {
+	if p.pageShapes != nil && f.by != 2 && slices.Contains(style, "position: absolute") {
+		return p.pageShapes
+	}
+	return b
 }
 
 // textInsets returns the style of the box of the text of the shape s: the

@@ -597,3 +597,41 @@ func TestPictureLine(t *testing.T) {
 		t.Error("expected the flag to be reset after the paragraph")
 	}
 }
+
+// TestOLEPicture checks that an OLE object shows the metafile of the
+// stream \x03META of its storage in ObjectPool, at the size and the scale
+// of its stream \x03PIC, as the equations of
+// poi/doc/20-force-on-a-current-s00.doc.
+func TestOLEPicture(t *testing.T) {
+	// a METAFILEPICT of MM_ANISOTROPIC, then the header of a metafile in
+	// memory, of 9 words
+	meta := make([]byte, 26)
+	copy(meta, []byte{8, 0, 0xD2, 0x06, 0x72, 0x01, 0, 0, 1, 0, 9, 0, 0, 3})
+	pic := make([]byte, 100)
+	binary.LittleEndian.PutUint32(pic[20:], 1320)
+	binary.LittleEndian.PutUint32(pic[24:], 280)
+	binary.LittleEndian.PutUint32(pic[44:], 500)
+	binary.LittleEndian.PutUint32(pic[48:], 1000)
+	buf := fixture.CFB(fixture.CFBEntry{Name: "ObjectPool", Storage: true, Children: []fixture.CFBEntry{
+		{Name: "_7", Storage: true, Children: []fixture.CFBEntry{
+			{Name: "\x03META", Data: meta},
+			{Name: "\x03PIC", Data: pic},
+		}},
+	}})
+	f, err := cfb.Open(bytes.NewReader(buf), int64(len(buf)), cfb.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := testParser(nil, nil)
+	p.s.file = f
+	c := defaultChp()
+	c.ole2, c.picLocation = true, 7
+	got := p.picture(t.Context(), c)
+	if got == nil || got.width != 33 || got.height != 14 || !strings.HasSuffix(got.name, ".wmf") {
+		t.Fatalf("got the picture %+v, want a metafile of 33 by 14 points", got)
+	}
+	c.picLocation = 8
+	if got := p.picture(t.Context(), c); got != nil {
+		t.Errorf("got the picture %+v of an object without a storage", got)
+	}
+}

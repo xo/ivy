@@ -95,15 +95,20 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 			name := "h" + strconv.Itoa(len(names)+1)
 			names[st] = name
 			secs[i].stories[k] = name
+			// the shapes of a header take their place from the page of the
+			// section that has it first, and so do the shapes of a footer
+			// that go into the header (shapeBuilder)
 			page, headerTop := p.page, p.headerTop
-			if k == storyEvenHeader || k == storyOddHeader || k == storyFirstHeader {
-				// the shapes of a header take their place from the page
-				// of the section that has it first
-				sp := secs[i].page
-				p.page, p.headerTop = sp.page, max(min(sp.header, sp.top), 1)
+			sp := secs[i].page
+			p.page, p.headerTop = sp.page, max(min(sp.header, sp.top), 1)
+			var shapes strings.Builder
+			if footerOf(k) < 0 {
+				// a footer
+				p.pageShapes = &shapes
 			}
 			running[name] = p.body(paras, nil)
-			p.page, p.headerTop = page, headerTop
+			running[name+shapesKey] = shapes.String()
+			p.page, p.headerTop, p.pageShapes = page, headerTop, nil
 		}
 	}
 	return secs, running, nil
@@ -114,13 +119,37 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 // element is a flow root, so that the space before its first paragraph
 // stays in it. Otherwise the layout aligns a footer at the bottom without
 // that space, and then adds it above the paragraph, so that the footer is
-// that much lower.
+// that much lower. A header holds the shapes that the footer of its pages
+// puts into it.
 func writeRunning(b *strings.Builder, sec docSection, running map[string]string) {
 	for k, name := range sec.running {
-		if name != "" {
-			b.WriteString(`<div style="position: running(` + name + `); display: flow-root">` + running[sec.stories[k]] + "</div>\n")
+		if name == "" {
+			continue
 		}
+		html := running[sec.stories[k]]
+		if f := footerOf(k); f >= 0 && sec.stories[f] != "" {
+			html += running[sec.stories[f]+shapesKey]
+		}
+		b.WriteString(`<div style="position: running(` + name + `); display: flow-root">` + html + "</div>\n")
 	}
+}
+
+// shapesKey ends the key of the HTML of the shapes that a footer puts into
+// the header (shapeBuilder), after the key of the footer.
+const shapesKey = "/shapes"
+
+// footerOf returns the footer story of the pages of the header story k,
+// or -1 when k is a footer.
+func footerOf(k int) int {
+	switch k {
+	case storyEvenHeader:
+		return storyEvenFooter
+	case storyOddHeader:
+		return storyOddFooter
+	case storyFirstHeader:
+		return storyFirstFooter
+	}
+	return -1
 }
 
 // headerStories returns the ranges of the characters of the six stories of

@@ -359,3 +359,124 @@ func TestLongWord(t *testing.T) {
 		t.Errorf("expected the paragraphs to break a long word:\n%s", css)
 	}
 }
+
+// TestWindowsLineRatios checks that a font of Windows that documents use
+// besides the fonts of Office, such as Arial Black, has the height of its
+// lines in Word, as the header of poi/doc/64132.doc shows.
+func TestWindowsLineRatios(t *testing.T) {
+	for name, want := range map[string]float64{"Arial Black": 1.4102, "Georgia": 1.1362, "Segoe UI": 1.3301} {
+		b := make([]byte, 39)
+		for _, c := range utf16.Encode([]rune(name)) {
+			b = binary.LittleEndian.AppendUint16(b, c)
+		}
+		b = append(b, 0, 0)
+		p := testParser(nil, nil)
+		p.fonts = parseFonts(slices.Concat(u16s(1, 0), []byte{byte(len(b))}, b), 10)
+		if ratio, known := p.lineRatio(0); !known || ratio != want {
+			t.Errorf("%s: got the line ratio %g, %t, want %g", name, ratio, known, want)
+		}
+	}
+}
+
+// TestTabLine checks that a paragraph of tabs has the line of the font of
+// its mark, and that its tabs take no height, as the paragraph of two
+// tabs of 10 points with a mark of 7 points of poi/doc/bug51834.doc.
+func TestTabLine(t *testing.T) {
+	p := testParser(nil, nil)
+	tab := defaultChp()
+	tab.hps = 20
+	mark := defaultChp()
+	mark.hps = 14
+	para := paragraph{runs: []run{{text: "\t\t", chp: tab}}, mark: mark}
+	if got := lineFont(para); got.hps != 14 {
+		t.Errorf("got the line font of %d half points, want 14 of the mark", got.hps)
+	}
+	para.pap.lineMult = 1
+	var b strings.Builder
+	p.writeParagraph(&b, para)
+	html := b.String()
+	if !strings.Contains(html, "font-size: 7pt") || !strings.Contains(html, `<span style="font-size: 10pt; line-height: 0">`) {
+		t.Errorf("expected a line of 7 points and tabs without height:\n%s", html)
+	}
+	if tabLine([]run{{text: "\tx", chp: tab}}) {
+		t.Error("a line of a tab and text is a line of tabs")
+	}
+}
+
+// TestVerticalTextbox checks that the text of a text box whose text goes
+// up turns into the box, with its anchor across the box, as the text box
+// "Página 1" of the footer of poi/doc/64132.doc.
+func TestVerticalTextbox(t *testing.T) {
+	p := testParser(nil, nil)
+	sh := &odraw.Shape{}
+	sh.Props.Set(odraw.PropTextFlow, odraw.TextFlowBtoT)
+	sh.Props.Set(odraw.PropAnchorText, 1)
+	d := &drawn{
+		floating: floating{wr: 3, pic: &picture{width: 40, height: 170}},
+		shape:    sh, text: true,
+		paras: []paragraph{{runs: []run{{text: "Page", chp: defaultChp()}}}},
+	}
+	var b strings.Builder
+	p.writeDrawn(&b, d)
+	html := b.String()
+	for _, want := range []string{"width: 170pt; height: 40pt", "translate(0, 170pt) rotate(-90deg)",
+		"padding: 7.2pt 3.6pt 7.2pt 3.6pt", "vertical-align: middle", "Page"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the html:\n%s", want, html)
+		}
+	}
+}
+
+// TestFooterShapes checks that a shape of a footer that the margin or the
+// page places, and that the text does not wrap, goes into the header of
+// the same pages, whose place does not change, as the text box of the
+// footer of poi/doc/64132.doc.
+func TestFooterShapes(t *testing.T) {
+	p := testParser(nil, nil)
+	var shapes, b strings.Builder
+	p.pageShapes = &shapes
+	f := &floating{by: 1}
+	if got := p.shapeBuilder(&b, f, []string{"position: absolute"}); got != &shapes {
+		t.Error("a shape of the page of a footer stays in the footer")
+	}
+	f.by = 2
+	if got := p.shapeBuilder(&b, f, []string{"position: absolute"}); got != &b {
+		t.Error("a shape of the paragraph of a footer leaves the footer")
+	}
+	sec := docSection{running: storyNames}
+	sec.stories[storyOddHeader], sec.stories[storyOddFooter] = "h1", "h2"
+	running := map[string]string{"h1": "<p>Head</p>", "h2": "<p>Foot</p>", "h2" + shapesKey: "<div>Box</div>"}
+	writeRunning(&b, sec, running)
+	if html := b.String(); !strings.Contains(html, `running(hdr-odd); display: flow-root"><p>Head</p><div>Box</div></div>`) {
+		t.Errorf("expected the box of the footer in the odd header:\n%s", html)
+	}
+}
+
+// TestShadingGroup checks that paragraphs with the same shading and no
+// border share one box of shading, as in the package docx.
+func TestShadingGroup(t *testing.T) {
+	p := testParser(nil, nil)
+	paras := make([]paragraph, 3)
+	for i := range paras {
+		paras[i].pap.shading = shd{color: 0xCCCCCC, set: true}
+		paras[i].pap.after = 120
+		paras[i].end = 0x0D
+	}
+	paras[2].pap.shading.color = 0xFFFFFF
+	p.joinBoxes(paras)
+	if !paras[0].joinNext || !paras[1].joinPrev || paras[1].joinNext || paras[2].joinPrev {
+		t.Errorf("expected the first two paragraphs in one box: %+v", paras)
+	}
+}
+
+// TestOverflowMargin checks that the last line of a page of a section
+// without a bottom margin does not pass the paper by its descent, as the
+// empty paragraph at the end of page 1 of poi/doc/bug51834.doc.
+func TestOverflowMargin(t *testing.T) {
+	if got := overflowStyle(page{bottom: 0}); got != "; -ivy-page-overflow: none" {
+		t.Errorf("a page without a bottom margin: got %q", got)
+	}
+	if got := overflowStyle(page{bottom: 1440}); got != "" {
+		t.Errorf("a page of a bottom margin of 1 inch: got %q", got)
+	}
+}

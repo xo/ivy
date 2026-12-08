@@ -247,9 +247,13 @@ type rowDef struct {
 	pad       [4]int
 	cells     []cellDef
 	left, gap int
-	height    int
-	align     byte
-	header    bool
+	// hasLeft is set by \trleft. indent is the indent of the table in
+	// twips, from \tblind with \tblindtype3, and hasIndent is set for it.
+	hasLeft, hasIndent bool
+	indent, indentType int
+	height             int
+	align              byte
+	header             bool
 	// side is the side of the border of a cell that the next border word
 	// sets, or 0.
 	side byte

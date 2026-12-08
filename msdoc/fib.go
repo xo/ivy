@@ -121,6 +121,9 @@ type streams struct {
 	table []byte
 	// data is the stream Data, which holds the pictures, or nil.
 	data []byte
+	// file is the compound file of a document that no password protects,
+	// whose storage ObjectPool holds the OLE objects, or nil.
+	file *cfb.File
 	// word6 is set for a document of Word 6 or Word 95, whose table stream
 	// is the stream WordDocument. Its text has one byte for each character,
 	// in the code page codePage, from the byte fcMin.
@@ -172,6 +175,9 @@ func readStreams(ctx context.Context, f *cfb.File, cfg ivy.Config, codePage uint
 	}
 	if err := s.fib.parse(word); err != nil {
 		return nil, err
+	}
+	if s.fib.flags&flagEncrypted == 0 {
+		s.file = f
 	}
 	return s, nil
 }

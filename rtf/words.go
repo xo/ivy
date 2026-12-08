@@ -620,7 +620,11 @@ func (c *converter) tableWord(t token) bool {
 	case "trowd":
 		*r = rowDef{gap: 108, pad: [4]int{-1, -1, -1, -1}}
 	case "trleft":
-		r.left = t.param
+		r.left, r.hasLeft = t.param, true
+	case "tblind":
+		r.indent, r.hasIndent = t.param, true
+	case "tblindtype":
+		r.indentType = t.param
 	case "trgaph":
 		r.gap = t.param
 	case "trrh":
