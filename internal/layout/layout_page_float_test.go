@@ -556,3 +556,144 @@ func TestPageFloatGalley(t *testing.T) {
 	})
 	checkGalley(t, galleyDocument(style, body), true)
 }
+
+// floatRows returns a table of the class f and the style style, with n
+// rows of one line, R1 to Rn.
+func floatRows(style string, n int) string {
+	var b strings.Builder
+	b.WriteString(`<table class=f style="height: auto; ` + style + `">`)
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "<tr><td style='padding: 0'>R%d</td></tr>", i)
+	}
+	b.WriteString("</table>")
+	return b.String()
+}
+
+// rowPages returns the first and the last rows of a table of floatRows on
+// each page, such as "R1-R5 R6-R15", and "-" for a page without a row.
+func rowPages(pages []*Box) string {
+	out := make([]string, 0, len(pages))
+	for _, page := range pages {
+		var rows []string
+		page.Descendants(func(d *Box) bool {
+			if d.Kind == KindText && strings.HasPrefix(d.Text, "R") {
+				rows = append(rows, d.Text)
+			}
+			return true
+		})
+		switch len(rows) {
+		case 0:
+			out = append(out, "-")
+		case 1:
+			out = append(out, rows[0])
+		default:
+			out = append(out, rows[0]+"-"+rows[len(rows)-1])
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestFloatBrokenAfterFlow(t *testing.T) {
+	// A float that the page breaks goes on to the next pages, also when the
+	// flow ends on the first page. Upstream ends the pages with the flow,
+	// and loses the rows of the float after the first page.
+	pages, _ := renderPageFloats(t, pageFloatStyle+floatRows("", 25)+paragraphs(1, 3))
+	if got, want := rowPages(pages), "R1-R10 R11-R20 R21-R25"; got != want {
+		t.Errorf("rows on the pages = %s, want %s", got, want)
+	}
+	if got := describePages(pages); got != "F@50,50 P1@150,50 P2@150,70 P3@150,90 | F@50,50 | F@50,50" {
+		t.Errorf("pages = %s, want the paragraphs on page 1 beside the float", got)
+	}
+}
+
+func TestPageFloatBreaks(t *testing.T) {
+	// A table that floats at a position and passes the bottom of the page
+	// area breaks there, as Word breaks a floating table. Its rest goes on
+	// at the top of the next pages. The page area holds 10 rows.
+	for _, tt := range []struct {
+		name, body, rows, want string
+	}{{
+		// The table is below the paragraphs, and its first 5 rows fit
+		// on page 1. Its anchor starts the page, so the flow does not
+		// stop before it.
+		"below the flow",
+		floatRows("-ivy-float-position: margin 100px", 25) + paragraphs(1, 3),
+		"R1-R5 R6-R15 R16-R25",
+		"P1@50,50 P2@50,70 P3@50,90 |",
+	}, {
+		// The table is above its anchor, so the page is made again, and
+		// the paragraphs before the anchor wrap around it. The flow stops
+		// before the anchor, and goes on beside the last part of the
+		// table, as Word puts the paragraph of a floating table on the
+		// page of its last part.
+		"above the anchor",
+		paragraphs(1, 2) + floatRows("-ivy-float-position: margin 0", 15) + paragraphs(3, 12),
+		"R1-R10 R11-R15 -",
+		"F@50,50 P1@150,50 P2@150,70 | F@50,50 P3@150,50 P4@150,70",
+	}, {
+		// A page that breaks the rest of the table again holds no flow.
+		"three parts",
+		paragraphs(1, 2) + floatRows("-ivy-float-position: margin 0", 25) + paragraphs(3, 2),
+		"R1-R10 R11-R20 R21-R25",
+		"F@50,50 P1@150,50 P2@150,70 | F@50,50 | F@50,50 P3@150,50 P4@150,70",
+	}, {
+		// The rest of the table stays on pages of the name of its first
+		// page. The flow that goes on to a page of another name waits
+		// for the page after the last part.
+		"named pages",
+		`<div style="page: a">` + paragraphs(1, 2) + floatRows("-ivy-float-position: margin 0", 15) + `</div><div style="page: b">` + paragraphs(3, 2) + `</div>`,
+		"R1-R10 R11-R15 -",
+		"F@50,50 P1@150,50 P2@150,70 | F@50,50 | P3@50,50 P4@50,70",
+	}, {
+		// A table at a position from the block of its anchor breaks too,
+		// and its block goes on to the page of its last part.
+		"from the block",
+		paragraphs(1, 3) + "<p>P4" + floatRows("-ivy-float-position: block 20px", 12) + "</p>" + paragraphs(5, 2),
+		"R1-R6 R7-R12",
+		"F@50,130 P1@50,50 P2@50,70 P3@50,90 | F@50,50 P4@150,50 P5@150,70",
+	}, {
+		// A table at a position from the margin that is not taller than
+		// the page area moves up until it fits, as Word moves the table of
+		// float-t-nofit.docx, and does not break.
+		"fits in its area",
+		paragraphs(1, 2) + floatRows("-ivy-float-position: margin 150px", 5) + paragraphs(3, 1),
+		"R1-R5",
+		"P1@50,50 P2@50,70 F@50,150 P3@50,90",
+	}, {
+		// A table whose first row does not fit on the page moves up until
+		// it fits, and does not break.
+		"first row does not fit",
+		paragraphs(1, 9) + "<p>P10" + floatRows("-ivy-float-position: block 10px", 3) + "</p>",
+		"R1-R3",
+		"F@50,190 P1@50,50",
+	}, {
+		// A float that is not a table cannot break, and moves up until
+		// it fits.
+		"not a table",
+		pageFloatDiv("a", "margin 100px", "height: 160px") + paragraphs(1, 3),
+		"-",
+		"Fa@50,90 P1@50,50 P2@50,70 P3@150,90",
+	}} {
+		t.Run(tt.name, func(t *testing.T) {
+			pages, _ := renderPageFloats(t, pageFloatStyle+`<style>@page a { size: 300px } @page b { size: 300px 400px }</style>`+tt.body)
+			if got := rowPages(pages); got != tt.rows {
+				t.Errorf("rows on the pages = %s, want %s", got, tt.rows)
+			}
+			if got := describePages(pages); !strings.Contains(got, tt.want) {
+				t.Errorf("pages = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPageFloatStaysBeforeBreak(t *testing.T) {
+	// P6 keeps with P7, which does not fit on page 1, so the page breaks
+	// before P6. The table that floats between P5 and P6 stays on page 1,
+	// as Word keeps a floating table on its page when its paragraph goes
+	// on to the next page. Upstream breaks before the float.
+	pages, _ := renderPageFloats(t, pageFloatStyle+paragraphs(1, 5)+floatRows("width: 200px; -ivy-float-position: line 0", 3)+
+		"<p style='break-after: avoid'>P6</p><p style='break-inside: avoid'>P7<br>x<br>x</p>")
+	if got, want := describePages(pages), "P1@50,50 P2@50,70 P3@50,90 P4@50,110 P5@50,130 F@50,150 | P6@50,50 P7@50,70"; got != want {
+		t.Errorf("pages = %s, want %s", got, want)
+	}
+}

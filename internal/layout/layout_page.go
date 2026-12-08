@@ -170,6 +170,16 @@ type pageMaker struct {
 	// waitingFloats are the page floats of -ivy-float-page that wait for
 	// this page or a later one (D60).
 	waitingFloats []pageFloat
+	// outOfFlow holds the out-of-flow boxes that the page before broke,
+	// whose rest goes on this page. Upstream keeps them only in the layout
+	// context, so a page that a later pass makes again takes those of the
+	// last page that the pass before made. Upstream also ends the pages
+	// with the flow, and loses the rest of a broken float.
+	outOfFlow []brokenOutOfFlow
+	// lastName is the name of the page before. A blank page after the end
+	// of the flow takes it, so that it has the size and the margins of the
+	// last page of the flow. Upstream has no pages after the flow.
+	lastName Value
 }
 
 // pageGroup is an item of the page groups of upstream, [name, index,
@@ -988,17 +998,28 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 		}
 	}
 	// Port: upstream has no -ivy-float-page. A page after the end of the
-	// flow that a page float waits for is blank (D60).
+	// flow that a page float waits for is blank (D60). So is a page after
+	// the end of the flow that holds the rest of a float that the page
+	// before broke.
 	blank := (nextPageSide == "left" && pageData.rightPage) ||
 		(nextPageSide == "right" && !pageData.rightPage) ||
 		(len(lc.reportedFootnotes) > 0 && pageData.resumeAt == nil) ||
-		(index > 0 && len(pageData.waitingFloats) > 0 && pageData.resumeAt == nil)
+		(index > 0 && (len(pageData.waitingFloats) > 0 || floatsBroken(pageData.outOfFlow)) && pageData.resumeAt == nil)
 	side := "left"
 	if pageData.rightPage {
 		side = "right"
 	}
 	pageGroups := clonePageGroups(pageData.pageGroups)
 	name := updatePageGroups(&pageGroups, pageData.resumeAt, pageData.nextPage, rootBox, blank)
+	// Port: upstream has no -ivy-float-position. A page after the end of
+	// the flow, and a page that holds the rest of a page float, take the
+	// name of the page before. When the flow goes on to a page of another
+	// name, the page holds no flow (D60).
+	noFlow := false
+	if index > 0 && (blank && pageData.resumeAt == nil || pageFloatRests(pageData.outOfFlow)) {
+		noFlow = !blank && !Equal(name, pageData.lastName)
+		name = pageData.lastName
+	}
 	groups := make([]PageGroup, len(pageGroups))
 	for i, group := range pageGroups {
 		groups[i] = PageGroup{Name: str(group.name), Index: group.index}
@@ -1062,7 +1083,9 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 		sizes.Area = &[2]float64{page.Width, page.Height}
 	}
 	lc.pageBottom = page.ContentBoxY() + page.Height
-	previousPageOutOfFlow := lc.brokenOutOfFlow
+	// Port: the page takes the boxes that the page before broke from its
+	// page maker, see pageMaker.outOfFlow.
+	previousPageOutOfFlow := pageData.outOfFlow
 	lc.brokenOutOfFlow = nil
 
 	// Create footnote area.
@@ -1172,6 +1195,9 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 		pageIsEmpty = false
 		if len(outOfFlowResumeAt) > 0 {
 			lc.addBrokenOutOfFlow(outOfFlowBox, box, containingBlock, outOfFlowResumeAt)
+			if item.pageFloat {
+				lc.markPageFloatRest(outOfFlowBox)
+			}
 		}
 		if contextBox != nil {
 			lc.finishBlockFormattingContext(nil)
@@ -1179,6 +1205,14 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 	}
 	for _, contextBox := range excludedShapesOrder {
 		lc.setExcludedShapesFor(contextBox, excludedShapes[contextBox])
+	}
+	// Port: upstream has no -ivy-float-position. A page that breaks the
+	// rest of a page float again holds no flow, as Word puts the paragraph
+	// of a floating table on the page of its last part (D60).
+	if !blank && (noFlow || pageFloatRests(lc.brokenOutOfFlow)) {
+		noFlow = true
+		previousResumeAt = pageData.resumeAt
+		rootBox = rootBox.CopyWithChildren([]*Box{})
 	}
 	// Port: upstream has no -ivy-float-position. The page floats that cover
 	// content of the first layout of the page are placed before the flow,
@@ -1302,7 +1336,7 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 	}
 	updatePageCounters(style, lc, page, counterValues, counterScopes, index)
 
-	if blank {
+	if blank || noFlow {
 		resumeAt = previousResumeAt
 		next = pageMakers[index].nextPage
 	}
@@ -1324,6 +1358,8 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 			lineNumbers:    lineNumbers,
 			pageFloats:     pageFloats,
 			waitingFloats:  lc.pageFloats.waiting,
+			outOfFlow:      slices.Clone(lc.brokenOutOfFlow),
+			lastName:       name,
 		}
 		if newPage {
 			lc.pageMaker = append(lc.pageMaker, data)
@@ -1331,13 +1367,15 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 			lc.pageMaker[index+1] = data
 		}
 	} else if next := lc.pageMaker[index+1]; next.lineNumbers != lineNumbers || !slices.Equal(next.pageFloats, pageFloats) ||
-		!samePageFloats(next.waitingFloats, lc.pageFloats.waiting) {
+		!samePageFloats(next.waitingFloats, lc.pageFloats.waiting) || !sameOutOfFlow(next.outOfFlow, lc.brokenOutOfFlow) || !Equal(next.lastName, name) {
 		// Port: the next page starts at the same place, but with other
-		// numbers of its lines or with other page floats before it, so it
-		// is made again.
+		// numbers of its lines, with other page floats before it or with
+		// another rest of a broken float, so it is made again.
 		next.lineNumbers = lineNumbers
 		next.pageFloats = pageFloats
 		next.waitingFloats = lc.pageFloats.waiting
+		next.outOfFlow = slices.Clone(lc.brokenOutOfFlow)
+		next.lastName = name
 		next.contentChanged = true
 	}
 
@@ -1407,12 +1445,45 @@ type pageIter struct {
 }
 
 // floatsWait reports whether page floats of -ivy-float-page wait for the
-// page of index i or a later page. The pages then go on after the end of
-// the flow (D60).
+// page of index i or a later page, or whether the page before it broke a
+// float. The pages then go on after the end of the flow (D60).
 //
-// Port: upstream has no such property.
+// Port: upstream has no such property, and ends the pages with the flow.
+// The rest of a broken float, such as the rows of a table that floats, is
+// then lost. The rest of a broken absolute box still ends with the flow,
+// as upstream.
 func (lc *layoutContext) floatsWait(i int) bool {
-	return i < len(lc.pageMaker) && len(lc.pageMaker[i].waitingFloats) > 0
+	return i < len(lc.pageMaker) && (len(lc.pageMaker[i].waitingFloats) > 0 || floatsBroken(lc.pageMaker[i].outOfFlow))
+}
+
+// floatsBroken reports whether the out-of-flow boxes that a page broke
+// hold a float.
+func floatsBroken(items []brokenOutOfFlow) bool {
+	return slices.ContainsFunc(items, func(item brokenOutOfFlow) bool { return item.newBox.IsFloated() })
+}
+
+// pageFloatRests reports whether the out-of-flow boxes that a page broke
+// hold the rest of a page float.
+func pageFloatRests(items []brokenOutOfFlow) bool {
+	return slices.ContainsFunc(items, func(item brokenOutOfFlow) bool { return item.pageFloat })
+}
+
+// markPageFloatRest marks the broken out-of-flow box newBox as the rest of
+// a page float.
+func (lc *layoutContext) markPageFloatRest(newBox *Box) {
+	for i := range lc.brokenOutOfFlow {
+		if lc.brokenOutOfFlow[i].newBox == newBox {
+			lc.brokenOutOfFlow[i].pageFloat = true
+		}
+	}
+}
+
+// sameOutOfFlow reports whether a and b hold the same broken boxes, which
+// resume at the same places.
+func sameOutOfFlow(a, b []brokenOutOfFlow) bool {
+	return slices.EqualFunc(a, b, func(x, y brokenOutOfFlow) bool {
+		return x.box == y.box && skipStackEqual(x.resumeAt, y.resumeAt)
+	})
 }
 
 // newPageIter starts make_pages. pages are the pages of the previous pass,

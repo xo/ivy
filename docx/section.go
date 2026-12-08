@@ -252,11 +252,17 @@ func (c *converter) convertBody(body roxmltree.Node) {
 		c.openFrame(n, nil, &frame)
 		c.block(n, nil)
 		if ends[n.ID()] && i+1 < len(c.sections) {
+			if len(c.anchored) > 0 {
+				c.writeAnchored()
+			}
 			c.closeFrame(&frame)
 			c.w.WriteString("</div>")
 			i++
 			c.startSection(i)
 		}
+	}
+	if len(c.anchored) > 0 {
+		c.writeAnchored()
 	}
 	c.closeFrame(&frame)
 	c.w.WriteString("</div>")

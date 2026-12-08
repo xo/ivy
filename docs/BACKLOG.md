@@ -285,16 +285,6 @@ found these faults. Each item names a file of the corpus.
     the page shows it from the top of the page area, at 70.85 points.
     Source: `docx` and the layout, 2026-11-29.
 
-47. Float a table of `docx` whose `w:tblpPr` has `vertAnchor` text. ivy keeps
-    it in the flow. Floating it from its place in the flow is wrong: it
-    moves the table at the right of `libreoffice/docx/tdf97090.docx` to the
-    top of its page, and it puts the table with a left indent of page 2 of
-    `aspose/docx/rendering.docx` higher than Word does. Measure which
-    paragraph Word places such a table from. In
-    `libreoffice/docx/floattable-leftover-para-portion.docx`, the text of
-    page 2 also wraps beside the part of such a table that goes on to that
-    page. Source: `docx`, 2026-11-29.
-
 48. Follow three cases where the export of Microsoft Office shows how
     Office draws what ivy draws in another way:
     1. PowerPoint centers the radial gradient of the background of
@@ -324,12 +314,6 @@ found these faults. Each item names a file of the corpus.
        draws the same strokes of the written file black.
 
     Source: the test module, 2026-11-29.
-
-50. Break a page float across pages. The layout lays out a float of
-    `-ivy-float-position` without a page break, so a floating table that is
-    taller than its page, as in `libreoffice/docx/tdf172156.docx`, does
-    not go on to the next page as in Word, and goes to the wrong place.
-    Source: the layout, 2026-11-29.
 
 53. Print the sheets as Excel does in these cases:
     - A text box of `poi/xls/external-name.xls` runs past the page, and
@@ -500,11 +484,18 @@ found these faults. Each item names a file of the corpus.
     Chrome reference scores 2.6). Source: the review, 2026-11-29.
 
 61. Lay out Word documents as Word does in these cases:
-    - A floating table that breaks across pages loses the rest of its
-      content, in the path `brokenOutOfFlow` of the layout. When docx
-      floats the tables of item 47,
-      `libreoffice/docx/floattable-negative-height.docx` goes from 10 pages
-      to 2. This fault must be fixed before item 47.
+    - A floating table whose only row holds a nested table cannot split
+      as a float (`libreoffice/docx/tdf170630.docx`, `tdf170620.docx`).
+    - Word breaks the table of `libreoffice/docx/floattable-compat14.docx`
+      although it fits in its area. Measure the compatibility mode of Word
+      2010.
+    - The second paragraph of `libreoffice/docx/tdf97090.docx` does not
+      wrap beside the picture of the first one.
+    - A table anchored to the text after a paragraph of a frame is not
+      placed.
+    - Find whether a table with `vertAnchor` text floats from the top of
+      the next paragraph before or after its space before. Only
+      `tdf97090.docx` was measured, and its paragraph has no space before.
     - The header of `poi/docx/stress017.docx` with a text box of
       `wrapTopAndBottom` is 3 to 7 pixels too high, and the last line goes
       to page 2.
@@ -513,8 +504,8 @@ found these faults. Each item names a file of the corpus.
 
     The Windows VM lacks Noto Sans
     (`libreoffice/docx/floattable-deleted-anchor.docx`) and Traditional
-    Arabic (`poi/docx/stress011.docx`). Source: the review, 2026-11-29.
-
+    Arabic (`poi/docx/stress011.docx`). Source: the review, 2026-11-29 and
+    2026-12-08.
 62. Draw the drawings and the pictures as their programs do in these
     cases:
     - Draw the pages of binary Visio files (`vsd`) and of Publisher files,

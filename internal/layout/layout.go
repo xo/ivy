@@ -956,6 +956,9 @@ type brokenOutOfFlow struct {
 	containingBlock *Box
 	rootBox         *Box
 	resumeAt        skipStack
+	// pageFloat is set for the rest of a page float of
+	// -ivy-float-position. Upstream has no such float.
+	pageFloat bool
 }
 
 // layoutContext is LayoutContext in weasyprint/layout/__init__.py: the
@@ -1250,7 +1253,7 @@ func (lc *layoutContext) addBrokenOutOfFlow(newBox, box, containingBlock *Box, r
 	if n := len(lc.excludedShapesRootBoxes); n > 0 {
 		root = lc.excludedShapesRootBoxes[n-1]
 	}
-	item := brokenOutOfFlow{newBox, box, containingBlock, root, resumeAt}
+	item := brokenOutOfFlow{newBox, box, containingBlock, root, resumeAt, false}
 	for i, other := range lc.brokenOutOfFlow {
 		if other.newBox == newBox {
 			lc.brokenOutOfFlow[i] = item

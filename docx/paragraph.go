@@ -432,6 +432,11 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	c.para, c.open, c.breakAt, c.paraLeft = start, nil, -1, ppr.num("ind.left", 0)/20
 	c.paraSeq++
 	defer func() { c.para, c.open, c.breakAt, c.paraLeft = para, open, breakAt, paraLeft }()
+	if len(c.anchored) > 0 && !c.anchoring && inMainBody(p) {
+		// The floating tables before the paragraph float from its top,
+		// as Word places them.
+		c.writeAnchored()
+	}
 	c.w.WriteString(start)
 	mark0 := c.w.Len()
 	if lvl != nil && marker != "" {

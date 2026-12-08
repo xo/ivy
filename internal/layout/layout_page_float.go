@@ -16,6 +16,15 @@
 // skips it too. A page float with -ivy-float-overlap: avoid moves down
 // below the page floats before it on the page that it covers.
 //
+// A table that floats at a position, in the formatting context of the
+// page, breaks at the bottom of the page area when it passes it, as Word
+// breaks a floating table. The rest goes on at the top of the next page,
+// as a float that the page broke, also when the flow ends before. Word puts
+// the paragraph of such a table on the page of its last part, so the page
+// is made again with the float before the flow, and the flow stops before
+// the anchor of the float. A page that breaks the rest again holds no
+// flow. Another page float moves up until it fits, as it cannot break.
+//
 // A page float with -ivy-float-page waits for the page of that number,
 // when the flow meets it on a page before. That page places it before its
 // flow. When the flow ends before that page, blank pages follow until
@@ -58,6 +67,11 @@ type pageFloat struct {
 	// it.
 	waited bool
 	pageX  float64
+	// broken is set for a float that broke at the bottom of the page.
+	// anchor is then the element of the block of its line, or nil for a
+	// float that is a block of the flow.
+	broken bool
+	anchor *Element
 }
 
 // floatRoot names the formatting context of a page float: the page, a
@@ -207,9 +221,10 @@ func (lc *layoutContext) pageFloatSkipped(box *Box) bool {
 
 // flowPageFloat lays out the page float box that the flow meets, of the
 // containing block containingBlock, in a line at the height lineTop, when
-// the flow is at the height flowY. It returns the laid out box, or nil
-// when the flow skips the float.
-func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY float64, absoluteBoxes, fixedBoxes *[]*Box) *Box {
+// the flow is at the height flowY. inLine is set for a float of a line, and
+// not of a block. It returns the laid out box, or nil when the flow skips
+// the float.
+func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY float64, inLine bool, absoluteBoxes, fixedBoxes *[]*Box) *Box {
 	if lc.pageFloatSkipped(box) {
 		return nil
 	}
@@ -238,12 +253,24 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 	default:
 		at.root = math.Inf(-1)
 	}
-	newBox := pageFloatLayout(lc, box, containingBlock, at, absoluteBoxes, fixedBoxes)
+	newBox, breaks := pageFloatLayout(lc, box, containingBlock, at, rootBox == nil, absoluteBoxes, fixedBoxes)
 	if isStr(newBox.Style.Get("float_overlap"), "avoid") {
 		lc.avoidPageFloats(box, newBox)
 	}
+	var resumeAt skipStack
+	if breaks {
+		newBox, resumeAt = lc.breakPageFloat(box, containingBlock, newBox, absoluteBoxes, fixedBoxes)
+	}
 	lc.addPageFloatShape(box, newBox)
 	f := pageFloat{box: box, containingBlock: containingBlock.Copy(), newBox: newBox, at: at, root: root}
+	if len(resumeAt) > 0 {
+		lc.addBrokenOutOfFlow(newBox, box, containingBlock, resumeAt)
+		lc.markPageFloatRest(newBox)
+		f.broken = true
+		if inLine {
+			f.anchor = containingBlock.Element
+		}
+	}
 	if rootBox != nil {
 		f.dx, f.dy = newBox.PositionX-rootBox.ContentBoxX(), newBox.PositionY-rootBox.ContentBoxY()
 	}
@@ -251,9 +278,10 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 	// The top of the margin box of the float is above the flow, so the
 	// float covers content that the page placed. The layout of a row of
 	// columns or of a table can meet the float more than once, and the
-	// last time counts.
+	// last time counts. A float that broke makes the page again too, so
+	// that the flow stops before its anchor.
 	s.above = slices.DeleteFunc(s.above, func(other pageFloat) bool { return other.box == box })
-	if newBox.PositionY+1e-6 < flowY {
+	if newBox.PositionY+1e-6 < flowY || f.broken {
 		s.above = append(s.above, f)
 	}
 	return newBox
@@ -310,14 +338,42 @@ func (lc *layoutContext) placePageFloatsBefore(absoluteBoxes, fixedBoxes *[]*Box
 			containingBlock = containingBlock.Copy()
 			containingBlock.PositionX += dx
 		}
-		newBox := pageFloatLayout(lc, f.box, containingBlock, f.at, absoluteBoxes, fixedBoxes)
+		newBox, breaks := pageFloatLayout(lc, f.box, containingBlock, f.at, true, absoluteBoxes, fixedBoxes)
 		if f.newBox != nil && isStr(newBox.Style.Get("float_overlap"), "avoid") {
 			newBox.Translate(0, f.newBox.BorderBoxY()-newBox.BorderBoxY(), false)
 		}
+		var resumeAt skipStack
+		if breaks {
+			newBox, resumeAt = lc.breakPageFloat(f.box, containingBlock, newBox, absoluteBoxes, fixedBoxes)
+		}
 		lc.addPageFloatShape(f.box, newBox)
+		if len(resumeAt) > 0 {
+			lc.addBrokenOutOfFlow(newBox, f.box, containingBlock, resumeAt)
+			lc.markPageFloatRest(newBox)
+		}
 		boxes = append(boxes, newBox)
 	}
 	return boxes
+}
+
+// stopsBefore reports whether the flow stops before its child box, as box
+// is the anchor of a page float that the page placed before its flow and
+// that broke at the bottom of the page: the float itself, or the block of
+// its line.
+func (lc *layoutContext) stopsBefore(box *Box) bool {
+	s := &lc.pageFloats
+	if !s.flow || lc.lines.recorder != nil {
+		return false
+	}
+	return slices.ContainsFunc(s.before, func(f pageFloat) bool {
+		if !f.broken || f.root.box != nil {
+			return false
+		}
+		if f.anchor != nil {
+			return box.Element == f.anchor && box.IsInNormalFlow()
+		}
+		return box == f.box
+	})
 }
 
 // placeLocalFloatsBefore lays out the page floats that the page places
@@ -341,7 +397,7 @@ func (lc *layoutContext) placeLocalFloatsBefore(root *Box, absoluteBoxes, fixedB
 			continue
 		}
 		lc.spend(1)
-		newBox := pageFloatLayout(lc, f.box, f.containingBlock, f.at, absoluteBoxes, fixedBoxes)
+		newBox, _ := pageFloatLayout(lc, f.box, f.containingBlock, f.at, false, absoluteBoxes, fixedBoxes)
 		newBox.Translate(root.ContentBoxX()+f.dx-newBox.PositionX, root.ContentBoxY()+f.dy-newBox.PositionY, false)
 		lc.addPageFloatShape(f.box, newBox)
 		boxes = append(boxes, newBox)
@@ -383,7 +439,13 @@ func (lc *layoutContext) finishPageFloats(root *Box) []*Box {
 
 // pageFloatLayout lays out the page float box of the containing block
 // containingBlock without a page break, as the footnote area, and gives it
-// its place on the page.
+// its place on the page. When breaks is set, a table that does not fit in
+// its area keeps its place, also when it passes the bottom of the page
+// area, and the layout reports that breakPageFloat must break it there. A
+// table at a position from its line or from its block never fits in its
+// area, as it has none. Word moves a table at a position from the page or
+// from the margin up until it fits, and breaks a table that is taller than
+// its area (float-t-nofit.docx and libreoffice/docx/tdf172156.docx).
 //
 // Port: upstream places a float at the line of its anchor, below the
 // floats before it and beside them. A page float is at the position of
@@ -393,17 +455,90 @@ func (lc *layoutContext) finishPageFloats(root *Box) []*Box {
 // side of its float value and its margins in its containing block. The
 // layout does not move it for the other floats, so two page floats can
 // cover each other, unless its -ivy-float-overlap is 'avoid'.
-func pageFloatLayout(lc *layoutContext, box, containingBlock *Box, at floatAnchor, absoluteBoxes, fixedBoxes *[]*Box) *Box {
+func pageFloatLayout(lc *layoutContext, box, containingBlock *Box, at floatAnchor, breaks bool, absoluteBoxes, fixedBoxes *[]*Box) (*Box, bool) {
 	lc.enter()
 	defer lc.leave()
 	newBox, _ := floatBoxLayout(lc, box, containingBlock, absoluteBoxes, fixedBoxes, math.Inf(-1), nil, false)
-	y := lc.pageFloatTop(newBox, at)
+	y := lc.pageFloatTop(newBox, at, true)
+	breaks = breaks && newBox.IsTableWrapper && !lc.pageFloatFits(newBox)
+	if top := lc.pageFloatTop(newBox, at, false); breaks && top < lc.pageBottom {
+		y = top
+	}
 	x := containingBlock.ContentBoxX()
 	if floatsRight(newBox) {
 		x += containingBlock.Width - newBox.MarginWidth()
 	}
 	newBox.Translate(x-newBox.PositionX, y-newBox.MarginTop-newBox.PositionY, false)
-	return newBox
+	return newBox, breaks
+}
+
+// pageFloatFits reports whether the laid out page float box is not taller
+// than the area of its -ivy-float-position: the page box or the page area.
+// A float at a position from its line or from its block has no area.
+func (lc *layoutContext) pageFloatFits(box *Box) bool {
+	page := lc.pageFloats.page
+	t, _ := box.Style.Get("float_position").(Tuple)
+	if page == nil || len(t) != 2 {
+		return true
+	}
+	switch {
+	case isStr(t[0], "page"):
+		return box.BorderHeight() <= page.MarginHeight()+1e-6
+	case isStr(t[0], "margin"):
+		return box.BorderHeight() <= page.Height+1e-6
+	}
+	return false
+}
+
+// breakPageFloat breaks the laid out page float newBox of the box box and
+// of the containing block containingBlock at the bottom of the page area,
+// when it is a table that starts above the bottom and passes it, as Word
+// breaks a floating table. It returns the box on the page and where the
+// rest resumes, or newBox and nil. When the first row of the body of the
+// table, or its part before a break, does not fit on the page, a table
+// that is not taller than the page area moves up until it fits instead,
+// and does not break. A table that the layout cannot break stays at its
+// place. The float of a column or of a cell does not break.
+func (lc *layoutContext) breakPageFloat(box, containingBlock, newBox *Box, absoluteBoxes, fixedBoxes *[]*Box) (*Box, skipStack) {
+	top := newBox.BorderBoxY()
+	page := lc.pageFloats.page
+	if !newBox.IsTableWrapper || page == nil || top >= lc.pageBottom || top+newBox.BorderHeight() <= lc.pageBottom+1e-6 {
+		return newBox, nil
+	}
+	lc.enter()
+	defer lc.leave()
+	// The table is laid out again at its place, so that the rows that fit
+	// stay on the page.
+	removePlaceholders(lc, []*Box{newBox}, absoluteBoxes, fixedBoxes)
+	x, y := newBox.PositionX, newBox.PositionY
+	box.PositionY = y
+	brokenBox, resumeAt := floatBoxLayout(lc, box, containingBlock, absoluteBoxes, fixedBoxes, 0, nil, false)
+	if row := firstBodyRow(brokenBox); len(resumeAt) > 0 && newBox.BorderHeight() <= page.Height && (row == nil || row.BorderBoxY()+row.BorderHeight() > lc.pageBottom+1e-6) {
+		removePlaceholders(lc, []*Box{brokenBox}, absoluteBoxes, fixedBoxes)
+		y += min(lc.pageBottom-newBox.BorderHeight()-top, 0)
+		box.PositionY = y
+		brokenBox, _ = floatBoxLayout(lc, box, containingBlock, absoluteBoxes, fixedBoxes, math.Inf(-1), nil, false)
+		resumeAt = nil
+	}
+	brokenBox.Translate(x-brokenBox.PositionX, y-brokenBox.PositionY, false)
+	return brokenBox, resumeAt
+}
+
+// firstBodyRow returns the first row of the laid out table box that is not
+// in a header or a footer, or nil.
+func firstBodyRow(box *Box) *Box {
+	for _, child := range box.Children {
+		switch {
+		case child.table().IsHeader || child.table().IsFooter:
+		case child.Kind == KindTableRow:
+			return child
+		default:
+			if row := firstBodyRow(child); row != nil {
+				return row
+			}
+		}
+	}
+	return nil
 }
 
 // avoidPageFloats moves the laid out page float newBox of the box box down
@@ -454,8 +589,9 @@ func bordersCross(a, b *Box) bool {
 // pageFloatTop returns the top of the border box of the laid out page
 // float box, from its -ivy-float-position on the page of the state. A
 // position from the line or from the block of the float, at, is not above
-// the top of its formatting context.
-func (lc *layoutContext) pageFloatTop(box *Box, at floatAnchor) float64 {
+// the top of its formatting context. When fit is set, a float that passes
+// the bottom of its area moves up until it fits.
+func (lc *layoutContext) pageFloatTop(box *Box, at floatAnchor, fit bool) float64 {
 	page := lc.pageFloats.page
 	t, _ := box.Style.Get("float_position").(Tuple)
 	if page == nil || len(t) != 2 {
@@ -488,7 +624,7 @@ func (lc *layoutContext) pageFloatTop(box *Box, at floatAnchor) float64 {
 			y = top
 		}
 	}
-	if y+height > bottom {
+	if fit && y+height > bottom {
 		y = min(y, max(bottom-height, top))
 	}
 	if _, ok := t[1].(String); ok {

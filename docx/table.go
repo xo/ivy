@@ -79,12 +79,72 @@ func cellsOf(n roxmltree.Node, out []roxmltree.Node, depth int) []roxmltree.Node
 	return out
 }
 
+// anchorsTable reports whether the table t of the body floats at a position
+// from the text, its w:tblpPr with vertAnchor text, in a section of one
+// column. Word places such a table from the top of the paragraph after it,
+// also when more than one such table comes before that paragraph, as the
+// two tables of tdf97090.docx of LibreOffice show.
+func (c *converter) anchorsTable(t roxmltree.Node) bool {
+	if c.anchoring || c.margin != "" || c.nested > 0 || c.sections[c.section].cols > 1 || !inMainBody(t) {
+		return false
+	}
+	pr, ok := child(t, "tblPr")
+	if !ok {
+		return false
+	}
+	pp, ok := child(pr, "tblpPr")
+	return ok && attrOf(pp, "vertAnchor") == "text"
+}
+
+// inMainBody reports whether the block n is in the body of the document,
+// also in a content control or a change of the body.
+func inMainBody(n roxmltree.Node) bool {
+	for range 8 {
+		parent, ok := n.ParentElement()
+		if !ok {
+			return false
+		}
+		switch parent.TagName().Name() {
+		case "body":
+			return true
+		case "sdt", "sdtContent", "customXml", "ins", "moveTo":
+			n = parent
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// writeAnchored writes the floating tables that wait for a paragraph, in
+// the flow before the paragraph. A table of the body that does not float
+// ends the wait, and so does the end of a section.
+func (c *converter) writeAnchored() {
+	tables := c.anchored
+	c.anchored = nil
+	c.anchoring = true
+	defer func() { c.anchoring = false }()
+	for _, t := range tables {
+		c.table(t)
+	}
+}
+
 // table converts a w:tbl element.
 func (c *converter) table(t roxmltree.Node) {
 	if !c.enter() {
 		return
 	}
 	defer c.leave()
+	if c.anchorsTable(t) {
+		// A break that clears the floats in the paragraph after the table
+		// clears it.
+		c.anchored = append(c.anchored, t)
+		c.floatSeq = c.paraSeq
+		return
+	}
+	if len(c.anchored) > 0 && !c.anchoring && inMainBody(t) {
+		c.writeAnchored()
+	}
 	direct := props{}
 	if pr, ok := child(t, "tblPr"); ok {
 		direct = parseTblPr(pr)
@@ -234,9 +294,10 @@ func (c *converter) alignTable(s *css, tp props) {
 // whose grid is total points wide, when its w:tblpPr places it at a
 // position from the margin or from the page, in the body of a section of
 // one column, and reports whether it did (D60). The text wraps around the
-// table. A table at a position from its paragraph stays a block in the
-// flow. A table with w:tblOverlap "never" moves down below the floats of
-// the page that it covers.
+// table. A table at a position from the text floats at that position from
+// the flow before the paragraph after it, which is the top of that
+// paragraph, see anchorsTable. A table with w:tblOverlap "never" moves down
+// below the floats of the page that it covers.
 func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64) bool {
 	pr, ok := child(t, "tblPr")
 	if !ok || c.margin != "" {
@@ -249,6 +310,9 @@ func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64
 	sec := c.sections[c.section]
 	y := number(attrOf(pp, "tblpY"), 0) / 20
 	position := floatPosition(attrOf(pp, "vertAnchor"), attrOf(pp, "tblpYSpec"), y)
+	if c.anchoring && attrOf(pp, "vertAnchor") == "text" {
+		position = "line " + pt(min(max(y, -maxDrawingSize), maxDrawingSize))
+	}
 	if position == "" || sec.cols > 1 {
 		return false
 	}

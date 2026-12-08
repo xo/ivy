@@ -561,6 +561,48 @@ func TestBreakBeforeMark(t *testing.T) {
 	}
 }
 
+// TestTextAnchoredTables checks that the tables of w:tblpPr with vertAnchor
+// text float at tblpY from the top of the paragraph after them, also when
+// two of them come before that paragraph, as the two tables of
+// libreoffice/docx/tdf97090.docx do. A table at the end of the body
+// floats from the flow. Such a table that is longer than the page goes on
+// to the next pages, and the paragraph after it goes on the page of its
+// last part (libreoffice/docx/floattable-leftover-para-portion.docx).
+func TestTextAnchoredTables(t *testing.T) {
+	table := func(y string, rows int) string {
+		var b strings.Builder
+		b.WriteString(`<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpXSpec="right" w:tblpY="` + y + `"/>` +
+			`<w:tblW w:w="2880" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2880"/></w:tblGrid>`)
+		for i := range rows {
+			b.WriteString(`<w:tr><w:tc><w:p><w:r><w:t>Row ` + strconv.Itoa(i+1) + `</w:t></w:r></w:p></w:tc></w:tr>`)
+		}
+		b.WriteString(`</w:tbl>`)
+		return b.String()
+	}
+	para := `<w:p><w:r><w:t>Anchor</w:t></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(para+table("941", 2)+table("-36", 1)+para+table("20", 1)+letterSection))
+	if n := strings.Count(html, `-ivy-float-position: line`); n != 3 {
+		t.Errorf("expected 3 tables that float from the text, got %d:\n%s", n, html)
+	}
+	for _, want := range []string{`float: right`, `-ivy-float-position: line 47.05pt`, `-ivy-float-position: line -1.8pt`, `-ivy-float-position: line 1pt`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+	if i, j := strings.Index(html, `line -1.8pt`), strings.LastIndex(html, `Anchor`); i < 0 || i > j {
+		t.Errorf("expected the tables before the second paragraph:\n%s", html)
+	}
+
+	// 60 rows of a table that floats take more than one page.
+	d, err := Open(t.Context(), bytes.NewReader(fixture.DOCX(para+table("0", 60)+para+letterSection)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := d.PageCount(t.Context()); err != nil || n < 2 {
+		t.Errorf("got %d pages, %v, want the rows of the table on 2 pages or more", n, err)
+	}
+}
+
 // TestKerning checks that Word kerns only the text of w:kern, from its size
 // in half points up.
 func TestKerning(t *testing.T) {

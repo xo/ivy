@@ -193,6 +193,11 @@ type converter struct {
 	// nested counts the notes and the text boxes that the conversion is
 	// in. A page break there is a line break.
 	nested int
+	// anchored holds the floating tables of the body at a position from
+	// the text, which wait for the paragraph after them, see
+	// anchorsTable. anchoring is set while the conversion writes them.
+	anchored  []roxmltree.Node
+	anchoring bool
 
 	depth int
 	deep  bool

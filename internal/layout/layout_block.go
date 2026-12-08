@@ -392,8 +392,8 @@ func blockOutOfFlowLayout(lc *layoutContext, box *Box, index int, child *Box, ne
 
 	case lc.isPageFloat(child):
 		// Port: upstream has no -ivy-float-position. A page float has its
-		// place on the page, and it does not break the page (D60).
-		newChild = lc.flowPageFloat(child, box, child.PositionY, child.PositionY, absoluteBoxes, fixedBoxes)
+		// place on the page, and only a table breaks at its bottom (D60).
+		newChild = lc.flowPageFloat(child, box, child.PositionY, child.PositionY, false, absoluteBoxes, fixedBoxes)
 		if newChild != nil {
 			newChild.index = index
 			*newChildren = append(*newChildren, newChild)
@@ -1165,6 +1165,13 @@ func blockContainerLayoutShared(lc *layoutContext, box *Box, bottomSpace float64
 					stop = true
 				}
 			}
+			// Port: upstream has no -ivy-float-position. The flow stops
+			// before the anchor of a page float that broke at the bottom of
+			// the page, unless the anchor starts the page (D60).
+			if !stop && lc.stopsBefore(child) && (!pageIsEmpty || findLastInFlowChild(newChildren) != nil) {
+				resumeAt = skipStack{index: nil}
+				stop = true
+			}
 		}
 
 		switch {
@@ -1529,6 +1536,13 @@ func findEarlierPageBreak(lc *layoutContext, children []*Box, absoluteBoxes, fix
 			pageBreak := blockLevelPageBreak(child, previousInFlow)
 			if previousInFlow != nil && !avoidPageBreak(pageBreak, lc) {
 				index++ // break after child
+				// Port: upstream has no -ivy-float-position. The page floats
+				// after the child stay on the page, as Word keeps a floating
+				// table on its page when its paragraph goes on to the next
+				// page (D60).
+				for index < len(children) && lc.pageFloats.shapes[children[index]] {
+					index++
+				}
 				newChildren = slices.Clone(children[:index])
 				// Get the index in the original parent
 				resumeAt = skipStack{children[index].index: nil}
