@@ -317,7 +317,21 @@ func (c *converter) shapeParent() *state {
 func (c *converter) floatShape(parent *state) {
 	sh := &c.shape
 	if sh.pic == "" && !sh.hasText {
-		return
+		// a shape without a picture and a text draws its geometry when
+		// it floats on the page
+		svg := ""
+		if c.floatsShape(parent) && c.shapeInt("fPseudoInline", 0) == 0 {
+			svg = c.geometry()
+		}
+		if svg == "" {
+			return
+		}
+		c.files++
+		if c.files > c.lim.MaxObjects {
+			return
+		}
+		sh.pic = "media/" + strconv.Itoa(c.files) + ".svg"
+		c.fs.Add(sh.pic, []byte(svg))
 	}
 	w, h := sh.box[2]-sh.box[0], sh.box[3]-sh.box[1]
 	box := w > 0 && h > 0 && w <= maxShapeSize && h <= maxShapeSize
@@ -344,6 +358,87 @@ func (c *converter) floatShape(parent *state) {
 	}
 	c.textBoxCSS(&s)
 	place(parent, `<span style="`+attrText(s.String())+`">`+sh.text+`</span>`)
+}
+
+// The types of the shapes of MS-ODRAW whose geometry geometry draws.
+const (
+	shapeRectangle      = 1
+	shapeRoundRectangle = 2
+	shapeEllipse        = 3
+	shapeLine           = 20
+)
+
+// geometry returns the SVG image of a shape that has no picture and no
+// text: a rectangle, a rounded rectangle, an ellipse or a line, with its
+// fill and its line and the defaults of MS-ODRAW, a white fill and a black
+// line of 0.75 point. It returns "" for another shape. A line of no width
+// or no height gets the width of its line, so that it has a box, as the
+// lines of the frames of the tables of libreoffice/rtf/tdf133437.rtf. Word
+// draws the line of a shape on its outline, and the image draws it inside
+// the box.
+func (c *converter) geometry() string {
+	sh := &c.shape
+	typ := c.shapeInt("shapeType", -1)
+	switch typ {
+	case shapeRectangle, shapeRoundRectangle, shapeEllipse, shapeLine:
+	default:
+		return ""
+	}
+	stroke, lw := "none", 0.0
+	if c.shapeInt("fLine", 1) != 0 {
+		stroke, lw = c.shapeColor("lineColor", "#000000"), c.shapeEMU("lineWidth", 9525, 72)
+	}
+	fill := "none"
+	if typ != shapeLine && c.shapeInt("fFilled", 1) != 0 {
+		fill = c.shapeColor("fillColor", "#ffffff")
+	}
+	if stroke == "none" && fill == "none" {
+		return ""
+	}
+	// a side of no length takes the width of the line, at least a twip
+	grow := max(int(math.Round(lw*20)), 1)
+	for _, i := range [...]int{0, 1} {
+		if sh.box[i+2] == sh.box[i] {
+			sh.box[i] -= grow / 2
+			sh.box[i+2] = sh.box[i] + grow
+		}
+	}
+	w, h := float64(sh.box[2]-sh.box[0])/20, float64(sh.box[3]-sh.box[1])/20
+	if w <= 0 || h <= 0 || w*20 > maxShapeSize || h*20 > maxShapeSize {
+		return ""
+	}
+	in := lw / 2
+	var body string
+	switch typ {
+	case shapeLine:
+		x1, y1, x2, y2 := 0.0, 0.0, w, h
+		switch {
+		case w <= lw:
+			x1, x2 = w/2, w/2
+		case h <= lw:
+			y1, y2 = h/2, h/2
+		}
+		if c.shapeInt("fFlipH", 0) != 0 {
+			x1, x2 = x2, x1
+		}
+		if c.shapeInt("fFlipV", 0) != 0 {
+			y1, y2 = y2, y1
+		}
+		body = fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s"`, num(x1), num(y1), num(x2), num(y2))
+	case shapeEllipse:
+		body = fmt.Sprintf(`<ellipse cx="%s" cy="%s" rx="%s" ry="%s"`, num(w/2), num(h/2), num(max(w/2-in, 0)), num(max(h/2-in, 0)))
+	default:
+		r := ""
+		if typ == shapeRoundRectangle {
+			// the adjust value of a rounded rectangle is 3600 of 21600
+			// of its shorter side by default
+			k := float64(min(max(c.shapeInt("adjustValue", 3600), 0), 10800)) / 21600 * min(w, h)
+			r = fmt.Sprintf(` rx="%s"`, num(k))
+		}
+		body = fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s"%s`, num(in), num(in), num(max(w-lw, 0)), num(max(h-lw, 0)), r)
+	}
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%spt" height="%spt" viewBox="0 0 %s %s">%s fill="%s" stroke="%s" stroke-width="%s"/></svg>`,
+		num(w), num(h), num(w), num(h), body, fill, stroke, num(lw))
 }
 
 // paraStart writes an element at the start of the current paragraph of s,

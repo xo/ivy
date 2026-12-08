@@ -85,11 +85,11 @@ func TestOpen(t *testing.T) {
 	}
 	got := htmlOf(t, doc)
 	for _, want := range []string{
-		`<h1 style="padding-top: 12pt; margin-bottom: 6pt; line-height: 1.1499; -ivy-line-multiple: 1; font-size: 18pt; font-family: &#34;Liberation Sans&#34;, sans-serif, &#34;Microsoft YaHei&#34;; break-after: avoid"><span style="font-weight: bold; font-size: 18pt;`,
-		`<span style="font-weight: bold; font-size: 12pt; font-kerning: normal; font-family: &#34;Liberation Serif&#34;, serif, &#34;NSimSun&#34;">bold text</span>`,
+		`<h1 style="padding-top: 12pt; margin-bottom: 6pt; line-height: 1.1499; -ivy-line-multiple: 1; font-size: 18pt; font-family: &#34;Liberation Sans&#34;, &#34;Arial&#34;, sans-serif, &#34;Microsoft YaHei&#34;; break-after: avoid"><span style="font-weight: bold; font-size: 18pt;`,
+		`<span style="font-weight: bold; font-size: 12pt; font-kerning: normal; font-family: &#34;Liberation Serif&#34;, &#34;Times New Roman&#34;, serif, &#34;NSimSun&#34;">bold text</span>`,
 		`<span style="font-style: italic; font-size: 12pt;`,
 		"Unicode: éè € Ω.",
-		`<p style="text-align: center; line-height: 1.1499; -ivy-line-multiple: 1; font-size: 12pt; font-family: &#34;Liberation Serif&#34;, serif, &#34;NSimSun&#34;"><span style="font-size: 20pt;`,
+		`<p style="text-align: center; line-height: 1.1499; -ivy-line-multiple: 1; font-size: 20pt; font-family: &#34;Liberation Serif&#34;, &#34;Times New Roman&#34;, serif, &#34;NSimSun&#34;"><span style="font-size: 20pt;`,
 		"<table ",
 		`<col style="width: 249.3pt"/>`,
 		`border-left: 0.5pt solid #000000`,
@@ -527,6 +527,8 @@ func TestLineHeights(t *testing.T) {
 	noto.ftc, calibri.ftc = 1, 2
 	super := mark
 	super.iss = 1
+	small := mark
+	small.hps = 10
 	spaced := mark
 	applyChp(&spaced, sprm{op: sprmCDxaSpace, operand: u16s(40)}, &mark)
 	lspd := func(dya, mult uint16) pap {
@@ -544,8 +546,12 @@ func TestLineHeights(t *testing.T) {
 		{"single", pap{}, []run{{text: "x", chp: tnr}}, []string{`<p style="line-height: 1.1499; -ivy-line-multiple: 1;`}, []string{`<span style="font-size: 10pt; line-height`}},
 		{"at least", lspd(360, 0), []run{{text: "x", chp: tnr}}, []string{"line-height: 18pt"}, nil},
 		{"at least small", lspd(100, 0), []run{{text: "x", chp: tnr}}, []string{`<p style="line-height: 1.1499;`}, nil},
-		{"other font", pap{}, []run{{text: "x", chp: noto}}, []string{`<span style="font-size: 10pt; line-height: normal;`}, nil},
-		{"double", lspd(480, 1), []run{{text: "x", chp: calibri}}, []string{`<p style="line-height: 2.300;`, `<span style="font-size: 10pt; line-height: 2.4414;`}, nil},
+		{"other font", pap{}, []run{{text: "text", chp: tnr}, {text: "x", chp: noto}}, []string{`<span style="font-size: 10pt; line-height: normal;`}, nil},
+		{"line font", pap{}, []run{{text: "x", chp: noto}}, []string{`<p style="font-size: 10pt; font-family: &#34;Noto Sans&#34;`}, []string{"line-height"}},
+		{"double", lspd(480, 1), []run{{text: "text", chp: tnr}, {text: "x", chp: calibri}}, []string{`<p style="line-height: 2.300;`, `<span style="font-size: 10pt; line-height: 2.4414;`}, nil},
+		// the lines take the font of the text, and not the larger font of
+		// the mark (poi/doc/bug47958.doc)
+		{"large mark", pap{}, []run{{text: "x", chp: small}}, []string{`<p style="line-height: 1.1499; -ivy-line-multiple: 1; font-size: 5pt;`}, nil},
 		{"superscript", pap{}, []run{{text: "x", chp: super}}, []string{"vertical-align: super; line-height: 0"}, nil},
 		{"spacing", pap{}, []run{{text: "x", chp: spaced}}, []string{"letter-spacing: 2pt"}, nil},
 	}

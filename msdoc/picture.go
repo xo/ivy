@@ -2,6 +2,7 @@ package msdoc
 
 import (
 	"context"
+	"math"
 	"strconv"
 
 	"github.com/xo/ivy/internal/odraw"
@@ -76,24 +77,11 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 		return nil
 	}
 	picf := data[off : off+lcb]
-	// the size that the picture shows, in twips, and its scale in tenths
-	// of a percent
-	dxa, dya := float64(le.Uint16(picf[28:])), float64(le.Uint16(picf[30:]))
-	mx, my := float64(le.Uint16(picf[32:])), float64(le.Uint16(picf[34:]))
-	if mx == 0 {
-		mx = 1000
-	}
-	if my == 0 {
-		my = 1000
-	}
 	rest := picf[cbHeader:]
 	if le.Uint16(picf[6:]) == mmShape && len(rest) > 0 {
 		rest = rest[min(1+int(rest[0]), len(rest)):]
 	}
-	w, h := dxa*mx/1000/20, dya*my/1000/20
-	if w <= 0 || h <= 0 || w > 1584 || h > 1584 {
-		w, h = 0, 0
-	}
+	w, h, crop := picfExtent(picf, !p.s.word6)
 	if p.s.word6 {
 		pic := p.word6Picture(picf[6:], rest, w, h)
 		p.pictures[c.picLocation] = pic
@@ -101,10 +89,16 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 	}
 	sh, entries := p.inlineShape(rest)
 	pics := odraw.NewPictures(entries, p.s.word, p.cfg)
+	if sh == nil {
+		sh = &odraw.Shape{Type: odraw.SptPictureFrame, Props: pibProps(1)}
+	}
+	for i, id := range [...]uint16{odraw.PropCropLeft, odraw.PropCropTop, odraw.PropCropRight, odraw.PropCropBottom} {
+		if _, ok := sh.Props.Get(id); !ok && crop[i] != 0 {
+			sh.Props.Set(id, uint32(int32(math.Round(crop[i]*65536))))
+		}
+	}
 	var pic *picture
 	switch {
-	case sh == nil:
-		pic = p.plainPicture(ctx, &odraw.Shape{Type: odraw.SptPictureFrame, Props: pibProps(1)}, pics, w, h)
 	case w > 0:
 		if pic = p.plainPicture(ctx, sh, pics, w, h); pic == nil {
 			if obj, ok := p.shapeObject(ctx, sh, w, h, pics); ok {
@@ -117,6 +111,38 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 	}
 	p.pictures[c.picLocation] = pic
 	return pic
+}
+
+// picfExtent returns the size in points that the picture of the PICF picf
+// shows, or 0 by 0 for a size out of range, and its crops at the left, the
+// top, the right and the bottom as fractions of the size of the picture
+// (MS-DOC 2.9.192). The crops make the picture smaller, as in
+// poi/doc/picture.doc. The package does not crop a picture of Word 6, and
+// crops is false for it.
+func picfExtent(picf []byte, crops bool) (w, h float64, crop [4]float64) {
+	// the size of the picture in twips before its crops and its scale, and
+	// its scale in tenths of a percent
+	dxa, dya := float64(le.Uint16(picf[28:])), float64(le.Uint16(picf[30:]))
+	mx, my := float64(le.Uint16(picf[32:])), float64(le.Uint16(picf[34:]))
+	if mx == 0 {
+		mx = 1000
+	}
+	if my == 0 {
+		my = 1000
+	}
+	var cut [4]float64
+	for i := range cut {
+		cut[i] = float64(int16(le.Uint16(picf[36+2*i:])))
+	}
+	if crops && dxa > 0 && dya > 0 && cut[0]+cut[2] < dxa && cut[1]+cut[3] < dya {
+		crop = [4]float64{cut[0] / dxa, cut[1] / dya, cut[2] / dxa, cut[3] / dya}
+		dxa, dya = dxa-cut[0]-cut[2], dya-cut[1]-cut[3]
+	}
+	w, h = dxa*mx/1000/20, dya*my/1000/20
+	if w <= 0 || h <= 0 || w > 1584 || h > 1584 {
+		return 0, 0, crop
+	}
+	return w, h, crop
 }
 
 // word6Picture returns the picture of Word 6 or Word 95 rest, after a PICF

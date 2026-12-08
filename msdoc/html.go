@@ -12,6 +12,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/ebook"
+	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/fontdb"
 )
 
@@ -80,6 +81,12 @@ type sectionList []section
 func (sl sectionList) continuous(cp uint32) bool {
 	i := sort.Search(len(sl), func(i int) bool { return sl[i].cp >= cp })
 	return i < len(sl) && sl[i].cp == cp && sl[i].bkc == bkcContinuous
+}
+
+// starts reports whether a section starts at the character cp.
+func (sl sectionList) starts(cp uint32) bool {
+	i := sort.Search(len(sl), func(i int) bool { return sl[i].cp >= cp })
+	return i < len(sl) && sl[i].cp == cp
 }
 
 // sepx returns the modifiers of the section i of the PlcfSed plc of n
@@ -426,6 +433,32 @@ func (p *parser) lineNumberFont() string {
 	return s
 }
 
+// lineFont returns the properties of the characters whose font and size
+// the lines of the paragraph take: those of the font and the size of most
+// of its text, or those of its mark when it shows no text. Word does not
+// make a line of text taller for a larger mark, as the header of 5 points
+// with a mark of 10 points of poi/doc/bug47958.doc shows, and the package
+// docx does the same. A superscript, a subscript and hidden text do not
+// count.
+func lineFont(para paragraph) chp {
+	type font struct {
+		ftc, ftcEA, hps int
+	}
+	count := map[font]int{}
+	best, most := para.mark, 0
+	for _, r := range para.runs {
+		if r.text == "" || r.chp.hidden || r.chp.deleted || r.chp.iss != 0 {
+			continue
+		}
+		k := font{r.chp.ftc, r.chp.ftcEA, r.chp.hps}
+		count[k] += len(r.text)
+		if count[k] > most {
+			best, most = r.chp, count[k]
+		}
+	}
+	return best
+}
+
 // fontFamily returns the font family of CSS for the font ftc, then the
 // font ftcEA of the East Asian characters, or "". The layout takes a
 // character that the first font does not have from the next one. When the
@@ -443,6 +476,9 @@ func (p *parser) fontFamily(ftc, ftcEA int) string {
 		names = append(names, cssFont(p.fonts[ftc].name))
 		generic = p.fonts[ftc].generic
 		if missing = !p.hasFont(p.fonts[ftc].name); missing {
+			if sub := p.substitute(ftc); sub != "" {
+				names = append(names, cssFont(sub))
+			}
 			names = append(names, generic)
 		}
 	}
@@ -459,6 +495,22 @@ func (p *parser) fontFamily(ftc, ftcEA int) string {
 		return strings.Join(names, ", ")
 	}
 	return strings.Join(names, ", ") + ", " + generic
+}
+
+// substitute returns the font that Word draws for the font ftc when the
+// program does not have it, or "": the alternative name of the font table,
+// when the program has that font or it is a font of Office, such as Times
+// New Roman, else the font of wordSubstitute.
+func (p *parser) substitute(ftc int) string {
+	if ftc < 0 || ftc >= len(p.fonts) || p.fonts[ftc].name == "" || p.hasFont(p.fonts[ftc].name) {
+		return ""
+	}
+	if alt := p.fonts[ftc].alt; alt != "" {
+		if _, office := ivyfont.Substitute(alt); office || p.hasFont(alt) {
+			return alt
+		}
+	}
+	return p.fonts[ftc].word
 }
 
 // hasFont reports whether the fonts of the program hold the font name.
@@ -495,11 +547,15 @@ var lineRatios = map[string]float64{
 }
 
 // lineRatio returns the height of a single line of the font ftc, as a
-// multiple of its size. known is false for a font that is not in
-// lineRatios, which takes 1.15.
+// multiple of its size. A font that the program does not have takes the
+// height of the font that Word draws for it (substitute). known is false
+// for a font that is not in lineRatios, which takes 1.15.
 func (p *parser) lineRatio(ftc int) (ratio float64, known bool) {
 	if ftc >= 0 && ftc < len(p.fonts) {
 		if r, ok := lineRatios[strings.ToLower(p.fonts[ftc].name)]; ok {
+			return r, true
+		}
+		if r, ok := lineRatios[strings.ToLower(p.substitute(ftc))]; ok {
 			return r, true
 		}
 	}
@@ -805,7 +861,20 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	}
 	// a text box, or a group with text boxes, goes before the paragraph of
 	// its anchor, and floats from there. A paragraph that holds only
-	// objects that float has the line of its mark, as in Word
+	// objects that float has the line of its mark, as in Word. A block
+	// that floats does not break the page, so the page breaks before it,
+	// as the text box of page 6 of
+	// libreoffice/doc/tdf36117-vertical-adjustment.doc
+	if !p.inline && slices.ContainsFunc(para.runs, func(r run) bool { return r.drawn != nil && r.drawn.block() }) {
+		switch {
+		case para.pageBreak || para.pap.pageBreak || para.columnBreak && p.columns <= 1:
+			b.WriteString(`<div class="page"></div>`)
+			para.pageBreak, para.pap.pageBreak, para.columnBreak = false, false, false
+		case para.columnBreak:
+			b.WriteString(`<div class="column"></div>`)
+			para.columnBreak = false
+		}
+	}
 	empty := true
 	for _, r := range para.runs {
 		switch {
@@ -853,12 +922,13 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	}
 	style = append(style, p.boxStyle(para)...)
 	// a single line of Word has the ascent, the descent and the line gap
-	// of the font of the mark of the paragraph. The layout leaves out the
-	// line gap
-	ratio, known := p.lineRatio(para.mark.ftc)
+	// of the font of the line (lineFont). The layout leaves out the line
+	// gap
+	line := lineFont(para)
+	ratio, known := p.lineRatio(line.ftc)
 	size := 10.0
-	if para.mark.hps > 0 {
-		size = float64(para.mark.hps) / 2
+	if line.hps > 0 {
+		size = float64(line.hps) / 2
 	}
 	spacing := lineSpacing{mult: 1, ratio: ratio}
 	switch pp := para.pap; {
@@ -885,12 +955,12 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	if v := p.tabStops(para.pap, numbered && strings.HasSuffix(marker, "\t")); v != "" {
 		style = append(style, "-ivy-tab-stops: "+v)
 	}
-	// the paragraph has the font of its mark, so that the strut of its
+	// the paragraph has the font of its line, so that the strut of its
 	// lines is not taller than the lines of Word
-	if hps := para.mark.hps; hps > 0 {
+	if hps := line.hps; hps > 0 {
 		style = append(style, "font-size: "+strconv.FormatFloat(float64(hps)/2, 'f', -1, 64)+"pt")
 	}
-	if f := p.fontFamily(para.mark.ftc, para.mark.ftcEA); f != "" {
+	if f := p.fontFamily(line.ftc, line.ftcEA); f != "" {
 		style = append(style, "font-family: "+f)
 	}
 	if para.pap.noLineNumb {
@@ -1272,9 +1342,16 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 		}
 	case wr == 3:
 		style = append(style, "position: absolute", "left: "+num(x)+"pt")
-		if f.by == 2 {
+		switch {
+		case f.by == 2:
 			style = append(style, "margin-top: "+num(y)+"pt")
-		} else {
+		case p.headerTop > 0:
+			// the box of a header is at the distance of the header from
+			// the top of the paper, and a shape of the header that the
+			// margin or the page places takes its place from that box, as
+			// the frame of the page of poi/doc/64132.doc
+			style = append(style, "top: "+num(y+float64(pg.top-p.headerTop)/20)+"pt")
+		default:
 			style = append(style, "top: "+num(y)+"pt")
 		}
 		if f.behind {

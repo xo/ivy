@@ -95,7 +95,15 @@ func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection
 			name := "h" + strconv.Itoa(len(names)+1)
 			names[st] = name
 			secs[i].stories[k] = name
+			page, headerTop := p.page, p.headerTop
+			if k == storyEvenHeader || k == storyOddHeader || k == storyFirstHeader {
+				// the shapes of a header take their place from the page
+				// of the section that has it first
+				sp := secs[i].page
+				p.page, p.headerTop = sp.page, max(min(sp.header, sp.top), 1)
+			}
 			running[name] = p.body(paras, nil)
+			p.page, p.headerTop = page, headerTop
 		}
 	}
 	return secs, running, nil
@@ -202,12 +210,12 @@ func (p *parser) sectionCSS(secs []docSection) string {
 		// bottom. The layout makes the margins of a page larger when its
 		// header or its footer needs it.
 		fmt.Fprintf(&b, "@page %s { size: %s; margin: %s %s %s %s; -ivy-margin-box-fit: grow;%s %s }\n", s.name, pg.size(),
-			pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), pageAlign(pg.vjc), rules(storyOddHeader, storyOddFooter))
+			pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), pageAlign(pg.vjc), rules(storyOddHeader, storyOddFooter, 0, 0))
 		if p.facingPages() {
-			fmt.Fprintf(&b, "@page %s:left { %s }\n", s.name, rules(storyEvenHeader, storyEvenFooter))
+			fmt.Fprintf(&b, "@page %s:left { %s }\n", s.name, rules(storyEvenHeader, storyEvenFooter, 0, 0))
 		}
 		if s.page.titlePage {
-			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { %s }\n", s.name, s.name, rules(storyFirstHeader, storyFirstFooter))
+			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { %s }\n", s.name, s.name, rules(storyFirstHeader, storyFirstFooter, 0, 0))
 		}
 		if s.first > 0 && s.first <= len(secs) {
 			// the first page has the margins, the header and the footer of
@@ -217,9 +225,13 @@ func (p *parser) sectionCSS(secs []docSection) string {
 			if f.page.titlePage {
 				header, footer = storyFirstHeader, storyFirstFooter
 			}
+			// The text keeps the margins at the left and the right of its
+			// own section, and the header and the footer keep those of
+			// the first section
 			fp := f.page
 			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { margin: %s %s %s %s; %s }\n", s.name, s.name,
-				pt(fp.top), pt(fp.right), pt(fp.bottom), pt(fp.left), f.boxRules(header, footer))
+				pt(fp.top), pt(pg.right), pt(fp.bottom), pt(pg.left),
+				f.boxRules(header, footer, fp.left-pg.left, fp.right-pg.right))
 		}
 		if s.page.pageRestart {
 			// the first page of the section takes the number, and the
@@ -247,17 +259,30 @@ func pageAlign(vjc byte) string {
 
 // boxRules returns the rules of the margin boxes of a page of the section:
 // the header story header at the top and the footer story footer at the
-// bottom.
-func (s docSection) boxRules(header, footer int) string {
+// bottom. left and right are how much larger the margins of the section
+// are than those of the page, in twips. The boxes then keep the width
+// between the margins of the section: a box at the center of the page
+// takes the padding that moves its content to the margin of the section.
+func (s docSection) boxRules(header, footer, left, right int) string {
 	box := func(k int) string {
 		if s.running[k] == "" {
 			return "none"
 		}
 		return "element(" + s.running[k] + ")"
 	}
-	return fmt.Sprintf("@top-center { content: %s; padding-top: %s; vertical-align: top; width: 100%%; text-align: left } "+
-		"@bottom-center { content: %s; padding-bottom: %s; vertical-align: bottom; width: 100%%; text-align: left }",
-		box(header), pt(min(s.page.header, s.page.top)), box(footer), pt(min(s.page.footer, s.page.bottom)))
+	width := "100%"
+	if left != 0 || right != 0 {
+		width = pt(s.page.width - s.page.left - s.page.right)
+		switch {
+		case left > right:
+			width += "; padding-left: " + pt(left-right)
+		case right > left:
+			width += "; padding-right: " + pt(right-left)
+		}
+	}
+	return fmt.Sprintf("@top-center { content: %s; padding-top: %s; vertical-align: top; width: %s; text-align: left } "+
+		"@bottom-center { content: %s; padding-bottom: %s; vertical-align: bottom; width: %s; text-align: left }",
+		box(header), pt(min(s.page.header, s.page.top)), width, box(footer), pt(min(s.page.footer, s.page.bottom)), width)
 }
 
 // firstPages sets the field first of each continuous section after

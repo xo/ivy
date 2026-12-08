@@ -125,6 +125,10 @@ type parser struct {
 	page      page
 	columns   int
 	columnGap int
+	// headerTop is the distance of the box of the header that the
+	// conversion writes from the top of the paper in twips, or 0 outside
+	// a header.
+	headerTop int
 	// notes holds the ranges of the text of the footnotes and of the
 	// endnotes by the characters of their references, once read.
 	notes []map[uint32][2]uint32
@@ -808,9 +812,22 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 			// a page break ends the text before it, and the text after it
 			// starts on a new page. A section break does the same, unless
 			// the next section is continuous
-			if len(pending) > 0 {
+			switch {
+			case len(pending) > 0:
 				mark := c
 				mark.r = 0x0D
+				endPara(mark)
+			case secs.starts(c.cp) && secs.continuous(c.cp+1):
+				// a section that holds only its break, before a
+				// continuous section, takes a line, as Word draws it
+				// (poi/doc/bug47958.doc). The line goes to the next
+				// section, whose page Word goes on with (firstPages). A
+				// break alone in its paragraph at the end of a section of
+				// text takes no line, as in
+				// libreoffice/doc/tdf166503-do-not-use-html-paragraph-auto-spacing.doc
+				mark := c
+				mark.r = 0x0D
+				mark.cp++
 				endPara(mark)
 			}
 			if !secs.continuous(c.cp + 1) {

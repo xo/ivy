@@ -78,7 +78,7 @@ func TestSectionColumns(t *testing.T) {
 	for _, tt := range []struct {
 		columns int
 		want    string
-	}{{3, `<p class="column">`}, {1, `<p class="page">`}} {
+	}{{3, `<p class="column"`}, {1, `<p class="page"`}} {
 		p.columns = tt.columns
 		var b strings.Builder
 		p.writeParagraph(&b, paragraph{columnBreak: true, runs: []run{{text: "x", chp: defaultChp()}}})

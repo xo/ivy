@@ -381,17 +381,19 @@ found these faults. Each item names a file of the corpus.
       their two widths. ivy draws an even double line.
     - Group the paragraphs with the same shading and no border in msdoc, as
       docx does with its group of shading.
-    - msdoc puts the frame "Textbox" of page 6 of
-      `libreoffice/doc/tdf36117-vertical-adjustment.doc` on page 5.
-    - `sprmSGprfIhdt` is 0x3019 in `msdoc/sprm.go`, and its Word 6 code 153
-      does not follow the offset of the other codes of Word 6, which gives
-      0x3014. Check it against [MS-DOC].
-    - The header of `poi/doc/bug47958.doc` (23.58) with text of 5 points
-      is about 7 pixels off, Word places the page of `poi/doc/64132.doc`
-      (15.00) about 16 points left of its `dxaLeft`, and
+    - `sprmSGprfIhdt` is now 0x3014, from the Word 6 code 153. Check it
+      against [MS-DOC].
+    - The body of `poi/doc/64132.doc` (11.52) is about 6 pixels right and
+      low, and the vertical text box "Página 1" of its footer is missing.
       `poi/doc/bug51834.doc` (17.46) is a few pixels low.
-    - Word replaces the font "Linux Libertine G:frsp=0" of
-      `libreoffice/doc/tdf74328.doc` with Cambria. Find the rule.
+    - The linked pictures of `poi/doc/bug51890.doc` (12.97) wrap the text
+      in another way than Word.
+    - Word gives the table of the footer of
+      `libreoffice/rtf/tdf153195.rtf` the `\trleft` -1242 of the body, and
+      draws the pictures of `tdf153613-anchored-after-pg-break5.rtf` on
+      page 1.
+    - Word draws `repo/doc/float-t-loop2.doc` and `float-t-loop3.doc` (17)
+      with the floating table below P09, broken across pages.
     - Draw the previews of the OLE equations of
       `poi/doc/20-force-on-a-current-s00.doc`.
 

@@ -590,8 +590,10 @@ func TestFrame(t *testing.T) {
 }
 
 // TestFirstPages checks that a continuous section after a section without
-// paragraphs takes the margins and the header of that section for its
-// first page, as Word goes on with the page (poi/doc/bug47958.doc).
+// paragraphs takes the margins at the top and the bottom and the header of
+// that section for its first page, as Word goes on with the page, and that
+// its text keeps its own margins at the left and the right
+// (poi/doc/bug47958.doc).
 func TestFirstPages(t *testing.T) {
 	p := testParser(nil, nil)
 	narrow := page{width: 12240, height: 15840, top: 567, right: 567, bottom: 567, left: 567}
@@ -607,7 +609,8 @@ func TestFirstPages(t *testing.T) {
 		t.Fatalf("expected the second section to start on the page of the first, got %d", secs[1].first)
 	}
 	css := p.sectionCSS(secs)
-	if want := "@page s2:nth(1 of s2) { margin: 72pt 90pt 72pt 90pt; @top-center { content: element(h1); padding-top: 36pt"; !strings.Contains(css, want) {
+	if want := "@page s2:nth(1 of s2) { margin: 72pt 28.35pt 72pt 28.35pt; @top-center { content: element(h1); padding-top: 36pt; " +
+		"vertical-align: top; width: 432pt; text-align: left }"; !strings.Contains(css, want) {
 		t.Errorf("expected %q in the rules of the pages:\n%s", want, css)
 	}
 	// a section with paragraphs keeps its own page

@@ -1,6 +1,8 @@
 package rtf
 
 import (
+	"bytes"
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -128,5 +130,50 @@ func TestRunLines(t *testing.T) {
 	}
 	if strings.Contains(html, lineMarkSep) {
 		t.Errorf("expected no mark of a line in the xhtml:\n%s", html)
+	}
+}
+
+// TestShapeGeometry checks that a shape without a picture and a text draws
+// its rectangle or its line on the page, as the frames of the tables of
+// libreoffice/rtf/tdf133437.rtf, and that a line of no width gets the
+// width of its line. A shape of another type draws nothing.
+func TestShapeGeometry(t *testing.T) {
+	d, err := Open(t.Context(), bytes.NewReader([]byte(`{\rtf1\ansi{\fonttbl{\f0 Arial;}}
+\pard a{\shp{\*\shpinst\shpleft840\shptop2720\shpright11220\shpbottom3280\shpbxpage\shpbypage\shpwr3\shpwrk0\shpfblwtxt1{\sp{\sn shapeType}{\sv 1}}{\sp{\sn fFilled}{\sv 0}}}}
+{\shp{\*\shpinst\shpleft1840\shptop2720\shpright1840\shpbottom3280\shpbxpage\shpbypage\shpwr3\shpwrk0\shpfblwtxt1{\sp{\sn shapeType}{\sv 20}}}}
+{\shp{\*\shpinst\shpleft0\shptop0\shpright100\shpbottom100\shpbxpage\shpbypage\shpwr3{\sp{\sn shapeType}{\sv 136}}}}\par}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := d.source(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, err := fs.ReadFile(src.FS, documentName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(html), `<img src="media/`); n != 2 {
+		t.Fatalf("expected the images of 2 shapes, got %d:\n%s", n, html)
+	}
+	for name, want := range map[string]string{
+		"media/1.svg": `<rect x="0.38" y="0.38" width="518.25" height="27.25" fill="none" stroke="#000000" stroke-width="0.75"/>`,
+		"media/2.svg": `<line x1="0.38" y1="0" x2="0.38" y2="28" fill="none" stroke="#000000" stroke-width="0.75"/>`,
+	} {
+		svg, err := fs.ReadFile(src.FS, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(svg), want) {
+			t.Errorf("expected %q in %s:\n%s", want, name, svg)
+		}
+	}
+}
+
+// TestLongWord checks that a word longer than its line breaks at a
+// character, as Word breaks it.
+func TestLongWord(t *testing.T) {
+	if !strings.Contains(styleSheet, "overflow-wrap: break-word") {
+		t.Errorf("expected the paragraphs to break a long word:\n%s", styleSheet)
 	}
 }

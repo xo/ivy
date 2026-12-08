@@ -2,9 +2,12 @@ package msdoc
 
 import (
 	"encoding/binary"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/xo/ivy/internal/odraw"
 )
 
 // The tests of this file come from the faults that the visual review found
@@ -33,6 +36,143 @@ func TestWindowsFonts(t *testing.T) {
 	p.fonts = fonts
 	if ratio, known := p.lineRatio(0); !known || ratio != 1.1499 {
 		t.Errorf("got the line ratio %g, %t, want 1.1499 of Times New Roman", ratio, known)
+	}
+}
+
+// TestWordSubstitute checks that a font that the program does not have
+// takes the font that Word draws for it: the alternative name of the font
+// table when the program has that font, else Cambria for a roman font and
+// Calibri for a swiss font without a PANOSE number, with the height of its
+// lines, as in libreoffice/doc/tdf74328.doc.
+func TestWordSubstitute(t *testing.T) {
+	ffn := func(ff, chs byte, panose []byte, names ...string) []byte {
+		b := make([]byte, 39)
+		b[0] = 2 | 4 | ff<<4
+		b[3] = chs
+		copy(b[5:15], panose)
+		for _, name := range names {
+			for _, c := range utf16.Encode([]rune(name)) {
+				b = binary.LittleEndian.AppendUint16(b, c)
+			}
+			b = append(b, 0, 0)
+		}
+		return append([]byte{byte(len(b))}, b...)
+	}
+	none := make([]byte, 10)
+	buf := u16s(5, 0)
+	buf = append(buf, ffn(1, 0, none, "Ivy Missing Roman")...)
+	buf = append(buf, ffn(2, 0, none, "Ivy Missing Swiss")...)
+	buf = append(buf, ffn(1, 0, []byte{2, 2, 6, 3, 5, 4, 5, 2, 3, 4}, "Ivy Missing Panose")...)
+	buf = append(buf, ffn(1, 128, none, "Ivy Missing Mincho")...)
+	// the program has the Go fonts without the fonts of the system
+	buf = append(buf, ffn(2, 0, none, "Ivy Missing Alt", "Go")...)
+	p := testParser(nil, nil)
+	p.fonts = parseFonts(buf, 10)
+	for _, tt := range []struct {
+		ftc    int
+		family string
+		ratio  float64
+	}{
+		{0, `"Ivy Missing Roman", "Cambria", serif`, 1.1719},
+		{1, `"Ivy Missing Swiss", "Calibri", sans-serif`, 1.2207},
+		{2, `"Ivy Missing Panose", serif`, 1.15},
+		{3, `"Ivy Missing Mincho", serif`, 1.15},
+		{4, `"Ivy Missing Alt", "Go", sans-serif`, 1.15},
+	} {
+		if family := p.fontFamily(tt.ftc, -1); family != tt.family {
+			t.Errorf("font %d: got the family %s, want %s", tt.ftc, family, tt.family)
+		}
+		if ratio, _ := p.lineRatio(tt.ftc); ratio != tt.ratio {
+			t.Errorf("font %d: got the line ratio %g, want %g", tt.ftc, ratio, tt.ratio)
+		}
+	}
+}
+
+// TestSectionBreakLine checks that a section that holds only its break,
+// before a continuous section, takes a line in the next section, as in
+// poi/doc/bug47958.doc. A section break after the end of a row of a table,
+// or alone in its paragraph at the end of a section of text, takes no
+// line.
+func TestSectionBreakLine(t *testing.T) {
+	for _, tt := range []struct {
+		text  []uint16
+		paras int
+		cp    uint32
+	}{
+		{[]uint16{0x0C, 0x0D, 'A', 0x0D}, 3, 1},
+		{[]uint16{'A', 0x07, 0x07, 0x0C, 'B', 0x0D}, 3, 1},
+		{[]uint16{'A', 0x0D, 0x0C, 'B', 0x0D}, 2, 1},
+	} {
+		n := uint32(len(tt.text))
+		sepx := slices.Concat(u16s(3, sprmSBkc), []byte{bkcContinuous})
+		at := uint32(slices.Index(tt.text, 0x0C)) + 1
+		plc := slices.Concat(u32s(0, at, n),
+			u16s(0), u32s(0xFFFFFFFF), u16s(0), u32s(0),
+			u16s(0), u32s(2*n), u16s(0), u32s(0))
+		p := testParser(plc, nil)
+		p.s.fib.fcLcb[fcPlcfSed] = [2]uint32{0, uint32(len(plc))}
+		p.s.word = slices.Concat(u16s(tt.text...), sepx)
+		p.s.fib.ccpText = n
+		p.pieces = []piece{{cpEnd: n}}
+		paras, err := p.paragraphs(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(paras) != tt.paras || paras[0].cp != tt.cp {
+			t.Errorf("%v: expected %d paragraphs, the first at %d, got %+v", tt.text, tt.paras, tt.cp, paras)
+		}
+	}
+}
+
+// TestPictureCrop checks that the crops of a PICF make the picture smaller
+// and give the crops of its shape, as in poi/doc/picture.doc, and that a
+// picture of Word 6 keeps its size.
+func TestPictureCrop(t *testing.T) {
+	picf := make([]byte, picfSize)
+	copy(picf[28:], u16s(20000, 10000, 500, 1000, 2000, 1000, 2000, 3000))
+	w, h, crop := picfExtent(picf, true)
+	if w != 400 || h != 300 || crop != [4]float64{0.1, 0.1, 0.1, 0.3} {
+		t.Errorf("got %g by %g with the crops %v, want 400 by 300 with 0.1, 0.1, 0.1 and 0.3", w, h, crop)
+	}
+	if w, h, crop := picfExtent(picf, false); w != 500 || h != 500 || crop != [4]float64{} {
+		t.Errorf("got %g by %g with the crops %v, want 500 by 500 without crops", w, h, crop)
+	}
+}
+
+// TestHeaderShapeTop checks that a shape of a header that the margin or
+// the page places, and that the text does not wrap, takes its place from
+// the box of the header, as the frame of the page of poi/doc/64132.doc.
+func TestHeaderShapeTop(t *testing.T) {
+	p := testParser(nil, nil)
+	p.page = page{width: 12240, height: 15840, top: 1440, right: 1440, bottom: 1440, left: 1440}
+	for _, tt := range []struct {
+		by, headerTop int
+		want          string
+	}{
+		{0, 0, "top: 5pt"},
+		{0, 720, "top: 41pt"},
+		{1, 720, "top: -31pt"},
+	} {
+		p.headerTop = tt.headerTop
+		f := floating{top: 100, by: tt.by, wr: 3}
+		if style := p.floatStyle(&f, 10, 10); !slices.Contains(style, tt.want) {
+			t.Errorf("by %d, header at %d: expected %q in %v", tt.by, tt.headerTop, tt.want, style)
+		}
+	}
+}
+
+// TestFloatPageBreak checks that the page breaks before a text box that
+// goes before the paragraph of its anchor, when the paragraph starts a
+// page, as the text box of page 6 of
+// libreoffice/doc/tdf36117-vertical-adjustment.doc.
+func TestFloatPageBreak(t *testing.T) {
+	p := testParser(nil, nil)
+	box := &drawn{floating: floating{wr: 3, pic: &picture{width: 10, height: 10}}, shape: &odraw.Shape{}, text: true}
+	var b strings.Builder
+	p.writeParagraph(&b, paragraph{pageBreak: true, runs: []run{{drawn: box}, {text: "x", chp: defaultChp()}}})
+	html := b.String()
+	if !strings.HasPrefix(html, `<div class="page"></div><div`) || strings.Contains(html, `<p class="page"`) {
+		t.Errorf("expected the page break before the text box:\n%s", html)
 	}
 }
 
@@ -196,5 +336,15 @@ func TestWord6ParagraphBorders(t *testing.T) {
 	}
 	if b := pp.borders[sideBottom]; b.none() || b.color != icoColors[2] || b.width != 0.75 || b.space != 1 {
 		t.Errorf("got the bottom border %+v, want a blue line of 3/4 of a point", b)
+	}
+}
+
+// TestLongWord checks that a word longer than its line breaks at a
+// character, as Word breaks it in poi/doc/bug46610-2.doc and
+// poi/doc/picture.doc.
+func TestLongWord(t *testing.T) {
+	p := testParser(nil, nil)
+	if css := p.css(letter); !strings.Contains(css, "overflow-wrap: break-word") {
+		t.Errorf("expected the paragraphs to break a long word:\n%s", css)
 	}
 }

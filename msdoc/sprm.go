@@ -94,7 +94,11 @@ const (
 	sprmSDxaLnn       = 0x9016
 	sprmSLnnMin       = 0x501B
 	sprmSFTitlePage   = 0x300A
-	sprmSGprfIhdt     = 0x3019
+	// sprmSGprfIhdt is the code of Word 97 that the code 153 of Word 6
+	// maps to: the codes of the sections of Word 6 are those of Word 97
+	// plus 133, as 142 and 0x3009 of sprmSBkc. Word 97 does not write it,
+	// and 0x3019 is sprmSLBetween
+	sprmSGprfIhdt     = 0x3014
 	sprmSFPgnRestart  = 0x3011
 	sprmSPgnStart97   = 0x501C
 	sprmSDyaHdrTop    = 0xB017
