@@ -38,6 +38,11 @@ PROJECT=ivy
 WIN=ivy-win11
 MAC=ivy-macos
 
+# The VMs run on the incus of this host. The default remote of the client
+# can be another host, so the commands go to the local socket unless
+# INCUS_REMOTE names another remote.
+export INCUS_REMOTE=${INCUS_REMOTE:-local}
+
 die() {
 	echo "ivy-vm: $*" >&2
 	exit 1

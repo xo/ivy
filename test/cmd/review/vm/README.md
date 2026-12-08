@@ -114,6 +114,28 @@ On 2026-11-25 it expired after 42 days, and the logon failed with result
 again, read that log, and run `net user user` in the VM. The command
 `Set-LocalUser -Name user -PasswordNeverExpires $true` keeps the password.
 
+On 2026-12-08 the incus agent of ivy-win11 stopped answering, and
+`incus exec` failed with "Failed to connect to the agent". The service
+Incus-Agent still ran in Windows. Fast Startup of Windows was on, so a
+shutdown hibernated the kernel, and the next start resumed it with the
+agent of the session before, whose vsock connection was dead. On
+2026-12-09 Fast Startup and hibernation were turned off in the VM:
+
+```powershell
+Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -Value 0 -Type DWord
+powercfg /hibernate off
+```
+
+Each start of the VM now boots Windows fully, and the agent answers about
+50 seconds after `incus start`. If the agent does not answer again, log in
+over SSH with the key of the host as `user`, read
+`(Get-CimInstance Win32_OperatingSystem).LastBootUpTime`, and run
+`Restart-Service Incus-Agent -Force`.
+
+The default remote of the incus client of the host can be another host.
+`ivy-vm.sh` sets `INCUS_REMOTE=local`, so its commands go to the local
+socket.
+
 Apple allows macOS in a VM only on Apple hardware. The maintainers decide
 whether to run `ivy-macos` on another host.
 
