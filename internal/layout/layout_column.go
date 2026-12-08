@@ -335,6 +335,12 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 				if resumeAt == nil {
 					break
 				}
+				// Port: upstream puts the content after a forced break
+				// of the page in the next column. It goes to the next
+				// page, see pageBreakInColumns.
+				if pageBreakInColumns(next) {
+					break
+				}
 			}
 
 			// Remove placeholders but keep the current footnote area height
@@ -441,6 +447,12 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 				bottomSpace = originalBottomSpace
 				break
 			}
+			if pageBreakInColumns(next) {
+				// Port: upstream has no such stop, see
+				// pageBreakInColumns.
+				stopRendering = true
+				break
+			}
 			i++
 			if i == count && !heightDefined {
 				// [If] a declaration that constrains the column height
@@ -532,6 +544,16 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 
 	lc.inColumn = false
 	return blockLayoutResult{box: box, resumeAt: skip, nextPage: next, maxLines: noMaxLines}
+}
+
+// pageBreakInColumns reports whether a column ends with a forced break of
+// the page, which ends the columns of the page. The content after the
+// break goes to the next page, not to the next column, as CSS
+// Fragmentation says and as Word breaks a page in a section of columns
+// (libreoffice/docx/tdf153136.docx). A break 'column' or 'always' goes to
+// the next column.
+func pageBreakInColumns(next nextPage) bool {
+	return next.brk != "any" && next.brk != "column" && next.brk != "always"
 }
 
 // columnFootnoteAreaHeight is the height of the footnote area that the

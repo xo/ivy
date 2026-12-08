@@ -463,10 +463,18 @@ func inlineLineWidths(lc *layoutContext, box *Box, outer, isLineStart, minimum b
 				// Inline box, call function recursively.
 				childLines := inlineLineWidths(lc, child, outer, isLineStart, minimum, skip, firstLine)
 				for line := range childLines {
-					lines = append(lines, orNoLine(line))
-					if firstLine {
+					// Port: upstream takes only the first line of the
+					// child for the first line, so the first line goes on
+					// through the next children when the child breaks
+					// inside. The first line of a paragraph of many runs
+					// then takes the first words of all of its runs, and
+					// does not fit beside a float. The port takes a second
+					// line, which ends the first line with the child.
+					if firstLine && len(lines) == 1 {
+						lines = append(lines, noLine)
 						break
 					}
+					lines = append(lines, orNoLine(line))
 				}
 				if len(lines) == 0 {
 					// Port: inline_line_widths always yields a line.
@@ -526,6 +534,10 @@ func inlineLineWidths(lc *layoutContext, box *Box, outer, isLineStart, minimum b
 					if !yield(currentLine + textIndent) {
 						return
 					}
+					// Port: upstream yields only the first line. The port
+					// yields one more, which tells the box around that the
+					// first line ends here.
+					yield(0)
 					return
 				}
 				// TODO: use the real next character instead of 'a' to

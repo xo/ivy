@@ -28,8 +28,8 @@ func TestWordRules(t *testing.T) {
 		name, compat string
 		want, not    []string
 	}{
-		{"15", mode("15"), []string{"-ivy-space-shrink: 0.0625", "-ivy-break-justify: justify", "-ivy-line-break: word }"}, nil},
-		{"14", mode("14"), []string{"-ivy-break-justify: justify", "-ivy-line-break: word }"}, []string{"-ivy-space-shrink"}},
+		{"15", mode("15"), []string{"-ivy-space-shrink: 0.0625", "-ivy-break-justify: justify", "-ivy-line-break: word;", "-ivy-trailing-height: none"}, nil},
+		{"14", mode("14"), []string{"-ivy-break-justify: justify", "-ivy-line-break: word }"}, []string{"-ivy-space-shrink", "-ivy-trailing-height"}},
 		{"11", mode("11"), []string{"-ivy-line-break: word97"}, []string{"-ivy-space-shrink"}},
 		{"none", "", []string{"-ivy-line-break: word }"}, []string{"-ivy-space-shrink"}},
 		{"word97", mode("15") + `<w:useWord97LineBreakRules/>`, []string{"-ivy-line-break: word97"}, nil},
@@ -46,6 +46,41 @@ func TestWordRules(t *testing.T) {
 				if strings.Contains(sheet, not) {
 					t.Errorf("expected no %q in the style sheet:\n%s", not, sheet)
 				}
+			}
+		})
+	}
+}
+
+// TestTrailingSpaceFont checks that a run of only spaces or tabs does not
+// give a paragraph its font in Word 2013 and later, so that a space of a
+// large font does not make the line taller, as in
+// libreoffice/docx/tdf153136.docx, and that a run of text does. In Word
+// 2003 it does (poi/docx/illustrative-cases.docx).
+func TestTrailingSpaceFont(t *testing.T) {
+	big := `<w:rPr><w:sz w:val="96"/></w:rPr>`
+	mode15 := fixture.WordPart{ID: "rIdG", Type: "settings", Name: "word/settings.xml", Data: fixture.WordXML("w:settings",
+		`<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>`)}
+	for _, tt := range []struct {
+		name, runs string
+		mode15     bool
+		big        bool
+	}{
+		{"space", `<w:r>` + big + `<w:t xml:space="preserve"> ` + "\u2003" + `</w:t></w:r>`, true, false},
+		{"tab", `<w:r>` + big + `<w:tab/></w:r>`, true, false},
+		{"text", `<w:r>` + big + `<w:t xml:space="preserve">Big </w:t></w:r>`, true, true},
+		{"no-break space", `<w:r>` + big + `<w:t>` + "\u00a0" + `</w:t></w:r>`, true, true},
+		{"space of Word 2003", `<w:r>` + big + `<w:t xml:space="preserve"> </w:t></w:r>`, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var parts []fixture.WordPart
+			if tt.mode15 {
+				parts = append(parts, mode15)
+			}
+			html, _ := convertHTML(t, fixture.DOCX(`<w:p>`+tt.runs+`</w:p>`, parts...))
+			_, p, _ := strings.Cut(html, "<p ")
+			p, _, _ = strings.Cut(p, ">")
+			if got := strings.Contains(p, "font-size: 48pt"); got != tt.big {
+				t.Errorf("got the font of the run in the paragraph %t, want %t:\n%s", got, tt.big, p)
 			}
 		})
 	}

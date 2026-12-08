@@ -1,6 +1,6 @@
 // This file is not a port. It tests the properties of D77:
 // -ivy-space-shrink, -ivy-line-rule, -ivy-line-break and
-// -ivy-break-justify.
+// -ivy-break-justify, and -ivy-trailing-height.
 
 package layout
 
@@ -162,6 +162,40 @@ func TestBreakJustify(t *testing.T) {
 			}
 			assertNear(t, "the end of the first line", lineEnd(t, p.Children[0]), tt.firstEnd)
 			assertNear(t, "the end of the last line", lineEnd(t, p.Children[1]), tt.secondEnd)
+		})
+	}
+}
+
+func TestTrailingHeight(t *testing.T) {
+	// A space or a tab of 40px at the end of a line of 20px makes the line
+	// taller, but not with 'none', also when the line holds only spaces.
+	// A no-break space and a space before the text still count.
+	for _, tt := range []struct {
+		name, value, html string
+		tall              bool
+	}{
+		{"auto", "auto", `a<span style="font-size: 40px"> </span>`, true},
+		{"space", "none", `a<span style="font-size: 40px"> </span>`, false},
+		{"tab", "none", `a<span style="font-size: 40px">&#9;&#x2003;</span>`, false},
+		{"nested", "none", `a<span style="font-size: 40px"><span> </span>&#x2002;</span>`, false},
+		{"only spaces", "none", `<span style="font-size: 40px"> </span>`, false},
+		{"no-break space", "none", `a<span style="font-size: 40px">&#xa0;</span>`, true},
+		{"before the text", "none", `<span style="font-size: 40px"> </span>a`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pages := renderPages(t, wordStyle+`<p style="white-space: pre-wrap; -ivy-trailing-height: `+tt.value+`">`+tt.html+`</p><p>c</p>`)
+			_, body := pageBody(t, pages[0])
+			p1, p2 := body.Children[0], body.Children[1]
+			if tt.tall {
+				if p1.Height < 25 {
+					t.Errorf("expected a taller line, got the paragraph of %g", p1.Height)
+				}
+				return
+			}
+			assertApprox(t, "the height of the paragraph", p1.Height, 20)
+			assertApprox(t, "the top of the next paragraph", p2.PositionY, 20)
+			line := only(t, p1)
+			assertNear(t, "the baseline of the line", line.PositionY+line.Baseline, 16)
 		})
 	}
 }

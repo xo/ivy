@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -451,7 +452,57 @@ func (c *converter) inlineDrawing(n roxmltree.Node) {
 	if !ok {
 		return
 	}
+	rot := pictureRotation(g)
+	if rot == 0 {
+		c.graphic(g, w, h, docAlt(n))
+		return
+	}
+	// A turned picture keeps its box, and wp:effectExtent gives the room
+	// that its turned corners take around it in the line
+	// (libreoffice/docx/tdf143475-rotated-word2007image-inline.docx).
+	var top float64
+	if e, ok := child(n, "effectExtent"); ok {
+		top = max(emu(e, "t"), 0)
+	}
+	left, right, bottom := effectExtent(n)
+	var s css
+	s.set("display", "inline-block")
+	s.set("line-height", "0")
+	// The bottom of the room is on the baseline, as the bottom of a
+	// picture: an inline block that is not visible outside has its
+	// baseline at the bottom of its margin.
+	s.set("overflow", "hidden")
+	s.set("margin", pt(min(top, maxDrawingSize))+" "+pt(min(right, maxDrawingSize))+" "+pt(min(bottom, maxDrawingSize))+" "+pt(min(left, maxDrawingSize)))
+	s.set("transform", "rotate("+num(rot)+"deg)")
+	c.w.WriteString(`<span style="` + attrText(s.String()) + `">`)
 	c.graphic(g, w, h, docAlt(n))
+	c.w.WriteString("</span>")
+}
+
+// pictureRotation returns the angle in degrees by which the a:xfrm of the
+// picture of a:graphic g turns it, or 0.
+func pictureRotation(g roxmltree.Node) float64 {
+	data, ok := child(g, "graphicData")
+	if !ok {
+		return 0
+	}
+	pic, ok := child(data, "pic")
+	if !ok {
+		return 0
+	}
+	sp, ok := child(pic, "spPr")
+	if !ok {
+		return 0
+	}
+	xfrm, ok := child(sp, "xfrm")
+	if !ok {
+		return 0
+	}
+	rot := math.Mod(number(ooxml.Attr(xfrm, "rot"), 0)/60000, 360)
+	if rot != rot {
+		return 0
+	}
+	return rot
 }
 
 // docAlt returns the description of a drawing, for the alternate text of
@@ -1096,7 +1147,7 @@ func washout(d roxmltree.Node) float64 {
 // an image of v:imagedata or the text of v:textbox.
 func (c *converter) pict(n roxmltree.Node) {
 	for e := range n.Children() {
-		if e.IsElement() && (c.horizontalRule(e) || c.vmlBox(e)) {
+		if e.IsElement() && (c.horizontalRule(e) || c.vmlBox(e) || c.margin == "" && c.vmlGroup(e)) {
 			return
 		}
 	}

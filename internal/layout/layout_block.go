@@ -1462,7 +1462,7 @@ func blockLevelPageBreak(siblingBefore, siblingAfter *Box) string {
 		switch value {
 		case "left", "right", "recto", "verso":
 			result = value
-		case "page", "column":
+		case "page", "column", "always":
 			switch result {
 			case "auto", "avoid", "avoid-page", "avoid-column":
 				result = value
@@ -1666,6 +1666,10 @@ func avoidPageBreak(pageBreak string, lc *layoutContext) bool {
 func forcePageBreak(pageBreak string, lc *layoutContext) bool {
 	switch pageBreak {
 	case "page", "left", "right", "recto", "verso":
+		return true
+	case "always":
+		// Port: upstream computes 'always' as 'page', see
+		// computeBreakBeforeAfter.
 		return true
 	case "column":
 		return lc.inColumn

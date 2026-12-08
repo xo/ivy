@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/xo/okage/roxmltree"
 	"github.com/xo/okage/svg"
 
 	"github.com/xo/ivy/internal/drawingml"
@@ -287,6 +288,10 @@ func fontSize(p props) float64 {
 
 // color returns the color of the text of the properties as CSS.
 func (c *converter) color(p props) string {
+	// The fill of w14:textFill draws the glyphs in place of w:color.
+	if v, ok := c.fillColor(p["textFill"]); ok {
+		return v
+	}
 	if v, ok := hexColor(p["color"]); ok {
 		return v
 	}
@@ -299,6 +304,28 @@ func (c *converter) color(p props) string {
 		return c.autoColor
 	}
 	return "#000000"
+}
+
+// fillColor returns the color of a color element of textFill as CSS, with
+// the colors of the theme.
+func (c *converter) fillColor(text string) (string, bool) {
+	if text == "" {
+		return "", false
+	}
+	if v, ok := c.fills[text]; ok {
+		return v, v != ""
+	}
+	v := ""
+	if doc, err := roxmltree.Parse(text); err == nil {
+		if rgba, ok := (&drawingml.Colors{Theme: c.theme}).Of(doc.RootElement()); ok {
+			v = rgba.CSS()
+		}
+	}
+	if c.fills == nil {
+		c.fills = map[string]string{}
+	}
+	c.fills[text] = v
+	return v, v != ""
 }
 
 // textStroke returns the value of -ivy-text-stroke of the properties, from

@@ -526,10 +526,12 @@ func computeLengthTuple(style *Style, name string, values Value) Value {
 
 // computeBreakBeforeAfter is break_before_after in
 // weasyprint/css/computed_values.py.
+//
+// Port: upstream computes 'always' as 'page'. The port keeps 'always', a
+// break of the innermost context of fragmentation, so that a break of the
+// page in columns goes to the next page and 'always' to the next column,
+// see pageBreakInColumns.
 func computeBreakBeforeAfter(_ *Style, _ string, value Value) Value {
-	if isStr(value, "always") {
-		return String("page")
-	}
 	return value
 }
 

@@ -484,6 +484,102 @@ func TestFooterDrawingTop(t *testing.T) {
 	}
 }
 
+// TestTextFill checks that the fill of w14:textFill colors the glyphs of a
+// run in place of w:color, with the color of the stop of a gradient
+// nearest to its middle and the transforms of the color, as the orange
+// titles of libreoffice/docx/tdf164905.docx.
+func TestTextFill(t *testing.T) {
+	const ns = `xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"`
+	for _, tt := range []struct {
+		name, fill, want string
+	}{
+		{"solid", `<w14:solidFill><w14:srgbClr w14:val="00FF00"/></w14:solidFill>`, "rgba(0,255,0,1.000)"},
+		{"gradient", `<w14:gradFill><w14:gsLst><w14:gs w14:pos="0"><w14:srgbClr w14:val="000000"/></w14:gs>` +
+			`<w14:gs w14:pos="60000"><w14:srgbClr w14:val="FF8000"/></w14:gs><w14:gs w14:pos="100000"><w14:srgbClr w14:val="FFFFFF"/></w14:gs>` +
+			`</w14:gsLst><w14:lin w14:ang="5400000" w14:scaled="0"/></w14:gradFill>`, "rgba(255,128,0,1.000)"},
+		{"transform", `<w14:solidFill><w14:srgbClr w14:val="FF0000"><w14:alpha w14:val="50000"/></w14:srgbClr></w14:solidFill>`, "rgba(255,0,0,0.500)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			run := `<w:p><w:r><w:rPr><w:color w:val="0000FF"/><w14:textFill ` + ns + `>` + tt.fill + `</w14:textFill></w:rPr><w:t>Fill</w:t></w:r></w:p>`
+			html, _ := convertHTML(t, fixture.DOCX(run))
+			if !strings.Contains(html, "color: "+tt.want) || strings.Contains(html, "rgba(0,0,255") {
+				t.Errorf("expected the color %s in the xhtml:\n%s", tt.want, html)
+			}
+		})
+	}
+}
+
+// TestSectionColumnsRTL checks that the columns of a section of w:bidi run
+// from right to left, and that its paragraphs stay left to right, as in
+// libreoffice/docx/tdf135343-column-section-break-c15.docx.
+func TestSectionColumnsRTL(t *testing.T) {
+	body := `<w:p><w:r><w:t>RTL</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
+		`<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:cols w:num="3" w:space="720"/><w:bidi/></w:sectPr>`
+	html, sheet := convertHTML(t, fixture.DOCX(body))
+	if !strings.Contains(html, `<div class="section rtl" style="page: s1; columns: 3; column-gap: 36pt; column-fill: auto; direction: rtl">`) {
+		t.Errorf("expected a section of columns from right to left:\n%s", html)
+	}
+	if !strings.Contains(styleSheet+sheet, ".rtl > * { direction: ltr }") {
+		t.Errorf("expected the blocks of the section from left to right")
+	}
+	d, err := Open(t.Context(), bytes.NewReader(fixture.DOCX(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, d, 0)
+	// the text is in the right column, which starts at 72 + 2 * (156 + 12)
+	// points
+	box := inkBox(img, img.Bounds())
+	if box.Min.X < 400 {
+		t.Errorf("expected the text in the right column, got the ink at %v", box)
+	}
+}
+
+// TestVMLCanvas checks that a drawing canvas of VML in a line is a box of
+// the size of its group, with its text box at its place in the coordinates
+// of the group, as in poi/docx/word-with-attachments.docx.
+func TestVMLCanvas(t *testing.T) {
+	body := `<w:p><w:r><w:pict><v:group editas="canvas" style="width:126pt;height:99pt" coordorigin="3834,5690" coordsize="1976,1533">` +
+		`<v:shape style="position:absolute;left:3834;top:5690;width:1976;height:1533"/>` +
+		`<v:shape style="position:absolute;left:4257;top:5969;width:1130;height:1115"><v:textbox><w:txbxContent>` +
+		`<w:p><w:r><w:t>Canvas</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></v:group></w:pict></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	// 126 points for 1976: the text box is 72.05 points wide at 27 points
+	// from the left
+	for _, want := range []string{
+		`<span style="display: inline-block; position: relative; width: 126pt; height: 99pt">`,
+		`position: absolute; left: 26.97pt; top: 18.02pt; width: 72.05pt; height: 72.01pt`,
+		`Canvas`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+}
+
+// TestInlineRotation checks that a turned picture in a line turns about
+// its center and takes the room of wp:effectExtent around it, as in
+// libreoffice/docx/tdf143475-rotated-word2007image-inline.docx.
+func TestInlineRotation(t *testing.T) {
+	body := `<w:p><w:r><w:t>a</w:t></w:r><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+		`<wp:extent cx="2162175" cy="723265"/><wp:effectExtent l="0" t="781050" r="0" b="762635"/><wp:docPr id="1" name="Picture 1"/>` +
+		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>` +
+		`<pic:blipFill><a:blip r:embed="rIdP"/></pic:blipFill><pic:spPr><a:xfrm rot="4500000"><a:off x="0" y="0"/><a:ext cx="2162175" cy="723265"/></a:xfrm>` +
+		`</pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+	buf := fixture.DOCX(body)
+	buf = fixture.Rezip(buf,
+		fixture.Entry{Name: "word/_rels/document.xml.rels", Data: []byte(`<?xml version="1.0" encoding="UTF-8"?>` +
+			`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+			`<Relationship Id="rIdP" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/p.png"/></Relationships>`)},
+		fixture.Entry{Name: "word/media/p.png", Data: fixture.PNG(4, 2, color.NRGBA{R: 255, A: 255})},
+	)
+	html, _ := convertHTML(t, buf)
+	want := `<span style="display: inline-block; line-height: 0; overflow: hidden; margin: 61.5pt 0pt 60.05pt 0pt; transform: rotate(75deg)"><img `
+	if !strings.Contains(html, want) {
+		t.Errorf("expected %q in the xhtml:\n%s", want, html)
+	}
+}
+
 // TestPageBordersShadow checks that the shadow of the borders of a page
 // draws a black band outside the right and the bottom borders, as Word
 // does on the A5 page of aspose/docx/rendering.docx.

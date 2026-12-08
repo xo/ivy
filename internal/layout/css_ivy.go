@@ -75,6 +75,9 @@
 //   - -ivy-font-fallback draws a character that no font of the text draws
 //     with a font of the generic family sans-serif, as Chromium does, see
 //     fontmap.browserFallback.
+//   - -ivy-trailing-height leaves the spaces and the tabs at the end of a
+//     line out of the height of the line, as Word sets the line, see
+//     trailingExtent.
 
 package layout
 
@@ -115,6 +118,8 @@ var ivyProperties = map[string]bool{
 	"text-stroke":    true,
 	"line-normal":    true,
 	"font-fallback":  true,
+
+	"trailing-height": true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -581,6 +586,14 @@ var validateLineBreak = singleKeyword(func(keyword string) bool {
 // inherited (D77).
 var validateBreakJustify = singleKeyword(func(keyword string) bool {
 	return keyword == "none" || keyword == "justify"
+})
+
+// validateTrailingHeight validates -ivy-trailing-height: 'auto' or 'none'.
+// With 'none', the boxes at the end of a line that hold only spaces, tabs,
+// en spaces, em spaces or four-per-em spaces do not count in the height of
+// the line, as Word sets the line. The property is inherited.
+var validateTrailingHeight = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "none"
 })
 
 // validatePageAlign validates -ivy-page-align: 'top', 'center', 'bottom'

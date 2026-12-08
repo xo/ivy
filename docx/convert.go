@@ -32,10 +32,13 @@ const documentName = "index.xhtml"
 // grows for it (libreoffice/docx/tdf79272-strict-dxa.docx). Word draws the borders of a cell that
 // a page break splits on both pages, so the tables and the cells clone
 // their borders, as in LibreOffice
-// (libreoffice/docx/floattable-next-leaf-in-section.docx).
+// (libreoffice/docx/floattable-next-leaf-in-section.docx). The blocks of a
+// section whose columns run from right to left are left to right, unless
+// they set their own direction.
 const styleSheet = `html { font-family: serif; font-size: 10pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
 body { margin: 0; counter-reset: note; -ivy-text-autospace: ideograph-alpha ideograph-numeric }
 p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; widows: 2 }
+.rtl > * { direction: ltr }
 .fit p { white-space: pre }
 table { border-collapse: collapse; border-spacing: 0; box-decoration-break: clone }
 td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone }
@@ -177,6 +180,9 @@ type converter struct {
 	// reads, and hfTop the top of its current paragraph in it.
 	hf    hfHeight
 	hfTop float64
+	// fills caches the colors of w14:textFill as CSS, by the XML of their
+	// color element, with "" for a color that does not resolve.
+	fills map[string]string
 	// lineParent is the properties of the runs of the paragraph that the
 	// conversion is in, with the font of its largest run, which its
 	// element has. It is nil out of a paragraph.
@@ -453,7 +459,9 @@ const spaceShrink = "0.0625"
 // a file in the mode of Word 2003 and earlier, or with
 // w:useWord97LineBreakRules, does not break after a slash
 // (libreoffice/docx/table-missing-join.docx). A file without a mode is a
-// file of Word 2007.
+// file of Word 2007. In Word 2013 and later, the spaces and the tabs at
+// the end of a line do not count in its height
+// (libreoffice/docx/tdf153136.docx).
 func (c *converter) wordRules() string {
 	var s css
 	if c.compatMode >= 15 {
@@ -466,6 +474,9 @@ func (c *converter) wordRules() string {
 		s.set("-ivy-line-break", "word97")
 	} else {
 		s.set("-ivy-line-break", "word")
+	}
+	if c.compatMode >= 15 {
+		s.set("-ivy-trailing-height", "none")
 	}
 	return "html { " + s.String() + " }\n"
 }

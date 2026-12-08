@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,124 @@ func (c *converter) horizontalRule(shape roxmltree.Node) bool {
 	s.set("background-color", color)
 	c.w.WriteString(`<span style="` + attrText(s.String()) + `"></span>`)
 	return true
+}
+
+// maxGroupShapes is the number of the shapes of a VML group that the
+// conversion writes.
+const maxGroupShapes = 256
+
+// vmlGroup writes a group of VML shapes in its line, such as a drawing
+// canvas of Word (v:group with editas="canvas"), as a box of the size of
+// its style. It reports whether g is such a group. Each text box and each
+// picture of the group is at its place in the coordinates of the group,
+// which coordorigin and coordsize give. The other shapes, such as the
+// background of a canvas, are left out. Without the group, the text box
+// of poi/docx/word-with-attachments.docx had no width, and its text took
+// one letter on each line.
+func (c *converter) vmlGroup(g roxmltree.Node) bool {
+	if !g.IsElement() || g.TagName().Name() != "group" {
+		return false
+	}
+	st := vmlStyle(g)
+	w, h := vmlLength(st["width"]), vmlLength(st["height"])
+	if st["position"] == "absolute" || w <= 0 || h <= 0 {
+		return false
+	}
+	ox, oy := vmlPair(ooxml.Attr(g, "coordorigin"), 0)
+	cw, ch := vmlPair(ooxml.Attr(g, "coordsize"), 1000)
+	if cw <= 0 || ch <= 0 {
+		return false
+	}
+	sx, sy := w/cw, h/ch
+	var s css
+	s.set("display", "inline-block")
+	s.set("position", "relative")
+	s.set("width", pt(w))
+	s.set("height", pt(h))
+	c.w.WriteString(`<span style="` + attrText(s.String()) + `">`)
+	n := 0
+	for shape := range g.Children() {
+		if !shape.IsElement() || !vmlShapes[shape.TagName().Name()] {
+			continue
+		}
+		if n++; n > maxGroupShapes {
+			break
+		}
+		c.groupShape(shape, ox, oy, sx, sy)
+	}
+	c.w.WriteString("</span>")
+	return true
+}
+
+// groupShape writes a text box or a picture of a VML group, at its place
+// from the origin ox, oy of the group, with the scales sx and sy from the
+// coordinates of the group to points.
+func (c *converter) groupShape(shape roxmltree.Node, ox, oy, sx, sy float64) {
+	st := vmlStyle(shape)
+	coord := func(k string) float64 {
+		v, err := strconv.ParseFloat(strings.TrimSpace(st[k]), 64)
+		if err != nil || v != v {
+			return 0
+		}
+		return v
+	}
+	x := min(max((coord("left")-ox)*sx, -maxDrawingSize), maxDrawingSize)
+	y := min(max((coord("top")-oy)*sy, -maxDrawingSize), maxDrawingSize)
+	w := min(max(coord("width")*sx, 0), maxDrawingSize)
+	h := min(max(coord("height")*sy, 0), maxDrawingSize)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	var s css
+	s.set("position", "absolute")
+	s.set("left", pt(x))
+	s.set("top", pt(y))
+	s.set("width", pt(w))
+	s.set("height", pt(h))
+	s.set("box-sizing", "border-box")
+	if d, ok := child(shape, "imagedata"); ok {
+		r, ok := c.relationship(ooxml.Attr(d, "id"))
+		if !ok || r.External {
+			return
+		}
+		src, _ := c.imageFile(r.Target, vmlRecolor(d))
+		if src == "" {
+			return
+		}
+		c.w.WriteString(`<img src="` + attrText(src) + `" alt="" style="` + attrText(s.String()) + `"/>`)
+		return
+	}
+	tb, ok := child(shape, "textbox")
+	if !ok {
+		return
+	}
+	txbx, ok := child(tb, "txbxContent")
+	if !ok {
+		return
+	}
+	if fill := vmlFill(shape); fill != "" {
+		s.set("background-color", fill)
+	}
+	if stroke, _ := vmlStroke(shape); stroke != "" {
+		s.set("border", stroke)
+	}
+	inset := vmlInset(shape)
+	s.set("padding", pt(inset[0])+" "+pt(inset[1])+" "+pt(inset[2])+" "+pt(inset[3]))
+	c.w.WriteString(`<span style="` + attrText(s.String()) + `">`)
+	c.nestedBlocks(txbx, c.part, c.w)
+	c.w.WriteString("</span>")
+}
+
+// vmlPair returns the two numbers of a pair of VML, such as "3834,5690",
+// or def for a number that is not there.
+func vmlPair(v string, def float64) (float64, float64) {
+	out := [2]float64{def, def}
+	for i, f := range strings.SplitN(v, ",", 2) {
+		if n, err := strconv.ParseFloat(strings.TrimSpace(f), 64); err == nil && n == n && math.Abs(n) < 1e9 {
+			out[i] = n
+		}
+	}
+	return out[0], out[1]
 }
 
 // vmlBox writes a VML shape of the body whose position is absolute, such

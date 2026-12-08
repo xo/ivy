@@ -185,6 +185,11 @@ func alternative(n roxmltree.Node) (roxmltree.Node, bool) {
 	return child(n, "Fallback")
 }
 
+// wordSpaces are the spaces that Word leaves out of the height of a line
+// at its end: a space, a tab, an en space, an em space and a four-per-em
+// space, as -ivy-trailing-height of the layout.
+const wordSpaces = " \t   "
+
 // contentNames are the elements of a paragraph that show something.
 var contentNames = map[string]bool{
 	"t": true, "tab": true, "ptab": true, "drawing": true, "pict": true, "object": true,
@@ -620,16 +625,30 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 		if n++; n > 256 {
 			break
 		}
-		chars, shows := 0, false
+		chars, shows, blank := 0, false, true
 		for t := range d.Children() {
 			if !t.IsElement() {
 				continue
 			}
-			if t.TagName().Name() == "t" {
+			name := t.TagName().Name()
+			switch name {
+			case "t":
 				v, _ := t.Text()
 				chars += len(v)
+				blank = blank && strings.Trim(v, wordSpaces) == ""
+			case "tab", "ptab":
+			default:
+				blank = blank && !contentNames[name]
 			}
-			shows = shows || contentNames[t.TagName().Name()]
+			shows = shows || contentNames[name]
+		}
+		if blank && c.compatMode >= 15 {
+			// Word 2013 and later do not count the spaces and the tabs at
+			// the end of a line in its height, so a run of only spaces or
+			// tabs does not give the paragraph its font
+			// (libreoffice/docx/tdf153136.docx). Word 2003 counts them
+			// (poi/docx/illustrative-cases.docx).
+			continue
 		}
 		if chars == 0 && (!shows || first != nil) {
 			continue

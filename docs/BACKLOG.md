@@ -327,21 +327,22 @@ found these faults. Each item names a file of the corpus.
     2026-11-29.
 
 54. Lay out the text of Word as Word does in these cases:
-    - Word does not count the spaces, tabs, U+2002, U+2003 and U+2005 at
-      the end of a line in its height (`libreoffice/docx/tdf153136.docx`,
-      10.45). It needs a change of `internal/layout`.
-    - A shape placed from the bottom margin in a footer higher than that
-      margin is about 12 points too low, and `w14:textFill` (a gradient of
-      the text) is not read (`libreoffice/docx/tdf164905.docx`).
+    - Word places the bar of the footer of
+      `libreoffice/docx/tdf164905.docx` from the bottom margin about 8
+      points higher than the margin. Find why.
+    - Word places the picture of `tdf97090.docx` from the top of its
+      paragraph before its space before, above the top margin, and the
+      layout clamps it to the top of the page area.
     - Word keeps "(Y/N)" whole, where D77 lets a line break after "/"
       (`libreoffice/docx/tdf138612.docx`). It needs more files.
-    - The columns of a right-to-left section run from right to left
-      (`tdf135343`), an inline picture turns (`tdf143475`), synthetic
-      small capitals are about 6% wide (`tdf136588`), and an empty
-      paragraph of a section break sits in a balanced section of columns
-      (`tdf112352`).
-    - A group of VML with `editas="canvas"` is not laid out, so its text
-      box gets no width (`poi/docx/word-with-attachments.docx`).
+    - The synthetic small capitals of Word measure about 0.74 of the size
+      (`tdf136588`), where the layout takes 0.8 as LibreOffice does.
+    - `tdf112352.docx` and `mixed-orientation.docx` disagree on whether
+      Word gives a line to the empty paragraph that ends a section of
+      columns.
+    - A line that holds only inline pictures seems to get no descent of
+      the font in Word (`poi/docx/stress017.docx`).
+    - msdoc and rtf can set `-ivy-trailing-height` too.
     - Find whether Word shrinks the spaces of justified lines in the modes
       11 to 14 of docx and in RTF. Only mode 15 shows it.
     - Find the meaning of the flag fExpShRtn of msdoc with a .doc that has

@@ -317,6 +317,8 @@ var InitialValues = map[string]Value{
 	"text_stroke":    String("none"),
 	"line_normal":    String("auto"),
 	"font_fallback":  String("auto"),
+
+	"trailing_height": String("auto"),
 }
 
 // knownProperties is KNOWN_PROPERTIES in weasyprint/css/properties.py: the
@@ -397,6 +399,7 @@ var Inherited = map[string]bool{
 	"text_stroke":             true,
 	"text_transform":          true,
 	"text_underline_offset":   true,
+	"trailing_height":         true,
 	"visibility":              true,
 	"white_space":             true,
 	"widows":                  true,

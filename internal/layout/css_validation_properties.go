@@ -360,6 +360,7 @@ func init() {
 	property("line-rule", validateLineRule)
 	property("line-break", validateLineBreak)
 	property("break-justify", validateBreakJustify)
+	property("trailing-height", validateTrailingHeight)
 	property("page-align", validatePageAlign)
 	property("text-stroke", validateTextStroke)
 	property("hyphens", validateHyphens, optUnstable)

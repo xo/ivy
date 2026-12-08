@@ -110,3 +110,26 @@ func TestPreferredInlineTrailingSpaceInNested(t *testing.T) {
 	tableEq(t, "div.width", div.Width, 2)
 	tableEq(t, "div.height", div.Height, 2)
 }
+
+// TestFirstLineSpansBesideFloat checks that the first line of a paragraph
+// of many inline boxes goes beside a float when its first word fits there.
+// The minimum width of the first line ends at the first break in an inline
+// box. Upstream adds the first words of all of the boxes, so the line goes
+// below the float. Upstream has no such test.
+func TestFirstLineSpansBesideFloat(t *testing.T) {
+	pages := renderPages(t, `
+      <style>
+        @page { size: 100px 100px; margin: 0 }
+        body { margin: 0; font: 10px/10px weasyprint }
+      </style>
+      <div style="float: right; width: 50px; height: 50px"></div>
+      <p style="margin: 0"><span>aa aa </span><span>aa aa </span><span>aa aa </span><span>aa aa</span></p>
+    `)
+	_, body := pageBody(t, pages[0])
+	p := body.Children[len(body.Children)-1]
+	line := p.Children[0]
+	tableEq(t, "line.positionY", line.PositionY, 0)
+	if line.Width > 50 {
+		t.Errorf("expected the first line beside the float, got the width %g", line.Width)
+	}
+}

@@ -2,6 +2,7 @@ package docx
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -124,6 +125,10 @@ func parseRPr(n roxmltree.Node) props {
 			}
 		case name == "textOutline":
 			p["textOutline"] = textOutline(c)
+		case name == "textFill":
+			if v := textFill(c); v != "" {
+				p["textFill"] = v
+			}
 		case name == "ligatures":
 			p["ligatures"] = ooxml.Attr(c, "val")
 		case name == "cntxtAlts":
@@ -170,6 +175,80 @@ func textOutline(n roxmltree.Node) string {
 		}
 	}
 	return "none"
+}
+
+// textFill returns the color of the glyphs of a run, from w14:textFill of
+// Word 2010, as the XML of a color element of DrawingML without its
+// namespace, such as `<schemeClr val="accent6"><tint val="90000"/></schemeClr>`,
+// or "" for no color. A gradient takes the color of its stop nearest to its
+// middle, as most of the glyphs show it: the orange of the titles of
+// libreoffice/docx/tdf164905.docx, which fade to a dark top.
+func textFill(n roxmltree.Node) string {
+	for e := range n.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "solidFill":
+			return colorXML(e)
+		case "gradFill":
+			best, dist := "", math.Inf(1)
+			for gs := range e.Descendants() {
+				if !gs.IsElement() || gs.TagName().Name() != "gs" {
+					continue
+				}
+				d := math.Abs(number(ooxml.Attr(gs, "pos"), 0) - 50000)
+				if v := colorXML(gs); v != "" && d < dist {
+					best, dist = v, d
+				}
+			}
+			return best
+		}
+	}
+	return ""
+}
+
+// maxColorTransforms is the number of the transforms of a color of
+// w14:textFill that the conversion reads.
+const maxColorTransforms = 16
+
+// colorXML returns the first color element of DrawingML in n, such as
+// w14:schemeClr, with the attributes val of its transforms, as XML without
+// a namespace, or "".
+func colorXML(n roxmltree.Node) string {
+	for e := range n.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch name := e.TagName().Name(); name {
+		case "srgbClr", "schemeClr", "prstClr":
+			var b strings.Builder
+			b.WriteString("<" + name + ` val="` + xmlName(ooxml.Attr(e, "val")) + `">`)
+			n := 0
+			for t := range e.Children() {
+				if t.IsElement() && n < maxColorTransforms {
+					n++
+					b.WriteString("<" + xmlName(t.TagName().Name()) + ` val="` + xmlName(ooxml.Attr(t, "val")) + `"/>`)
+				}
+			}
+			b.WriteString("</" + name + ">")
+			return b.String()
+		}
+	}
+	return ""
+}
+
+// xmlName returns s with only its ASCII letters, digits and hyphens, and
+// at most 32 bytes, so that it is safe as a value of XML. A name that it
+// makes invalid makes the color invalid.
+func xmlName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' {
+			return r
+		}
+		return -1
+	}, s)
+	return s[:min(len(s), 32)]
 }
 
 // fonts reads the fonts of w:rFonts into p: "font" for the Latin text,

@@ -19,6 +19,9 @@ type section struct {
 	top, right, bottom, left, header, footer, gutter float64
 	cols                                             int
 	colSpace                                         float64
+	// bidi is set when the columns of the section run from right to left,
+	// from w:bidi.
+	bidi bool
 	// linePitch is the pitch of the lines of the grid of the document in
 	// points, from a w:docGrid of the type lines, or 0 without a grid of
 	// lines.
@@ -102,6 +105,8 @@ func parseSection(n roxmltree.Node, paper ivy.Paper) *section {
 			s.colSpace = twips(c, "space", s.colSpace)
 		case "type":
 			s.typ = ooxml.Attr(c, "val")
+		case "bidi":
+			s.bidi = on(ooxml.Attr(c, "val"))
 		case "docGrid":
 			switch ooxml.Attr(c, "type") {
 			case "lines", "linesAndChars", "snapToChars":
@@ -334,7 +339,15 @@ func (c *converter) startSection(i int) {
 			style.set("column-fill", "auto")
 		}
 	}
-	c.w.WriteString(`<div class="section"`)
+	class := "section"
+	if s.cols > 1 && s.bidi {
+		// The columns of a section of w:bidi run from right to left, and
+		// its blocks keep their own direction
+		// (libreoffice/docx/tdf135343-column-section-break-c15.docx).
+		style.set("direction", "rtl")
+		class += " rtl"
+	}
+	c.w.WriteString(`<div class="` + class + `"`)
 	if style.b.Len() > 0 {
 		c.w.WriteString(` style="`)
 		escape(c.w, style.String(), true)

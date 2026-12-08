@@ -255,3 +255,86 @@ func canBreakTextStyle(text string, style *Style) bool {
 	_, ok := getNextBreakPoint(sliceAttrs(attrs, 1, length))
 	return ok
 }
+
+// trailingSpace reports whether Word leaves r out of the height of a line
+// when it ends the line: a space, a tab, an en space, an em space or a
+// four-per-em space. The other spaces, such as a no-break space, count
+// (libreoffice/docx/tdf153136.docx).
+func trailingSpace(r rune) bool {
+	switch r {
+	case ' ', '\t', ' ', ' ', ' ':
+		return true
+	}
+	return false
+}
+
+// trailingBoxes adds to set the boxes at the end of box, a line box or an
+// inline box, that hold only the spaces of trailingSpace. It reports
+// whether box holds only such boxes.
+func trailingBoxes(box *Box, set map[*Box]bool) bool {
+	for i := len(box.Children) - 1; i >= 0; i-- {
+		child := box.Children[i]
+		if !child.IsInNormalFlow() {
+			continue
+		}
+		switch child.Kind {
+		case KindText:
+			for _, r := range child.Text {
+				if !trailingSpace(r) {
+					return false
+				}
+			}
+		case KindInline:
+			if !trailingBoxes(child, set) {
+				return false
+			}
+		default:
+			return false
+		}
+		set[child] = true
+	}
+	return true
+}
+
+// trailingExtent returns the bottom and the top of a line, from the
+// bottom and the top that lineBoxVerticality gives, without the boxes at
+// its end that hold only spaces, with -ivy-trailing-height 'none'. Word
+// does not count them in the height of the line, so a tab or a space of a
+// large font at the end of a paragraph does not make its line taller, and
+// a line of only such spaces takes the height of its block. A line with a
+// box of vertical-align top or bottom keeps its extent.
+func trailingExtent(line *Box, bottom, top float64) (float64, float64) {
+	if !isStr(line.Style.Get("trailing_height"), "none") {
+		return bottom, top
+	}
+	set := map[*Box]bool{}
+	trailingBoxes(line, set)
+	if len(set) == 0 {
+		return bottom, top
+	}
+	// The line box itself counts, with its baseline at 0, as in
+	// alignedSubtreeVerticality.
+	minY := -line.Baseline
+	maxY := minY + line.MarginHeight()
+	var walk func(box *Box) bool
+	walk = func(box *Box) bool {
+		for _, child := range box.Children {
+			if !child.IsInNormalFlow() || set[child] {
+				continue
+			}
+			if isStrIn(child.Style.Get("vertical_align"), "top", "bottom") {
+				return false
+			}
+			minY = min(minY, child.PositionY)
+			maxY = max(maxY, child.PositionY+child.MarginHeight())
+			if child.Kind == KindInline && !walk(child) {
+				return false
+			}
+		}
+		return true
+	}
+	if !walk(line) {
+		return bottom, top
+	}
+	return maxY, minY
+}

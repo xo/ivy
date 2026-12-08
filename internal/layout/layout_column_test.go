@@ -530,6 +530,34 @@ func TestColumnsBreaks(t *testing.T) {
 	columnText(t, columns[0], "c", 0, 0, 0)
 }
 
+// TestColumnsPageBreak checks that a forced break of the page in columns
+// goes to the next page, not to the next column as 'always' and 'column'
+// do. Upstream has no such test.
+func TestColumnsPageBreak(t *testing.T) {
+	for _, tt := range []struct {
+		brk   string
+		pages int
+	}{
+		{"page", 2},
+		{"column", 1},
+		{"always", 1},
+	} {
+		t.Run(tt.brk, func(t *testing.T) {
+			pages := pageRender(t, columnMultipageStyle("3px 2px", "section { break-before: "+tt.brk+" }")+`
+      <div>a<section>b</section></div>
+    `, tt.pages)
+			columns := columnDiv(t, pages[0], tt.pages%2+1)
+			columnText(t, columns[0], "a", 0, 0, 0)
+			if tt.pages == 1 {
+				columnText(t, columns[1], "b", 0, 0, 0)
+				return
+			}
+			columns = columnDiv(t, pages[1], 1)
+			columnText(t, columns[0], "b", 0, 0, 0)
+		})
+	}
+}
+
 // columnBreakTest renders a page of two columns with a style for the
 // section, and checks the texts at the paths of the columns.
 func columnBreakTest(t *testing.T, section, html string, checks ...any) {
