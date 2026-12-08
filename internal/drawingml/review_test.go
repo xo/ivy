@@ -671,7 +671,7 @@ func TestLineSizes(t *testing.T) {
 		{Text: "FDA", Style: size(24)},
 	}}
 	var sb strings.Builder
-	writeParagraph(&sb, &p, nil, 1, 0, true, true, false)
+	writeParagraph(&sb, &p, nil, 1, 0, true, true, &TextBody{})
 	s := sb.String()
 	if !strings.HasPrefix(s, `<p style="font-size:24pt;`) {
 		t.Errorf("expected the element p of 24 points, got %s", s)
@@ -687,7 +687,7 @@ func TestLineSizes(t *testing.T) {
 // of poi/ppt/bug61881.ppt).
 func TestTabStops(t *testing.T) {
 	var sb strings.Builder
-	writeParagraph(&sb, &Paragraph{Runs: []Run{{Text: "7% valproate \t\t"}}}, nil, 1, 0, true, true, false)
+	writeParagraph(&sb, &Paragraph{Runs: []Run{{Text: "7% valproate \t\t"}}}, nil, 1, 0, true, true, &TextBody{})
 	if s := sb.String(); !strings.Contains(s, "tab-size:72pt;-ivy-tab-stops:auto;") {
 		t.Errorf("expected tab stops of 72 points, got %s", s)
 	}
@@ -703,7 +703,7 @@ func TestCustomTabStops(t *testing.T) {
 		t.Fatalf("expected the default stops of 36 points and four stops, got %v %+v", s.DefTab, s.Tabs)
 	}
 	var sb strings.Builder
-	writeParagraph(&sb, &Paragraph{Style: s, Runs: []Run{{Text: "a\tb"}}}, nil, 1, 0, true, true, false)
+	writeParagraph(&sb, &Paragraph{Style: s, Runs: []Run{{Text: "a\tb"}}}, nil, 1, 0, true, true, &TextBody{})
 	if got := sb.String(); !strings.Contains(got, "tab-size:36pt;-ivy-tab-stops:72pt right,24pt decimal,144pt left;") {
 		t.Errorf("expected the custom tab stops, got %s", got)
 	}
@@ -732,7 +732,7 @@ func TestAutofitPointSpacing(t *testing.T) {
 	p.Style.LineSpacing.Set(Spacing{Points: true, Pt: 30})
 	p.Runs = []Run{{Text: "text"}}
 	var sb strings.Builder
-	writeParagraph(&sb, &p, nil, 0.85, 0.1, true, true, false)
+	writeParagraph(&sb, &p, nil, 0.85, 0.1, true, true, &TextBody{})
 	if s := sb.String(); !strings.Contains(s, "line-height:30pt;") {
 		t.Errorf("expected a line of 30 points, got %s", s)
 	}
@@ -802,5 +802,30 @@ func TestFillColumns(t *testing.T) {
 	tb.Body.FillColumns.Set(true)
 	if doc := tb.html(nil, 200, 80, 100); !strings.Contains(doc, `<div style="column-count:2;column-gap:10pt;column-fill:auto;height:80pt">`) {
 		t.Errorf("expected columns that fill in order, got %s", doc)
+	}
+}
+
+// TestFontLines checks that a line of single spacing of a body with
+// FontLines takes the height of its fonts, as LibreOffice draws the text
+// of a shape (libreoffice/odg/two-columns.odg), and that a spacing of 150
+// percent takes 1.17 times the size for a line.
+func TestFontLines(t *testing.T) {
+	tb := &TextBody{FontLines: true}
+	var sb strings.Builder
+	writeParagraph(&sb, &Paragraph{Runs: []Run{{Text: "a"}}}, nil, 1, 0, true, true, tb)
+	if s := sb.String(); !strings.Contains(s, "line-height:normal;") {
+		t.Errorf("expected the line height of the font, got %s", s)
+	}
+	sb.Reset()
+	p := Paragraph{Runs: []Run{{Text: "a"}}}
+	p.Style.LineSpacing.Set(Spacing{Pct: 1.5})
+	writeParagraph(&sb, &p, nil, 1, 0, true, true, tb)
+	if s := sb.String(); !strings.Contains(s, "line-height:1.755;") {
+		t.Errorf("expected 1.5 times 1.17, got %s", s)
+	}
+	sb.Reset()
+	writeParagraph(&sb, &Paragraph{Runs: []Run{{Text: "a"}}}, nil, 1, 0, true, true, &TextBody{})
+	if s := sb.String(); !strings.Contains(s, "line-height:1.2;") {
+		t.Errorf("expected 1.2 times the size without FontLines, got %s", s)
 	}
 }

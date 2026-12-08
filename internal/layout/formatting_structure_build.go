@@ -237,6 +237,8 @@ func (b *builder) buildFormattingStructure(elementTree *Element) (*Box, error) {
 	// Port: upstream has no tab stops. The tabs of -ivy-tab-stops take
 	// text boxes of their own.
 	splitTabs(box)
+	// Port: upstream gets the synthetic small capitals from Pango.
+	splitSmallCaps(box)
 
 	box.IsForRootElement = true
 	// If this is changed, maybe update weasy.layout.page.make_margin_boxes()

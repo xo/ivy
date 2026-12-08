@@ -344,6 +344,11 @@ type TextBody struct {
 	// right after its bullet, as PowerPoint draws the slides of a .ppt
 	// file. Else a space keeps the text from the bullet.
 	TightBullets bool
+	// FontLines makes a line of single spacing as high as the ascent and
+	// the descent of its fonts, as LibreOffice draws the text of a shape,
+	// and not 1.2 times the size of its text, as PowerPoint draws it
+	// (libreoffice/odg/two-columns.odg).
+	FontLines bool
 }
 
 // Number counts the numbers of the paragraphs with automatic bullets, for

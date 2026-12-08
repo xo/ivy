@@ -594,6 +594,14 @@ func (c *odtConverter) paragraph(n roxmltree.Node) {
 	// sets the line spacing of its own, see spanLineHeight.
 	defer func(m float64) { c.lineMultiple = m }(c.lineMultiple)
 	line := c.lineFont(n, p)
+	// LibreOffice puts the text of a note right after its number. A
+	// hanging indent puts the number in the indent and the text at the
+	// margin, as the label of a list. The number is an absolute box
+	// there, so that the line can break a long word after it.
+	hang := 0.0
+	if c.noteMark && indent < 0 {
+		hang, indent = -indent, 0
+	}
 	c.w.WriteString(`<p style="` + odtAttrText(c.paragraphStyle(line, left, indent, cellTop)) + `">`)
 	mark := c.w.Len()
 	c.paraW, c.paraMark = c.w, mark
@@ -604,7 +612,11 @@ func (c *odtConverter) paragraph(n roxmltree.Node) {
 	c.paraRight, _ = odtLength(p["margin-right"])
 	if c.noteMark {
 		c.noteMark = false
-		c.w.WriteString(`<span class="fnref"></span>`)
+		if hang > 0 {
+			c.w.WriteString(`<span class="fnref" style="position: absolute; margin-left: ` + odtPt(-hang) + `"></span>`)
+		} else {
+			c.w.WriteString(`<span class="fnref"></span>`)
+		}
 	}
 	// The frames at the top of the paragraph come first, before the
 	// label of the list and the text.
@@ -1284,8 +1296,23 @@ func (c *odtConverter) table(n roxmltree.Node) {
 	for _, w := range widths {
 		total += w
 	}
-	switch w, ok := odtLength(p["width"]); {
-	case ok && w > 0:
+	w, ok := odtLength(p["width"])
+	ok = ok && w > 0
+	if ok && !rel && total > 0 && math.Abs(total-w) > 0.5 {
+		// LibreOffice gives the columns of a table whose columns are not
+		// as wide as the table their share of the width of the table
+		// (libreoffice/odt/birt-min.odt).
+		for i := range widths {
+			widths[i] *= w / total
+		}
+		total = w
+	}
+	// LibreOffice cuts a table that is wider than its cell at the right
+	// edge of the cell. The columns keep their widths, and the part of
+	// the table past the edge does not show (libreoffice/odt/birt-min.odt).
+	clip := !rel && c.area.holds(c) && max(total, w) > c.area.width+0.5
+	switch {
+	case ok:
 		s.set("width", odtPt(w))
 	case rel:
 		// LibreOffice gives a table without a width and with relative
@@ -1330,6 +1357,10 @@ func (c *odtConverter) table(n roxmltree.Node) {
 	if v := odtColor(p["background-color"]); v != "" {
 		s.set("background-color", v)
 	}
+	if clip {
+		c.w.WriteString(`<div style="overflow: hidden">`)
+		defer c.w.WriteString("</div>")
+	}
 	c.w.WriteString(`<table style="` + odtAttrText(s.String()) + `">`)
 	defer func() { c.lastBottom = max(bottom, 0) }()
 	if total > 0 {
@@ -1347,6 +1378,12 @@ func (c *odtConverter) table(n roxmltree.Node) {
 		c.w.WriteString("<thead>")
 	} else {
 		c.w.WriteString("<tbody>")
+	}
+	colWidths := c.colWidths
+	defer func() { c.colWidths = colWidths }()
+	c.colWidths = nil
+	if !rel && total > 0 {
+		c.colWidths = widths
 	}
 	for i, row := range rows {
 		if c.check() != nil {
@@ -1488,9 +1525,9 @@ func (c *odtConverter) row(n roxmltree.Node, columns int) {
 			if v, err := strconv.Atoi(odtAttr(e, "number-columns-spanned")); err == nil && v > 1 {
 				span = min(v, maxTableColumns)
 			}
+			c.cell(e, c.cellWidth(cells, span))
 			cells += span
 			spanned = span - 1
-			c.cell(e)
 		}
 	}
 	if cells > 0 && cells < columns {
@@ -1509,8 +1546,37 @@ func (c *odtConverter) row(n roxmltree.Node, columns int) {
 	c.w.WriteString("</tr>")
 }
 
-// cell converts a table:table-cell.
-func (c *odtConverter) cell(n roxmltree.Node) {
+// odtCellArea is the area of a table cell that the converter writes: its
+// width in points, and the depths of the cells and of the
+// frames of the converter in it.
+type odtCellArea struct {
+	width         float64
+	cells, nested int
+}
+
+// holds reports whether the content that c writes is right in the cell of
+// the area, and not in a cell or a frame inside it, and whether the area
+// has a width.
+func (a odtCellArea) holds(c *odtConverter) bool {
+	return a.width > 0 && a.cells == c.cells && a.cells > 0 && a.nested == c.nested
+}
+
+// cellWidth returns the width of a cell that spans span columns from the
+// column first of the table whose rows c writes, or 0 when it is not known.
+func (c *odtConverter) cellWidth(first, span int) float64 {
+	if first+span > len(c.colWidths) {
+		return 0
+	}
+	w := 0.0
+	for _, v := range c.colWidths[first : first+span] {
+		w += v
+	}
+	return w
+}
+
+// cell converts a table:table-cell of the width width in points, or 0
+// when the width is not known.
+func (c *odtConverter) cell(n roxmltree.Node, width float64) {
 	p := c.st.props("table-cell", c.styleName(n))
 	var s odtCSS
 	odtBox(&s, p)
@@ -1530,7 +1596,10 @@ func (c *odtConverter) cell(n roxmltree.Node) {
 	mark := c.w.Len()
 	c.lastBottom = 0
 	c.cells++
+	area := c.area
+	c.area = odtCellArea{width: width, cells: c.cells, nested: c.nested}
 	c.blocks(n)
+	c.area = area
 	c.cells--
 	if c.w.Len() == mark {
 		c.w.WriteString("<p><br/></p>")
@@ -1890,6 +1959,23 @@ func (c *odtConverter) floatCarrier(page int) bool {
 	return ok && page > 1
 }
 
+// leavesCell reports whether the frame or the shape n, anchored by anchor
+// in a table cell, with the graphic properties g, leaves the layout of
+// its cell: style:flow-with-text is false, and its style:wrap is none or
+// run-through, or it has none. LibreOffice does not make the cell higher
+// for such a frame, and the frame can pass the bottom of the cell
+// (libreoffice/odt/tdf116830.odt and tdf116501.odt).
+func (c *odtConverter) leavesCell(n roxmltree.Node, anchor string, g odtProps) bool {
+	if c.cells == 0 || anchor != "paragraph" && anchor != "char" || g["flow-with-text"] != "false" {
+		return false
+	}
+	switch c.st.props("graphic", c.styleName(n))["wrap"] {
+	case "", "none", "run-through":
+		return true
+	}
+	return false
+}
+
 // belowTop reports whether a frame or a shape anchored by anchor, with the
 // graphic properties g, is at svg:y y below the top of its paragraph or of
 // the content of its paragraph.
@@ -1942,7 +2028,7 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 			s.set("-ivy-float-page", strconv.Itoa(page))
 		}
 	case onPage:
-	case anchor == "page" || anchor == "frame" || g["wrap"] == "run-through":
+	case anchor == "page" || anchor == "frame" || g["wrap"] == "run-through" || c.leavesCell(n, anchor, g):
 		s.set("position", "absolute")
 		if anchor == "page" && c.layout != nil {
 			x -= c.layout.left
@@ -1952,7 +2038,13 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		} else if y != 0 {
 			s.set("margin-top", odtPt(y))
 		}
-		s.set("left", odtPt(x))
+		if anchor != "page" && anchor != "frame" && g["wrap"] != "run-through" {
+			// A frame that leaves its cell is at svg:x from its
+			// paragraph, where the box would be.
+			s.set("margin-left", odtPt(x))
+		} else {
+			s.set("left", odtPt(x))
+		}
 	case g["wrap"] == "none" && c.belowTop(anchor, g, y):
 		// LibreOffice puts a frame with the wrap none below the top of
 		// its paragraph at its svg:y, with the lines of the paragraph that

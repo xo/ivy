@@ -331,7 +331,7 @@ func TestRTLAlign(t *testing.T) {
 			p.Style.Align.Set(tt.align)
 		}
 		var sb strings.Builder
-		writeParagraph(&sb, p, testTheme, 1, 0, true, true, false)
+		writeParagraph(&sb, p, testTheme, 1, 0, true, true, &TextBody{})
 		if s := sb.String(); !strings.Contains(s, tt.exp) || !strings.Contains(s, "direction:rtl;") {
 			t.Errorf("algn %q: expected %s with direction:rtl, got %s", tt.align, tt.exp, s)
 		}

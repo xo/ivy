@@ -58,7 +58,9 @@ func (b *builder) textBody(n roxmltree.Node, base *textBase) *drawingml.TextBody
 	if len(w.paras) == 0 {
 		return nil
 	}
-	tb := &drawingml.TextBody{Body: base.body, Paragraphs: w.paras}
+	// LibreOffice draws a line of single spacing as high as the ascent
+	// and the descent of its fonts.
+	tb := &drawingml.TextBody{Body: base.body, Paragraphs: w.paras, FontLines: true}
 	numberParagraphs(tb.Paragraphs)
 	return tb
 }

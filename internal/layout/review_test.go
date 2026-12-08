@@ -2,6 +2,7 @@ package layout
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"strings"
@@ -170,5 +171,77 @@ func TestCellAbsolute(t *testing.T) {
 	}
 	if darkIn(img, image.Rect(15, 140, 50, 160)) {
 		t.Error("expected no box at the bottom of the cell")
+	}
+}
+
+// TestBreakWordAfterMarker checks that overflow-wrap: break-word breaks a
+// long word after the marker of a footnote, which holds no break
+// opportunity, as the long word of a footnote of
+// libreoffice/odt/tdf145826.odt breaks in LibreOffice. A word after a
+// space still goes to the next line whole.
+func TestBreakWordAfterMarker(t *testing.T) {
+	word := strings.Repeat("z", 100)
+	pages := renderPages(t, `
+    <style>
+      @page { size: 100px 100px }
+      body { font-family: weasyprint; font-size: 2px; line-height: 1; overflow-wrap: break-word }
+      .fn { float: footnote }
+    </style>
+    <p>a<span class="fn">`+word+`</span> <span>b </span>`+word+`</p>`)
+	var area *Box
+	for _, child := range pages[0].Children {
+		if child.Kind == KindFootnoteArea {
+			area = child
+		}
+	}
+	if area == nil || len(area.Children) != 1 {
+		t.Fatal("expected a footnote area with one footnote")
+	}
+	if lines := area.Children[0].Children; len(lines) != 3 || lines[0].Width > 100 {
+		t.Errorf("got %d lines of the footnote, want the word in 3 lines of at most 100px", len(lines))
+	}
+	html := unpack(t, pages[0], 2)[0]
+	p := unpack(t, unpack(t, html, 1)[0], 1)[0]
+	var first strings.Builder
+	if len(p.Children) > 0 {
+		p.Children[0].Descendants(func(d *Box) bool {
+			first.WriteString(d.Text)
+			return true
+		})
+	}
+	if len(p.Children) != 3 || first.String() != "a1 b" {
+		t.Errorf("got %d lines of the paragraph and the first line %q, want the first line a1 b and the word in 2 lines", len(p.Children), first.String())
+	}
+}
+
+// TestSyntheticSmallCaps checks that a face without small capitals draws
+// the lowercase letters of small-caps as smaller capitals, as LibreOffice
+// draws the headings of libreoffice/odt/tdf116501.odt, and all the letters
+// of all-small-caps. Go Regular has no small capitals. The test font
+// weasyprint has them, and draws them itself.
+func TestSyntheticSmallCaps(t *testing.T) {
+	pages := renderPages(t, `
+    <style>
+      @page { size: 200px 100px }
+      body { font-family: Go; font-size: 10px; line-height: 1 }
+    </style>
+    <p style="font-variant: small-caps">Ab, cD</p><p style="font-variant-caps: all-small-caps">Ab</p>
+    <p style="font-variant: small-caps; font-family: weasyprint">Ab</p>`)
+	html := unpack(t, pages[0], 1)[0]
+	body := unpack(t, html, 1)[0]
+	if len(body.Children) != 3 {
+		t.Fatalf("got %d paragraphs, want 3", len(body.Children))
+	}
+	for i, want := range []string{"A:10 B, C:8 D:10", "AB:8", "Ab:10"} {
+		var got []string
+		body.Children[i].Descendants(func(d *Box) bool {
+			if d.Kind == KindText {
+				got = append(got, fmt.Sprintf("%s:%g", d.Text, num(d.Style.Get("font_size"))))
+			}
+			return true
+		})
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("paragraph %d: got the runs %q, want %q", i, s, want)
+		}
 	}
 }

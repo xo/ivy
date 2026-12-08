@@ -789,7 +789,7 @@ func splitInlineLevel(lc *layoutContext, box *Box, positionX, maxX, bottomSpace 
 			skipBytes, _ = skip.item()
 		}
 
-		isLineStart := lineChildren == nil || len(*lineChildren) == 0
+		isLineStart := lineChildren == nil || len(*lineChildren) == 0 || unbreakableBefore(*lineChildren, box)
 		newBox, resumeIndex, hasResume, preservedLineBreak := splitTextBox(
 			lc, box, maxX-positionX, skipBytes, isLineStart)
 		if newBox != nil && newBox.isTab {
@@ -1373,6 +1373,50 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 		floatWidths:        widths,
 	}
 }
+
+// unbreakableBefore reports whether the text box box can break a word that
+// does not fit, for overflow-wrap: break-word, after the children of its
+// line before it, children. It can when the line holds no break
+// opportunity before its text: the children hold only inline boxes and
+// text, and that text with the first letter of the box has no break
+// opportunity, as the marker of a footnote before a long word. CSS Text 3
+// breaks such a word "if there are no otherwise-acceptable break points
+// in the line".
+//
+// Port: upstream breaks a word only at the start of its line.
+func unbreakableBefore(children []lineChild, box *Box) bool {
+	wrap := box.Style.Get("overflow_wrap")
+	if !isStr(wrap, "break-word") && !isStr(wrap, "anywhere") {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(box.Text)
+	if first == utf8.RuneError {
+		return false
+	}
+	var text strings.Builder
+	for _, child := range children {
+		ok := true
+		child.box.Descendants(func(d *Box) bool {
+			switch d.Kind {
+			case KindText:
+				text.WriteString(d.Text)
+			case KindInline:
+			default:
+				ok = false
+			}
+			return ok && text.Len() < maxUnbreakableBefore
+		})
+		if !ok || text.Len() >= maxUnbreakableBefore {
+			return false
+		}
+	}
+	text.WriteRune(first)
+	return !canBreakTextStyle(text.String(), box.Style)
+}
+
+// maxUnbreakableBefore bounds the bytes of text before a text box that
+// unbreakableBefore reads.
+const maxUnbreakableBefore = 256
 
 // splitTextBox is split_text_box in weasyprint/layout/inline.py: it keeps
 // as much text as possible from a TextBox in a limited width.

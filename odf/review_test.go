@@ -564,3 +564,92 @@ func TestTextNoteBreak(t *testing.T) {
 		t.Error("expected the long words to break")
 	}
 }
+
+// TestTextNoteNumber checks that the text of a note follows its number
+// without a space, and that a hanging indent puts the number in the indent
+// and the text at the margin, as LibreOffice draws the notes of
+// libreoffice/odt/tdf148897.odt and tdf145826.odt.
+func TestTextNoteNumber(t *testing.T) {
+	const auto = `<style:style style:name="Hang" style:family="paragraph"><style:paragraph-properties fo:margin-left="17pt" fo:text-indent="-17pt"/></style:style>`
+	body := `<text:p text:style-name="Body">A<text:note text:note-class="footnote"><text:note-body><text:p>Plain</text:p></text:note-body></text:note>` +
+		`B<text:note text:note-class="footnote"><text:note-body><text:p text:style-name="Hang">Hanging</text:p></text:note-body></text:note></text:p>`
+	html, _ := odtHTML(t, odtWith(body, auto, nil))
+	if !strings.Contains(html, `<span class="fnref"></span>Plain`) {
+		t.Errorf("expected the number right before the text, got: %s", odtParagraph(t, html, "Plain"))
+	}
+	if !strings.Contains(html, `margin-left: 17pt; line-height`) || !strings.Contains(html, `<span class="fnref" style="position: absolute; margin-left: -17pt"></span>Hanging`) {
+		t.Errorf("expected the number in the hanging indent and the text at the margin, got: %s", odtParagraph(t, html, "Hanging"))
+	}
+	if strings.Contains(odtStyleSheet, ".fnref {") {
+		t.Error("expected no space after the number")
+	}
+}
+
+// TestTextFrameLeavesCell checks that a frame in a table cell that does not
+// follow the text flow and has no wrap is an absolute box at its place from
+// its paragraph, so that the cell does not grow, as in LibreOffice
+// (libreoffice/odt/tdf116830.odt). A frame that follows the text flow
+// still floats in its cell.
+func TestTextFrameLeavesCell(t *testing.T) {
+	const auto = `<style:style style:name="out" style:family="graphic"><style:graphic-properties style:flow-with-text="false" style:run-through="background"/></style:style>` +
+		`<style:style style:name="in" style:family="graphic"><style:graphic-properties style:flow-with-text="true"/></style:style>`
+	frame := func(style, text string) string {
+		return `<table:table><table:table-column/><table:table-row><table:table-cell><text:p><draw:frame draw:style-name="` + style +
+			`" text:anchor-type="paragraph" svg:x="20pt" svg:y="-10pt" svg:width="72pt" svg:height="72pt"><draw:text-box><text:p>` + text +
+			`</text:p></draw:text-box></draw:frame></text:p></table:table-cell></table:table-row></table:table>`
+	}
+	html, _ := odtHTML(t, odtWith(frame("out", "Out")+frame("in", "In"), auto, nil))
+	cells := strings.Split(html, "<td")
+	if len(cells) != 3 {
+		t.Fatalf("got %d cells, want 2", len(cells)-1)
+	}
+	if !strings.Contains(cells[1], `<span style="position: absolute; margin-top: -10pt; margin-left: 20pt`) {
+		t.Errorf("expected an absolute box at its place from its paragraph, got: %s", cells[1])
+	}
+	if !strings.Contains(cells[2], `<span style="float: left`) {
+		t.Errorf("expected a float, got: %s", cells[2])
+	}
+}
+
+// TestTextTableColumnShare checks that the columns of a table that are not
+// as wide as the table take their share of its width, and that a cell
+// cuts a table that is wider than it, as LibreOffice draws the tables of
+// libreoffice/odt/birt-min.odt.
+func TestTextTableColumnShare(t *testing.T) {
+	const auto = `<style:style style:name="W" style:family="table"><style:table-properties style:width="300pt"/></style:style>` +
+		`<style:style style:name="W.A" style:family="table-column"><style:table-column-properties style:column-width="50pt"/></style:style>` +
+		`<style:style style:name="W.B" style:family="table-column"><style:table-column-properties style:column-width="100pt"/></style:style>`
+	body := `<table:table table:style-name="W"><table:table-column table:style-name="W.A"/><table:table-column table:style-name="W.B"/>` +
+		`<table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>`
+	html, _ := odtHTML(t, odtWith(body, auto, nil))
+	if want := `<table style="width: 300pt; table-layout: fixed"><colgroup><col style="width: 100pt"/><col style="width: 200pt"/></colgroup>`; !strings.Contains(html, want) {
+		t.Errorf("expected %q, got: %s", want, html)
+	}
+	// In a cell of 150 points, the table keeps its columns, and the cell
+	// cuts it at its right edge.
+	const outer = `<style:style style:name="O" style:family="table"><style:table-properties style:width="150pt"/></style:style>` +
+		`<style:style style:name="O.A" style:family="table-column"><style:table-column-properties style:column-width="150pt"/></style:style>`
+	nested := `<table:table table:style-name="O"><table:table-column table:style-name="O.A"/><table:table-row><table:table-cell>` + body +
+		`</table:table-cell></table:table-row></table:table>`
+	html, _ = odtHTML(t, odtWith(nested, auto+outer, nil))
+	if want := `<div style="overflow: hidden"><table style="width: 300pt; table-layout: fixed"><colgroup><col style="width: 100pt"/><col style="width: 200pt"/></colgroup>`; !strings.Contains(html, want) {
+		t.Errorf("expected the nested table in a box that cuts it, got: %s", html)
+	}
+}
+
+// TestTextPageFrameFirst checks that a frame anchored to the page before
+// the first paragraph, with paragraphs of its own, does not start the
+// pages: the first page takes the master page of the first paragraph, as
+// in LibreOffice (libreoffice/odt/tdf122607.odt).
+func TestTextPageFrameFirst(t *testing.T) {
+	body := `<draw:frame text:anchor-type="page" svg:x="36pt" svg:y="36pt" svg:width="72pt" svg:height="36pt"><draw:text-box><text:p text:style-name="Body">In the frame</text:p></draw:text-box></draw:frame>` +
+		`<text:p text:style-name="P2">Shown on a wide page</text:p>`
+	html, rules := odtHTML(t, odtFile(body))
+	if n := strings.Count(html, `class="section"`); n != 1 {
+		t.Errorf("expected one section of pages, got %d:\n%s", n, html)
+	}
+	// the master page Wide is 6 by 4 inches
+	if !strings.Contains(rules, "@page m1 { size: 432pt 288pt") {
+		t.Errorf("expected the first page on the master page Wide:\n%s", rules)
+	}
+}

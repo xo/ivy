@@ -465,24 +465,22 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 60. Lay out OpenDocument as LibreOffice does in these cases:
-    - The footnotes of a paragraph vanish when the paragraph holds a float
-      with `-ivy-wrap-flow` at a block position (page 3 of
-      `libreoffice/odt/tdf148897.odt`). The fault is in the layout, in
-      `layout_page_float.go` or `layout_wrap_flow.go`.
-    - A face without small capitals (OpenType `smcp`) draws the text in
-      lower case. LibreOffice draws smaller capitals
-      (`libreoffice/odt/tdf116501.odt`).
+    - LibreOffice moves a paragraph and its page frame to the next page
+      together (pages 3 and 4 of `libreoffice/odt/tdf148897.odt`, 30.1).
+      D60 keeps the frame on its page.
+    - LibreOffice wraps the text of both columns of a section around a
+      page frame (`libreoffice/odt/tdf152106.odt`). It needs a design of
+      the layout.
+    - LibreOffice draws white text on a dark background of a character,
+      such as #ff4000 (page 1 of `tdf148897.odt`). Measure the threshold.
     - Put the footnotes of a page with columns in their columns
-      (`libreoffice/odt/tdf145826.odt`).
-    - A frame placed from the page in a section with columns stays in its
-      column (page 1 of `libreoffice/odt/tdf152106.odt`, D60).
-    - The text of a shape of odp and odg takes the line height of its font
-      in LibreOffice, and drawingml takes the factor 1.2 of PowerPoint
-      (`libreoffice/odg/two-columns.odg`).
+      (`libreoffice/odt/tdf145826.odt`), and split the rows of a table
+      across pages as LibreOffice does (`libreoffice/odt/birt-min.odt`).
 
     The MuPDF reference of `libreoffice/odt/tdf122800.odt` is wrong (the
-    Chrome reference scores 2.6). Source: the review, 2026-11-29.
-
+    Chrome reference scores 2.6), and the cache holds failed references of
+    LibreOffice for 9 odt documents. Source: the review, 2026-11-29 and
+    2026-12-08.
 61. Lay out Word documents as Word does in these cases:
     - A floating table whose only row holds a nested table cannot split
       as a float (`libreoffice/docx/tdf170630.docx`, `tdf170620.docx`).

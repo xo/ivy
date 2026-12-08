@@ -633,7 +633,7 @@ func writeCell(sb *strings.Builder, c *TableCell, w, h, least float64, theme *Th
 	if c.Text != nil {
 		if !writeVertical(sb, c, w, h, theme) {
 			for i := range c.Text.Paragraphs {
-				writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1, c.Text.TightBullets)
+				writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1, c.Text)
 			}
 		}
 	}
@@ -677,7 +677,7 @@ func writeVertical(sb *strings.Builder, c *TableCell, w, h float64, theme *Theme
 	fmt.Fprintf(sb, `<table style="position:absolute;left:0;top:0;width:%spt;transform-origin:0 0;transform:%s"><tr style="height:%spt"><td style="vertical-align:%s">`,
 		num(length), turn, num(across), align)
 	for i := range c.Text.Paragraphs {
-		writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1, c.Text.TightBullets)
+		writeParagraph(sb, &c.Text.Paragraphs[i], theme, 1, 0, i == 0, i == len(c.Text.Paragraphs)-1, c.Text)
 	}
 	sb.WriteString("</td></tr></table></div>")
 	return true

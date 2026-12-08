@@ -32,6 +32,10 @@ const (
 	// 1. PowerPoint draws a line of 100 percent at about 1.2 times the size
 	// of its text.
 	lineFactor = 1.2
+	// fontLineFactor is lineFactor for TextBody.FontLines: the ascent and
+	// the descent of the fonts of LibreOffice are about 1.17 times their
+	// size, from 1.12 for Liberation Sans to 1.16 for DejaVu Sans.
+	fontLineFactor = 1.17
 	// overflowLines is the height of the page of a text body, past its
 	// box, in multiples of the height of the box, so that the text that
 	// overflows the box still draws.
@@ -140,7 +144,7 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 		sb.WriteString("<div>")
 	}
 	for i := range tb.Paragraphs {
-		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1, tb.TightBullets)
+		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1, tb)
 	}
 	sb.WriteString("</div></td></tr></table></body></html>")
 	return sb.String()
@@ -178,8 +182,8 @@ func winBaseline(on bool) string {
 // writeParagraph writes a paragraph as an element p. The space before the
 // first paragraph of a body and the space after its last one are left
 // out, as PowerPoint does: they do not move the text of a box that centers
-// it. tight is TextBody.TightBullets.
-func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, reduction float64, first, last, tight bool) {
+// it. tb holds the options of the body, TightBullets and FontLines.
+func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, reduction float64, first, last bool, tb *TextBody) {
 	s := &p.Style
 	run := p.End
 	for _, r := range p.Runs {
@@ -232,20 +236,25 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	// metrics of the font, which can be shorter, as for Carlito. The font
 	// scale and the line reduction of an autofit leave a spacing in points
 	// as it is (poi/pptx/pptx2svg.pptx).
+	// With FontLines, a line of single spacing is as high as the ascent
+	// and the descent of its fonts, the line-height normal of the layout.
+	factor := tb.lineFactor()
 	switch ls := s.LineSpacing; {
 	case ls.OK && ls.V.Points:
 		fmt.Fprintf(sb, "line-height:%spt;", num(ls.V.Pt))
+	case tb.FontLines && reduction == 0 && (!ls.OK || ls.V.Pct == 1):
+		sb.WriteString("line-height:normal;")
 	case ls.OK:
-		fmt.Fprintf(sb, "line-height:%s;", num(max(ls.V.Pct-reduction, 0.1)*lineFactor))
+		fmt.Fprintf(sb, "line-height:%s;", num(max(ls.V.Pct-reduction, 0.1)*factor))
 	default:
-		fmt.Fprintf(sb, "line-height:%s;", num(max(1-reduction, 0.1)*lineFactor))
+		fmt.Fprintf(sb, "line-height:%s;", num(max(1-reduction, 0.1)*factor))
 	}
 	sb.WriteString(`">`)
 	if paragraphEmpty(p) {
 		sb.WriteString("<br></p>")
 		return
 	}
-	writeBullet(sb, p, &run, theme, scale, tight)
+	writeBullet(sb, p, &run, theme, scale, tb.TightBullets)
 	// text reports whether the line of the run has text before it. A
 	// break makes its own line as high as its size only when the line has
 	// no text, as PowerPoint does.
@@ -371,6 +380,15 @@ func writeBreak(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64) {
 	sb.WriteString(`"><br></span>`)
 }
 
+// lineFactor returns the height of a line of single spacing of the body,
+// for a size of 1.
+func (tb *TextBody) lineFactor() float64 {
+	if tb.FontLines {
+		return fontLineFactor
+	}
+	return lineFactor
+}
+
 // lineHeights returns the height of the lines of the text body in points,
 // with a line for each paragraph and for each break, and the spaces
 // between the paragraphs. A line that wraps does not count. A line of
@@ -395,7 +413,7 @@ func (tb *TextBody) lineHeights() float64 {
 			size = p.End.Size.Or(defaultSize)
 		}
 		size = scaledSize(size, scale)
-		line := size * lineFactor
+		line := size * tb.lineFactor()
 		if ls := p.Style.LineSpacing; ls.OK && ls.V.Points {
 			line = ls.V.Pt
 		} else if ls.OK {

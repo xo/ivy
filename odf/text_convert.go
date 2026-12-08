@@ -39,7 +39,6 @@ a { color: inherit; text-decoration: none }
 ::footnote-call { content: counter(note); vertical-align: super; font-size: 0.58em; line-height: inherit }
 ::footnote-marker { content: none }
 .fnref::before { content: counter(note) }
-.fnref { padding-right: 0.3em }
 .endnotes { margin-top: 12pt; -ivy-line-numbers: none }
 @page {
   @footnote { margin-top: 2.85pt; padding-top: 2.85pt; border-top: 0.5pt solid transparent; background: linear-gradient(#000000, #000000) border-box no-repeat; background-size: 25% 0.5pt; background-position: left top }
@@ -161,6 +160,11 @@ type odtConverter struct {
 	noteMark   bool
 	nested     int
 	endnoteNum int
+	// colWidths holds the widths of the columns of the table whose rows
+	// the converter writes, in points, or nil when they are not known.
+	// area is the cell that the converter writes.
+	colWidths []float64
+	area      odtCellArea
 
 	depth int
 	deep  bool
@@ -367,14 +371,17 @@ func (c *odtConverter) blockMaster(n roxmltree.Node) string {
 }
 
 // firstMaster returns the master page of the first page: the master page
-// of the first block, or the master page Standard, or the first one.
+// of the first block, or the master page Standard, or the first one. A
+// block in a frame or a shape does not count, as the text of a frame
+// anchored to the page before the first paragraph
+// (libreoffice/odt/tdf122607.odt).
 func (c *odtConverter) firstMaster(text roxmltree.Node) string {
 	for n := range text.Descendants() {
 		if !n.IsElement() {
 			continue
 		}
 		name := n.TagName().Name()
-		if (name == "p" || name == "h" || name == "table") && !outOfText(n) {
+		if (name == "p" || name == "h" || name == "table") && !outOfText(n) && !inFrame(n) {
 			if m := c.blockMaster(n); m != "" {
 				return m
 			}
@@ -394,6 +401,16 @@ func (c *odtConverter) firstMaster(text roxmltree.Node) string {
 // text:display="none".
 func hiddenSection(n roxmltree.Node) bool {
 	return n.TagName().Name() == "section" && odtAttr(n, "display") == "none"
+}
+
+// inFrame reports whether n is in a frame or a shape.
+func inFrame(n roxmltree.Node) bool {
+	for a := range n.Ancestors() {
+		if a.IsElement() && (a.TagName().Name() == "frame" || odtIsShape(a)) {
+			return true
+		}
+	}
+	return false
 }
 
 // outOfText reports whether n is a block that the text does not show: a
@@ -453,8 +470,12 @@ func (c *odtConverter) block(n roxmltree.Node) {
 			c.blocks(n)
 		}
 	case "frame":
-		c.started = true
+		// A frame anchored to the page goes on its page, and neither it
+		// nor its text starts the pages of the master page of the first
+		// paragraph.
+		started := c.started || odtAttr(n, "anchor-type") != "page"
 		c.frame(n)
+		c.started = started
 	case "numbered-paragraph":
 		for e := range n.Children() {
 			if e.IsElement() && (e.TagName().Name() == "p" || e.TagName().Name() == "h") {
@@ -464,8 +485,9 @@ func (c *odtConverter) block(n roxmltree.Node) {
 	default:
 		// a shape anchored at the page is a child of office:text
 		if odtIsShape(n) {
-			c.started = true
+			started := c.started || odtAttr(n, "anchor-type") != "page"
 			c.shape(n)
+			c.started = started
 		}
 	}
 }
