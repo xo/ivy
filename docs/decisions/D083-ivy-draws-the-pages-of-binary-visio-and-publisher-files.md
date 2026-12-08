@@ -1,6 +1,6 @@
 # D83. ivy draws the pages of binary Visio and Publisher files
 
-Status: Decided. Amends D30.
+Status: Decided. Amends D30. Amended by D94.
 
 D30 gives the pages of the Visio files of Office Open XML (vsdx), and only
 the thumbnail and the properties of a binary Visio file (vsd) and of a

@@ -512,8 +512,9 @@ found these faults. Each item names a file of the corpus.
     cases:
     - Draw the pages of binary Visio files (`vsd`) and of Publisher files,
       such as `poi/vsd/visio-with-embedded.vsd` (52.80) and
-      `poi/pub/sample-newsletter.pub` (54.14), as phase 10 (D83). The
-      phase needs its estimate first.
+      `poi/pub/sample-newsletter.pub` (54.14), as phase 10 of
+      `docs/PLAN.md` (D83, D94). Install Visio and Office 2021 with
+      Publisher on the Windows VM first, for the references.
     - The formulas of vsdx need THEMEVAL, LUM and LUMDIFF for colors, in
       `vsdx/eval.go`. The frame of `poi/vsdx/test.vsdx` stays gray where
       Visio draws it blue.

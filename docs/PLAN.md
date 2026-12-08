@@ -400,13 +400,95 @@ layout definition of the file, with the algorithms of ECMA-376 Part 1, 21.4
 | 9b. The algorithms | `lin`, `snake`, `pyra`, `cycle`, `hierChild`, `hierRoot`, `tx`, `sp`, `conn` and `composite`, with the constraints, as a package under `internal/` | 3 to 4 weeks |
 | 9c. The drawing | the shapes of the layout as the shapes of a drawing of `internal/drawingml`, with the fills, the lines and the text of the style and the colors, for pptx, docx and xlsx, and the corpus with its tests | 1 to 2 weeks |
 
-### Phase 10. The pages of binary Visio and Publisher files (D83, not estimated)
+### Phase 10. The pages of binary Visio and Publisher files (D83, 10 to 18 weeks)
 
 ivy draws the pages of binary Visio files (vsd) with the model and the
 drawing of `vsdx`, and the pages of Publisher files (pub) on the display
 list (D83). On 2026-11-30 the review scored vsd at a mean of 13.4 and pub at
-24.1, from their thumbnails. The phase needs its estimate, and the
-documentation of each format that ivy follows, before any code is written.
+24.1, from their thumbnails. D94 answers the questions of the phase.
+
+Microsoft publishes no specification of either binary format. On
+2026-12-08 the Office File Formats of the Open Specifications hold no
+[MS-VSD] and no [MS-PUB]. [MS-VSDX] describes only the Visio files of
+Office Open XML. [MS-VGSFF] describes the web drawings of Visio Services
+(`.vdw`), not the binary drawing. The notes of Apache POI say that
+Microsoft had no plan to document Publisher in 2009 and in 2016.
+
+ivy follows these sources for binary Visio:
+
+| Source | License | What it describes | What ivy does with it |
+| --- | --- | --- | --- |
+| [MS-VSDX], and the ShapeSheet reference of Visio 2010 and 2013 on Microsoft Learn | open specification and documentation | the meaning of each cell, row and section of a ShapeSheet. A binary file holds the same ShapeSheets | ivy follows them, as `vsdx` does |
+| The DatadiagramML schema of Visio 2002 to 2010 (`.vdx`), on Microsoft Learn | documentation | the XML form of a binary file. Microsoft says that a `.vsd` file saves as a `.vdx` file and loses nothing | the names and the nesting of the objects of a binary file: the document, the styles, the masters, the pages, the shapes and their text |
+| Apache POI HDGF, `org.apache.poi.hdgf` of `poi-scratchpad` | Apache-2.0 (Java) | the stream `VisioDocument`: its header and its trailer, the pointers to the streams, the compression of a stream, the headers of the chunks of Visio 5, 6 and 11, and the text | a port, with the approval of question 34 (D7) |
+| `chunks_parse_cmds.tbl` of POI, from vsdump 0.0.45 | GPLv3 or Apache-2.0, at the choice of the user | the offsets of the cells in about 100 types of chunks, such as XForm, Line, Fill, TextBlock, Char, Para and the rows of Geometry | used under Apache-2.0, as POI uses it, with the approval of question 34 |
+| libvisio | MPL-2.0. Its older releases had three licenses | the only reader of every version | an oracle only (D83). LibreOffice draws the references of the review with it. Question 35 asks about it |
+
+ivy follows these sources for Publisher:
+
+| Source | License | What it describes | What ivy does with it |
+| --- | --- | --- | --- |
+| [MS-ODRAW] | open specification | the streams `Escher/EscherStm` and `Escher/EscherDelayStm`. In the corpus, `EscherStm` starts with an OfficeArtDggContainer, and `EscherDelayStm` holds the pictures in WMF, EMF and JPEG | `internal/odraw` reads them already for `msppt`, `msxls` and `msdoc` |
+| [MS-DOC] | open specification | the parts STSH, BTEC and BTEP of `Quill/QuillSub/CONTENTS` have the names of the style sheet and of the bin tables of [MS-DOC] | phase 10b first finds how far [MS-DOC] describes them |
+| Apache POI HPBF, `org.apache.poi.hpbf` of `poi-scratchpad`, and its notes "A Guide to the Publisher File Format" | Apache-2.0 (Java) | the streams of a file, the table of the parts of `Quill/QuillSub/CONTENTS` (the header CHNKINK, then TEXT, STSH, FDPC, FDPP, FONT, TCD, PLC and others), the text in UTF-16, and the hyperlinks | a port, with the approval of question 34 (D7) |
+| libmspub | MPL-2.0. The file `ShapeFlags.h` is under MPL-1.1, GPL-2+ or LGPL-2+ | the only reader of every version | an oracle only (D83). Question 35 asks about it |
+
+No source that ivy can follow describes the stream `Contents` of
+Publisher. POI says that it cannot read it. The stream holds the pages,
+the size of the page, the frames and their places, and the colors and the
+fonts. It also links the frames to the text and to the shapes. The notes
+of POI show that a change to the size of a text box changes `Contents` and
+not the storage `Escher`. Phase 10b learns the stream from the files of the
+corpus, against the pages of LibreOffice. It is the largest risk of the
+phase.
+
+The review holds 8 vsd files and 11 pub files, all from Apache POI. The
+review compares them only with LibreOffice, because the Windows VM has no
+Visio and Office 2024 has no Publisher (question 38). The byte at 0x1A of
+the stream `VisioDocument` gives the version of a vsd file:
+
+| Files | Version | Score on 2026-11-30 |
+| --- | --- | --- |
+| `visio-with-embedded.vsd` (a chart, a table and a picture of OLE), `44501e.vsd` (a diagram of UML), `short-chunk1.vsd`, `short-chunk2.vsd`, `short-chunk3.vsd` | 11, Visio 2003 to 2010 | 52.8, 28.9, 0, 0 and 0.1. LibreOffice draws the three short-chunk files as blank pages, so their scores tell nothing |
+| `test-visio43688.vsd`, `44501c.vsd` | 6, Visio 2000 and 2002 | 10.9. `44501c.vsd` gives no page that the review scores |
+| `v5-connection-types.vsd` | 5, Visio 5 | 0.9 |
+
+Ten of the pub files hold their shapes in the storage `Escher`, and their
+stream `Contents` starts with the version 0x2C. They score from 13.5 to
+54.1. `sample98.pub` has an empty storage `Escher`, and its stream
+`Contents` starts with the version 0x22. It scores 16.4. The review thus
+measures pub on eleven files, but vsd on only three. The drawing of `vsdx`
+also has only two vsdx files in the review.
+
+Each estimate is for one agent with a maintainer. It assumes the answers
+that questions 34 to 38 propose.
+
+| Phase | What it gives | Estimate |
+| --- | --- | --- |
+| 10a. The binary Visio reader | First, a model of `vsdx` without the nodes of XML: the text of a shape with its marks of characters, paragraphs and fields, the foreign data as bytes with their type, and a theme that a file can lack. Then the stream `VisioDocument` of versions 6 and 11 read into that model: the pointers, the compression, the chunks, the cells with their values, the styles, the masters, the pages and their background pages, the color table, the names of the fonts, the text in UTF-16 or in the code page of its font, and the foreign data (EMF, WMF, bitmaps and the pictures of OLE objects). The limits of `ivy.Config`, `FuzzOpen`, and the tests on files that `internal/fixture` builds | 3 to 5 weeks |
+| 10b. The Publisher reader | The parts of `Quill/QuillSub/CONTENTS`: the text, the styles, the formats of the characters and the paragraphs, the fonts and the text boxes. The shapes and the pictures of the storage `Escher` through `internal/odraw`. The stream `Contents`: the pages, the master pages, the size of the page, the frames, their places, their links to the text and to the shapes, and the colors of the scheme. The limits and `FuzzOpen` | 4 to 7 weeks |
+| 10c. The drawing and the text | vsd: the pages through the drawing of `vsdx`, with the values of the cells where `vsdx` computes a formula (risk 1 below). pub: each page on the display list, with the master page behind it, the shapes through `internal/odraw` and `internal/drawingml` as `msppt` draws a slide, the pictures, the borders of the frames, the tables, and the text frames through the layout with their margins and their columns. The text that does not fit in a frame goes on in the next linked frame, as `link-at10.pub`, `link-at20.pub` and `link-at0-and10.pub` test | 2 to 4 weeks |
+| 10d. The corpus and the oracles | more vsd and pub files under licenses that the review allows, the classes of D80 on each page, `test/review/reference-faults.tsv` for the pages that LibreOffice draws wrong, and the reference of Microsoft if question 38 adds it | 1 to 2 weeks |
+
+Phases 10a and 10b do not depend on each other. Phase 10c needs the
+reader of its format, and phase 10d runs beside the other three. The goal
+of the phase is a mean under 5 for vsd and under 12 for pub, against
+LibreOffice. A page that D80 classes as a fault of LibreOffice does not
+count against that goal. For example, LibreOffice lets the text of
+`sample-newsletter.pub` overflow its frames.
+
+The phase has three more risks:
+
+1. A binary file keeps its formulas as tokens, and no source that ivy can
+   follow describes them. `vsdx` computes again a formula that a shape
+   inherits from its master, such as `Width*0.5`. If an instance of a
+   master changes its size and stores no rows of geometry, a vsd page
+   draws the shape at the size of the master.
+2. The review has few files of each format, so a fault of a class can stay
+   hidden until a user opens such a file.
+3. libvisio and libmspub draw the only references. A page of ivy that
+   follows Visio or Publisher can score worse than a page that follows
+   LibreOffice.
 
 ### The text of a page (D64, 4 to 7 weeks)
 
@@ -438,6 +520,6 @@ answers question 21, D57 answers question 22, D58 answers question 23, and
 D60 answers question 24, D62 answers question 25, D63 answers question 26,
 D64 answers question 27, D65 answers question 28, D67 answers question 29,
 D71 answers question 30, D74 answers question 31, and D75 answers question
-32, and D76 answers question 33. No question is open. The next question
-is question 34.
+32, D76 answers question 33, and D94 answers questions 34 to 38. No
+question is open. The next question is question 39.
 
