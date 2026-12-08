@@ -41,11 +41,11 @@ func (c *converter) diagram(n roxmltree.Node, w, h float64) bool {
 		}
 		return doc.RootElement(), r.Target, true
 	}
-	data, _, ok := part(ooxml.Attr(n, "dm"))
+	data, dataName, ok := part(ooxml.Attr(n, "dm"))
 	if !ok {
 		return false
 	}
-	dd := drawingml.DiagramDrawing{Data: data}
+	dd := drawingml.DiagramDrawing{Data: data, DataPictures: c.partPictures(dataName)}
 	var drawingID string
 	for e := range data.Descendants() {
 		if e.IsElement() && e.TagName().Name() == "dataModelExt" {

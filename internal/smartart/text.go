@@ -22,8 +22,14 @@ const (
 	// childRatio is the size of the text of a lower level, for a size of
 	// 1 of the first level, when the layout gives no secondary size.
 	childRatio = 0.78
-	// bulletIndent is the indent of a level of bullets, for a size of 1.
-	bulletIndent = 0.5
+	// bulletIndent is the indent of a level of bullets, for a size of 1,
+	// before bulletStep rounds it. PowerPoint indents a bullet of 24 points
+	// by 18 points, and one of 12 points by 9 points
+	// (libreoffice/pptx/tdf93830.pptx, poi/pptx/60810.pptx).
+	bulletIndent = 0.75
+	// bulletStep is the step in points of the indent of a bullet: a
+	// sixteenth of an inch, 4.5 points.
+	bulletStep = 4.5
 	// defaultFontSize is the size of the text that no constraint gives.
 	defaultFontSize = 65
 	// minFontSize is the smallest size of the text that a rule can give.
@@ -179,6 +185,12 @@ func (m measurer) width(text string, r textRun) float64 {
 	return w * r.size
 }
 
+// bulletIndentOf returns the indent of a level of bullets of the size
+// size in points.
+func bulletIndentOf(size float64) float64 {
+	return max(math.Round(bulletIndent*size/bulletStep), 1) * bulletStep
+}
+
 // height returns the height of the paragraphs paras in the width w, and
 // false when a word does not fit in the width.
 func (m measurer) height(paras []para, w float64) (float64, bool) {
@@ -187,7 +199,7 @@ func (m measurer) height(paras []para, w float64) (float64, bool) {
 		size := p.size
 		indent := 0.0
 		if p.bullet {
-			indent = bulletIndent * size * float64(p.indent)
+			indent = bulletIndentOf(size) * float64(p.indent)
 		}
 		lines, ok := m.lines(runsOf(p, size), w-indent)
 		if !ok {

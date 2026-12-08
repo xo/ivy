@@ -490,11 +490,11 @@ func (s *slide) diagram(frame roxmltree.Node, pics *partPictures) (drawingml.Dia
 		}
 		return doc.RootElement(), r.Target, true
 	}
-	data, _, ok := part(ooxml.Attr(ids, "dm"))
+	data, dataName, ok := part(ooxml.Attr(ids, "dm"))
 	if !ok {
 		return drawingml.DiagramDrawing{}, false
 	}
-	dd := drawingml.DiagramDrawing{Data: data}
+	dd := drawingml.DiagramDrawing{Data: data, DataPictures: s.p.picturesOf(dataName)}
 	var drawingID string
 	for e := range data.Descendants() {
 		if e.IsElement() && e.TagName().Name() == "dataModelExt" {

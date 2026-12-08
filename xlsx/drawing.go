@@ -136,6 +136,10 @@ func (b *book) readDrawing(sh *sheet.Sheet, part string) {
 			case "pic":
 				shown = b.picture(&try, obj, part)
 			case "graphicFrame":
+				if isDiagram(obj) {
+					shown = b.diagram(&try, obj, part)
+					break
+				}
 				shown = b.chart(&try, obj, part) && (try.Object != "" || i == len(objs)-1)
 			}
 			if shown {
@@ -188,6 +192,129 @@ func isChartex(frame roxmltree.Node) bool {
 		}
 	}
 	return false
+}
+
+// isDiagram reports whether the frame holds a diagram of SmartArt.
+func isDiagram(frame roxmltree.Node) bool {
+	for d := range frame.Descendants() {
+		if local(d) == "graphicData" && strings.HasSuffix(attr(d, "uri"), "/diagram") {
+			return true
+		}
+	}
+	return false
+}
+
+// diagram reads the diagram of SmartArt of xdr:graphicFrame into img, as
+// an object that internal/drawingml draws as it draws the diagrams of a
+// slide: the drawing that the extension dsp:dataModelExt of the data part
+// names, or the layout of the parts of the diagram when the drawing is
+// missing or stale (D76, D89). It returns false for a frame whose diagram
+// draws nothing.
+func (b *book) diagram(img *sheet.Image, frame roxmltree.Node, part string) bool {
+	var ids roxmltree.Node
+	var box drawingml.Xfrm
+	for d := range frame.Descendants() {
+		switch local(d) {
+		case "relIds":
+			ids = d
+		case "xfrm":
+			if !box.OK {
+				box = drawingml.ParseXfrm(d)
+			}
+		}
+	}
+	if ids.Document() == nil {
+		return false
+	}
+	if !box.OK || !(box.W > 0) || !(box.H > 0) {
+		box = drawingml.Xfrm{W: img.Width, H: img.Height, OK: true}
+	}
+	read := func(id string) (roxmltree.Node, string, bool) {
+		target, ok := b.sheetRel(part, id)
+		if id == "" || !ok {
+			return roxmltree.Node{}, "", false
+		}
+		doc, err := b.parsePart(target)
+		if err != nil {
+			b.cfg.Log().Debug("xlsx: diagram part left out", "part", target, "err", err)
+			return roxmltree.Node{}, "", false
+		}
+		return doc.RootElement(), target, true
+	}
+	data, dataPart, ok := read(attr(ids, "dm"))
+	if !ok {
+		return false
+	}
+	dd := drawingml.DiagramDrawing{Data: data, DataPictures: b.pictures(dataPart)}
+	var drawingID string
+	for e := range data.Descendants() {
+		if local(e) == "dataModelExt" {
+			drawingID = attr(e, "relId")
+			break
+		}
+	}
+	if drawing, target, ok := read(drawingID); ok {
+		for e := range drawing.Children() {
+			if local(e) == "spTree" {
+				dd.Tree, dd.Pictures = e, b.pictures(target)
+				break
+			}
+		}
+	}
+	dd.Layout, _, _ = read(attr(ids, "lo"))
+	dd.Style, _, _ = read(attr(ids, "qs"))
+	dd.ColorsDef, _, _ = read(attr(ids, "cs"))
+	scene := drawingml.NewScene(b.cfg)
+	tree := &drawingml.Tree{
+		Ctx:      b.ctx,
+		Config:   b.cfg,
+		Scene:    scene,
+		Colors:   &drawingml.Colors{Theme: b.theme},
+		Pictures: dd.Pictures,
+	}
+	sx, sy := img.Width/box.W, img.Height/box.H
+	tree.DrawDiagram(dd, okage.TransformFromScale(float32(sx), float32(sy)), box.W, box.H)
+	if scene.Len() == 0 {
+		return false
+	}
+	name := "diagram" + strconv.Itoa(b.objects+1)
+	if b.chartObjects == nil {
+		b.chartObjects = make(map[string]layout.Object)
+		b.chartParts = make(map[string]string)
+	}
+	b.chartObjects[name] = &sceneObject{scene: scene, w: img.Width, h: img.Height}
+	img.Object = name
+	return true
+}
+
+// partPictures gives the pictures of the relationships of a part to
+// internal/drawingml.
+type partPictures struct {
+	b    *book
+	part string
+}
+
+// The interfaces that a partPictures implements.
+var _ drawingml.Pictures = (*partPictures)(nil)
+
+// pictures returns the pictures of the part name.
+func (b *book) pictures(name string) *partPictures {
+	return &partPictures{b: b, part: name}
+}
+
+// Picture satisfies the drawingml.Pictures interface. It returns the
+// picture of the part that the relationship id targets.
+func (pp *partPictures) Picture(id string) *drawingml.Picture {
+	target, ok := pp.b.sheetRel(pp.part, id)
+	if !ok {
+		return nil
+	}
+	buf, err := pp.b.doc.ReadPart(target)
+	if err != nil {
+		pp.b.cfg.Log().Debug("xlsx: picture left out", "part", target, "err", err)
+		return nil
+	}
+	return drawingml.NewPicture(buf, pp.b.cfg)
 }
 
 // span returns the width and the height of an object from the anchor from

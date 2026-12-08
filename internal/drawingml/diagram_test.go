@@ -11,14 +11,22 @@ import (
 // diagramNS are the namespaces of the parts of a diagram.
 const diagramNS = `xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram"`
 
-// TestDrawDiagram checks that a diagram whose drawing is missing or empty
-// takes the shapes of the layout of its layout definition, and that a
-// diagram with a drawing keeps the shapes of the drawing (D76,
-// libreoffice/pptx/smartart-font-size.pptx).
+// TestDrawDiagram checks that a diagram whose drawing is missing, empty or
+// stale takes the shapes of the layout of its layout definition, and that
+// a diagram with a drawing that agrees with its data model keeps the shapes
+// of the drawing (D76, D89, libreoffice/pptx/smartart-font-size.pptx).
 func TestDrawDiagram(t *testing.T) {
 	data := parse(t, `<dgm:dataModel `+diagramNS+`><dgm:ptLst><dgm:pt modelId="0" type="doc"/>`+
 		`<dgm:pt modelId="1"><dgm:t><a:bodyPr/><a:p><a:r><a:t>A</a:t></a:r></a:p></dgm:t></dgm:pt>`+
 		`<dgm:pt modelId="2"><dgm:t><a:bodyPr/><a:p><a:r><a:t>B</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst>`+
+		`<dgm:cxnLst><dgm:cxn modelId="3" srcId="0" destId="1" srcOrd="0"/><dgm:cxn modelId="4" srcId="0" destId="2" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>`)
+	// the presentation points of the nodes make the data model one that
+	// a layout gave
+	pres := parse(t, `<dgm:dataModel `+diagramNS+`><dgm:ptLst><dgm:pt modelId="0" type="doc"/>`+
+		`<dgm:pt modelId="1"><dgm:t><a:bodyPr/><a:p><a:r><a:t>A</a:t></a:r></a:p></dgm:t></dgm:pt>`+
+		`<dgm:pt modelId="2"><dgm:t><a:bodyPr/><a:p><a:r><a:t>B</a:t></a:r></a:p></dgm:t></dgm:pt>`+
+		`<dgm:pt modelId="5" type="pres"><dgm:prSet presAssocID="1" presName="node"/></dgm:pt>`+
+		`<dgm:pt modelId="6" type="pres"><dgm:prSet presAssocID="2" presName="node"/></dgm:pt></dgm:ptLst>`+
 		`<dgm:cxnLst><dgm:cxn modelId="3" srcId="0" destId="1" srcOrd="0"/><dgm:cxn modelId="4" srcId="0" destId="2" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>`)
 	layout := parse(t, `<dgm:layoutDef `+diagramNS+`><dgm:layoutNode name="diagram"><dgm:alg type="lin"/>`+
 		`<dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w" fact="0.5"/><dgm:constr type="h" for="ch" forName="node" refType="h"/></dgm:constrLst>`+
@@ -34,7 +42,9 @@ func TestDrawDiagram(t *testing.T) {
 	}{
 		{"no drawing", DiagramDrawing{Data: data, Layout: layout}, 2},
 		{"empty drawing", DiagramDrawing{Data: data, Layout: layout, Tree: empty}, 2},
-		{"drawing", DiagramDrawing{Data: data, Layout: layout, Tree: drawing}, 1},
+		{"drawing", DiagramDrawing{Data: pres, Layout: layout, Tree: drawing}, 1},
+		{"stale drawing", DiagramDrawing{Data: data, Layout: layout, Tree: drawing}, 2},
+		{"stale drawing without a layout", DiagramDrawing{Data: data, Tree: drawing}, 1},
 		{"no layout", DiagramDrawing{Data: data}, 0},
 	} {
 		s := NewScene(ivy.Config{})

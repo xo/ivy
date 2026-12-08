@@ -2,6 +2,7 @@ package smartart
 
 import (
 	"math"
+	"slices"
 )
 
 // layout places the layout nodes of a tree with their algorithms.
@@ -38,13 +39,134 @@ func (l *layout) scaled(c *node, typ string, fx, fy float64) (float64, bool) {
 	if !ok || math.IsInf(v, 0) {
 		return v, ok
 	}
+	return v * axisScale(typ, fx, fy), true
+}
+
+// scaledCross returns the value typ of c, a child of a composite, as
+// scaled does, but a value that refers to a value of the other axis takes
+// the scale of that axis. The left of the picture of the layout vList4 is
+// a tenth of the height of its box, so a box that lin shrinks along y
+// moves the picture with fy (libreoffice/pptx/tdf93830.pptx). A child of
+// lin keeps the scale of its axis: the space under a parent of the layout
+// hierarchy4 is a part of the width of the diagram, and it shrinks with
+// the height (libreoffice/pptx/smartart-children.pptx).
+func (l *layout) scaledCross(c *node, typ string, fx, fy float64) (float64, bool) {
+	v, ok := l.s.value(c, typ)
+	if !ok || math.IsInf(v, 0) {
+		return v, ok
+	}
+	if sv, ok := l.crossScaled(c, typ, v, fx, fy, 0); ok {
+		return sv, true
+	}
+	return v * axisScale(typ, fx, fy), true
+}
+
+// axisScale returns the scale of a value of the type typ: fx along x, fy
+// along y, and the smaller of them for any other value.
+func axisScale(typ string, fx, fy float64) float64 {
+	switch axisOf(typ) {
+	case 'x':
+		return fx
+	case 'y':
+		return fy
+	}
+	return min(fx, fy)
+}
+
+// axisOf returns the axis of the type typ of a value: x, y, or 0 for a
+// value of neither axis, such as a font size.
+func axisOf(typ string) byte {
 	switch typ {
 	case "w", "l", "r", "ctrX", "lOff", "rOff", "ctrXOff", "wOff":
-		return v * fx, true
+		return 'x'
 	case "h", "t", "b", "ctrY", "tOff", "bOff", "ctrYOff", "hOff":
-		return v * fy, true
+		return 'y'
 	}
-	return v * min(fx, fy), true
+	return 0
+}
+
+// crossScaled returns the value v, the value typ of c, scaled through the
+// references of its constraint, when a reference crosses to the other
+// axis. It returns false when the scale of the axis of typ is right.
+func (l *layout) crossScaled(c *node, typ string, v, fx, fy float64, depth int) (float64, bool) {
+	if depth > 8 || fx == fy || axisOf(typ) == 0 {
+		return 0, false
+	}
+	if _, over := l.s.over[key{c, typ}]; over {
+		return 0, false
+	}
+	d, ok := l.s.defs[key{c, typ}]
+	if !ok {
+		return l.crossDerived(c, typ, fx, fy, depth)
+	}
+	if !d.c.hasRef || axisOf(d.c.refType) == 0 {
+		return 0, false
+	}
+	ref := refOf(d.c, d.target)
+	if ref == nil {
+		return 0, false
+	}
+	e, ok := l.s.eval(d)
+	if !ok || math.Abs(e-v) > 1e-9*max(1, math.Abs(v)) {
+		// an inequality or the content changed the value
+		return 0, false
+	}
+	rv, ok := l.s.value(ref, d.c.refType)
+	if !ok || math.IsInf(rv, 0) {
+		return 0, false
+	}
+	if sv, ok := l.crossScaled(ref, d.c.refType, rv, fx, fy, depth+1); ok {
+		return sv * d.c.fact, true
+	}
+	if axisOf(d.c.refType) == axisOf(typ) {
+		return 0, false
+	}
+	return rv * axisScale(d.c.refType, fx, fy) * d.c.fact, true
+}
+
+// crossDerived returns the value typ of c that no constraint gives, from
+// the scaled values of its axis, as solver.derive gives it, when one of
+// them crosses to the other axis.
+func (l *layout) crossDerived(c *node, typ string, fx, fy float64, depth int) (float64, bool) {
+	ax := axes[0]
+	if axisOf(typ) == 'y' {
+		ax = axes[1]
+	}
+	i := slices.Index(ax[:], typ)
+	if i < 0 {
+		return 0, false
+	}
+	has := func(j int) bool {
+		_, ok := l.s.defs[key{c, ax[j]}]
+		_, over := l.s.over[key{c, ax[j]}]
+		return ok || over
+	}
+	crossed := false
+	get := func(j int) float64 {
+		v, _ := l.s.value(c, ax[j])
+		if sv, ok := l.crossScaled(c, ax[j], v, fx, fy, depth+1); ok {
+			crossed = true
+			return sv
+		}
+		return v * axisScale(ax[j], fx, fy)
+	}
+	lo, mid, hi, size := 0, 1, 2, 3
+	var out float64
+	switch {
+	case i == size && has(lo) && has(hi):
+		out = get(hi) - get(lo)
+	case i == lo && has(hi) && has(size):
+		out = get(hi) - get(size)
+	case i == hi && has(lo) && has(size):
+		out = get(lo) + get(size)
+	case i == mid && has(lo) && has(size):
+		out = get(lo) + get(size)/2
+	case i == mid && has(hi) && has(size):
+		out = get(hi) - get(size)/2
+	default:
+		return 0, false
+	}
+	return out, crossed
 }
 
 // val returns the value typ of c, a child of n, in the box of n.
@@ -130,10 +252,10 @@ func isConn(n *node) bool {
 // the box of its parent, of the size full, from the values lo, ctr, hi and
 // size of the axis, such as l, ctrX, r and w.
 func (l *layout) span(c *node, lo, ctr, hi, size string, full, fx, fy float64) (float64, float64) {
-	w, okW := l.scaled(c, size, fx, fy)
-	a, okL := l.scaled(c, lo, fx, fy)
-	b, okR := l.scaled(c, hi, fx, fy)
-	m, okC := l.scaled(c, ctr, fx, fy)
+	w, okW := l.scaledCross(c, size, fx, fy)
+	a, okL := l.scaledCross(c, lo, fx, fy)
+	b, okR := l.scaledCross(c, hi, fx, fy)
+	m, okC := l.scaledCross(c, ctr, fx, fy)
 	if okW && math.IsInf(w, 0) {
 		okW = false
 	}
@@ -191,6 +313,7 @@ func (l *layout) composite(n *node) {
 		y += fy * (l.s.valueOr(c, "tOff", 0) + l.s.valueOr(c, "ctrYOff", 0))
 		w += fx * l.s.valueOr(c, "wOff", 0)
 		h += fy * l.s.valueOr(c, "hOff", 0)
+		x, y, w, h = customBox(c.cust, x, y, w, h)
 		boxes = append(boxes, box{c, x, y, w, h})
 		minX, minY = min(minX, x), min(minY, y)
 		maxX, maxY = max(maxX, x+w), max(maxY, y+h)
@@ -209,6 +332,19 @@ func (l *layout) composite(n *node) {
 	for _, b := range boxes {
 		l.place(b.c, n.x+ox+dx+b.x*s, n.y+oy+dy+b.y*s, b.w*s, b.h*s)
 	}
+}
+
+// customBox returns the box x, y, w, h of a child of a composite, scaled
+// about its middle by the custom scale cust. PowerPoint draws a text box
+// of the layout vList5 whose user made it 0.57 times as wide so
+// (poi/pptx/60810.pptx).
+func customBox(cust custom, x, y, w, h float64) (float64, float64, float64, float64) {
+	if cust.scaleX == 1 && cust.scaleY == 1 {
+		return x, y, w, h
+	}
+	cx, cy := x+w/2, y+h/2
+	w, h = w*cust.scaleX, h*cust.scaleY
+	return cx - w/2, cy - h/2, w, h
 }
 
 // align returns the fraction of the free space before a set of nodes, for
@@ -262,6 +398,11 @@ func (l *layout) lin(n *node) {
 				unknown++
 				continue
 			}
+			if horz {
+				v *= c.cust.scaleX
+			} else {
+				v *= c.cust.scaleY
+			}
 			ps[i] = v
 			known += v
 		}
@@ -301,6 +442,11 @@ func (l *layout) lin(n *node) {
 		}
 		if !ok || math.IsInf(q, 0) || q < 0 || q > availCross {
 			q = availCross
+		}
+		if horz {
+			q = min(q*c.cust.scaleY, availCross)
+		} else {
+			q = min(q*c.cust.scaleX, availCross)
 		}
 		qs[i] = q
 	}
@@ -645,6 +791,10 @@ func (l *layout) connectors(n *node) {
 			l.place(c, n.x, n.y, 0, 0)
 			continue
 		}
+		if rout := c.param("connRout", "stra"); rout == "curve" || rout == "longCurve" {
+			l.curve(n, c, src, dst)
+			continue
+		}
 		x0, y0 := src.x+src.w/2, src.y+src.h/2
 		x1, y1 := dst.x+dst.w/2, dst.y+dst.h/2
 		dx, dy := x1-x0, y1-y0
@@ -676,6 +826,77 @@ func (l *layout) connectors(n *node) {
 		c.rot = math.Atan2(dy, dx) * 180 / math.Pi
 		l.place(c, mx-w/2, my-h/2, w, h)
 	}
+}
+
+// curve places the connector c of n as a circular arrow from src to dst,
+// clockwise around the middle of the box of n, as the routes curve and
+// longCurve of the algorithm conn give it. The layout cycle8 places its
+// arrows around its wedges so (libreoffice/pptx/segmented-cycle-one-color.pptx).
+// The arrow points at dst, or at src when only its start has an arrow.
+func (l *layout) curve(n, c, src, dst *node) {
+	cx, cy := n.x+n.w/2, n.y+n.h/2
+	sx, sy := l.anchorPoint(src)
+	ex, ey := l.anchorPoint(dst)
+	r := math.Hypot(sx-cx, sy-cy)
+	if !(r > 0) {
+		l.place(c, cx, cy, 0, 0)
+		return
+	}
+	// the height of the connector, in the scale of its diameter, is the
+	// width of the head of the arrow: PowerPoint draws the arrows of the
+	// layout cycle8 with a band of 0.57 of it and a head of 1.35 of it
+	hd := 0.18 * r
+	if d, ok := l.s.value(c, "diam"); ok && d > 0 && !math.IsInf(d, 0) {
+		if h, ok := l.s.value(c, "h"); ok && h > 0 && !math.IsInf(h, 0) {
+			hd = min(2*r*h/d, r)
+		}
+	}
+	th := 0.57 * hd
+	start := math.Atan2(sy-cy, sx-cx) * 180 / math.Pi
+	end := math.Atan2(ey-cy, ex-cx) * 180 / math.Pi
+	sweep := math.Mod(end-start+720, 360)
+	if sweep < 1e-6 {
+		sweep = 360
+	}
+	// the head is as long as the band is thick
+	head := min(th/(r+th/2)*180/math.Pi, sweep/2)
+	half := 1.35 * hd / 2
+	size := 2 * (r + th/2 + half)
+	c.geom, c.rot = "circularArrow", 0
+	c.adj = map[string]float64{
+		"adj1": th / size * 100000,
+		"adj2": head * 60000,
+		"adj5": half / size * 100000,
+	}
+	if c.param("begSty", "noArr") == "arr" && c.param("endSty", "arr") != "arr" {
+		c.geom = "leftCircularArrow"
+		c.adj["adj2"] = -head * 60000
+		c.adj["adj3"] = angle60k(start + head)
+		c.adj["adj4"] = angle60k(start + sweep)
+	} else {
+		c.adj["adj3"] = angle60k(start + sweep - head)
+		c.adj["adj4"] = angle60k(start)
+	}
+	l.place(c, cx-size/2, cy-size/2, size, size)
+}
+
+// angle60k returns the angle a in degrees as 60000ths of a degree in
+// [0, 360).
+func angle60k(a float64) float64 {
+	return math.Mod(math.Mod(a, 360)+360, 360) * 60000
+}
+
+// anchorPoint returns the point that the node n marks for a connector:
+// the top left of a node that no constraint gives a size, such as the
+// dummy points of the layout cycle8, and the middle of its box for any
+// other node.
+func (l *layout) anchorPoint(n *node) (float64, float64) {
+	_, w := l.s.value(n, "w")
+	_, h := l.s.value(n, "h")
+	if !w && !h {
+		return n.x, n.y
+	}
+	return n.x + n.w/2, n.y + n.h/2
 }
 
 // exit returns the distance from the middle of the box of n to its edge,

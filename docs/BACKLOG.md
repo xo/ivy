@@ -548,21 +548,25 @@ found these faults. Each item names a file of the corpus.
     Source: chain 27 of the review,
     2026-11-29.
 
-64. Finish phase 9, the layout of SmartArt (D76):
-    - The values custScaleX, custScaleY and custLinFact* of the points of
-      presentation (`poi/pptx/60810.pptx`).
-    - The rule w with fact in lin: PowerPoint shrinks the nodes sp more
-      than the nodes when the text needs room (hProcess9, 97.6 where ivy
-      gives 89.1).
-    - The accent shapes of pyra, and the order of fromB and fromT.
-    - The connectors of cycle and conn: their routes, bends, arrowheads and
-      text along the path.
-    - hierAlign and the styles of the branches of hierRoot and hierChild.
-    - The rotation of the text: autoTxRot, txDir and vertical text.
-    - xlsx draws no diagram (`Tree.Diagram` is nil).
+64. Finish phase 9, the layout of SmartArt (D76, D89):
+    - custLinFactNeighborX and Y: find the size whose fraction the move
+      is.
+    - The rule w with fact in lin: PowerPoint shrinks the spaces of
+      sibTrans to 13% and the nodes to 46% in hProcess9, where ivy shrinks
+      both evenly. One sample is not enough.
+    - The accent shapes of pyra, hierAlign and the styles of the branches,
+      and the rotation of the text (autoTxRot, txDir, vertical text).
+    - A composite inside lin does not grow to fit a scaled child, and
+      hierarchy4, orgChart1 and AccentedPicture differ from PowerPoint by
+      11 to 100%.
+    - The fill of a picture with negative insets of fillRect, and the
+      small pictures that PowerPoint scales by the nearest neighbor
+      (`libreoffice/pptx/tdf93830.pptx`).
     - A built-in layout without its part is still left out (D76 point 2).
+    - `near()` of `xlsx/util_test.go` uses an unsigned subtraction, so it
+      is always true.
 
-    Source: chain 28 of the review, 2026-11-29.
+    Source: the review, 2026-11-29 to 2026-12-09.
 
 65. Build the decisions of 2026-12-08:
     - D88: a page frame of odf goes to the next page with its anchor.

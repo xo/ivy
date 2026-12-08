@@ -217,7 +217,10 @@ func (w *writer) xfrm(x, y, cw, ch, rot float64) {
 // geometry writes a:prstGeom of the shape of n.
 func (w *writer) geometry(n *node) {
 	prst := n.shape.typ
-	if isConn(n) || prst == "conn" {
+	switch {
+	case n.geom != "":
+		prst = n.geom
+	case isConn(n) || prst == "conn":
 		prst = "rightArrow"
 	}
 	w.sb.WriteString(`<a:prstGeom`)
@@ -229,6 +232,22 @@ func (w *writer) geometry(n *node) {
 		w.sb.WriteString(`/>`)
 	}
 	w.sb.WriteString(`</a:avLst></a:prstGeom>`)
+}
+
+// angleAdjusts maps the preset geometries whose adjust values hold angles
+// onto the set of the indexes of those values, as bits: the values that a
+// polar handle of presetShapeDefinitions.xml of ECMA-376 turns. A layout
+// gives such a value in degrees, such as the wedges of the layout cycle8
+// (libreoffice/pptx/segmented-cycle-one-color.pptx).
+var angleAdjusts = map[string]uint{
+	"arc":                    1<<1 | 1<<2,
+	"blockArc":               1<<1 | 1<<2,
+	"chord":                  1<<1 | 1<<2,
+	"pie":                    1<<1 | 1<<2,
+	"circularArrow":          1<<2 | 1<<3 | 1<<4,
+	"leftCircularArrow":      1<<2 | 1<<3 | 1<<4,
+	"leftRightCircularArrow": 1<<2 | 1<<3 | 1<<4,
+	"mathNotEqual":           1 << 2,
 }
 
 // guide is an adjust value of a preset geometry.
@@ -248,6 +267,13 @@ func adjustments(n *node) []guide {
 			continue
 		}
 		v := a.val * 100000
+		if angleAdjusts[n.shape.typ]&(1<<a.idx) != 0 {
+			// an angle in degrees, as 60000ths of a degree in [0, 360)
+			v = math.Mod(a.val*60000, 21600000)
+			if v < 0 {
+				v += 21600000
+			}
+		}
 		if a.idx == 1 {
 			out = append(out, guide{"adj", v})
 		}
@@ -273,7 +299,7 @@ func (w *writer) props(pres *point) {
 			continue
 		}
 		switch e.TagName().Name() {
-		case "noFill", "solidFill", "gradFill", "pattFill", "ln", "effectLst":
+		case "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "ln", "effectLst":
 			w.copyNode(e, nil, 0)
 		}
 	}
@@ -321,7 +347,7 @@ func (w *writer) paragraph(p para, algn string) {
 	size := p.size
 	w.sb.WriteString(`<a:p><a:pPr`)
 	if p.bullet {
-		ind := bulletIndent * size
+		ind := bulletIndentOf(size)
 		w.attrs("marL", emu(ind*float64(p.indent)), "indent", emu(-ind))
 	}
 	w.attrs("lvl", strconv.Itoa(min(p.level, 8)), "algn", algn, "defTabSz", emu(3.5*size))

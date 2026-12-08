@@ -58,7 +58,14 @@ func root(t *testing.T, s string) roxmltree.Node {
 // points, and returns the diagram.
 func layOut(t *testing.T, body string, w, h float64, items ...dataItem) *diagram {
 	t.Helper()
-	m, ok := parseModel(root(t, dataXML(items...)), 4096)
+	return layOutData(t, body, dataXML(items...), w, h)
+}
+
+// layOutData lays out the layout body over the data model data in a frame
+// of w by h points, and returns the diagram.
+func layOutData(t *testing.T, body, data string, w, h float64) *diagram {
+	t.Helper()
+	m, ok := parseModel(root(t, data), 4096)
 	if !ok {
 		t.Fatal("no model")
 	}
@@ -468,5 +475,106 @@ func TestDrawing(t *testing.T) {
 	}
 	if _, ok := Drawing(Parts{Data: root(t, dataXML()), Layout: root(t, layout)}, Options{}); ok {
 		t.Error("a drawing without a frame")
+	}
+}
+
+// TestCompositeCrossAxis checks that the child of a composite whose place
+// refers to the other axis takes the scale of that axis: lin shrinks two
+// boxes along y, and the left of each picture stays a tenth of the height
+// of its box, as in the layout vList4 (libreoffice/pptx/tdf93830.pptx).
+func TestCompositeCrossAxis(t *testing.T) {
+	body := `<dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="comp" refType="w"/><dgm:constr type="h" for="ch" forName="comp" refType="h"/>` +
+		`</dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="comp"><dgm:alg type="composite"/><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="box" refType="w"/><dgm:constr type="h" for="ch" forName="box" refType="h"/>` +
+		`<dgm:constr type="l" for="ch" forName="img" refType="h" refFor="ch" refForName="box" fact="0.1"/>` +
+		`<dgm:constr type="t" for="ch" forName="img" refType="h" refFor="ch" refForName="box" fact="0.1"/>` +
+		`<dgm:constr type="w" for="ch" forName="img" refType="w" refFor="ch" refForName="box" fact="0.2"/>` +
+		`<dgm:constr type="h" for="ch" forName="img" refType="h" refFor="ch" refForName="box" fact="0.8"/>` +
+		`<dgm:constr type="l" for="ch" forName="text" refType="r" refFor="ch" refForName="img"/>` +
+		`<dgm:constr type="r" for="ch" forName="text" refType="w"/>` +
+		`</dgm:constrLst><dgm:layoutNode name="box"><dgm:shape type="rect"/></dgm:layoutNode>` +
+		`<dgm:layoutNode name="img"><dgm:shape type="rect"/></dgm:layoutNode><dgm:layoutNode name="text"><dgm:shape type="rect"/></dgm:layoutNode>` +
+		`</dgm:layoutNode></dgm:forEach>`
+	d := layOut(t, body, 100, 100, dataItem{"a", -1}, dataItem{"b", -1})
+	checkBox(t, d.named("img")[1], 5, 55, 20, 40)
+	checkBox(t, d.named("text")[1], 25, 50, 75, 50)
+}
+
+// TestCustomScale checks that the scale that the user gave a shape scales
+// its box about its middle in a composite, and its size in a line
+// (poi/pptx/60810.pptx).
+func TestCustomScale(t *testing.T) {
+	body := `<dgm:alg type="composite"/><dgm:constrLst>` +
+		`<dgm:constr type="ctrX" for="ch" forName="a" refType="w" fact="0.5"/><dgm:constr type="ctrY" for="ch" forName="a" refType="h" fact="0.5"/>` +
+		`<dgm:constr type="w" for="ch" forName="a" val="40"/><dgm:constr type="h" for="ch" forName="a" val="20"/>` +
+		`</dgm:constrLst><dgm:layoutNode name="a"><dgm:shape type="rect"/></dgm:layoutNode>`
+	data := strings.Replace(dataXML(), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pa" type="pres"><dgm:prSet presAssocID="doc" presName="a" custScaleX="50000" custScaleY="150000"/></dgm:pt></dgm:ptLst>`, 1)
+	d := layOutData(t, body, data, 100, 60)
+	checkBox(t, d.named("a")[0], 40, 15, 20, 30)
+	body = `<dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="20"/><dgm:constr type="h" for="ch" forName="node" val="20"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:shape type="rect"/></dgm:layoutNode></dgm:forEach>`
+	data = strings.Replace(dataXML(dataItem{"a", -1}, dataItem{"b", -1}), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pn" type="pres"><dgm:prSet presAssocID="n0" presName="node" custScaleX="200000"/></dgm:pt></dgm:ptLst>`, 1)
+	d = layOutData(t, body, data, 100, 20)
+	nodes := d.named("node")
+	checkBox(t, nodes[0], 0, 0, 40, 20)
+	checkBox(t, nodes[1], 40, 0, 20, 20)
+}
+
+// TestAngleAdjust checks that an adjust value of an angle of a preset, in
+// degrees in the layout, is in 60000ths of a degree in [0, 360), as the
+// wedges of the layout cycle8 need (libreoffice/pptx/segmented-cycle-one-color.pptx).
+func TestAngleAdjust(t *testing.T) {
+	n := &node{shape: shapeDef{typ: "pie", adj: []adjust{{1, 450}, {2, -90}}}}
+	got := map[string]float64{}
+	for _, g := range adjustments(n) {
+		got[g.name] = g.val
+	}
+	if !near(got["adj1"], 5400000) || !near(got["adj2"], 16200000) {
+		t.Errorf("pie adj %v", got)
+	}
+	n.shape.typ = "roundRect"
+	n.shape.adj = []adjust{{1, 0.1}}
+	if g := adjustments(n); !near(g[0].val, 10000) {
+		t.Errorf("roundRect adj %v", g)
+	}
+}
+
+// TestCurve checks that a connector of the route curve is a circular arrow
+// from its source to its destination, clockwise around the middle of its
+// parent, as the arrows of the layout cycle8.
+func TestCurve(t *testing.T) {
+	body := `<dgm:alg type="composite"/><dgm:constrLst>` +
+		`<dgm:constr type="l" for="ch" forName="a" val="100"/><dgm:constr type="t" for="ch" forName="a" val="0"/>` +
+		`<dgm:constr type="w" for="ch" forName="a" val="0"/><dgm:constr type="h" for="ch" forName="a" val="0"/>` +
+		`<dgm:constr type="l" for="ch" forName="b" val="200"/><dgm:constr type="t" for="ch" forName="b" val="100"/>` +
+		`<dgm:constr type="w" for="ch" forName="b" val="0"/><dgm:constr type="h" for="ch" forName="b" val="0"/>` +
+		`<dgm:constr type="diam" for="ch" forName="arc" val="200"/><dgm:constr type="h" for="ch" forName="arc" val="20"/>` +
+		`</dgm:constrLst><dgm:layoutNode name="a"/><dgm:layoutNode name="b"/>` +
+		`<dgm:layoutNode name="arc"><dgm:alg type="conn"><dgm:param type="connRout" val="curve"/><dgm:param type="srcNode" val="a"/>` +
+		`<dgm:param type="dstNode" val="b"/></dgm:alg><dgm:shape type="conn"/></dgm:layoutNode>`
+	d := layOut(t, body, 200, 200)
+	arc := d.named("arc")[0]
+	if arc.geom != "circularArrow" {
+		t.Fatalf("geometry %q", arc.geom)
+	}
+	// the arrow starts at the top and ends before the right
+	if !near(arc.adj["adj4"], 270*60000) || !(arc.adj["adj3"] > 340*60000 && arc.adj["adj3"] < 360*60000) {
+		t.Errorf("angles %v %v", arc.adj["adj4"], arc.adj["adj3"])
+	}
+	if !near(arc.x+arc.w/2, 100) || !near(arc.y+arc.h/2, 100) || !(arc.w > 200) {
+		t.Errorf("box %v,%v %vx%v", arc.x, arc.y, arc.w, arc.h)
+	}
+}
+
+// TestBulletIndent checks the indent of a bullet, as PowerPoint gives it
+// (libreoffice/pptx/tdf93830.pptx, poi/pptx/60810.pptx).
+func TestBulletIndent(t *testing.T) {
+	for size, want := range map[float64]float64{24: 18, 12: 9, 17: 13.5, 2: 4.5} {
+		if got := bulletIndentOf(size); !near(got, want) {
+			t.Errorf("indent of %v: %v, want %v", size, got, want)
+		}
 	}
 }

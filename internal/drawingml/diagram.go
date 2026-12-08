@@ -13,22 +13,28 @@ import (
 // DrawDiagram draws the diagram of SmartArt dd in a frame of w by h points,
 // with the transform m from the space of the frame onto the space of the
 // scene. It draws the background of the diagram, and then the shapes of
-// its drawing. A diagram whose drawing is missing or empty takes the
-// shapes of the layout of internal/smartart, from the parts of the diagram
-// (D76).
+// its drawing. A diagram whose drawing is missing, empty or stale against
+// its data model takes the shapes of the layout of internal/smartart, from
+// the parts of the diagram, as PowerPoint does (D76, D89). A stale drawing
+// that the layout cannot replace is drawn as it is.
 func (t *Tree) DrawDiagram(dd DiagramDrawing, m okage.Transform, w, h float64) {
 	if valid(dd.Data) {
 		t.diagramBackground(dd.Data, m, w, h)
 	}
 	tree, pics := dd.Tree, dd.Pictures
-	if !hasShapes(tree) {
+	if why, stale := smartart.Stale(dd.Data, tree); stale {
 		doc, ok := t.layoutDiagram(dd, w, h)
-		if !ok {
+		switch {
+		case ok:
+			t.log().Debug("drawingml: diagram laid out again", "why", why)
+			tree, _ = child(doc.RootElement(), "spTree")
+			pics = dd.DataPictures
+		case !hasShapes(tree):
 			t.log().Debug("drawingml: diagram without a drawing left out")
 			return
+		default:
+			t.log().Debug("drawingml: stale drawing of a diagram kept", "why", why)
 		}
-		tree, _ = child(doc.RootElement(), "spTree")
-		pics = nil
 	}
 	if !valid(tree) {
 		return

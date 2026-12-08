@@ -811,11 +811,13 @@ type DiagramDrawing struct {
 	Tree roxmltree.Node
 	// Data is the data model of the diagram, dgm:dataModel.
 	Data roxmltree.Node
-	// Pictures are the pictures of the part of the drawing.
-	Pictures Pictures
+	// Pictures are the pictures of the part of the drawing, and
+	// DataPictures are those of the data part, which the layout of the
+	// diagram takes.
+	Pictures, DataPictures Pictures
 	// Layout, Style and ColorsDef are the layout definition, the style
 	// and the colors of the diagram, which lay it out when its drawing is
-	// missing or empty. Style and ColorsDef can be the zero node.
+	// missing, empty or stale. Style and ColorsDef can be the zero node.
 	Layout, Style, ColorsDef roxmltree.Node
 }
 

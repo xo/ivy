@@ -35,6 +35,9 @@ type node struct {
 	// styleLbl is the style label of the node.
 	styleLbl string
 
+	// cust is the size that the user gave the shape of the node.
+	cust custom
+
 	// pos and cnt place the point of the node in the set of its forEach,
 	// from 1.
 	pos, cnt int
@@ -48,8 +51,11 @@ type node struct {
 	fx, fy float64
 	// rot is the rotation that an algorithm gives the node, in degrees.
 	rot float64
-	// adj are the adjust values that an algorithm gives the shape.
-	adj map[string]float64
+	// adj are the adjust values that an algorithm gives the shape, and
+	// geom is the preset geometry that it gives, such as the circular
+	// arrow of a curved connector.
+	adj  map[string]float64
+	geom string
 }
 
 // shapeDef is dgm:shape of a layout node.
@@ -153,6 +159,10 @@ func (b *builder) layoutNode(def roxmltree.Node, pt *point, parent *node) *node 
 		styleLbl: attr(def, "styleLbl"),
 		pos:      b.pos,
 		cnt:      b.cnt,
+		cust:     custom{scaleX: 1, scaleY: 1},
+	}
+	if p := b.m.pres[presKey{pt.id, n.name}]; p != nil {
+		n.cust = p.cust
 	}
 	if parent != nil {
 		n.vars = maps.Clone(parent.vars)

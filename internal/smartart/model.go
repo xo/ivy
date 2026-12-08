@@ -28,6 +28,9 @@ type point struct {
 	// presStyleIdx and presStyleCnt place the point in its style label.
 	presStyleIdx, presStyleCnt int
 	hasPresStyle               bool
+	// cust is the size that the user gave the shape of a presentation
+	// point.
+	cust custom
 
 	// parent is the point that holds the point in the tree.
 	parent *point
@@ -51,6 +54,30 @@ func (p *point) hasText() bool {
 		}
 	}
 	return false
+}
+
+// custom is the size that the user gave a shape, from the attributes
+// custScaleX and custScaleY of dgm:prSet. ivy leaves out the moves
+// custLinFactNeighborX and custLinFactNeighborY: a move of -87 percent of
+// the parent text of the layout hList1 leaves the text in its place in the
+// drawing of PowerPoint (poi/pptx/custom-geometry.pptx), so the move is
+// not a part of the box of the parent.
+type custom struct {
+	// scaleX and scaleY scale the size of the shape, 1 for none.
+	scaleX, scaleY float64
+}
+
+// parseCustom reads the custom size of the property set ps. A scale is in
+// thousandths of a percent.
+func parseCustom(ps roxmltree.Node) custom {
+	scale := func(name string) float64 {
+		v := parseFloat(attr(ps, name), 100000) / 100000
+		if !(v > 0.01) || v > 100 {
+			return 1
+		}
+		return v
+	}
+	return custom{scaleX: scale("custScaleX"), scaleY: scale("custScaleY")}
 }
 
 // connection is a connection of the data model, dgm:cxn.
@@ -195,7 +222,7 @@ func isNode(p *point) bool {
 
 // parsePoint reads dgm:pt.
 func parsePoint(n roxmltree.Node) *point {
-	p := &point{id: attr(n, "modelId"), typ: attrOr(n, "type", "node")}
+	p := &point{id: attr(n, "modelId"), typ: attrOr(n, "type", "node"), cust: custom{scaleX: 1, scaleY: 1}}
 	for e := range n.Children() {
 		if !e.IsElement() {
 			continue
@@ -206,6 +233,7 @@ func parsePoint(n roxmltree.Node) *point {
 			p.presName = attr(e, "presName")
 			p.presAssoc = attr(e, "presAssocID")
 			p.presStyleLbl = attr(e, "presStyleLbl")
+			p.cust = parseCustom(e)
 			if s := attr(e, "presStyleIdx"); s != "" {
 				p.presStyleIdx = atoi(s)
 				p.presStyleCnt = atoi(attr(e, "presStyleCnt"))
