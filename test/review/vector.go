@@ -23,13 +23,15 @@ const (
 	// ClassExtra is a page with content that no reference has.
 	ClassExtra = "extra"
 	// ClassReflow is a page whose words are on other lines or on other
-	// pages, without a fault apart from the text.
+	// pages, without a fault apart from the text and the elements that
+	// moved (D86).
 	ClassReflow = "reflow"
 	// ClassStyle is a page whose colors differ in the filled areas, such
 	// as a fill of another color, or a page without its color.
 	ClassStyle = "style"
 	// ClassMoved is a page whose faults are elements that moved: each
-	// missing element has an extra element of the same shape (D81).
+	// missing element has an extra element of the same shape (D81), or
+	// extra elements that cover it with a small shift (D86).
 	ClassMoved = "moved"
 	// ClassMixed is a page with more than one fault.
 	ClassMixed = "mixed"
@@ -38,11 +40,15 @@ const (
 // classes are the classes, in the order of the report.
 var classes = []string{ClassPass, ClassReflow, ClassMoved, ClassStyle, ClassMissing, ClassExtra, ClassMixed}
 
-// The confidences of a page (D80).
+// The confidences of a page (D80, D86).
 const (
-	// ConfidenceHigh is a page with two or more references that count and
-	// that agree.
+	// ConfidenceHigh is a page with references of two conversions or more
+	// that count and that agree.
 	ConfidenceHigh = "high"
+	// ConfidenceMedium is a page whose references that count and agree are
+	// two renderers or more of one conversion, such as MuPDF and Chrome on
+	// the export of Microsoft Office.
+	ConfidenceMedium = "medium"
 	// ConfidenceLow is a page with one reference that counts, or with
 	// references that disagree.
 	ConfidenceLow = "low"
@@ -98,6 +104,15 @@ type Thresholds struct {
 	Shift    float64 `json:"shift"`
 	Matched  float64 `json:"matched"`
 	MinWords int     `json:"min_words"`
+
+	// MoveLimit is the largest shift, along each axis, that the search of
+	// the elements that moved tries (D86). MoveEdge is the distance up to
+	// which a shifted edge covers an edge of the other image, and MoveCover
+	// the share of the pixels of an element that the shifted elements of the
+	// other image must cover.
+	MoveLimit float64 `json:"move_limit"`
+	MoveEdge  float64 `json:"move_edge"`
+	MoveCover float64 `json:"move_cover"`
 }
 
 // DefaultThresholds are the thresholds of the review. They come from the
@@ -120,6 +135,9 @@ var DefaultThresholds = Thresholds{
 	Shift:        0.15,
 	Matched:      0.6,
 	MinWords:     8,
+	MoveLimit:    12,
+	MoveEdge:     1.5,
+	MoveCover:    0.9,
 }
 
 // PageScore is the vector of scores of a page of ivy, and its class (D80).
@@ -237,7 +255,8 @@ func (t *TextShift) Moved(th Thresholds) bool {
 // faults of the elements that words cover do not count for a page whose
 // words moved, because they are the words that moved. Elements that moved
 // are a fault of their own, so a page whose only fault is elements that
-// moved is in the class moved (D81).
+// moved is in the class moved (D81). A page whose words moved and whose
+// only other fault is elements that moved is in the class reflow (D86).
 func (s *PageScore) Classify(th Thresholds) {
 	rm := max(s.MissingArea/th.Area, s.MissingDistance/th.Distance)
 	re := max(s.ExtraArea/th.Area, s.ExtraDistance/th.Distance)
@@ -273,7 +292,7 @@ func (s *PageScore) Classify(th Thresholds) {
 		faults = append(faults, ClassStyle)
 	}
 	switch {
-	case reflow && len(faults) == 0:
+	case reflow && (len(faults) == 0 || len(faults) == 1 && faults[0] == ClassMoved):
 		s.Class = ClassReflow
 	case reflow || len(faults) > 1:
 		s.Class = ClassMixed
@@ -299,6 +318,10 @@ type pageImages struct {
 	// ivyWords and refWords are the words of the two pages that the
 	// alignment of the text matches, or nil without text.
 	ivyWords, refWords []Word
+	// ivyText and refText are all the words of the two pages, which tell
+	// whether the text of an element that moved agrees, or nil without
+	// text (D86).
+	ivyText, refText []Word
 }
 
 // scorePage returns the vector of scores of the page of ivy of in, without
@@ -338,10 +361,7 @@ func scorePage(in pageImages, th Thresholds) *PageScore {
 			s.RefsDiff = max(s.RefsDiff, diff[counted[a]][counted[b]])
 		}
 	}
-	s.Confidence = ConfidenceHigh
-	if len(counted) < 2 || s.RefsDiff > th.Disagree {
-		s.Confidence = ConfidenceLow
-	}
+	s.Confidence = confidence(names, counted, s.RefsDiff, th)
 	if in.ivy == nil {
 		s.MissingArea, s.MissingParts = 100, 1
 		s.MissingBoxes = []image.Rectangle{{Max: size}}
@@ -357,6 +377,24 @@ func scorePage(in pageImages, th Thresholds) *PageScore {
 	}
 	compareImages(s, ivy, use, in, th)
 	return s
+}
+
+// confidence returns the confidence of a page whose references of the
+// columns names count at the indexes counted, and whose largest difference
+// of two that count is diff (D86). Two conversions that agree give a high
+// confidence. Two renderers of one conversion that agree give a medium
+// confidence, because they draw the same PDF file.
+func confidence(names []string, counted []int, diff float64, th Thresholds) string {
+	if len(counted) < 2 || diff > th.Disagree {
+		return ConfidenceLow
+	}
+	first := conversionOf(names[counted[0]])
+	for _, k := range counted[1:] {
+		if conversionOf(names[k]) != first {
+			return ConfidenceHigh
+		}
+	}
+	return ConfidenceMedium
 }
 
 // pairDiffs returns the blurred difference of each pair of refs.
@@ -843,22 +881,24 @@ const (
 // apart, else the element changed its size and did not move. Each missing
 // element, the largest first, takes the nearest extra element of the same
 // size and shape, because an element moves less often far than near. An
-// element with fewer than least pixels has no pair.
-func pairMoved(miss, extra []fault, ref, ivy *integral, slack, least int, far float64, tol int) [][2]int {
+// element with fewer than least pixels has no pair, and an element that
+// already moved has no other pair. The text of the two elements must agree
+// at the shift of their centers, as moveSearch.agrees says (D86).
+func pairMoved(ms *moveSearch, ref, ivy *integral, slack int, far float64, tol int) []move {
+	miss, extra, least := ms.miss, ms.extra, ms.least
 	near := func(a, b int) bool {
 		return abs(a-b) <= slack+max(a, b)/10
 	}
-	used := make([]bool, len(extra))
-	var pairs [][2]int
+	var moves []move
 	for i := range miss[:min(len(miss), maxPairing)] {
 		m := &miss[i]
-		if m.pixels < least {
+		if m.moved || m.pixels < least {
 			continue
 		}
 		best, bestD := -1, math.Inf(1)
 		for j := range extra[:min(len(extra), maxPairing)] {
 			e := &extra[j]
-			if used[j] || e.pixels < least || !near(m.box.Dx(), e.box.Dx()) || !near(m.box.Dy(), e.box.Dy()) ||
+			if e.moved || e.pixels < least || !near(m.box.Dx(), e.box.Dx()) || !near(m.box.Dy(), e.box.Dy()) ||
 				2*min(m.pixels, e.pixels) < max(m.pixels, e.pixels) {
 				continue
 			}
@@ -868,18 +908,321 @@ func pairMoved(miss, extra []fault, ref, ivy *integral, slack, least int, far fl
 			if d < 2*far || d >= bestD {
 				continue
 			}
-			if sameShape(ref, ivy, m.box, e.box, tol) >= sameCorrelation {
+			if sameShape(ref, ivy, m.box, e.box, tol) < sameCorrelation {
+				continue
+			}
+			shift := e.box.Min.Add(e.box.Max).Sub(m.box.Min.Add(m.box.Max)).Div(2)
+			if ms.agrees(*m, []int{j}, shift) {
 				best, bestD = j, d
 			}
 		}
 		if best < 0 {
 			continue
 		}
-		used[best] = true
 		m.moved, extra[best].moved = true, true
-		pairs = append(pairs, [2]int{i, best})
+		moves = append(moves, move{miss: i, extra: []int{best}, to: extra[best].box})
 	}
-	return pairs
+	return moves
+}
+
+// move is an element that moved: a missing element, the extra elements
+// that hold it in ivy, and its box in ivy.
+type move struct {
+	miss  int
+	extra []int
+	to    image.Rectangle
+}
+
+// movedScores sets the scores of the elements that moved of s from moves,
+// whose indexes are into miss and extra. The elements that moved count the
+// larger of two areas: the area of the missing elements that moved and the
+// area of the extra elements that moved, each element once. words is true
+// when the two pages have text. The area outside the text is then the
+// larger of the same two areas for the elements that no word covers.
+func movedScores(s *PageScore, moves []move, miss, extra []fault, words bool) {
+	if len(moves) > 0 && words {
+		s.MovedOutsideText = 0
+	}
+	sums := func(fs []fault) (area, outside float64) {
+		for _, f := range fs {
+			if f.moved {
+				area += f.area
+				if !f.covered {
+					outside += f.area
+				}
+			}
+		}
+		return area, outside
+	}
+	areaM, outM := sums(miss)
+	areaE, outE := sums(extra)
+	s.MovedArea, s.MovedParts = min(max(areaM, areaE), 100), len(moves)
+	if s.MovedOutsideText >= 0 {
+		s.MovedOutsideText = min(max(outM, outE), 100)
+	}
+	for _, mv := range moves[:min(len(moves), maxBoxes)] {
+		s.MovedBoxes = append(s.MovedBoxes, MovedBox{From: miss[mv.miss].box, To: mv.to})
+	}
+}
+
+// The numbers of the search of a shift (D86).
+const (
+	// maxSamples is the number of the pixels of an element that the search
+	// tests.
+	maxSamples = 400
+	// moveMargin is the number of the pixels at 96 dots per inch that the
+	// search tries past its limit. A best shift past the limit is a larger
+	// move, such as a line of text onto the next line, and does not pair.
+	moveMargin = 4
+)
+
+// moveSearch searches the shift of the missing elements on the maps of the
+// distances, up to a small limit (D86). An element that moves by less than
+// its own size leaves a missing element at its back and an extra element
+// at its front, which have other shapes. So a missing element moved when
+// the edges of ivy at a shift cover it: most of its pixels are within edge
+// pixels of an edge of ivy at the shift. It pairs with each extra element
+// near it that the edges of the references cover at the opposite shift,
+// and it needs one such element at least. The text of the elements must
+// agree.
+type moveSearch struct {
+	// miss and extra are the missing and the extra elements, and
+	// missLabels and extraLabels the labels of their pixels.
+	miss, extra             []fault
+	missLabels, extraLabels []int32
+	// w and h are the size of the page.
+	w, h int
+	// limit is the largest shift along each axis, in pixels, margin the
+	// pixels that the search tries past the limit, edge the largest
+	// distance of a covered pixel, and cover the share of the pixels of an
+	// element that must be covered.
+	limit  int
+	margin int
+	edge   float32
+	cover  float64
+	// least is the number of the pixels of the smallest element that moves.
+	// A small element, such as the dot of an i, looks like many others.
+	least int
+	// text holds the words of the pages, or nil without text.
+	text *moveText
+}
+
+// shifts returns the elements that moved by a shift of limit pixels or
+// less along each axis, and marks them moved. di and dr are the distances
+// of each pixel to the nearest edge of ivy and of the references.
+func (ms *moveSearch) shifts(di, dr []float32) []move {
+	extra := ms.extra[:min(len(ms.extra), maxPairing)]
+	pts := make([][]image.Point, len(extra))
+	var moves []move
+	for i := range ms.miss[:min(len(ms.miss), maxPairing)] {
+		m := &ms.miss[i]
+		if m.pixels < ms.least || !slices.ContainsFunc(extra, func(e fault) bool { return ms.near(m.box, e.box) }) {
+			continue
+		}
+		shift, ok := ms.best(samples(ms.missLabels, *m, ms.w), di)
+		if !ok {
+			continue
+		}
+		var with []int
+		for j, e := range extra {
+			if e.pixels < ms.least || !ms.near(m.box, e.box) {
+				continue
+			}
+			if pts[j] == nil {
+				pts[j] = samples(ms.extraLabels, e, ms.w)
+			}
+			if ms.covered(pts[j], dr, shift.Mul(-1)) {
+				with = append(with, j)
+			}
+		}
+		if len(with) == 0 || !ms.agrees(*m, with, shift) {
+			continue
+		}
+		m.moved = true
+		for _, j := range with {
+			ms.extra[j].moved = true
+		}
+		slices.Sort(with)
+		moves = append(moves, move{miss: i, extra: with, to: m.box.Add(shift)})
+	}
+	return moves
+}
+
+// near reports whether the elements of the boxes a and b can be one
+// element that moved: the gap between them is at most the limit plus the
+// largest side of the two boxes.
+func (ms *moveSearch) near(a, b image.Rectangle) bool {
+	gap := max(a.Min.X-b.Max.X, b.Min.X-a.Max.X, a.Min.Y-b.Max.Y, b.Min.Y-a.Max.Y)
+	return gap <= ms.limit+max(a.Dx(), a.Dy(), b.Dx(), b.Dy())
+}
+
+// best returns the shift of limit plus margin pixels or less along each
+// axis that covers the most points pts on the distances d. Of the shifts
+// that cover as many points, it takes the one whose covered points are
+// nearest to the edges, then the shortest one. ok is false when the shift
+// covers fewer than the share cover of the points, or when it is longer
+// than the limit along an axis.
+func (ms *moveSearch) best(pts []image.Point, d []float32) (shift image.Point, ok bool) {
+	need := int(math.Ceil(ms.cover * float64(len(pts))))
+	most, least := -1, 0.0
+	reach := ms.limit + ms.margin
+	for dy := -reach; dy <= reach; dy++ {
+		for dx := -reach; dx <= reach; dx++ {
+			if dx == 0 && dy == 0 {
+				continue
+			}
+			n, sum := ms.count(pts, d, image.Pt(dx, dy), len(pts)-need)
+			if n > most || n == most && (sum < least || sum == least && dx*dx+dy*dy < shift.X*shift.X+shift.Y*shift.Y) {
+				most, least, shift = n, sum, image.Pt(dx, dy)
+			}
+		}
+	}
+	return shift, len(pts) > 0 && most >= need && abs(shift.X) <= ms.limit && abs(shift.Y) <= ms.limit
+}
+
+// covered reports whether the shift covers the share cover of the points
+// pts on the distances d.
+func (ms *moveSearch) covered(pts []image.Point, d []float32, shift image.Point) bool {
+	need := int(math.Ceil(ms.cover * float64(len(pts))))
+	n, _ := ms.count(pts, d, shift, len(pts)-need)
+	return len(pts) > 0 && n >= need
+}
+
+// count returns the number of the points pts that the shift covers on the
+// distances d, and the sum of their distances: the point at the shift is
+// within edge pixels of the edges that d measures. It stops when more than
+// lose points are not covered.
+func (ms *moveSearch) count(pts []image.Point, d []float32, shift image.Point, lose int) (n int, sum float64) {
+	lost := 0
+	for _, p := range pts {
+		x, y := p.X+shift.X, p.Y+shift.Y
+		if x >= 0 && x < ms.w && y >= 0 && y < ms.h && d[y*ms.w+x] <= ms.edge {
+			n++
+			sum += float64(d[y*ms.w+x])
+			continue
+		}
+		if lost++; lost > lose {
+			break
+		}
+	}
+	return n, sum
+}
+
+// samples returns at most maxSamples pixels of the element f in labels, an
+// image of width w, spread evenly over its pixels.
+func samples(labels []int32, f fault, w int) []image.Point {
+	step := max(1, (f.pixels+maxSamples-1)/maxSamples)
+	out := make([]image.Point, 0, min(f.pixels, maxSamples))
+	k := 0
+	for y := f.box.Min.Y; y < f.box.Max.Y; y++ {
+		for x := f.box.Min.X; x < f.box.Max.X; x++ {
+			if labels[y*w+x] != f.label {
+				continue
+			}
+			if k%step == 0 {
+				out = append(out, image.Pt(x, y))
+			}
+			k++
+		}
+	}
+	return out
+}
+
+// agrees reports whether the text of the missing element m agrees with the
+// text of the extra elements with, indexes of ms.extra, at the shift: each
+// word of the reference under m is a word of ivy with the same text at its
+// box shifted, and each word of ivy under the extra elements is a word of
+// the reference with the same text at its box shifted back. So a missing
+// word stays missing (D86). The text agrees without the words of the two
+// pages.
+func (ms *moveSearch) agrees(m fault, with []int, shift image.Point) bool {
+	t := ms.text
+	if t == nil {
+		return true
+	}
+	for _, j := range t.under(t.refBoxes, ms.missLabels, m, ms.w) {
+		if !has(t.ivyKeys, t.ivyBoxes, t.refKeys[j], t.refBoxes[j].Add(shift)) {
+			return false
+		}
+	}
+	for _, k := range with {
+		for _, i := range t.under(t.ivyBoxes, ms.extraLabels, ms.extra[k], ms.w) {
+			if !has(t.refKeys, t.refBoxes, t.ivyKeys[i], t.ivyBoxes[i].Sub(shift)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// moveText holds the words of the two pages, so that an element that moved
+// keeps its text (D86).
+type moveText struct {
+	// refKeys and ivyKeys are the keys of the words of the two pages, and
+	// refBoxes and ivyBoxes their boxes.
+	refKeys, ivyKeys   []string
+	refBoxes, ivyBoxes []image.Rectangle
+	// least is the number of the pixels of an element in the box of a word
+	// from which the word is under the element.
+	least int
+}
+
+// newMoveText returns the words ref and ivy of the two pages, with their
+// boxes in the pixels of an image of size, or nil when ref or ivy is nil,
+// a page without text.
+func newMoveText(ref, ivy []Word, size image.Point, least int) *moveText {
+	if ref == nil || ivy == nil {
+		return nil
+	}
+	keys := func(words []Word) []string {
+		out := make([]string, len(words))
+		for i, w := range words {
+			out[i] = w.key()
+		}
+		return out
+	}
+	return &moveText{refKeys: keys(ref), ivyKeys: keys(ivy), refBoxes: wordBoxes(ref, size, 0), ivyBoxes: wordBoxes(ivy, size, 0), least: least}
+}
+
+// under returns the indexes of the boxes of words that hold least pixels
+// or more of the element f in labels, an image of width w.
+func (t *moveText) under(boxes []image.Rectangle, labels []int32, f fault, w int) []int {
+	var out []int
+	for i, b := range boxes {
+		c := b.Intersect(f.box)
+		if c.Dx()*c.Dy() < t.least {
+			continue
+		}
+		n := 0
+		for y := c.Min.Y; y < c.Max.Y && n < t.least; y++ {
+			for x := c.Min.X; x < c.Max.X; x++ {
+				if labels[y*w+x] == f.label {
+					n++
+				}
+			}
+		}
+		if n >= t.least {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// has reports whether the words of the keys keys and the boxes boxes hold
+// a word of the key at the box b: the two boxes overlap by half of the
+// smaller one or more. A word without a key, such as punctuation, is
+// always there.
+func has(keys []string, boxes []image.Rectangle, key string, b image.Rectangle) bool {
+	if key == "" {
+		return true
+	}
+	for i, k := range keys {
+		c := boxes[i].Intersect(b)
+		if k == key && !c.Empty() && 2*c.Dx()*c.Dy() >= min(b.Dx()*b.Dy(), boxes[i].Dx()*boxes[i].Dy()) {
+			return true
+		}
+	}
+	return false
 }
 
 // sameShape returns the correlation of the grey levels of ref in the box a
@@ -1043,29 +1386,30 @@ func compareImages(s *PageScore, ivy *image.RGBA, refs []*image.RGBA, in pageIma
 	miss, missLabels := faultElements(missing, newIntegral(w, h, outRefs), w, h, refWords, minPixels, minArea, join)
 	more, moreLabels := faultElements(extra, newIntegral(w, h, outIvy), w, h, ivyWords, minPixels, minArea, join)
 
-	// A missing element and an extra element of the same shape are an
-	// element that moved, and their edges do not count as far (D81).
+	// An element that moved leaves a missing element and an extra element.
+	// The search of a small shift pairs them first (D86), and the match of
+	// the shapes then pairs the elements that moved farther (D81). The
+	// edges of an element that moved do not count as far.
+	ms := &moveSearch{
+		miss: miss, extra: more, missLabels: missLabels, extraLabels: moreLabels,
+		w: w, h: h, limit: max(1, int(math.Round(th.MoveLimit*scale))), margin: int(math.Round(moveMargin * scale)),
+		edge: float32(th.MoveEdge * scale), cover: th.MoveCover, least: pairPixels * minPixels,
+		text: newMoveText(in.refText, in.ivyText, size, minPixels),
+	}
+	moves := ms.shifts(di, dr)
 	slack := max(1, int(math.Round(3*scale)))
-	pairs := pairMoved(miss, more, greyIntegral(grey{w: w, h: h, pix: refMin}), greyIntegral(gi), slack, pairPixels*minPixels, float64(far), tol)
-	if len(pairs) > 0 && refWords != nil && ivyWords != nil {
-		s.MovedOutsideText = 0
-	}
-	for _, p := range pairs {
-		m, e := miss[p[0]], more[p[1]]
-		a := max(m.area, e.area)
-		s.MovedArea += a
-		s.MovedParts++
-		// a word that moved is in the words of both pages
-		if s.MovedOutsideText >= 0 && (!m.covered || !e.covered) {
-			s.MovedOutsideText += a
+	moves = append(moves, pairMoved(ms, greyIntegral(grey{w: w, h: h, pix: refMin}), greyIntegral(gi), slack, float64(far), tol)...)
+	movedScores(s, moves, miss, more, refWords != nil && ivyWords != nil)
+	for _, f := range miss {
+		if f.moved {
+			sumM -= labelDistance(missLabels, f, di, capD, w)
 		}
-		if len(s.MovedBoxes) < maxBoxes {
-			s.MovedBoxes = append(s.MovedBoxes, MovedBox{From: m.box, To: e.box})
-		}
-		sumM -= labelDistance(missLabels, m, di, capD, w)
-		sumE -= labelDistance(moreLabels, e, dr, capD, w)
 	}
-	s.MovedArea, s.MovedOutsideText = min(s.MovedArea, 100), min(s.MovedOutsideText, 100)
+	for _, f := range more {
+		if f.moved {
+			sumE -= labelDistance(moreLabels, f, dr, capD, w)
+		}
+	}
 	if cntM > 0 {
 		s.MissingDistance = max(0, sumM) / float64(cntM) / scale
 	}

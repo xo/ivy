@@ -113,6 +113,7 @@ func scoreDoc(ctx context.Context, d *DocReport, ds docScoring) {
 		t := ds.text[i]
 		if tx != nil && t.ivyOK && ds.text[q].refOK {
 			in.ivyWords, in.refWords = tx.matched(i, q)
+			in.ivyText, in.refText = nonNil(t.ivy), nonNil(ds.text[q].ref)
 		}
 		s := scorePage(in, ds.th)
 		if s == nil {
@@ -129,6 +130,15 @@ func scoreDoc(ctx context.Context, d *DocReport, ds docScoring) {
 		row.Score = s
 	}
 	sumDoc(d, rows)
+}
+
+// nonNil returns words, or an empty slice for nil words: the words of a
+// page whose text is known.
+func nonNil(words []Word) []Word {
+	if words == nil {
+		return []Word{}
+	}
+	return words
 }
 
 // matched returns the words of the page of ivy of row r that the
@@ -155,11 +165,12 @@ func (tx *docText) matched(r, q int) (ivy, ref []Word) {
 // sumDoc sets the sums of d from the scores of its rows: the number of the
 // pages of each class, and the worst page. The worst page is the worst
 // page with a high confidence when it has a fault, else the worst page
-// with a fault, else the worst page with a high confidence, else the worst
-// page. So a fault of a page with a low confidence shows, but a fault with
-// a high confidence comes first (D80).
+// with a medium confidence when it has a fault, else the worst page with a
+// fault, else the worst page with a high or then a medium confidence, else
+// the worst page. So a fault of a page with a low confidence shows, but a
+// fault with a higher confidence comes first (D80, D86).
 func sumDoc(d *DocReport, rows []*PageRow) {
-	var high, fault, top *PageRow
+	var high, medium, fault, top *PageRow
 	worse := func(r, than *PageRow) bool { return than == nil || r.Score.Severity > than.Score.Severity }
 	for _, r := range rows {
 		s := r.Score
@@ -173,6 +184,9 @@ func sumDoc(d *DocReport, rows []*PageRow) {
 		if s.Confidence == ConfidenceHigh && worse(r, high) {
 			high = r
 		}
+		if s.Confidence == ConfidenceMedium && worse(r, medium) {
+			medium = r
+		}
 		if s.Class != ClassPass && worse(r, fault) {
 			fault = r
 		}
@@ -180,12 +194,20 @@ func sumDoc(d *DocReport, rows []*PageRow) {
 			top = r
 		}
 	}
-	worst := high
+	faulty := func(r *PageRow) bool { return r != nil && r.Score.Class != ClassPass }
+	var worst *PageRow
 	switch {
-	case high != nil && high.Score.Class != ClassPass:
+	case faulty(high):
+		worst = high
+	case faulty(medium):
+		worst = medium
 	case fault != nil:
 		worst = fault
-	case high == nil:
+	case high != nil:
+		worst = high
+	case medium != nil:
+		worst = medium
+	default:
 		worst = top
 	}
 	if worst != nil {

@@ -14,6 +14,11 @@
 // colors and the words of the pages, after the references agree (D80).
 // Each conversion of the document, such as the export of Microsoft Office
 // or of LibreOffice, gives one vote in that agreement, and an element that
-// moved is a class of its own (D81).
+// moved is a class of its own (D81). The review searches a small shift of
+// each missing element, and pairs it with an extra element only when their
+// text agrees, so a missing word stays missing. A page whose words moved
+// and whose other faults are elements that moved is in the class reflow.
+// A page has a high confidence only when two conversions agree, and a
+// medium confidence when only the renderers of one conversion agree (D86).
 // Its README.md says how to run it.
 package test

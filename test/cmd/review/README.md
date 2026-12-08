@@ -1004,8 +1004,12 @@ review counts one vote for each conversion, not for each renderer (D81):
    not count with any of its renderers. With two conversions, both count,
    so LibreOffice is not an outlier where it disagrees with Microsoft
    Office.
-5. A page has a high confidence when two columns or more count and agree.
-   It has a low confidence with one column, or with columns that disagree.
+5. A page has a high confidence when the columns of two conversions or
+   more count and agree (D86). It has a medium confidence when the columns
+   that count and agree are the renderers of one conversion, such as MuPDF
+   and Chrome on the export of Microsoft Office, because they draw the same
+   PDF file. It has a low confidence with one column, or with columns that
+   disagree.
 
 The references that count give a band for each pixel: the darkest and the
 lightest grey of the references, widened by one pixel and by a tolerance
@@ -1023,10 +1027,41 @@ of 24 grey levels. Then the review compares the page of ivy with them:
   counts its whole box, and a missing outline counts its line.
   `missing_area` and `extra_area` are the sums of the elements, in percent
   of the page.
-- An element that moved leaves a missing element and an extra element of
-  the same shape (D81). The review pairs them. Each element of a pair has
-  36 pixels or more at 96 dpi, because a small element, such as the dot of
-  an i, looks like many others. Two elements have the same size when their widths and their heights differ by at most 3 pixels at
+- An element that moved leaves a missing element and an extra element.
+  The review pairs them in two ways, and each element of a pair has 36
+  pixels or more at 96 dpi, because a small element, such as the dot of
+  an i, looks like many others.
+- First the review searches a small shift (D86). An element that moves by
+  less than its own size, such as a title 7 pixels to the left, leaves a
+  missing element at its back and an extra element at its front, of other
+  shapes. For each missing element, the review tries each shift of up to
+  16 pixels at 96 dpi along each axis. A shift covers a pixel when an edge
+  of ivy is within 1.5 pixels of the pixel at the shift. The shift that
+  covers the most pixels is the shift of the element. It must cover 90
+  percent of them or more, and it must be 12 pixels or less along each
+  axis. A best shift of 13 to 16 pixels is a larger move, such as a line
+  of text onto the next line, so the element did not move. The element
+  pairs with each extra element near it that the edges of the references
+  cover at the opposite shift in the same way. An extra element is near
+  when the gap between the two boxes is at most 12 pixels plus the longest
+  side of the two boxes. A missing element without such an extra element
+  did not move. The review tests 400 pixels of each element at most.
+- On the Word documents of the corpus of 2026-12-08, the text rejected
+  more than half of the shifts that the edges alone accept with a limit of
+  12 pixels, 2 pixels and 80 percent. Most of them were a line of text
+  that landed on the next line. The settings above keep three quarters of
+  the shifts that the text accepts, and drop nearly three quarters of the
+  ones that it rejects. A kind whose page of ivy has no words, such as
+  PDF, has no check of the text.
+- The text of a pair must agree when the review knows the words of the two
+  pages, so a missing word stays missing (D86). A word is under an element
+  when its box holds 12 pixels of the element or more. Each word of the
+  reference under the missing element must be a word of ivy with the same
+  text, whose box overlaps the box of the word at the shift by half of the
+  smaller box. Each word of ivy under the extra elements must be such a
+  word of the reference at the opposite shift.
+- Then the review pairs the elements of the same shape (D81), which moved
+  farther. Two elements have the same size when their widths and their heights differ by at most 3 pixels at
   96 dpi plus 10 percent, and when their numbers of pixels differ by at
   most a factor of 2. Both boxes are cut into the same grid of cells, at
   most 24 by 24 and of 2 pixels or more. The grey levels of the darkest
@@ -1036,9 +1071,12 @@ of 24 grey levels. Then the review compares the page of ivy with them:
   their mean levels differ by 24 or less. The centers of the two elements
   are 6 pixels or more apart, else the element changed its size. Each
   missing element, the largest first, takes the nearest extra element of
-  the same size and shape. A pair counts the larger area of its two
-  elements in `moved_area`, and not in `missing_area` and `extra_area`.
-  Its edges do not count in the mean distances.
+  the same size and shape whose text agrees at the shift of their
+  centers.
+- The elements that moved count the larger of two sums in `moved_area`:
+  the areas of the missing elements that moved and the areas of the extra
+  elements that moved. They do not count in `missing_area` and
+  `extra_area`, and their edges do not count in the mean distances.
 - The style is the difference of the colors of ivy from the band of the
   colors of the references, where ivy or a reference fills the page. The
   edges, and the boxes of the missing and the extra elements, do not
@@ -1072,15 +1110,17 @@ Each page gets a class:
 | `extra` | the same for the extra elements. A page that the references do not have is extra |
 | `moved` | the elements that moved cover 0.15 percent of the page, and no other fault remains |
 | `style` | the colors differ by 12 grey levels on average, on 1 percent of the page or more |
-| `reflow` | 60 percent of the words of the reference are in ivy, 15 percent of them moved to another line or page, and no fault remains outside the words that moved. Or 60 percent of the words of ivy are in the reference, and 15 percent of them on another page |
-| `mixed` | more than one fault, or words that moved and a fault outside them. Elements that moved are a fault. They do not count when the words of both pages cover them and the words moved |
+| `reflow` | 60 percent of the words of the reference are in ivy, 15 percent of them moved to another line or page, and no fault remains outside the words that moved, apart from elements that moved (D86). Or 60 percent of the words of ivy are in the reference, and 15 percent of them on another page |
+| `mixed` | more than one fault, or words that moved and a fault outside them other than elements that moved. Elements that moved are a fault. They do not count when the words of both pages cover them and the words moved |
 
 The severity of a page is the largest score of its faults divided by its
-threshold, so a page with a fault has a severity of 1 or more. A document
-takes the class of its worst page with a high confidence when that page
-has a fault. Else it takes the class of its worst page with a fault, so a
-fault on a page with a low confidence still shows, with the confidence
-`low`. The thresholds come from the corpus of 2026-11-29, and
+threshold, so a page with a fault has a severity of 1 or more. A page of
+the class reflow with elements that moved has the severity of those
+elements. A document takes the class of its worst page with a high
+confidence when that page has a fault, and else the class of its worst
+page with a medium confidence when that page has a fault. Else it takes
+the class of its worst page with a fault, so a fault on a page with a low
+confidence still shows, with the confidence `low`. The thresholds come from the corpus of 2026-11-29, and
 `report.json` holds them as `thresholds`.
 
 The report shows the class of each document in its table, the class and

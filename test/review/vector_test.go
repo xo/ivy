@@ -292,14 +292,18 @@ func TestClassify(t *testing.T) {
 		{"elements that moved and a missing one", PageScore{MovedArea: 2, MissingArea: 1}, ClassMixed},
 		{"elements that moved a little", PageScore{MovedArea: th.Area / 2}, ClassPass},
 		{"words that moved, in pairs", PageScore{MovedArea: 5, MovedOutsideText: 0, MissingOutsideText: 0, ExtraOutsideText: 0, Text: moved}, ClassReflow},
-		{"words and a picture that moved", PageScore{MovedArea: 5, MovedOutsideText: 2, MissingOutsideText: 0, ExtraOutsideText: 0, Text: moved}, ClassMixed},
+		{"words and a picture that moved", PageScore{MovedArea: 5, MovedOutsideText: 2, MissingOutsideText: 0, ExtraOutsideText: 0, Text: moved}, ClassReflow},
+		{"words and a picture that moved, and a missing one", PageScore{MovedArea: 5, MovedOutsideText: 2, MissingOutsideText: 2, ExtraOutsideText: 0, Text: moved}, ClassMixed},
+		{"words that moved and another fill", PageScore{MovedArea: 5, MovedOutsideText: 2, MissingOutsideText: 0, ExtraOutsideText: 0, Style: 40, StyleArea: 5, Text: moved}, ClassMixed},
 	} {
 		s := tc.s
 		s.Classify(th)
 		if s.Class != tc.want {
 			t.Errorf("%s: expected the class %s, got: %s (severity %g)", tc.name, tc.want, s.Class, s.Severity)
 		}
-		if (s.Severity >= 1) != (tc.want != ClassPass && tc.want != ClassReflow) {
+		// a page of the class reflow has the severity of the elements that
+		// moved with its words
+		if tc.want != ClassReflow && (s.Severity >= 1) != (tc.want != ClassPass) {
 			t.Errorf("%s: expected a severity of 1 or more only for a fault, got: %g", tc.name, s.Severity)
 		}
 	}
@@ -370,5 +374,154 @@ func TestSameShape(t *testing.T) {
 	}
 	if r := sameShape(line, page, image.Rect(10, 10, 200, 11), image.Rect(10, 30, 200, 31), 24); r != 0 {
 		t.Errorf("expected a dark line and a white line not to have the same shape, got: %g", r)
+	}
+}
+
+// wordAt returns the word text whose box is r, on a page of 240 by 180
+// pixels.
+func wordAt(text string, r image.Rectangle) Word {
+	return Word{Text: text, Box: [4]float64{float64(r.Min.X) / 240, float64(r.Min.Y) / 180, float64(r.Max.X) / 240, float64(r.Max.Y) / 180}}
+}
+
+func TestShiftMoved(t *testing.T) {
+	// a picture 8 pixels to the right, less than its own size
+	from := image.Rect(30, 100, 70, 140)
+	ref := blankPage(color.Black, append(slices.Clone(bars), picture(30, 100)...)...)
+	ivy := blankPage(color.Black, append(slices.Clone(bars), picture(38, 100)...)...)
+	line := func(text string, dx int) []Word {
+		return []Word{wordAt("first", image.Rect(20, 20, 200, 26)), wordAt(text, from.Add(image.Pt(dx, 0)))}
+	}
+	for _, tc := range []struct {
+		name             string
+		ivy              image.Image
+		refText, ivyText []Word
+		class            string
+		moved, missed    int
+	}{
+		{name: "without text", ivy: ivy, class: ClassMoved, moved: 1},
+		{name: "with the same word", ivy: ivy, refText: line("logo", 0), ivyText: line("logo", 8), class: ClassMoved, moved: 1},
+		{name: "with another word", ivy: ivy, refText: line("logo", 0), ivyText: line("mark", 8), class: ClassMixed, missed: 1},
+		{name: "a missing word", ivy: blankPage(color.Black, bars...), refText: line("logo", 0), ivyText: line("logo", 0)[:1],
+			class: ClassMissing, missed: 1},
+		{name: "a picture 10 pixels lower", ivy: blankPage(color.Black, append(slices.Clone(bars), picture(30, 110)...)...), class: ClassMoved, moved: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := pageImages{ivy: tc.ivy, refs: []image.Image{ref, ref}, names: []string{"a/mupdf", "b/mupdf"}, faults: []bool{false, false}, scale: 1,
+				ivyWords: tc.ivyText, refWords: tc.refText, ivyText: tc.ivyText, refText: tc.refText}
+			s := scorePage(in, DefaultThresholds)
+			if s == nil {
+				t.Fatal("expected a score, got none")
+			}
+			s.Classify(DefaultThresholds)
+			if s.Class != tc.class || s.MovedParts != tc.moved || s.MissingParts != tc.missed {
+				t.Errorf("expected the class %s with %d elements that moved and %d missing, got: %s with %d and %d (%+v)",
+					tc.class, tc.moved, tc.missed, s.Class, s.MovedParts, s.MissingParts, s)
+			}
+			// the edges nearer than the distance of a fault still count
+			th := DefaultThresholds.Distance
+			if tc.moved > 0 && (s.MissingDistance >= th || s.ExtraDistance >= th || !s.MovedBoxes[0].From.Overlaps(from)) {
+				t.Errorf("expected the edges of the element that moved not to count, got: %+v", s)
+			}
+		})
+	}
+}
+
+func TestMoveSearch(t *testing.T) {
+	// a missing element, an extra element that is the same element 7
+	// pixels to the left, and an extra element that is something else
+	w, h := 60, 40
+	missing, extra := make([]bool, w*h), make([]bool, w*h)
+	for y := 10; y < 20; y++ {
+		for x := 20; x < 30; x++ {
+			if x == 20 || x == 29 || y == 10 || y == 19 {
+				missing[y*w+x] = true
+				extra[y*w+x-7] = true
+			}
+		}
+	}
+	for x := 45; x < 58; x++ {
+		extra[35*w+x] = true
+	}
+	all := newIntegral(w, h, func(int) bool { return true })
+	miss, missLabels := faultElements(missing, all, w, h, nil, 12, 0, 1)
+	more, moreLabels := faultElements(extra, all, w, h, nil, 12, 0, 1)
+	if len(miss) != 1 || len(more) != 2 {
+		t.Fatalf("expected one missing and two extra elements, got: %d and %d", len(miss), len(more))
+	}
+	ms := &moveSearch{miss: miss, extra: more, missLabels: missLabels, extraLabels: moreLabels, w: w, h: h,
+		limit: 12, edge: 2, cover: 0.8, least: 12}
+	// the edges of ivy are the extra element, and the edges of the
+	// reference the missing one
+	moves := ms.shifts(distances(extra, w, h), distances(missing, w, h))
+	if len(moves) != 1 || moves[0].to != miss[0].box.Add(image.Pt(-7, 0)) || len(moves[0].extra) != 1 {
+		t.Fatalf("expected the element to move 7 pixels to the left, got: %+v", moves)
+	}
+	if e := more[moves[0].extra[0]]; !e.moved || e.box.Min.X != 13 {
+		t.Errorf("expected the extra element of the same shape to move, got: %+v", e)
+	}
+	for _, e := range more {
+		if e.box.Min.X == 45 && e.moved {
+			t.Errorf("expected the other extra element not to move, got: %+v", e)
+		}
+	}
+	// the text of the element: the same word moves, another word does not
+	words := func(text string, x int) []Word {
+		return []Word{{Text: text, Box: [4]float64{float64(x) / float64(w), 10.0 / float64(h), float64(x+10) / float64(w), 20.0 / float64(h)}}}
+	}
+	for _, tc := range []struct {
+		ivy  string
+		want bool
+	}{
+		{"box", true}, {"Box,", true}, {"fox", false},
+	} {
+		ms.text = newMoveText(words("box", 20), words(tc.ivy, 13), image.Pt(w, h), 12)
+		if got := ms.agrees(miss[0], moves[0].extra, image.Pt(-7, 0)); got != tc.want {
+			t.Errorf("expected the words box and %s to agree %t, got: %t", tc.ivy, tc.want, got)
+		}
+	}
+	ms.text = newMoveText(words("box", 20), words("box", 20), image.Pt(w, h), 12)
+	if ms.agrees(miss[0], moves[0].extra, image.Pt(-7, 0)) {
+		t.Error("expected a word of ivy at the old place not to agree")
+	}
+	// a shift past the limit, inside the margin of the search, is a larger
+	// move
+	far := make([]bool, w*h)
+	for i, v := range extra[:30*w] {
+		if v && i%w >= 3 {
+			far[i-3] = true
+		}
+	}
+	more, moreLabels = faultElements(far, all, w, h, nil, 12, 0, 1)
+	miss, missLabels = faultElements(missing, all, w, h, nil, 12, 0, 1)
+	ms = &moveSearch{miss: miss, extra: more, missLabels: missLabels, extraLabels: moreLabels, w: w, h: h,
+		limit: 8, margin: 4, edge: 1.5, cover: 0.9, least: 12}
+	if moves := ms.shifts(distances(far, w, h), distances(missing, w, h)); len(moves) != 0 {
+		t.Errorf("expected no shift of 10 pixels with a limit of 8, got: %+v", moves)
+	}
+	ms.limit = 10
+	if moves := ms.shifts(distances(far, w, h), distances(missing, w, h)); len(moves) != 1 || moves[0].to != miss[0].box.Add(image.Pt(-10, 0)) {
+		t.Errorf("expected a shift of 10 pixels with a limit of 10, got: %+v", moves)
+	}
+}
+
+func TestConfidence(t *testing.T) {
+	th := DefaultThresholds
+	for _, tc := range []struct {
+		name    string
+		names   []string
+		counted []int
+		diff    float64
+		want    string
+	}{
+		{"two conversions", []string{"msoffice/mupdf", "soffice/mupdf"}, []int{0, 1}, 1, ConfidenceHigh},
+		{"two renderers of one PDF file", []string{"msoffice/mupdf", "msoffice/chrome"}, []int{0, 1}, 1, ConfidenceMedium},
+		{"two renderers and a vote", []string{"pdf/mupdf", "pdf/chrome", "pdf/splash-vote"}, []int{1, 2}, 1, ConfidenceMedium},
+		{"another conversion is an outlier", []string{"msoffice/mupdf", "msoffice/chrome", "soffice/mupdf"}, []int{0, 1}, 1, ConfidenceMedium},
+		{"two conversions that disagree", []string{"msoffice/mupdf", "soffice/mupdf"}, []int{0, 1}, th.Disagree + 1, ConfidenceLow},
+		{"one reference", []string{"msoffice/mupdf", "soffice/mupdf"}, []int{1}, -1, ConfidenceLow},
+	} {
+		if got := confidence(tc.names, tc.counted, tc.diff, th); got != tc.want {
+			t.Errorf("%s: expected a %s confidence, got: %s", tc.name, tc.want, got)
+		}
 	}
 }
