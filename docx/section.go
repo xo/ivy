@@ -492,6 +492,11 @@ func (c *converter) pageRules(s *section) {
 	if c.evenOdd {
 		w.WriteString("@page " + s.name + ":left { " + header("even") + " }\n")
 	}
+	if c.mirror {
+		// an even page has the margins of w:mirrorMargins the other way
+		// round, with the gutter inside (libreoffice/docx/fdo73541.docx)
+		w.WriteString("@page " + s.name + ":left { margin-left: " + pt(s.right) + "; margin-right: " + pt(s.left+s.gutter) + " }\n")
+	}
 	if s.titlePg || s.bordersName != "" && s.bordersOn != "" && s.bordersOn != "allPages" {
 		first := header(pick(s.titlePg, "first", "default"))
 		switch {

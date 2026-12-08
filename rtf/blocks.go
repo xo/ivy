@@ -222,7 +222,7 @@ func (c *converter) runStyle(p charProps) string {
 	if p.caps {
 		s.set("text-transform", "uppercase")
 	} else if p.smallCaps {
-		s.set("font-variant", "small-caps")
+		s.set("font-variant-caps", "small-caps")
 	}
 	switch p.vertical {
 	case 1:

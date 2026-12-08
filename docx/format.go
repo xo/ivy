@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/xo/okage/svg"
@@ -74,11 +75,65 @@ func (c *converter) font(v string) string {
 	case "minorEastAsia":
 		return c.theme.Minor.EastAsianFor(c.themeLang)
 	case "majorBidi":
-		return c.theme.Major.ComplexScript
+		return bidiFont(c.theme.Major, c.themeBidi)
 	case "minorBidi":
-		return c.theme.Minor.ComplexScript
+		return bidiFont(c.theme.Minor, c.themeBidi)
 	}
 	return ""
+}
+
+// bidiFont returns the font of complex script of the theme fonts f: its
+// a:cs font, or else the font of the script of the language lang, such as
+// "ar-SA", and the font of the script Arab for another language. The Latin
+// text of the endnotes of libreoffice/docx/endnote-cont-separator.docx has
+// the font minorBidi and the language ar-SA, and Word draws it with Arial.
+func bidiFont(f drawingml.Fonts, lang string) string {
+	if f.ComplexScript != "" {
+		return f.ComplexScript
+	}
+	primary, _, _ := strings.Cut(strings.ToLower(lang), "-")
+	script := "Arab"
+	switch primary {
+	case "he", "yi":
+		script = "Hebr"
+	case "th":
+		script = "Thai"
+	case "hi", "mr", "ne", "sa", "kok":
+		script = "Deva"
+	case "bn", "as":
+		script = "Beng"
+	case "ta":
+		script = "Taml"
+	case "te":
+		script = "Telu"
+	case "kn":
+		script = "Knda"
+	case "ml":
+		script = "Mlym"
+	case "gu":
+		script = "Gujr"
+	case "pa":
+		script = "Guru"
+	case "or":
+		script = "Orya"
+	case "si":
+		script = "Sinh"
+	case "km":
+		script = "Khmr"
+	case "lo":
+		script = "Laoo"
+	case "my":
+		script = "Mymr"
+	case "bo":
+		script = "Tibt"
+	case "syr":
+		script = "Syrc"
+	case "dv":
+		script = "Thaa"
+	case "am", "ti":
+		script = "Ethi"
+	}
+	return f.Scripts[script]
 }
 
 // genericFamily returns the generic family of CSS of a font, from the font
@@ -263,6 +318,44 @@ func (c *converter) textStroke(p props) string {
 	return "none"
 }
 
+// ligatures returns the value of font-variant-ligatures of the properties.
+// Word draws no ligature and no contextual alternate unless w14:ligatures
+// and w14:cntxtAlts of Word 2010 ask for them. Without them, the ligatures
+// of Carlito make a text with many "t" about 4 percent narrower than in
+// Word (libreoffice/docx/floattable-heading-split.docx). A value of
+// w14:ligatures joins the names of its ligatures, such as
+// "standardContextual", or is "all". CSS sets the contextual ligatures,
+// the feature clig, with the standard ones.
+func ligatures(p props) string {
+	v := strings.ToLower(p["ligatures"])
+	if v == "all" {
+		v = "standardhistoricaldiscretional"
+	}
+	var out []string
+	if strings.Contains(v, "standard") || strings.Contains(v, "contextual") {
+		out = append(out, "common-ligatures")
+	}
+	if strings.Contains(v, "historical") {
+		out = append(out, "historical-ligatures")
+	}
+	if strings.Contains(v, "discretional") {
+		out = append(out, "discretionary-ligatures")
+	}
+	if p.on("cntxtAlts") {
+		out = append(out, "contextual")
+	}
+	if len(out) == 0 {
+		return "none"
+	}
+	// A feature that the list does not name is on by default in CSS.
+	for _, off := range [...]string{"no-common-ligatures", "no-historical-ligatures", "no-discretionary-ligatures", "no-contextual"} {
+		if !slices.Contains(out, off[3:]) {
+			out = append(out, off)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
 // dark reports whether Word draws the text of the automatic color white on
 // the shading s, such as "1F497D": when its luma is below 40 percent.
 func dark(s string) bool {
@@ -302,7 +395,8 @@ func (c *converter) inherited(p props) []decl {
 		{"font-style", map[bool]string{true: "italic", false: "normal"}[italic]},
 		{"color", c.color(p)},
 		{"text-transform", map[bool]string{true: "uppercase", false: "none"}[p.on("caps")]},
-		{"font-variant", map[bool]string{true: "small-caps", false: "normal"}[p.on("smallCaps") && !p.on("caps")]},
+		{"font-variant-caps", map[bool]string{true: "small-caps", false: "normal"}[p.on("smallCaps") && !p.on("caps")]},
+		{"font-variant-ligatures", ligatures(p)},
 	}
 	out = append(out, decl{"-ivy-text-stroke", c.textStroke(p)})
 	spacing := p.num("spacing", 0) / 20

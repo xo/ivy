@@ -341,18 +341,30 @@ found these faults. Each item names a file of the corpus.
     2026-11-29.
 
 54. Lay out the text of Word as Word does in these cases:
-    - Word draws no ligatures unless `w14:ligatures` asks for them. docx,
-      msdoc and rtf must set `font-variant-ligatures: none`, because the
-      ligatures of Carlito make text with many "t" about 4% narrower than
-      in Word (`libreoffice/docx/floattable-heading-split.docx`).
+    - Word does not count the spaces, tabs, U+2002, U+2003 and U+2005 at
+      the end of a line in its height (`libreoffice/docx/tdf153136.docx`,
+      10.45). It needs a change of `internal/layout`.
+    - A shape placed from the bottom margin in a footer higher than that
+      margin is about 12 points too low, and `w14:textFill` (a gradient of
+      the text) is not read (`libreoffice/docx/tdf164905.docx`).
+    - Word keeps "(Y/N)" whole, where D77 lets a line break after "/"
+      (`libreoffice/docx/tdf138612.docx`). It needs more files.
+    - The columns of a right-to-left section run from right to left
+      (`tdf135343`), an inline picture turns (`tdf143475`), synthetic
+      small capitals are about 6% wide (`tdf136588`), and an empty
+      paragraph of a section break sits in a balanced section of columns
+      (`tdf112352`).
+    - A group of VML with `editas="canvas"` is not laid out, so its text
+      box gets no width (`poi/docx/word-with-attachments.docx`).
     - Find whether Word shrinks the spaces of justified lines in the modes
       11 to 14 of docx and in RTF. Only mode 15 shows it.
     - Find the meaning of the flag fExpShRtn of msdoc with a .doc that has
       a line break in a justified paragraph.
-    - Word moves the row "Tonight's Meeting" of page 2 of
-      `libreoffice/docx/tdf104061-table-section-columns.docx` and the next
-      row, whose height is at least a value, to column 2. ivy splits the
-      next row.
+    - Column 2 of page 1 of
+      `libreoffice/docx/tdf104061-table-section-columns.docx` is about 10
+      pixels higher than in Word around its title lines, so the cell with
+      "www.clarerotary.org.au" fits on page 1 in ivy, and the row
+      "Tonight's Meeting" stays in column 1.
     - Find whether `msdoc`, `rtf` and `odf` also cap the distance of the
       header at the margin, as `docx` did before 2026-11-29.
 

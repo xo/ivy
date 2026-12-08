@@ -23,17 +23,21 @@ const documentName = "index.xhtml"
 
 // styleSheet is the style sheet of the format. The conversion writes the
 // formatting of each element in its style attribute, and the rules of each
-// section after this style sheet. The separator of the footnotes is a line
-// 144 points long, as Word draws it. Word draws the borders of a cell that
+// section after this style sheet. The separators of the footnotes and of
+// the endnotes are lines 144 points long, as Word draws them. Word breaks
+// a word longer than the line at the end of the line
+// (libreoffice/docx/tdf159032.docx), but not in a table, whose column
+// grows for it (libreoffice/docx/tdf79272-strict-dxa.docx). Word draws the borders of a cell that
 // a page break splits on both pages, so the tables and the cells clone
 // their borders, as in LibreOffice
 // (libreoffice/docx/floattable-next-leaf-in-section.docx).
-const styleSheet = `html { font-family: serif; font-size: 10pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none }
+const styleSheet = `html { font-family: serif; font-size: 10pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
 body { margin: 0; counter-reset: note; -ivy-text-autospace: ideograph-alpha ideograph-numeric }
-p { margin: 0; white-space: pre-wrap; orphans: 2; widows: 2 }
+p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; widows: 2 }
 .fit p { white-space: pre }
 table { border-collapse: collapse; border-spacing: 0; box-decoration-break: clone }
 td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone }
+td p { overflow-wrap: normal }
 a { color: inherit; text-decoration: none }
 img { vertical-align: baseline }
 p.pictures img { vertical-align: bottom }
@@ -48,7 +52,7 @@ p.pictures img { vertical-align: bottom }
 ::footnote-marker { content: none }
 .fnref::before { content: counter(note) }
 .endnote-ref { vertical-align: super; font-size: 0.65em }
-.endnotes { break-before: auto; margin-top: 12pt; border-top: 0.5pt solid black; padding-top: 6pt; -ivy-line-numbers: none }
+.endnotes { break-before: auto; margin-top: 12pt; border-top: 0.5pt solid transparent; background: linear-gradient(black, black) border-box no-repeat; background-size: 144pt 0.5pt; padding-top: 6pt; -ivy-line-numbers: none }
 @page {
   @footnote { margin-top: 6pt; padding-top: 3pt; border-top: 0.5pt solid transparent; background: linear-gradient(black, black) border-box no-repeat; background-size: 144pt 0.5pt }
   @top-center { width: 100%; vertical-align: top; text-align: left }
@@ -86,6 +90,9 @@ type converter struct {
 	defaultTab float64
 	// evenOdd is set when the pages have even and odd headers.
 	evenOdd bool
+	// mirror is set by w:mirrorMargins: the left margin of a section is
+	// inside, at the right of an even page.
+	mirror bool
 	// pageColor is the CSS color of the pages, from w:background, or "".
 	pageColor string
 	// addSpacing is set by w:doNotUseHTMLParagraphAutoSpacing of the
@@ -107,6 +114,10 @@ type converter struct {
 	// fonts of the theme: the w:eastAsia of w:themeFontLang, or else of the
 	// w:lang of the default run properties.
 	themeLang string
+	// themeBidi is the language of complex script that selects the fonts
+	// of complex script of the theme: the w:bidi of w:themeFontLang, or
+	// else of the w:lang of the default run properties.
+	themeBidi string
 
 	// part is the part that the conversion reads, for its relationships.
 	part string
@@ -181,6 +192,10 @@ type converter struct {
 	// to the first line of its paragraph, so a drawing after the break goes
 	// there.
 	breakAt int
+	// endBreak is the w:br of a page break that the conversion leaves out,
+	// at the end of a paragraph that ends a section before a new page, or
+	// nil.
+	endBreak *roxmltree.Node
 	// paraSeq counts the paragraphs.
 	paraSeq int
 	// compatMode is the compatibility mode of the settings: 15 for Word
@@ -271,7 +286,13 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	out.WriteString("</title></head>\n<body>")
 	out.WriteString(c.body.String())
 	if c.endnoteText.Len() > 0 {
-		out.WriteString(`<div class="endnotes">`)
+		// The endnotes are on the pages of the last section
+		// (libreoffice/docx/endnote-cont-separator.docx).
+		if n := len(c.sections); n > 0 {
+			out.WriteString(`<div class="endnotes" style="page: ` + c.sections[n-1].name + `">`)
+		} else {
+			out.WriteString(`<div class="endnotes">`)
+		}
 		out.WriteString(c.endnoteText.String())
 		out.WriteString("</div>")
 	}
@@ -357,6 +378,9 @@ func (c *converter) readParts(main string) {
 	if c.themeLang == "" {
 		c.themeLang = c.styles.rDefault["lang.ea"]
 	}
+	if c.themeBidi == "" {
+		c.themeBidi = c.styles.rDefault["lang.bidi"]
+	}
 }
 
 // settings reads the settings that the conversion uses.
@@ -373,8 +397,11 @@ func (c *converter) settings(root roxmltree.Node) {
 		case "evenAndOddHeaders":
 			v := ooxml.Attr(n, "val")
 			c.evenOdd = v == "" || v == "1" || v == "true" || v == "on"
+		case "mirrorMargins":
+			c.mirror = on(ooxml.Attr(n, "val"))
 		case "themeFontLang":
 			c.themeLang = ooxml.Attr(n, "eastAsia")
+			c.themeBidi = ooxml.Attr(n, "bidi")
 		case "compat":
 			for e := range n.Children() {
 				if !e.IsElement() {

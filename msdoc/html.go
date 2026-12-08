@@ -287,7 +287,9 @@ func pt(twips int) string {
 // the lines of a file of Word 97 to 2003 together after a slash
 // (poi/doc/53379.doc), and justifies a line that ends in a break of text
 // wrapping when the Dop asks for it. Word keeps the width of the spaces of
-// a justified line of such a file (poi/doc/bug50955.doc).
+// a justified line of such a file (poi/doc/bug50955.doc). Word draws no
+// ligature, and breaks a word longer than the line at the end of the line
+// (poi/doc/bug46610-2.doc), but not in a table.
 func (p *parser) css(pg page) string {
 	breakJustify := ""
 	if p.expandBreaks() {
@@ -312,12 +314,14 @@ html {
   -ivy-page-top-space: discard;
   -ivy-line-break: word97;%s
   font-kerning: none;
+  font-variant-ligatures: none;
 }
 p, h1, h2, h3, h4, h5, h6 {
   margin: 0;
   font-size: 1em;
   font-weight: normal;
   white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 table {
   border-collapse: collapse;
@@ -325,6 +329,9 @@ table {
 td {
   padding: 0;
   vertical-align: top;
+}
+td p {
+  overflow-wrap: normal;
 }
 .page {
   break-before: page;
@@ -1070,7 +1077,7 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 	if c.caps {
 		style = append(style, "text-transform: uppercase")
 	} else if c.smallCaps {
-		style = append(style, "font-variant: small-caps")
+		style = append(style, "font-variant-caps: small-caps")
 	}
 	if c.hps > 0 {
 		size := strconv.FormatFloat(float64(c.hps)/2, 'f', -1, 64) + "pt"

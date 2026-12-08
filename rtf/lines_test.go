@@ -48,6 +48,12 @@ func TestLineNumbers(t *testing.T) {
 	if !strings.Contains(styleSheet, "-ivy-page-top-space: discard") {
 		t.Error("expected the style sheet to leave out the space before a paragraph at the top of a page")
 	}
+	// Word draws no ligature, and breaks a word longer than the line
+	for _, want := range []string{"font-variant-ligatures: none", "overflow-wrap: break-word"} {
+		if !strings.Contains(styleSheet, want) {
+			t.Errorf("expected %q in the style sheet", want)
+		}
+	}
 }
 
 // TestWidowControl checks that a paragraph keeps 2 lines together at the

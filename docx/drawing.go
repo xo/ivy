@@ -80,6 +80,64 @@ func extent(n roxmltree.Node) (float64, float64) {
 	return 0, 0
 }
 
+// relativeSize returns the size of a wp:anchor element in points: the
+// size in percent of an area of the page of its wp14:sizeRelH and
+// wp14:sizeRelV of Word 2010, or else its wp:extent. Word takes the percent
+// and not the extent
+// (libreoffice/docx/tdf133670-test-relative-anchor-width-from-right-margin.docx).
+func (c *converter) relativeSize(n roxmltree.Node) (float64, float64) {
+	w, h := extent(n)
+	sec := c.sections[c.section]
+	for e := range n.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "sizeRelH":
+			pct, ok := child(e, "pctWidth")
+			if !ok {
+				continue
+			}
+			v, _ := pct.Text()
+			f := number(v, 0) / 100000
+			if !(f > 0) || f > 100 {
+				continue
+			}
+			span := sec.width - sec.left - sec.right - sec.gutter
+			switch ooxml.Attr(e, "relativeFrom") {
+			case "page":
+				span = sec.width
+			case "leftMargin", "insideMargin":
+				span = sec.left + sec.gutter
+			case "rightMargin", "outsideMargin":
+				span = sec.right
+			}
+			w = min(f*span, maxDrawingSize)
+		case "sizeRelV":
+			pct, ok := child(e, "pctHeight")
+			if !ok {
+				continue
+			}
+			v, _ := pct.Text()
+			f := number(v, 0) / 100000
+			if !(f > 0) || f > 100 {
+				continue
+			}
+			span := sec.height - sec.top - sec.bottom
+			switch ooxml.Attr(e, "relativeFrom") {
+			case "page":
+				span = sec.height
+			case "topMargin", "insideMargin":
+				span = sec.top
+			case "bottomMargin", "outsideMargin":
+				span = sec.bottom
+			}
+			h = min(f*span, maxDrawingSize)
+		}
+	}
+	return w, h
+}
+
 // graphic writes the content of the a:graphic of a drawing, of width w and
 // height h in points. It returns false when the drawing shows nothing that
 // the conversion reads.
@@ -521,7 +579,7 @@ func anchorX(anchor, align string, x, w, colWidth float64, sec *section) float64
 // The text wraps around a drawing on the sides of its wrapText, so that
 // the text is on both sides of a drawing in the middle of the column (D63).
 func (c *converter) anchorDrawing(n roxmltree.Node) {
-	w, h := extent(n)
+	w, h := c.relativeSize(n)
 	g, ok := child(n, "graphic")
 	if !ok {
 		return

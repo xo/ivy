@@ -41,7 +41,8 @@ func (c *converter) footnote(id string) {
 
 // endnote writes the mark of the endnote id, and converts the endnote to
 // the end of the document. Word numbers the endnotes in lower case Roman
-// numerals.
+// numerals. The w:endnoteRef of the endnote writes its mark, in the format
+// of its run, as Word does.
 func (c *converter) endnote(id string, p, base props) {
 	n, ok := c.endnotes[id]
 	if !ok {
@@ -57,7 +58,7 @@ func (c *converter) endnote(id string, p, base props) {
 	if c.nested > 0 {
 		return
 	}
-	c.endnoteText.WriteString(`<div class="endnote"><span style="float: left; margin-right: 6pt; font-size: 0.65em; vertical-align: super">` + mark + "</span>")
+	c.endnoteText.WriteString(`<div class="endnote">`)
 	c.nestedBlocks(n, c.endnotePart, &c.endnoteText)
 	c.endnoteText.WriteString("</div>")
 }

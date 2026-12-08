@@ -393,6 +393,9 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	ppr := base
 	if lvl != nil {
 		ppr = ppr.over(lvl.ppr)
+		if _, ok := direct["numId"]; !ok {
+			ppr = ppr.over(c.styles.numberingIndent(direct["pStyle"]))
+		}
 	}
 	ppr = ppr.over(direct)
 	rpr := c.styles.rDefault.over(tblR).over(srpr)
@@ -428,10 +431,13 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	if pictures {
 		start = `<p class="pictures" style="` + attrText(style) + `">`
 	}
-	para, open, breakAt, paraLeft := c.para, c.open, c.breakAt, c.paraLeft
-	c.para, c.open, c.breakAt, c.paraLeft = start, nil, -1, ppr.num("ind.left", 0)/20
+	para, open, breakAt, paraLeft, endBreak := c.para, c.open, c.breakAt, c.paraLeft, c.endBreak
+	c.para, c.open, c.breakAt, c.paraLeft, c.endBreak = start, nil, -1, ppr.num("ind.left", 0)/20, nil
+	if br, ok := c.endPageBreak(p); ok {
+		c.endBreak = &br
+	}
 	c.paraSeq++
-	defer func() { c.para, c.open, c.breakAt, c.paraLeft = para, open, breakAt, paraLeft }()
+	defer func() { c.para, c.open, c.breakAt, c.paraLeft, c.endBreak = para, open, breakAt, paraLeft, endBreak }()
 	if len(c.anchored) > 0 && !c.anchoring && inMainBody(p) {
 		// The floating tables before the paragraph float from its top,
 		// as Word places them.
@@ -555,6 +561,36 @@ func (c *converter) endsBeforePage(p roxmltree.Node) bool {
 		return false
 	}
 	return c.sections[c.section+1].typ != "continuous"
+}
+
+// endPageBreak returns the page break at the end of the paragraph p, after
+// all its content, when p ends a section of the body and the next section
+// starts a new page. The new page of the section is the page of the
+// break, and Word makes no blank page for the mark of p after the break
+// (page 3 of libreoffice/docx/tdf32363.docx).
+func (c *converter) endPageBreak(p roxmltree.Node) (roxmltree.Node, bool) {
+	if c.margin != "" || c.nested > 0 || c.section+1 >= len(c.sections) || !hasSectPr(p) ||
+		c.sections[c.section+1].typ == "continuous" {
+		return roxmltree.Node{}, false
+	}
+	if parent, ok := p.ParentElement(); !ok || parent.TagName().Name() != "body" {
+		return roxmltree.Node{}, false
+	}
+	var last roxmltree.Node
+	found := false
+	for e := range p.Children() {
+		if !e.IsElement() || e.TagName().Name() == "pPr" {
+			continue
+		}
+		for d := range e.Descendants() {
+			if !d.IsElement() || !contentNames[d.TagName().Name()] {
+				continue
+			}
+			found = d.TagName().Name() == "br" && ooxml.Attr(d, "type") == "page"
+			last = d
+		}
+	}
+	return last, found
 }
 
 // lineFont returns the properties rpr of the runs of the paragraph p with
@@ -1255,12 +1291,26 @@ func (c *converter) runProps(r roxmltree.Node, base props) props {
 		direct = parseRPr(rpr)
 	}
 	p := base
-	if id := direct["rStyle"]; id != "" {
+	// Word draws the entries of a table of contents without the style
+	// Hyperlink of their links, in the color of their paragraphs
+	// (aspose/docx/rendering.docx, libreoffice/docx/tdf164905.docx and
+	// poi/docx/stress004.docx).
+	if id := direct["rStyle"]; id != "" && (id != "Hyperlink" || !c.inTOC()) {
 		if st := c.styles.get(id, "character"); st != nil {
 			p = p.over(st.rpr)
 		}
 	}
 	return p.over(direct)
+}
+
+// inTOC reports whether the conversion is in the result of a field TOC.
+func (c *converter) inTOC() bool {
+	for _, f := range c.fields {
+		if code, _ := fieldCode(f.instr.String()); f.result && code == "TOC" {
+			return true
+		}
+	}
+	return false
 }
 
 // siblingRun returns the run of text next to the run r, after it if next
@@ -1346,6 +1396,9 @@ func (c *converter) runContent(r roxmltree.Node, p, base props) {
 			}
 			switch ooxml.Attr(e, "type") {
 			case "page":
+				if c.endBreak != nil && c.endBreak.ID() == e.ID() {
+					continue
+				}
 				c.pageBreak("page")
 			case "column":
 				c.pageBreak("column")
@@ -1411,6 +1464,15 @@ func (c *converter) runContent(r roxmltree.Node, p, base props) {
 					c.w.WriteString(` style="` + attrText(style) + `"`)
 				}
 				c.w.WriteString("></span>")
+			}
+		case "endnoteRef":
+			flush()
+			if !c.fieldHidden() && c.endnoteNum > 0 {
+				c.w.WriteString("<span")
+				if style := c.runStyle(p, base); style != "" {
+					c.w.WriteString(` style="` + attrText(style) + `"`)
+				}
+				c.w.WriteString(">" + roman(c.endnoteNum) + "</span>")
 			}
 		case "ruby":
 			flush()

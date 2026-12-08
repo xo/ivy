@@ -2,6 +2,7 @@ package docx
 
 import (
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -102,6 +103,9 @@ func parseRPr(n roxmltree.Node) props {
 			if v := ooxml.Attr(c, "eastAsia"); v != "" {
 				p["lang.ea"] = v
 			}
+			if v := ooxml.Attr(c, "bidi"); v != "" {
+				p["lang.bidi"] = v
+			}
 		case name == "sz" || name == "szCs" || name == "u" || name == "highlight" || name == "vertAlign" ||
 			name == "spacing" || name == "position" || name == "rStyle" || name == "kern":
 			p[name] = ooxml.Attr(c, "val")
@@ -120,6 +124,14 @@ func parseRPr(n roxmltree.Node) props {
 			}
 		case name == "textOutline":
 			p["textOutline"] = textOutline(c)
+		case name == "ligatures":
+			p["ligatures"] = ooxml.Attr(c, "val")
+		case name == "cntxtAlts":
+			v := ooxml.Attr(c, "val")
+			if v == "" {
+				v = "1"
+			}
+			p["cntxtAlts"] = v
 		}
 	}
 	return p
@@ -457,6 +469,12 @@ type styles struct {
 	maxDepth int
 }
 
+// defaultNames are the names of the built-in default styles of Word, by
+// type.
+var defaultNames = map[string]string{
+	"paragraph": "Normal", "table": "Normal Table", "character": "Default Paragraph Font", "numbering": "No List",
+}
+
 // parseStyles reads styles.xml. A nil document gives no style.
 func parseStyles(doc *roxmltree.Document, maxDepth int) *styles {
 	s := &styles{
@@ -470,6 +488,8 @@ func parseStyles(doc *roxmltree.Document, maxDepth int) *styles {
 	if doc == nil {
 		return s
 	}
+	// builtin holds the ids of the styles of the names of defaultNames.
+	builtin := map[string]string{}
 	for n := range doc.RootElement().Children() {
 		if !n.IsElement() {
 			continue
@@ -495,11 +515,24 @@ func parseStyles(doc *roxmltree.Document, maxDepth int) *styles {
 			if _, ok := s.byID[st.id]; !ok {
 				s.byID[st.id] = st
 			}
+			if name, ok := child(n, "name"); ok && builtin[st.typ] == "" {
+				if strings.EqualFold(ooxml.Attr(name, "val"), defaultNames[st.typ]) {
+					builtin[st.typ] = st.id
+				}
+			}
 			if v := ooxml.Attr(n, "default"); v == "1" || v == "true" {
 				if _, ok := s.defaults[st.typ]; !ok {
 					s.defaults[st.typ] = st.id
 				}
 			}
+		}
+	}
+	// Without a default style of a type, Word takes the style of the
+	// built-in name, such as Normal, as the default
+	// (libreoffice/docx/no-default.docx).
+	for typ, id := range builtin {
+		if s.defaults[typ] == "" {
+			s.defaults[typ] = id
 		}
 	}
 	return s
@@ -582,6 +615,39 @@ func (s *styles) get(id, typ string) *style {
 		return nil
 	}
 	return st
+}
+
+// numberingIndent returns the indent that the paragraph style id and the
+// styles that it is based on set, up to the style that sets its numbering.
+// In Word, the indent of such a style comes before the indent of the level
+// of its numbering, and the indent of a style below it comes after it
+// (libreoffice/docx/tdf164905.docx). It returns nil when the style chain
+// sets no numbering.
+func (s *styles) numberingIndent(id string) props {
+	if id == "" {
+		id = s.defaults["paragraph"]
+	}
+	var chain []*style
+	for range s.maxDepth + 1 {
+		st, ok := s.byID[id]
+		if !ok || st.typ != "paragraph" || slices.Contains(chain, st) {
+			return nil
+		}
+		chain = append(chain, st)
+		if _, ok := st.ppr["numId"]; ok {
+			out := props{}
+			for i := len(chain) - 1; i >= 0; i-- {
+				for _, k := range [...]string{"ind.left", "ind.right", "ind.firstLine", "ind.hanging"} {
+					if v, ok := chain[i].ppr[k]; ok {
+						out = out.over(props{k: v})
+					}
+				}
+			}
+			return out
+		}
+		id = st.basedOn
+	}
+	return nil
 }
 
 // resolve returns the style id with the properties of the styles it is

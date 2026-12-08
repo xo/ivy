@@ -24,12 +24,14 @@ const documentName = "index.xhtml"
 
 // styleSheet is the style sheet of the format. The conversion writes the
 // formatting of each element in its style attribute, and the rules of each
-// section after this style sheet.
-const styleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.15; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none }
+// section after this style sheet. Word draws no ligature, and breaks a
+// word longer than the line at the end of the line, but not in a table.
+const styleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.15; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
 body { margin: 0; counter-reset: note }
-p { margin: 0; white-space: pre-wrap; orphans: 1; widows: 1; tab-size: 36pt }
+p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 1; widows: 1; tab-size: 36pt }
 table { border-collapse: collapse; border-spacing: 0; table-layout: fixed }
 td { padding: 0 5.4pt; vertical-align: top; border: none }
+td p { overflow-wrap: normal }
 a { color: inherit; text-decoration: none }
 .pg::before { content: counter(page) }
 .pgs::before { content: counter(pages) }

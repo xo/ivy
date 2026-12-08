@@ -632,6 +632,18 @@ func TestHeaderFit(t *testing.T) {
 	}
 }
 
+// TestLigatures checks that Word draws no ligature, and that it breaks a
+// word longer than the line at the end of the line.
+func TestLigatures(t *testing.T) {
+	p := testParser(nil, nil)
+	css := p.css(letter)
+	for _, want := range []string{"font-variant-ligatures: none;", "overflow-wrap: break-word;"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("expected %q in the style sheet:\n%s", want, css)
+		}
+	}
+}
+
 // TestKerning checks that Word kerns no text, as on page 6 of
 // poi/doc/floating-pictures.doc, where the first line of the paragraph
 // "Tight" ends before "close". sprmCHpsKern kerns the text from its size up.
