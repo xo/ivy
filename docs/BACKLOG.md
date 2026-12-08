@@ -285,23 +285,6 @@ found these faults. Each item names a file of the corpus.
     the page shows it from the top of the page area, at 70.85 points.
     Source: `docx` and the layout, 2026-11-29.
 
-48. Follow three cases where the export of Microsoft Office shows how
-    Office draws what ivy draws in another way:
-    1. PowerPoint centers the radial gradient of the background of
-       `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx` on the
-       middle of the slide, and ends it at the corners, although its
-       `a:fillToRect` puts the focus at the top right. Find the rule from
-       more files with a gradient of the path circle.
-    2. Excel fits the rows of `poi/xls/42464-exp-ptg-ok.xls` to their text,
-       as LibreOffice does. ivy now measures the text of Arial with the
-       widths of Arial, and some rows are still one line lower than in
-       Excel. Measure the other fonts with their own widths too.
-    3. Word draws the bottom border of a table at the end of page 1 of
-       `libreoffice/docx/floattable-leftover-para-portion.docx`, which
-       floats in Word. Measure a table in the flow.
-
-    Source: the review, 2026-11-29.
-
 49. Draw the lines that are thinner than a pixel in one way. The PDF reader
     widens a stroke that is thinner than a pixel to a pixel, as hayro does,
     and the layout draws a thin line at its width. This gives two
@@ -407,15 +390,15 @@ found these faults. Each item names a file of the corpus.
       pixels lower than in PowerPoint. A space below the line fits npe.ppt
       but breaks `poi/pptx/60810.pptx` at 150%. Find the rule of
       PowerPoint for a spacing in percent.
+    - At 110% the first line of `npe.ppt` is higher in PowerPoint by about
+      0.1 times 1.2 times the size times the ratio of winAscent.
     - PowerPoint draws Wingdings 0x2D, a mailbox, for a bullet of U+272D.
       ivy has no font for it.
-    - Draw the shadows of the runs (`outerShdw`), the rest of
-      `libreoffice/pptx/tdf114848.pptx`.
-    - The warps `textArch*` with an `adj` value differ from PowerPoint
-      (`libreoffice/pptx/tdf116350.pptx`, 9.58).
-    - A 3D bar chart with `barDir="bar"`, `crossBetween="midCat"` and one
-      category draws no bars (`internal/chart`,
-      `libreoffice/pptx/libre-office-100610-0.pptx`, 13.54).
+    - Draw the shadows of the runs (`outerShdw`) of
+      `libreoffice/pptx/tdf114848.pptx`. The layout needs `text-shadow`.
+    - The warps textButton draw flat, and the 3D pies of
+      `libreoffice/pptx/libre-office-100610-0.pptx` have no depth and no
+      fill of the plot area.
     - The shading of `fillShadeScale` on page 1 of `poi/ppt/41246-2.ppt`
       differs from LibreOffice, which shades in a line. The file has no
       Office reference.
@@ -566,8 +549,6 @@ found these faults. Each item names a file of the corpus.
     2026-11-29.
 
 64. Finish phase 9, the layout of SmartArt (D76):
-    - The layout list1 (`libreoffice/pptx/smartart-vertical-box-list.pptx`,
-      14.0): the negative space and the rule INF of the height.
     - The values custScaleX, custScaleY and custLinFact* of the points of
       presentation (`poi/pptx/60810.pptx`).
     - The rule w with fact in lin: PowerPoint shrinks the nodes sp more

@@ -142,7 +142,7 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 	}
 	tw := tb.Body.Warp.V
 	if archCurves[tw.Preset] {
-		return archText(lines, tw, widest, w, h)
+		return archText(lines, tw, widest, w, h, tb.Body.FromWordArt.Or(false))
 	}
 	// the baselines of the lines are a line pitch apart, and the text from
 	// the top of the first line to the bottom of the last fills the height
@@ -216,9 +216,13 @@ const (
 // a box of w by h points, whose widest line is widest points wide. As
 // PowerPoint draws them, the text keeps the shape of its glyphs: the
 // baseline of the first line runs along the arc of the ellipse of the box,
-// the text scales so that the widest line fills the arc, and the other
-// lines stack outward from the first, out of the box.
-func archText(lines []artLine, tw TextWarp, widest float32, w, h float64) []artPath {
+// and the other lines stack outward from the first, out of the box. The
+// text of a WordArt object of an older Office, stretch, scales so that the
+// widest line fills the arc (libreoffice/pptx/slides-3x2.pptx). Other text
+// keeps its size, and shrinks only to fit the arc. It starts where the
+// alignment of its first paragraph puts it on the arc
+// (libreoffice/pptx/tdf116350-texteffects.pptx).
+func archText(lines []artLine, tw TextWarp, widest float32, w, h float64, stretch bool) []artPath {
 	height := float32(0)
 	for _, l := range lines {
 		height += l.size * archPitch
@@ -233,19 +237,40 @@ func archText(lines []artLine, tw TextWarp, widest float32, w, h float64) []artP
 	// libreoffice/pptx/slides-3x2.pptx
 	angle := tw.archAngle()
 	up := tw.Preset != "textArchDown"
-	var mid, span float64
-	switch tw.Preset {
-	case "textArchUp":
-		mid, span = math.Pi/2, arcSweep(270, angle)
-	case "textArchDown":
-		mid, span = -math.Pi/2, arcSweep(90, angle)
-	default:
-		mid, span = 0, arcSweep(0, angle)
+	// The arc of an arch up runs clockwise from the angle to its mirror
+	// about the top, 540 degrees less the angle, the long way round when
+	// the angle is past the top, as the guides of
+	// presetTextWarpDefinitions.xml give it (the blue text of
+	// libreoffice/pptx/tdf116350-texteffects.pptx). The arc of an arch
+	// down runs counterclockwise from 180 degrees less the angle to the
+	// angle, and the arc of a circle clockwise from the angle to its
+	// mirror about the right.
+	base := 180.0
+	if tw.Preset == "textCircle" {
+		base = 360
+	}
+	sweep := math.Mod(base-2*angle, 360)
+	if sweep <= 0 {
+		sweep += 360
+	}
+	if math.IsNaN(sweep) {
+		sweep = 180
+	}
+	span := sweep * math.Pi / 180
+	mid := -angle*math.Pi/180 - span/2
+	if !up {
+		mid = (angle-180)*math.Pi/180 + span/2
 	}
 	el := newEllipseArc(w/2, h/2, mid, span, up)
 	scale := el.length / float64(widest)
 	if math.IsNaN(scale) || !(scale > 0) {
 		return nil
+	}
+	// lead is the length of the arc before the text
+	lead := 0.0
+	if !stretch && scale > 1 {
+		scale = 1
+		lead = (el.length - float64(widest)) * arcAlign(lines[0].align)
 	}
 	// out returns the distance out of the ellipse of the point y below the
 	// first baseline of the text: toward the tops of the glyphs of an arch
@@ -276,8 +301,9 @@ func archText(lines []artLine, tw TextWarp, widest float32, w, h float64) []artP
 		if d != 0 && w/2+d > 0 && h/2+d > 0 {
 			line = newEllipseArc(w/2+d, h/2+d, mid, span, up)
 		}
+		start := lead * line.length / el.length
 		wp := Warp(func(u, v float64) (float64, float64) {
-			px, py := line.at(u*float64(widest)*scale, out(v*float64(height)-float64(base)))
+			px, py := line.at(start+u*float64(widest)*scale, out(v*float64(height)-float64(base)))
 			return 0.5 + px/w, 0.5 + py/h
 		})
 		t := okage.TransformFromTranslate(x-l.b.Left(), base)
@@ -296,6 +322,18 @@ func archText(lines []artLine, tw TextWarp, widest float32, w, h float64) []artP
 		}
 	}
 	return paths
+}
+
+// arcAlign returns the share of the free length of an arc before a text of
+// the alignment a: 0 for the start, 0.5 for the middle and 1 for the end.
+func arcAlign(a string) float64 {
+	switch a {
+	case "ctr":
+		return 0.5
+	case "r":
+		return 1
+	}
+	return 0
 }
 
 // ellipseSteps is the number of the pieces of an arc that measure its

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/xo/okage"
@@ -285,6 +286,7 @@ func (cv *canvas) entries() []entry {
 		}
 		return visible(out)
 	}
+	start := len(out)
 	for _, p := range c.plots {
 		for _, s := range p.series {
 			name := s.name
@@ -303,6 +305,12 @@ func (cv *canvas) entries() []entry {
 			add(e)
 		}
 	}
+	if clusteredBars(c.plots) {
+		// Office lists the series of horizontal bars from the last one,
+		// which is the top bar of a group (page 2 of
+		// poi/pptx/libre-office-100610-0.pptx, libreoffice/docx/tdf126244.docx)
+		slices.Reverse(out[start:])
+	}
 	// The trendlines follow the series, as in Excel.
 	for _, p := range c.plots {
 		for _, s := range p.series {
@@ -316,6 +324,17 @@ func (cv *canvas) entries() []entry {
 		}
 	}
 	return visible(out)
+}
+
+// clusteredBars reports whether the plots are all clustered horizontal
+// bars, c:barDir bar with c:grouping clustered.
+func clusteredBars(plots []*plot) bool {
+	for _, p := range plots {
+		if p.kind != kindBar || !p.horizontal || p.special != "" || p.grouping != "clustered" && p.grouping != "" {
+			return false
+		}
+	}
+	return len(plots) > 0
 }
 
 // visible returns the entries that the legend does not leave out.

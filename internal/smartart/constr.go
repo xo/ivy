@@ -260,7 +260,9 @@ func (s *solver) value(n *node, typ string) (float64, bool) {
 	if d, has := s.defs[k]; has {
 		v, ok = s.eval(d)
 	}
-	if c, has := s.content(n, typ); has && (!ok || c > v) {
+	// a size of INF takes the size of the content, such as the height of
+	// parentLin of the layout list1, which is the height of its text
+	if c, has := s.content(n, typ); has && (!ok || c > v || math.IsInf(v, 1)) {
 		v, ok = c, true
 	}
 	if !ok {
@@ -276,7 +278,14 @@ func (s *solver) value(n *node, typ string) (float64, bool) {
 			}
 		}
 	}
-	for _, d := range s.ineqs[k] {
+	ineqs := s.ineqs[k]
+	if ok && pinned(ineqs) {
+		// a bound below and a bound above of the same reference leave
+		// the value of the equality, as PowerPoint gives the negative
+		// space of the layout list1 half the height of its text
+		ineqs = nil
+	}
+	for _, d := range ineqs {
 		r, has := s.eval(d)
 		if !has {
 			continue
@@ -298,6 +307,17 @@ func (s *solver) value(n *node, typ string) (float64, bool) {
 		s.cache[k] = v
 	}
 	return v, ok
+}
+
+// pinned reports whether the inequalities of a value are an lte and a gte
+// of the same reference and factor.
+func pinned(ineqs []def) bool {
+	if len(ineqs) != 2 {
+		return false
+	}
+	a, b := ineqs[0].c, ineqs[1].c
+	return a.op != b.op && a.refType == b.refType && a.refFor == b.refFor &&
+		a.refForName == b.refForName && a.refPtType == b.refPtType && a.fact == b.fact && a.val == b.val
 }
 
 // content returns the width or the height, as typ says, that the children
@@ -356,10 +376,32 @@ func (s *solver) eval(d def) (float64, bool) {
 		return 0, false
 	}
 	v := r * c.fact
+	if fontSize(c.refType) && !fontSize(c.typ) && !margin(c.typ) {
+		// a size from a font size takes the points of the font size as
+		// millimeters: the parent text of the layout list1 of 30 points
+		// is 0.82 * 30 millimeters high in the drawing of PowerPoint
+		// (libreoffice/pptx/smartart-preserve.pptx). A margin of the
+		// text stays in points: the margin 0.3 of the layout default is
+		// 19.5 points for a text of 65 points (poi/pptx/smartart.pptx).
+		v *= pointsPerMM
+	}
 	if math.IsNaN(v) {
 		return 0, false
 	}
 	return v, true
+}
+
+// pointsPerMM is the number of points in a millimeter.
+const pointsPerMM = 72 / 25.4
+
+// margin reports whether the type of a constraint is a margin of the text.
+func margin(typ string) bool {
+	return typ == "lMarg" || typ == "rMarg" || typ == "tMarg" || typ == "bMarg"
+}
+
+// fontSize reports whether the type of a constraint is a font size.
+func fontSize(typ string) bool {
+	return typ == "primFontSz" || typ == "secFontSz"
 }
 
 // refOf returns the layout node that the constraint c refers to, for its

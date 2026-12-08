@@ -404,6 +404,39 @@ func TestEffects(t *testing.T) {
 	}
 }
 
+// TestOverlayOwnFill checks that a fill overlay blends with the fill of its
+// shape, and not with what is under the shape: a white fill at half
+// opacity under a gray overlay that multiplies makes an opaque gray, and
+// the red under the shape does not show through, as in the band of the
+// theme Flow on page 1 of
+// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx.
+func TestOverlayOwnFill(t *testing.T) {
+	s := NewScene(ivy.Config{})
+	box, _ := okage.RectFromXYWH(0, 0, 40, 40)
+	s.AddFigure(&Figure{
+		Transform: okage.IdentityTransform(), W: 40, H: 40,
+		Paths: []Path{{Path: okage.PathFromRect(box)}},
+		Fill:  Solid(RGBA{R: 1, A: 1}),
+		Line:  Line{Paint: Paint{Kind: PaintNone}},
+	})
+	s.AddFigure(&Figure{
+		Transform: okage.IdentityTransform(), W: 40, H: 40,
+		Paths:   []Path{{Path: okage.PathFromRect(box)}},
+		Fill:    Solid(RGBA{R: 1, G: 1, B: 1, A: 0.5}),
+		Line:    Line{Paint: Paint{Kind: PaintNone}},
+		Overlay: &Overlay{Fill: Solid(RGBA{R: 0.5, G: 0.5, B: 0.5, A: 1}), Blend: okage.BlendModeMultiply},
+	})
+	pix, _ := okage.NewPixmap(40, 40)
+	pix.Fill(okage.ColorWhite)
+	if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := pix.Pixel(20, 20)
+	if g := int(p.Green()); g < 115 || g > 140 || int(p.Red())-g > 8 {
+		t.Errorf("expected gray, got %d %d %d", p.Red(), p.Green(), p.Blue())
+	}
+}
+
 // renderPaint fills a box of w by h points with the paint and returns the
 // pixels.
 func renderPaint(t *testing.T, pt Paint, w, h int) *okage.Pixmap {
@@ -460,6 +493,28 @@ func TestCircleGradient(t *testing.T) {
 	}
 	if r := red(pix, 150, 99); r < 170 || r > 180 {
 		t.Errorf("expected light gray at the bottom edge, got %d", r)
+	}
+}
+
+// TestCircleGradientFocusArea checks that a gradient of the path "circle"
+// whose focus is a rectangle with an area is centered on the box, as the
+// background of the theme Flow of
+// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx is in the PDF
+// file of PowerPoint, and that a focus in a corner stays there.
+func TestCircleGradientFocusArea(t *testing.T) {
+	stops := []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}
+	g := Gradient{Path: "circle", Focus: Insets{L: 0.65, B: 0.98}, Stops: stops}
+	pix := renderPaint(t, Paint{Kind: PaintGradient, Gradient: g}, 200, 100)
+	if r := red(pix, 100, 50); r < 245 {
+		t.Errorf("expected white at the center, got %d", r)
+	}
+	if l, r := red(pix, 0, 0), red(pix, 199, 0); l > 10 || r > 10 {
+		t.Errorf("expected black at both top corners, got %d and %d", l, r)
+	}
+	g.Focus = Insets{L: 1, B: 1}
+	pix = renderPaint(t, Paint{Kind: PaintGradient, Gradient: g}, 200, 100)
+	if r := red(pix, 199, 0); r < 245 {
+		t.Errorf("expected white at the top right corner, got %d", r)
 	}
 }
 

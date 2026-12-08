@@ -166,17 +166,27 @@ func (s *Scene) AddFigure(f *Figure) {
 				if p.Fill == FillNone || !f.Fill.Visible() {
 					continue
 				}
+				if f.Overlay != nil {
+					// the overlay blends with the fill of the shape, and
+					// not with what is under the shape: the fill and the
+					// overlay are a layer of their own. An overlay over a
+					// fill that is half transparent leaves the shape
+					// opaque, as PowerPoint draws the band of the theme
+					// Flow (page 1 of
+					// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx).
+					dev.BeginGroup(display.Group{Opacity: 1, Isolated: true})
+				}
 				pt := shadeFill(f.Fill, p.Fill)
 				if err := pt.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, box, scale); err != nil {
 					errs = append(errs, err)
 				}
 				if f.Overlay != nil {
-					// the overlay blends with the fill under it
 					dev.BeginGroup(display.Group{Opacity: 1, Blend: f.Overlay.Blend})
 					ov := shadeFill(f.Overlay.Fill, p.Fill)
 					if err := ov.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, box, scale); err != nil {
 						errs = append(errs, err)
 					}
+					dev.EndGroup()
 					dev.EndGroup()
 				}
 			}

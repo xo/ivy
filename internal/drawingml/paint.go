@@ -441,6 +441,14 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 		f := g.Focus
 		cx := (unit(f.L) + 1 - unit(f.R)) / 2
 		cy := (unit(f.T) + 1 - unit(f.B)) / 2
+		if focusArea(f) {
+			// PowerPoint centers a circle whose focus is a rectangle and
+			// not a point, such as the background of the theme Flow of
+			// Office 2007 (l 65%, b 98%), on the box: the PDF file that
+			// it exports puts the circle on the middle of the slide
+			// (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx)
+			cx, cy = 0.5, 0.5
+		}
 		r := math.Hypot(max(cx, 1-cx)*w, max(cy, 1-cy)*h)
 		c := okage.PointFromXY(float32(x+cx*w), float32(y+cy*h))
 		sh, ok = okage.NewRadialGradient(c, 0, c, float32(r), stops, okage.SpreadModePad, okage.IdentityTransform())
@@ -455,6 +463,14 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 		return okage.SolidColor(g.Stops[len(g.Stops)-1].Color.Okage()), true
 	}
 	return sh, true
+}
+
+// focusArea reports whether the focus f of a path gradient is a rectangle
+// that has an area, and not a point or a line: its insets leave a width
+// and a height of the box.
+func focusArea(f Insets) bool {
+	const eps = 1e-6
+	return 1-unit(f.L)-unit(f.R) > eps && 1-unit(f.T)-unit(f.B) > eps
 }
 
 // linearEnds returns the ends of a linear gradient at the angle, in degrees,

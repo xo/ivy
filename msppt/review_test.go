@@ -180,6 +180,10 @@ func TestPrivateChar(t *testing.T) {
 	if r := b.privateChar(0xF0A7, &c); r != '▪' {
 		t.Errorf("expected a square of the font Wingdings, got %q", r)
 	}
+	// the arrow between PASA and PISA on page 2 of poi/ppt/41246-2.ppt
+	if r := b.privateChar(0xF0E8, &c); r != '➔' {
+		t.Errorf("expected an arrow of the font Wingdings, got %q", r)
+	}
 }
 
 // TestLinks checks the text of a hyperlink, from a TxInteractiveInfoAtom:

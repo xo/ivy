@@ -214,10 +214,15 @@ func (b *builder) paraStyle(p *pf, c *cf) drawingml.ParaStyle {
 	return ps
 }
 
-// The characters of the bullets of the font Wingdings that the package
-// draws with a font of Unicode.
+// The characters of the bullets and of the text of the font Wingdings that
+// the package draws with a font of Unicode. 0xE8 is the arrow of
+// "PASA ➔ PISA" on page 2 of poi/ppt/41246-2.ppt.
 var (
-	wingdingsBullets = map[uint16]string{0x9F: "•", 0xA7: "▪", 0x6C: "●", 0x6E: "■", 0x71: "❑", 0x75: "◆", 0xD8: "➢", 0xFC: "✓", 0xA8: "◻", 0x76: "❖", 0xE0: "➔", 0xF0: "⇨", 0x77: "⬥", 0xA4: "◉", 0x6F: "□", 0x70: "◼"}
+	wingdingsBullets = map[uint16]string{
+		0x9F: "•", 0xA7: "▪", 0x6C: "●", 0x6E: "■", 0x71: "❑", 0x75: "◆", 0xD8: "➢", 0xFC: "✓",
+		0xA8: "◻", 0x76: "❖", 0xE0: "➔", 0xF0: "⇨", 0x77: "⬥", 0xA4: "◉", 0x6F: "□", 0x70: "◼",
+		0xE8: "➔", 0xEF: "⇦", 0xF1: "⇧", 0xF2: "⇩", 0xFB: "✗",
+	}
 )
 
 // bullet returns the character of the bullet of p and its font. A

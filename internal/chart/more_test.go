@@ -3,6 +3,7 @@ package chart
 import (
 	"image/color"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/xo/okage/svg"
@@ -143,5 +144,35 @@ func TestKeepInside(t *testing.T) {
 	}
 	if labels[2].x != 150 || labels[2].y != 100 {
 		t.Errorf("expected the label in its slice to keep its place, got (%g, %g)", labels[2].x, labels[2].y)
+	}
+}
+
+// TestOneCategoryBars checks a chart of horizontal bars with one category
+// on the tick marks, crossBetween midCat: each bar takes its share of the
+// whole axis, and the legend lists the series from the last one, as Office
+// draws page 2 of poi/pptx/libre-office-100610-0.pptx.
+func TestOneCategoryBars(t *testing.T) {
+	cats := strCache("A", "one")
+	plot := `<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>` +
+		ser(0, "First", solid("FF0000"), cats, "13") + ser(1, "Second", solid("00C000"), cats, "6") +
+		`<c:gapWidth val="0"/>` + axisRefs + `</c:barChart>`
+	axes := strings.Replace(categoryAxes, `<c:crossAx val="1"/></c:valAx>`,
+		`<c:crossAx val="1"/><c:crossBetween val="midCat"/></c:valAx>`, 1)
+	c, err := Parse(chartXML("", plot, axes, "b"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := render(t, c, 400, 300)
+	red, green := color.NRGBA{R: 255, A: 255}, color.NRGBA{G: 192, A: 255}
+	if n := count(pm, red, 0, 0, 400, 300); n < 3000 {
+		t.Errorf("expected the bar of the first series, got %d red pixels", n)
+	}
+	if n := count(pm, green, 0, 0, 400, 300); n < 1500 {
+		t.Errorf("expected the bar of the second series, got %d green pixels", n)
+	}
+	cv := &canvas{c: c, t: newTexter(c.fontDatabase(), c.font), w: 400, h: 300}
+	es := cv.entries()
+	if len(es) != 2 || es[0].text != "Second" || es[1].text != "First" {
+		t.Errorf("expected the legend Second, First, got %d entries", len(es))
 	}
 }

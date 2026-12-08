@@ -695,7 +695,12 @@ func (pl *plane) catFrac(pos float64) float64 {
 	case pl.n > 1:
 		f = pos / float64(pl.n-1)
 	default:
-		f = 0.5
+		// one category on the tick marks is in the middle of the axis,
+		// and its slot is the whole axis: a bar of a chart of
+		// crossBetween midCat takes the width of its group in it, as
+		// Office draws it (page 2 of
+		// poi/pptx/libre-office-100610-0.pptx)
+		f = pos + 0.5
 	}
 	if pl.c.cat.reverse {
 		f = 1 - f

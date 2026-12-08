@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xo/okage"
+
 	"github.com/xo/ivy"
 )
 
@@ -103,11 +105,11 @@ func TestEnvelopeWarps(t *testing.T) {
 }
 
 // TestArchText checks that the first baseline of the text of an arch runs
-// along the ellipse of the box, that the widest line fills the arc, and that
-// the second line stacks out of the box.
+// along the ellipse of the box, that the widest line of a WordArt object
+// fills the arc, and that the second line stacks out of the box.
 func TestArchText(t *testing.T) {
 	s := NewScene(ivy.Config{})
-	tb := warpBody(t, `<a:bodyPr><a:prstTxWarp prst="textArchDown"><a:avLst><a:gd name="adj" fmla="val 0"/></a:avLst></a:prstTxWarp></a:bodyPr>`)
+	tb := warpBody(t, `<a:bodyPr fromWordArt="1"><a:prstTxWarp prst="textArchDown"><a:avLst><a:gd name="adj" fmla="val 0"/></a:avLst></a:prstTxWarp></a:bodyPr>`)
 	paths := s.wordArt(tb, testTheme, 200, 100)
 	if len(paths) != 2 {
 		t.Fatalf("expected 2 paths, got %d", len(paths))
@@ -128,6 +130,44 @@ func TestArchText(t *testing.T) {
 	// the second line is short, and it starts at the left end of the arc
 	if !(second.Left() < 0) {
 		t.Errorf("expected the second line out of the box at the left, got %v", second)
+	}
+}
+
+// TestArchTextSize checks that the text of an arch that is not a WordArt
+// object keeps its size, and that an arch up whose angle is past the top
+// runs the long way round, clockwise from the angle, as PowerPoint draws
+// libreoffice/pptx/tdf116350-texteffects.pptx.
+func TestArchTextSize(t *testing.T) {
+	s := NewScene(ivy.Config{})
+	bounds := func(bodyPr string, w, h float64) okage.Rect {
+		t.Helper()
+		paths := s.wordArt(warpBody(t, bodyPr), testTheme, w, h)
+		if len(paths) == 0 {
+			t.Fatal("expected the paths of the text")
+		}
+		b, ok := paths[0].path.ComputeTightBounds()
+		if !ok {
+			t.Fatal("expected the bounds of the first line")
+		}
+		return b
+	}
+	// the first line of 18 points along the top of a box of 600 by 300
+	// points: it starts at the left end of the arc, and does not reach
+	// the top of the box
+	b := bounds(`<a:bodyPr><a:prstTxWarp prst="textArchUp"><a:avLst/></a:prstTxWarp></a:bodyPr>`, 600, 300)
+	if b.Left() > 10 || b.Right() > 300 || b.Top() < 10 {
+		t.Errorf("expected the text at its size at the start of the arc, got %v", b)
+	}
+	// stretched, it fills the whole arc
+	b = bounds(`<a:bodyPr fromWordArt="1"><a:prstTxWarp prst="textArchUp"><a:avLst/></a:prstTxWarp></a:bodyPr>`, 600, 300)
+	if b.Right() < 580 || b.Top() > 0 {
+		t.Errorf("expected the text over the whole arc, got %v", b)
+	}
+	// from 307 degrees, the arc goes down the right side: the text starts
+	// near the top right and goes below the middle of the box
+	b = bounds(`<a:bodyPr><a:prstTxWarp prst="textArchUp"><a:avLst><a:gd name="adj" fmla="val 18422138"/></a:avLst></a:prstTxWarp></a:bodyPr>`, 200, 100)
+	if b.Bottom() < 60 || b.Right() < 180 {
+		t.Errorf("expected the text down the right side of the ellipse, got %v", b)
 	}
 }
 

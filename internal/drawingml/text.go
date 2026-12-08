@@ -301,6 +301,10 @@ type BodyStyle struct {
 	// of a warp other than textNoShape draws as the outlines of its glyphs
 	// (wordart.go).
 	Warp Opt[TextWarp]
+	// FromWordArt says that the text comes from a WordArt object of an
+	// older version of Office, a:bodyPr fromWordArt. Its text stretches
+	// to fill the path of an arch.
+	FromWordArt Opt[bool]
 }
 
 // Over sets each field of s that o sets.
@@ -320,6 +324,7 @@ func (s *BodyStyle) Over(o *BodyStyle) {
 	s.ColumnGap.over(o.ColumnGap)
 	s.FillColumns.over(o.FillColumns)
 	s.Warp.over(o.Warp)
+	s.FromWordArt.over(o.FromWordArt)
 }
 
 // TextBody is a body of text with the styles of its paragraphs and runs
@@ -662,6 +667,9 @@ func ParseBodyStyle(n roxmltree.Node) BodyStyle {
 	}
 	if v, ok := boolAttr(n, "upright"); ok {
 		s.Upright.Set(v)
+	}
+	if v, ok := boolAttr(n, "fromWordArt"); ok {
+		s.FromWordArt.Set(v)
 	}
 	if v, ok := number(attr(n, "numCol", "")); ok && v >= 1 {
 		s.Columns.Set(int(min(v, 16)))

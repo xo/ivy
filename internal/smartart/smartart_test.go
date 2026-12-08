@@ -369,6 +369,40 @@ func TestTextFit(t *testing.T) {
 	}
 }
 
+// TestNegativeSpace checks the layout list1 of PowerPoint: a size of INF
+// takes the size of the content, a size from a font size takes the points
+// of the size as millimeters, a negative space puts the child text under
+// the middle of the parent text, and a bound below and a bound above of the
+// same reference leave the value of the equality, as PowerPoint draws
+// libreoffice/pptx/smartart-vertical-box-list.pptx.
+func TestNegativeSpace(t *testing.T) {
+	ref := `refType="primFontSz" refFor="des" refForName="parentText"`
+	body := `<dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/><dgm:param type="vertAlign" val="mid"/></dgm:alg>` +
+		`<dgm:constrLst><dgm:constr type="w" for="ch" forName="parentLin" refType="w"/>` +
+		`<dgm:constr type="h" for="ch" forName="parentLin" val="INF"/>` +
+		`<dgm:constr type="w" for="des" forName="parentText" refType="w"/>` +
+		`<dgm:constr type="h" for="des" forName="parentText" ` + ref + ` fact="0.82"/>` +
+		`<dgm:constr type="h" for="ch" forName="negativeSpace" ` + ref + ` fact="-0.41"/>` +
+		`<dgm:constr type="h" for="ch" forName="negativeSpace" refType="h" refFor="des" refForName="parentText" op="lte" fact="-0.82"/>` +
+		`<dgm:constr type="h" for="ch" forName="negativeSpace" refType="h" refFor="des" refForName="parentText" op="gte" fact="-0.82"/>` +
+		`<dgm:constr type="w" for="ch" forName="childText" refType="w"/>` +
+		`<dgm:constr type="h" for="ch" forName="childText" ` + ref + ` fact="0.7"/>` +
+		`<dgm:constr type="primFontSz" for="des" forName="parentText" val="30"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node">` +
+		`<dgm:layoutNode name="parentLin"><dgm:alg type="lin"/>` +
+		`<dgm:layoutNode name="parentText"><dgm:alg type="tx"/><dgm:shape type="roundRect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode>` +
+		`<dgm:layoutNode name="negativeSpace"><dgm:alg type="sp"/></dgm:layoutNode>` +
+		`<dgm:layoutNode name="childText"><dgm:alg type="tx"/><dgm:shape type="rect"/></dgm:layoutNode>` +
+		`</dgm:forEach>`
+	d := layOut(t, body, 400, 400, dataItem{"x", -1})
+	// the parent text is 0.82 * 30 millimeters high, the negative space
+	// half of it, and the child text 0.7 * 30 millimeters: 94.39 points
+	// in all, in the middle of the frame
+	top := (400 - 94.394) / 2
+	checkBox(t, d.named("parentText")[0], 0, top, 400, 69.732)
+	checkBox(t, d.named("childText")[0], 0, top+34.866, 400, 59.528)
+}
+
 func TestPickColor(t *testing.T) {
 	l := root(t, `<dgm:fillClrLst `+dgmNS+` meth="%s"><a:schemeClr val="accent1"/><a:schemeClr val="accent2"/><a:schemeClr val="accent3"/></dgm:fillClrLst>`)
 	tests := []struct {

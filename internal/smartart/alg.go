@@ -253,8 +253,11 @@ func (l *layout) lin(n *node) {
 		ps := make([]float64, len(kids))
 		known, unknown := 0.0, 0
 		for i, c := range kids {
+			// a negative size is a negative space: the next node goes
+			// back over the node before it, as the child text of the
+			// layout list1 goes under the middle of its parent text
 			v, ok := l.val(n, c, prim)
-			if !ok || math.IsInf(v, 0) || v < 0 {
+			if !ok || math.IsInf(v, 0) {
 				ps[i] = math.NaN()
 				unknown++
 				continue
