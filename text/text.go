@@ -544,9 +544,11 @@ func (d *Document) source() layout.Source {
 		FS:          d.fsys,
 		Documents:   []string{d.doc},
 		StyleSheets: []string{textStyle(d.paper), ebook.BrowserStyle, ebook.BodyStyle},
+		MaxShrink:   layout.ShrinkFactor,
 	}
 	if d.archive != nil {
 		src.StyleSheets = []string{ebook.BookStyleFor(d.paper), bookStyle}
+		src.FontSize = ebook.BookFontSize
 	}
 	if d.pkg != nil {
 		src.Title = d.pkg.Metadata.Title

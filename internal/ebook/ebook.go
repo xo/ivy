@@ -31,7 +31,10 @@ import (
 //     the body moves the first line down by 22.5pt. These rules are
 //     important, so that the book cannot change them.
 //   - The font of the text is 15px, which is 11.25pt. calibre takes a size
-//     in pixels, so a font of 11pt is not possible.
+//     in pixels, so a font of 11pt is not possible. calibre makes it the
+//     default font size of Chromium, so a book whose root element has a
+//     font size of 100% or medium has text of 15px too. A format gives
+//     BookFontSize to the layout as layout.Source.FontSize for this.
 //   - The normal height of a line is the one that Chromium gives the font:
 //     its ascent, its descent and its line gap, each rounded to a whole
 //     pixel (BrowserStyle). A line of Liberation Serif at 15px is 17px
@@ -65,7 +68,7 @@ func BookStyleFor(p ivy.Paper) string {
 }
 html {
   font-family: serif;
-  font-size: 15px;
+  font-size: ` + strconv.Itoa(BookFontSize) + `px;
   overflow-wrap: break-word;
 }
 ` + BrowserStyle + BodyStyle + `pre, code, kbd, samp, tt {
@@ -141,6 +144,12 @@ tr[hidden] {
   visibility: visible;
 }
 `
+
+// BookFontSize is the font size of the text of an ebook in pixels, which
+// BookStyle gives the root element. It is the default font size of the
+// browser too, so a format sets layout.Source.FontSize to it with
+// BookStyle.
+const BookFontSize = 15
 
 // BookMediaType is the media type of the style sheets of an ebook. calibre
 // applies the rules of @media screen of a book and leaves out those of

@@ -216,10 +216,14 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	}
 	c.fs.Add(documentName, []byte(doc))
 	docs := []string{documentName}
+	var noShrink map[string]bool
 	if cover := c.coverPath(); cover != "" {
-		// the book starts with a page of the cover, as calibre shows it
+		// the book starts with a page of the cover, as calibre shows it.
+		// The page shows the cover over the margins of the page, so the
+		// book does not shrink it (D92).
 		c.fs.Add(coverName, ebook.ImagePage(ebook.ImagePageLink(coverName, cover), d.info.Title, d.paper))
 		docs = []string{coverName, documentName}
+		noShrink = map[string]bool{coverName: true}
 	}
 	return layout.Source{
 		FS:          &c.fs,
@@ -227,6 +231,9 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		StyleSheets: []string{ebook.BookStyleFor(d.paper), styleSheet},
 		Title:       d.info.Title,
 		TOC:         c.tocEntries(),
+		FontSize:    ebook.BookFontSize,
+		MaxShrink:   layout.ShrinkFactor,
+		NoShrink:    noShrink,
 	}, nil
 }
 

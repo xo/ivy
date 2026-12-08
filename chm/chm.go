@@ -303,5 +303,6 @@ func (d *Document) source() (src layout.Source, err error) {
 		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.BrowserStyle, ebook.BodyStyle},
 		Title:       d.title(),
 		TOC:         toc,
+		MaxShrink:   layout.ShrinkFactor,
 	}, nil
 }

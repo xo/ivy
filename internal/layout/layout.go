@@ -212,6 +212,12 @@ type DocumentOptions struct {
 	// page that it keeps is PagesBefore + 1, and counter(pages) counts the
 	// pages that it keeps. Upstream has no such option.
 	Part *Part
+	// Scale lays out each page Scale times larger: its size, its margins,
+	// its borders, its paddings and its page area. A Book that shrinks a
+	// document wider than its page sets it, and draws the pages at 1/Scale
+	// (D92). A Scale of 1 or less leaves the pages as they are. Upstream
+	// has no such option.
+	Scale float64
 }
 
 // Document is layout_document in weasyprint/layout/__init__.py: the layout
@@ -320,6 +326,9 @@ func NewDocument(html *HTML, root *Box, styleFor *StyleFor, opts DocumentOptions
 	}
 	if opts.Part != nil {
 		d.part = newPartState(opts.Part, html.EtreeElement)
+	}
+	if opts.Scale > 1 && !math.IsInf(opts.Scale, 0) {
+		lc.pageScale = opts.Scale
 	}
 	return d
 }
@@ -1060,6 +1069,10 @@ type layoutContext struct {
 	// nextRow is the row that getNextLinebox gives back when a room is
 	// left after its line (D63). Upstream has no such property.
 	lineRow, nextRow *lineRow
+
+	// pageScale is DocumentOptions.Scale, or 0 when the pages keep their
+	// size (D92). Upstream has no such option.
+	pageScale float64
 }
 
 // newLayoutContext is LayoutContext.__init__ in

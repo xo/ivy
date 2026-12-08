@@ -381,6 +381,8 @@ func (d *Document) convert() (layout.Source, error) {
 		StyleSheets: []string{ebook.BookStyleFor(d.cfg.Paper), mobiStyle},
 		MediaType:   ebook.BookMediaType,
 		Title:       h.info(d.db).Title,
+		FontSize:    ebook.BookFontSize,
+		MaxShrink:   layout.ShrinkFactor,
 	}
 	res := newResources(d, fsys, d.firstResource)
 	switch d.kind {
@@ -406,7 +408,13 @@ func (d *Document) convert() (layout.Source, error) {
 		src.Documents = l.parts
 		src.TOC = d.kf8TOC(d.readNCX(h), l)
 	}
+	n := len(src.Documents)
 	src.Documents = d.withCover(fsys, res, src.Documents, src.Title)
+	if len(src.Documents) > n {
+		// the page of the cover shows the cover over the margins of the
+		// page, so the book does not shrink it (D92)
+		src.NoShrink = map[string]bool{coverPage: true}
+	}
 	return src, nil
 }
 

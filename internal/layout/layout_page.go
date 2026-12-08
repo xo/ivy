@@ -1055,6 +1055,11 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 	page.PositionY = 0
 	pageWidth(page, lc, cbWidth)
 	pageHeight(page, lc, cbHeight)
+	// Port: upstream has no scale of the pages (D92).
+	if lc.pageScale > 1 {
+		scalePage(page, lc.pageScale)
+		cbWidth, cbHeight = cbWidth*lc.pageScale, cbHeight*lc.pageScale
+	}
 	grow.apply(page)
 	lc.galleyPage(page)
 	lc.pageFloats.page = page

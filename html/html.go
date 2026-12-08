@@ -324,6 +324,7 @@ func (d *Document) source() (src layout.Source, err error) {
 	if d.archive != nil {
 		src.StyleSheets = []string{ebook.BookStyleFor(d.paper)}
 		src.MediaType = ebook.BookMediaType
+		src.FontSize = ebook.BookFontSize
 	}
 	return src, nil
 }

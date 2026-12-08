@@ -427,17 +427,22 @@ found these faults. Each item names a file of the corpus.
     - calibre reads XHTML as HTML, so `xml:lang` does not count for
       `:lang()`. ivy counts it, so `html:lang(ja)` of jlreq applies only
       in ivy.
-    - calibre sets the FreeSerif of `idpf/epub/accessible-epub-3.epub`
-      about 5% narrower than the advances of the font, so its last page
-      drifts ([Letter] 28.28). Find why.
-    - calibre takes the language of the book for the font of CJK text
-      without a language. ivy takes YaHei from the header of
-      `gutenberg/txt/pg24264.txt`, where calibre takes MS Gothic.
+    - calibre takes the language of the book for the font of CJK text,
+      and gives a text file no language, so it takes MS Gothic for
+      `gutenberg/txt/pg24264.txt` where ivy takes YaHei. It needs
+      `Source.Language` and the order of Fontconfig for text without an
+      East Asian language.
     - calibre removes the fake margins: the `margin-left: 2em` of an
       element goes for every element of the same computed style when one
       of them holds 5 or more blocks, as in the header and footer divs of
       Gutenberg.
-    - `fbreaderj/fb2/testfb2book.fb2` drifts about 5 lines. Find why.
+    - The text area of calibre is about 1 pixel wider than the page less
+      its margins (721 pixels on Letter), so `testfb2book.fb2` drifts.
+      Measure how Chromium rounds the page area.
+    - The style sheet of `7zip/chm/7zip.chm` has a brace that is never
+      closed, which the nesting of CSS of Chromium reads in another way.
+    - The cache key of the references holds the path of the repository, so
+      a review from a worktree runs calibre again.
     - The selector `:has(> a > b)` with two combinators never matches in
       cssselect2 of okage, and `:has(> a:has(> b))` does.
 

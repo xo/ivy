@@ -355,6 +355,8 @@ type StyleContext struct {
 	InitialPageSizes InitialPageSizes
 	// Cache is the cache that the code of the text uses.
 	Cache map[any]any
+	// MediumFontSize is ComputedStylesOptions.MediumFontSize.
+	MediumFontSize float64
 
 	log    *logger
 	budget *cascadeBudget
@@ -2844,9 +2846,13 @@ func (s *Style) missingComputed(key string, info *propertyInfo) Value {
 	}
 
 	if isStr(value, "initial") {
-		if isCustom {
+		switch {
+		case isCustom:
 			value = Tokens{}
-		} else {
+		case key == "font_size" && s.ctx != nil && s.ctx.MediumFontSize > 0:
+			// Port: upstream has no default font size.
+			value = Float(s.ctx.MediumFontSize)
+		default:
 			value = fact.initial
 		}
 		if !fact.initialNotComputed {
@@ -3959,6 +3965,12 @@ type ComputedStylesOptions struct {
 	// it is not nil, as the tests of upstream do. The counter styles of the
 	// user agent stay.
 	UserAgentStylesheets []CSSSource
+	// MediumFontSize is the default font size of a browser, in pixels, or
+	// 0 for the 16 pixels of upstream. It is the initial value of
+	// font-size, and the size of the keyword medium. The other keywords,
+	// such as small, then take the sizes that Chromium gives them for that
+	// default size. Upstream has no such option.
+	MediumFontSize float64
 }
 
 // GetAllComputedStyles is get_all_computed_styles in
@@ -4034,6 +4046,9 @@ func GetAllComputedStyles(html *HTML, opts ComputedStylesOptions) (sf *StyleFor,
 		Cache:      map[any]any{},
 		log:        html.log,
 		budget:     ctx.budget,
+	}
+	if m := opts.MediumFontSize; m > 0 && !math.IsInf(m, 0) {
+		styleContext.MediumFontSize = m
 	}
 	return newStyleFor(html, sheets, opts.PresentationalHints, styleContext, opts.TargetCollector)
 }

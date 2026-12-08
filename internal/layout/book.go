@@ -188,6 +188,9 @@ type bookDocument struct {
 	// loading is set while the book reads and lays out the document, so
 	// that the document does not wait for itself.
 	loading bool
+	// scale is the scale of the pages of the document, more than 1 when
+	// the book shrinks it (D92), or 0 when it is not known yet.
+	scale float64
 }
 
 // NewBook returns the book of the documents of src. It reads no document
@@ -336,7 +339,7 @@ func (b *Book) Page(ctx context.Context, n int) (ivy.Page, error) {
 		case err == nil:
 			// The first page of the first part of a document starts it.
 			start := n == offset && (bd.part == nil || i == 0 || b.docs[i-1].source != bd.source)
-			return &bookPage{book: b, box: box, n: n, doc: b.src.Documents[bd.source], start: start}, nil
+			return &bookPage{book: b, box: box, n: n, doc: b.src.Documents[bd.source], start: start, scale: bd.scale}, nil
 		case errors.Is(err, ErrNoPage):
 			// The document has fewer pages: its count is now known.
 			offset += bd.count
@@ -363,6 +366,12 @@ func (b *Book) load(ctx context.Context, bd *bookDocument, page bool) (bool, err
 			return false, fmt.Errorf("laying out %s: %w", bd.path, err)
 		}
 		doc, err := b.build(bd)
+		if err == nil && bd.scale == 0 {
+			doc, err = b.shrink(ctx, bd, doc)
+			if isStop(err) {
+				return false, err
+			}
+		}
 		if err != nil {
 			b.skip(bd, err)
 			return false, nil
@@ -532,7 +541,11 @@ func (b *Book) countAll(ctx context.Context, docs []*bookDocument) {
 	}
 	wg.Wait()
 	for i, bd := range todo {
-		if c := counts[i]; c.count >= 0 {
+		c := counts[i]
+		if c.scale > 0 {
+			bd.scale = c.scale
+		}
+		if c.count >= 0 {
 			bd.count = c.count
 			bd.probed, bd.probeOK, bd.probeRow = c.probed, c.ok, c.row
 		}
@@ -541,12 +554,14 @@ func (b *Book) countAll(ctx context.Context, docs []*bookDocument) {
 
 // counted is what countAlone finds of a document: its number of pages, or
 // -1, and for a part, whether its probe row starts a page and the row that
-// the next part starts at otherwise.
+// the next part starts at otherwise. scale is the scale of its pages that
+// countAlone found (D92), or 0.
 type counted struct {
 	count  int
 	probed bool
 	ok     bool
 	row    int
+	scale  float64
 }
 
 // countAlone lays out a document with fc, and returns its number of pages,
@@ -559,9 +574,22 @@ func (b *Book) countAlone(ctx context.Context, bd *bookDocument, fc *FontConfigu
 		}
 	}()
 	c.count = -1
-	doc, err := b.buildWith(bd.path, 0, bd.part, fc)
+	doc, err := b.buildWith(bd.path, 0, bd.part, fc, bd.scale)
 	if err != nil || doc.pagesInContent {
 		return c
+	}
+	if bd.scale == 0 {
+		c.scale = 1
+		if b.shrinks(bd) {
+			if c.scale, err = doc.shrink(ctx, b.src.MaxShrink); err != nil {
+				return counted{count: -1}
+			}
+		}
+		if c.scale > 1 {
+			if doc, err = b.buildWith(bd.path, 0, bd.part, fc, c.scale); err != nil {
+				return counted{count: -1}
+			}
+		}
 	}
 	n, err := doc.Count(ctx)
 	if err != nil {
@@ -571,7 +599,7 @@ func (b *Book) countAlone(ctx context.Context, bd *bookDocument, fc *FontConfigu
 	if err != nil {
 		return c
 	}
-	return counted{count: n, probed: bd.part != nil, ok: ok, row: row}
+	return counted{count: n, probed: bd.part != nil, ok: ok, row: row, scale: c.scale}
 }
 
 // fix makes sure that the part docs[i] starts at a page (D55). When the
@@ -620,20 +648,53 @@ func (b *Book) partsTo(i, n int) []*bookDocument {
 // boxes. A large document gets the plan of its galley, which builds it
 // again on other goroutines (D57).
 func (b *Book) build(bd *bookDocument) (doc *Document, err error) {
-	path, before, part := bd.path, bd.before, bd.part
-	doc, err = b.buildWith(path, before, part, b.fc)
+	path, before, part, scale := bd.path, bd.before, bd.part, bd.scale
+	doc, err = b.buildWith(path, before, part, b.fc, scale)
 	if err == nil {
 		doc.prepareGalley(func(fc *FontConfiguration) (*Document, error) {
-			return b.buildWith(path, before, part, fc)
+			return b.buildWith(path, before, part, fc, scale)
 		})
 	}
 	return doc, err
 }
 
+// shrink finds the scale of the pages of a document whose scale is not
+// known, and sets it (D92). doc is the document built at the scale 1. It
+// returns doc when its pages keep their size, or the document built again
+// at its scale. It also builds the document again when the styles of its
+// elements use counter(pages), because the book must give the document the
+// number of the pages after it before its layout, and when the layout of
+// doc failed, so that the pages before the failure come one by one as
+// before. It returns the error of ctx, which leaves the scale unknown.
+func (b *Book) shrink(ctx context.Context, bd *bookDocument, doc *Document) (*Document, error) {
+	if !b.shrinks(bd) {
+		bd.scale = 1
+		return doc, nil
+	}
+	s, err := doc.shrink(ctx, b.src.MaxShrink)
+	if isStop(err) {
+		doc.stopGalley()
+		return nil, fmt.Errorf("laying out %s: %w", bd.path, err)
+	}
+	bd.scale = s
+	if s == 1 && err == nil && !doc.pagesInContent {
+		return doc, nil
+	}
+	doc.stopGalley()
+	return b.build(bd)
+}
+
+// shrinks reports whether the book can shrink a document (D92): the source
+// has a MaxShrink of more than 1, and the document is not in NoShrink and
+// is not a part of a long document.
+func (b *Book) shrinks(bd *bookDocument) bool {
+	return b.src.MaxShrink > 1 && bd.part == nil && !b.src.NoShrink[bd.path]
+}
+
 // buildWith reads the document path, with before pages before it, as the
-// part p of a long document when p is not nil, and the font configuration
-// fc.
-func (b *Book) buildWith(path string, before int, p *Part, fc *FontConfiguration) (doc *Document, err error) {
+// part p of a long document when p is not nil, the font configuration fc,
+// and the scale of its pages, which is 1 when it is 0 (D92).
+func (b *Book) buildWith(path string, before int, p *Part, fc *FontConfiguration, scale float64) (doc *Document, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			doc, err = nil, fmt.Errorf("%w: panic in %s: %v", ivy.ErrFormat, path, r)
@@ -657,6 +718,7 @@ func (b *Book) buildWith(path string, before int, p *Part, fc *FontConfiguration
 		FontConfig:          fc,
 		CounterStyle:        counterStyle,
 		TargetCollector:     targetCollector,
+		MediumFontSize:      b.src.FontSize,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("styling %s: %w", path, err)
@@ -678,6 +740,7 @@ func (b *Book) buildWith(path string, before int, p *Part, fc *FontConfiguration
 		Footnotes:       footnotes,
 		PagesBefore:     before,
 		Part:            p,
+		Scale:           scale,
 	}), nil
 }
 
@@ -851,6 +914,10 @@ type bookPage struct {
 	// start is set on the first page of the document.
 	doc   string
 	start bool
+	// scale is the scale of the layout of the page, which its drawing
+	// undoes (D92), or 1 or less when its document keeps the size of its
+	// pages.
+	scale float64
 }
 
 // The interfaces that a page implements.
@@ -862,7 +929,17 @@ var (
 // Size satisfies the ivy.Page interface: the size of the margin box of the
 // page, in points.
 func (p *bookPage) Size() (float32, float32) {
-	return float32(p.box.MarginWidth() * pointsPerPixel), float32(p.box.MarginHeight() * pointsPerPixel)
+	k := pointsPerPixel / p.layoutScale()
+	return float32(p.box.MarginWidth() * k), float32(p.box.MarginHeight() * k)
+}
+
+// layoutScale returns the scale of the layout of the page, 1 when its
+// document keeps the size of its pages.
+func (p *bookPage) layoutScale() float64 {
+	if p.scale > 1 && !math.IsInf(p.scale, 0) {
+		return p.scale
+	}
+	return 1
 }
 
 // Render satisfies the ivy.Page interface. It returns an *ivy.PartialError
@@ -992,7 +1069,8 @@ func (p *bookPage) drawLocked(ctx context.Context, dev display.Device, t okage.T
 	if scale != 1 {
 		dev.Concat(okage.TransformFromScale(float32(1/scale), float32(1/scale)))
 	}
-	toDevice := t.PostScale(float32(scale), float32(scale)).PreScale(pointsPerPixel, pointsPerPixel)
+	k := float32(pointsPerPixel / p.layoutScale())
+	toDevice := t.PostScale(float32(scale), float32(scale)).PreScale(k, k)
 	var links *PageLinks
 	if p.book.opts.Links {
 		links = &PageLinks{

@@ -450,6 +450,9 @@ func (d *Document) source() (src layout.Source, err error) {
 		MediaType:   ebook.BookMediaType,
 		Title:       title,
 		TOC:         d.toc(replaced),
+		FontSize:    ebook.BookFontSize,
+		MaxShrink:   layout.ShrinkFactor,
+		NoShrink:    p.pages,
 	}, nil
 }
 
@@ -461,6 +464,10 @@ type imagePages struct {
 	fs    memfs.FS
 	// n counts the pages.
 	n int
+	// pages holds the paths of the pages that add made, which show their
+	// image over the margins of the page, so the book does not shrink
+	// them (D92).
+	pages map[string]bool
 }
 
 // exists reports whether the pages or the archive hold the file name.
@@ -474,6 +481,10 @@ func (p *imagePages) add(name string) string {
 	page := ebook.ImagePageName(name, p.exists)
 	p.fs.Add(page, ebook.ImagePage(ebook.ImagePageLink(page, name), p.title, p.d.paper))
 	p.n++
+	if p.pages == nil {
+		p.pages = map[string]bool{}
+	}
+	p.pages[page] = true
 	return page
 }
 

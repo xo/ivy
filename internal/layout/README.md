@@ -87,6 +87,7 @@ one of its functions.
 | none | | `tree.go` | 342 | The document tree and its adapter for `cssselect2` |
 | none | | `source.go` | 130 | `Source`, the input of a format, and the parts of a long document |
 | none | | `book.go` | 931 | `Book`, the pages of a whole `Source`. See "The book" |
+| none | | `book_shrink.go` | 105 | The shrink of a document wider than its page (D92). See "The book" |
 | none | | `part.go` | 254 | The pages of a part of a long document. See "The document" |
 | none | | `objects.go` | 232 | The metafiles of Windows, the objects of a `Source`, and the boxes of display lists. See "The metafiles and the objects" |
 | none | | `css_ivy.go`, `layout_tabs.go`, `layout_page_fit.go`, `text_autospace.go`, `layout_word.go` | 907 | The properties that ivy adds for the word processors. See "The properties of ivy" |
@@ -115,6 +116,7 @@ one of its functions.
 | none | | `book_test.go` | 242 | The tests of `Book` |
 | none | | `layout_tabs_test.go`, `layout_page_fit_test.go`, `text_autospace_test.go`, `draw_synthetic_bold_test.go`, `draw_bitmap_glyph_test.go` | 479 | The tests of the properties of ivy, of the synthetic bold and of the bitmap glyphs |
 | none | | `book_fonts_test.go` | 158 | The tests of the font files of a book |
+| none | | `book_shrink_test.go` | 187 | The tests of the shrink of a document and of the default font size of a book |
 
 The other files of `weasyprint/` write PDF, which ivy does not write, or
 are the port of SVG of `svg/`, which D15 leaves out. The test resources
@@ -629,6 +631,26 @@ out the whole book.
    page. When `Page(ctx, n)` asks for a page past the pages that a part is
    expected to keep, the book first counts the parts up to that page on the
    goroutines.
+10. When `Source.MaxShrink` is more than 1, the book shrinks a document
+    whose content is wider than the page area, as Chromium does when it
+    prints (D92). It lays out the whole document before its first page.
+    For each page, it takes the right edge of the border boxes of the
+    content over the width of the page area, and it leaves out the
+    content of a box whose overflow is not visible. If the largest ratio
+    is more than 1, the book lays out the document again with
+    `DocumentOptions.Scale` at that ratio, at most `MaxShrink`. The page
+    box, its margins and its page area are then that much larger, and the
+    page draws that much smaller, at the size of its paper. Chromium keeps
+    the margins and the margin boxes at their size, so only the text of
+    the margin boxes differs. The book does not shrink a part of a long
+    document, or a document of `Source.NoShrink`, such as a page of a
+    cover that shows its image over the margins.
+11. `Source.FontSize` is the default font size of the browser that the
+    documents take, such as the 15 pixels that calibre gives an ebook. It
+    is the initial font size, so a root element with a font size of 100%
+    takes it, and the size of the keyword `medium`. The other keywords
+    take the sizes of the table of Chromium for that size, such as 13
+    pixels for `small` (`ComputedStylesOptions.MediumFontSize`).
 
 The fonts of a book are the fonts of `BookOptions.Fonts`. By default, they
 are the database that `Load` of `internal/fontdb` gives for

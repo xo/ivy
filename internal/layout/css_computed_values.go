@@ -10,6 +10,7 @@ package layout
 
 import (
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -18,10 +19,7 @@ import (
 // <absolute-size> keywords. medium is 12pt (16px), and the other keywords
 // have the scaling factors of CSS3:
 // https://www.w3.org/TR/css-fonts-3/#font-size-prop
-var fontSizeKeywords = []struct {
-	name string
-	size float64
-}{
+var fontSizeKeywords = []sizeKeyword{
 	{"xx-small", 16 * 3.0 / 5},
 	{"x-small", 16 * 3.0 / 4},
 	{"small", 16 * 8.0 / 9},
@@ -29,6 +27,45 @@ var fontSizeKeywords = []struct {
 	{"large", 16 * 6.0 / 5},
 	{"x-large", 16 * 3.0 / 2},
 	{"xx-large", 16 * 2},
+}
+
+// sizeKeyword is a keyword of font-size and its size in pixels.
+type sizeKeyword struct {
+	name string
+	size float64
+}
+
+// browserFontSizeTable holds the sizes in pixels of the keywords of
+// font-size from xx-small to xx-large that Chromium gives for a default
+// font size from 9 to 16 pixels: kStrictFontSizeTable of
+// font_size_functions.cc of Blink, without xxx-large.
+var browserFontSizeTable = [8][7]float64{
+	{9, 9, 9, 9, 11, 14, 18},
+	{9, 9, 9, 10, 12, 15, 20},
+	{9, 9, 10, 11, 13, 17, 22},
+	{9, 9, 10, 12, 14, 18, 24},
+	{9, 10, 12, 13, 16, 20, 26},
+	{9, 10, 12, 14, 17, 21, 28},
+	{9, 10, 13, 15, 18, 23, 30},
+	{9, 10, 13, 16, 18, 24, 32},
+}
+
+// browserFontSizeKeywords returns the sizes of the keywords of font-size
+// for the default font size medium, as Chromium gives them: the row of
+// browserFontSizeTable for a whole size from 9 to 16 pixels, or else the
+// factors of CSS 3, which are those of Chromium too.
+func browserFontSizeKeywords(medium float64) []sizeKeyword {
+	k := slices.Clone(fontSizeKeywords)
+	if row := int(medium) - 9; medium == math.Trunc(medium) && row >= 0 && row < len(browserFontSizeTable) {
+		for i := range k {
+			k[i].size = browserFontSizeTable[row][i]
+		}
+		return k
+	}
+	for i := range k {
+		k[i].size *= medium / 16
+	}
+	return k
 }
 
 // fontSizeKeyword returns the size of a keyword of fontSizeKeywords.
@@ -820,31 +857,44 @@ func computeFloat(style *Style, _ string, value Value) Value {
 
 // computeFontSize is font_size in weasyprint/css/computed_values.py.
 func computeFontSize(style *Style, name string, value Value) Value {
+	var medium float64
+	if style.ctx != nil {
+		medium = style.ctx.MediumFontSize
+	}
+	keywords := fontSizeKeywords
+	if medium > 0 {
+		keywords = browserFontSizeKeywords(medium)
+	}
 	if s, ok := value.(String); ok {
-		if size, ok := fontSizeKeyword(string(s)); ok {
-			return Float(size)
+		for _, k := range keywords {
+			if k.name == string(s) {
+				return Float(k.size)
+			}
 		}
 	}
 
 	var parentFontSize float64
-	if style.ParentStyle == nil {
-		parentFontSize = num(InitialValues["font_size"])
-	} else {
+	switch {
+	case style.ParentStyle != nil:
 		parentFontSize = num(style.ParentStyle.Get("font_size"))
+	case medium > 0:
+		parentFontSize = medium
+	default:
+		parentFontSize = num(InitialValues["font_size"])
 	}
 
 	switch {
 	case isStr(value, "larger"):
-		for _, k := range fontSizeKeywords {
+		for _, k := range keywords {
 			if k.size > parentFontSize {
 				return Float(k.size)
 			}
 		}
 		return Float(parentFontSize * 1.2)
 	case isStr(value, "smaller"):
-		for i := len(fontSizeKeywords) - 1; i >= 0; i-- {
-			if fontSizeKeywords[i].size < parentFontSize {
-				return Float(fontSizeKeywords[i].size)
+		for i := len(keywords) - 1; i >= 0; i-- {
+			if keywords[i].size < parentFontSize {
+				return Float(keywords[i].size)
 			}
 		}
 		return Float(parentFontSize * 0.8)

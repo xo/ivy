@@ -69,7 +69,28 @@ type Source struct {
 	// it holds an entry, a Book gives a bookmark at the target of each
 	// entry, and the headings give no bookmark (D58).
 	TOC []TOCEntry
+
+	// FontSize is the default font size of a browser that the documents
+	// take, in pixels, or 0 for 16 pixels: the initial font size, and the
+	// size of the keyword medium (ComputedStylesOptions.MediumFontSize).
+	// calibre sets it for an ebook with its option --pdf-default-font-size.
+	FontSize float64
+
+	// MaxShrink is the most that a Book shrinks a document whose content
+	// is wider than the page area, as Chromium does when it prints, such
+	// as 1.5, or 0 for no shrink (D92). See ShrinkFactor.
+	MaxShrink float64
+	// NoShrink holds the paths of the documents that a Book does not
+	// shrink, or nil. A format puts here the pages that it makes itself to
+	// show an image over the margins of the page, such as a cover page.
+	NoShrink map[string]bool
 }
+
+// ShrinkFactor is the most that Chromium shrinks a document whose content
+// is wider than the page when it prints: the setting
+// printingMaximumShrinkFactor of Blink. calibre converts an ebook to PDF
+// with Chromium, so the ebooks set Source.MaxShrink to it (D92).
+const ShrinkFactor = 1.5
 
 // TOCEntry is an entry of the table of contents of a Source.
 type TOCEntry struct {
