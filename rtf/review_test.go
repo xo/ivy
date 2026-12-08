@@ -32,6 +32,27 @@ func TestTabStops(t *testing.T) {
 	}
 }
 
+// TestPanoseSubstitute checks that a font that the program and Windows do
+// not have draws with the font of Windows with the nearest PANOSE number of
+// \panose, with the height of its lines, as Word draws Century Gothic for
+// Futura Md BT (D91). A font of the symbol character set takes no
+// substitute.
+func TestPanoseSubstitute(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi{\fonttbl{\f0\fswiss\fcharset0 Futura Md BT{\*\panose 020b0802020204020204};}
+{\f1\fswiss\fcharset2{\*\panose 020b0802020204020204}Ivy Missing Symbol;}}
+\pard\f0 Futura\par
+\pard\f1 Symbol\par}`))
+	for _, want := range []string{
+		`&quot;Futura Md BT&quot;, &quot;Century Gothic&quot;, sans-serif`,
+		`&quot;Ivy Missing Symbol&quot;, sans-serif`,
+		`line-height: 1.23;`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+}
+
 // TestEndBreak checks that a line break at the end of a paragraph starts a
 // line of its own, as in Word and in libreoffice/rtf/tdf108947.rtf.
 func TestEndBreak(t *testing.T) {

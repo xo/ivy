@@ -2,6 +2,7 @@ package rtf
 
 import (
 	"bytes"
+	"encoding/hex"
 	"slices"
 	"sort"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/xo/ivy/internal/ebook"
+	ivyfont "github.com/xo/ivy/internal/font"
+	"github.com/xo/ivy/internal/fontdb"
 )
 
 // lineRatios are the heights of a single line of the fonts that documents
@@ -20,6 +23,7 @@ var lineRatios = map[string]float64{
 	"times new roman": 1.1499, "liberation serif": 1.1499, "times": 1.1499,
 	"courier new": 1.1328, "liberation mono": 1.1328, "courier": 1.1328,
 	"verdana": 1.2153, "tahoma": 1.207,
+	"century gothic": 1.2261, "urw gothic": 1.2261,
 }
 
 // escape writes s to b with the characters of XML escaped. It leaves out
@@ -96,13 +100,59 @@ func (c *converter) color(i int) string {
 	return c.colors[i]
 }
 
-// family returns the value of font-family of the font f, and its name.
+// family returns the value of font-family of the font f, and the name of
+// the font that draws it: the name of f, or the font that Word draws for
+// it (substitute).
 func (c *converter) family(f int) (string, string) {
 	family := c.families(f)
 	if family == "" {
 		return "", ""
 	}
+	if sub := c.substitute(c.fonts[f]); sub != "" {
+		return family, sub
+	}
 	return family, strings.TrimSpace(c.fonts[f].name)
+}
+
+// substitute returns the font that Word draws for the font e when neither
+// the program nor Windows has it: the font of Windows with the nearest
+// PANOSE number of \panose (D91), or "". A font of another character set
+// than ANSI or the default, such as of East Asia, takes "": Word finds a
+// font of that script.
+func (c *converter) substitute(e *fontEntry) string {
+	if e == nil {
+		return ""
+	}
+	if e.sub != nil {
+		return *e.sub
+	}
+	sub := ""
+	name := strings.TrimSpace(e.name)
+	var p ivyfont.Panose
+	if b, err := hex.DecodeString(e.panose); err == nil && len(b) == len(p) && e.charset <= 1 &&
+		name != "" && !ivyfont.WindowsHas(name) && !c.hasFont(name) {
+		copy(p[:], b)
+		sub, _ = ivyfont.NearestWindows(p)
+	}
+	e.sub = &sub
+	return sub
+}
+
+// hasFont reports whether the fonts of the program hold the font name.
+func (c *converter) hasFont(name string) bool {
+	key := strings.ToLower(name)
+	if v, ok := c.hasFonts[key]; ok {
+		return v
+	}
+	if c.fontDB == nil {
+		c.fontDB = fontdb.Of(c.d.cfg)
+	}
+	if c.hasFonts == nil {
+		c.hasFonts = map[string]bool{}
+	}
+	_, ok := fontdb.Find(c.fontDB, name, 400, false)
+	c.hasFonts[key] = ok
+	return ok
 }
 
 // families returns the value of font-family of the fonts, in order, with
@@ -131,6 +181,9 @@ func (c *converter) families(fonts ...int) string {
 			}
 		}
 		b.WriteString(`", `)
+		if sub := c.substitute(e); sub != "" {
+			b.WriteString(`"` + sub + `", `)
+		}
 	}
 	if generic == "" {
 		return ""
@@ -386,6 +439,9 @@ func (c *converter) lineRatio(f int) (float64, bool) {
 		return 0, false
 	}
 	ratio, ok := lineRatios[strings.ToLower(strings.TrimSpace(e.name))]
+	if !ok {
+		ratio, ok = lineRatios[strings.ToLower(c.substitute(e))]
+	}
 	return ratio, ok
 }
 

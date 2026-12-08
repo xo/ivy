@@ -181,6 +181,9 @@ func (c *converter) family(p props) string {
 	if latin != "" {
 		parts = append(parts, quoteFamily(latin))
 		if missing {
+			if sub := c.substitutes[strings.ToLower(latin)]; sub != "" {
+				parts = append(parts, quoteFamily(sub))
+			}
 			parts = append(parts, generic)
 		}
 	}
@@ -198,8 +201,9 @@ func (c *converter) family(p props) string {
 
 // lineRatio returns the height of a single line of the font of the
 // properties. A Latin font that the program does not have draws with the
-// generic family, which is Liberation Serif, Liberation Sans or Liberation
-// Mono (D28), so its line has the height of a line of that font. Without a
+// font that Word draws for it (wordSubstitute), else with the generic
+// family, which is Liberation Serif, Liberation Sans or Liberation Mono
+// (D28), so its line has the height of a line of that font. Without a
 // Latin font, the East Asian font gives the height.
 func (c *converter) lineRatio(p props) float64 {
 	latin := c.font(p["font"])
@@ -220,6 +224,9 @@ func (c *converter) lineRatio(p props) float64 {
 	}
 	if latin == "" {
 		return defaultLineRatio
+	}
+	if r, ok := lineRatios[strings.ToLower(c.substitutes[strings.ToLower(latin)])]; ok {
+		return r
 	}
 	if c.genericFamily(latin) == "monospace" {
 		return lineRatios["liberation mono"]

@@ -199,6 +199,8 @@ func (c *converter) destination(s *state, t token, starred bool) bool {
 		s.kind = "footnote"
 		s.target = &target{}
 		s.par = c.defaultPara()
+	case w == "panose" && s.dest == destFontTable && s.font != nil:
+		s.dest = destPanose
 	case skipped[w]:
 		s.dest = destSkip
 	case s.dest == destStyleSheet:

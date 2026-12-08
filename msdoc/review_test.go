@@ -41,9 +41,11 @@ func TestWindowsFonts(t *testing.T) {
 
 // TestWordSubstitute checks that a font that the program does not have
 // takes the font that Word draws for it: the alternative name of the font
-// table when the program has that font, else Cambria for a roman font and
-// Calibri for a swiss font without a PANOSE number, with the height of its
-// lines, as in libreoffice/doc/tdf74328.doc.
+// table when the program has that font, else the font of Windows with the
+// nearest PANOSE number (D91), as in poi/doc/bug47958.doc, else Cambria for
+// a roman font and Calibri for a swiss font without a PANOSE number, with
+// the height of its lines, as in libreoffice/doc/tdf74328.doc. A font that
+// Windows has, or whose signature names Arabic, takes no substitute.
 func TestWordSubstitute(t *testing.T) {
 	ffn := func(ff, chs byte, panose []byte, names ...string) []byte {
 		b := make([]byte, 39)
@@ -59,13 +61,19 @@ func TestWordSubstitute(t *testing.T) {
 		return append([]byte{byte(len(b))}, b...)
 	}
 	none := make([]byte, 10)
-	buf := u16s(5, 0)
+	buf := u16s(8, 0)
 	buf = append(buf, ffn(1, 0, none, "Ivy Missing Roman")...)
 	buf = append(buf, ffn(2, 0, none, "Ivy Missing Swiss")...)
 	buf = append(buf, ffn(1, 0, []byte{2, 2, 6, 3, 5, 4, 5, 2, 3, 4}, "Ivy Missing Panose")...)
 	buf = append(buf, ffn(1, 128, none, "Ivy Missing Mincho")...)
 	// the program has the Go fonts without the fonts of the system
 	buf = append(buf, ffn(2, 0, none, "Ivy Missing Alt", "Go")...)
+	buf = append(buf, ffn(2, 0, []byte{2, 11, 4, 2, 2, 2, 4, 2, 3, 3}, "Futura Lt BT")...)
+	buf = append(buf, ffn(2, 0, []byte{2, 11, 6, 4, 3, 5, 4, 4, 2, 4}, "Verdana")...)
+	// a FONTSIGNATURE of Arabic, as of IRZar in poi/docx/stress004.docx
+	arabic := ffn(2, 0, []byte{2, 0, 5, 6, 0, 0, 0, 2, 0, 2}, "Ivy Missing Arabic")
+	binary.LittleEndian.PutUint32(arabic[1+15:], 0x2003)
+	buf = append(buf, arabic...)
 	p := testParser(nil, nil)
 	p.fonts = parseFonts(buf, 10)
 	for _, tt := range []struct {
@@ -75,9 +83,12 @@ func TestWordSubstitute(t *testing.T) {
 	}{
 		{0, `"Ivy Missing Roman", "Cambria", serif`, 1.1719},
 		{1, `"Ivy Missing Swiss", "Calibri", sans-serif`, 1.2207},
-		{2, `"Ivy Missing Panose", serif`, 1.15},
+		{2, `"Ivy Missing Panose", "Times New Roman", serif`, 1.1499},
 		{3, `"Ivy Missing Mincho", serif`, 1.15},
 		{4, `"Ivy Missing Alt", "Go", sans-serif`, 1.15},
+		{5, `"Futura Lt BT", "Century Gothic", sans-serif`, 1.2261},
+		{6, `"Verdana", sans-serif`, 1.2153},
+		{7, `"Ivy Missing Arabic", sans-serif`, 1.15},
 	} {
 		if family := p.fontFamily(tt.ftc, -1); family != tt.family {
 			t.Errorf("font %d: got the family %s, want %s", tt.ftc, family, tt.family)

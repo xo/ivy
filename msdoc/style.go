@@ -207,25 +207,30 @@ type font struct {
 // The generic families of the ff of an FFN (MS-DOC 2.9.85).
 var generics = [8]string{"serif", "serif", "sans-serif", "monospace", "cursive", "fantasy", "serif", "serif"}
 
-// wordSubstitute returns the font that Word draws for a font that Windows
-// does not have and whose FFN gives no PANOSE number past the family kind,
-// or "". Word 2007 and later draw a roman font with Cambria, and a swiss font
-// or a font of no family with Calibri, as the export of Word shows for
-// "Linux Libertine G" of libreoffice/doc/tdf74328.doc, "Noto Serif" of
-// libreoffice/doc/i120158.doc and "Andika Compact" of
-// libreoffice/doc/landscape-a4-certificate.doc. ff is the family of the FFN,
-// chs its character set and panose its 10 bytes of PANOSE. A font with
-// another character set, such as of East Asia, takes "": Word finds a font
-// of that script.
-func wordSubstitute(ff, chs byte, panose []byte) string {
-	if chs > 1 {
+// wordSubstitute returns the font that Word draws for the font name that
+// Windows does not have, or "". Word draws the font of Windows with the
+// nearest PANOSE number (D91, ivyfont.NearestWindows), such as Century
+// Gothic for Futura Md BT in poi/doc/bug47958.doc and Times New Roman for
+// Liberation Serif in libreoffice/doc/tdf91632-layout-in-cell-d.doc. For an
+// FFN that gives no PANOSE number past the family kind, Word 2007 and later
+// draw a roman font with Cambria, and a swiss font or a font of no family
+// with Calibri, as the export of Word shows for "Linux Libertine G" of
+// libreoffice/doc/tdf74328.doc, "Noto Serif" of libreoffice/doc/i120158.doc
+// and "Andika Compact" of libreoffice/doc/landscape-a4-certificate.doc. ff
+// is the family of the FFN, chs its character set and panose its 10 bytes
+// of PANOSE. A font with another character set, such as of East Asia,
+// takes "": Word finds a font of that script.
+func wordSubstitute(name string, ff, chs byte, panose []byte) string {
+	if chs > 1 || ivyfont.WindowsHas(name) {
 		return ""
+	}
+	var p ivyfont.Panose
+	copy(p[:], panose)
+	if sub, ok := ivyfont.NearestWindows(p); ok {
+		return sub
 	}
 	for _, b := range panose[1:] {
 		if b != 0 {
-			// Word draws the installed font that is closest to the
-			// PANOSE number, such as Times New Roman for the number of
-			// Liberation Serif in libreoffice/doc/tdf91632-layout-in-cell-d.doc
 			return ""
 		}
 	}
@@ -284,8 +289,12 @@ func parseFonts(buf []byte, maxFonts int) []font {
 		if len(ffn) > 0 {
 			f.generic = generics[ffn[0]>>4&7]
 		}
-		if len(ffn) >= 15 {
-			f.word = wordSubstitute(ffn[0]>>4&7, ffn[3], ffn[5:15])
+		// a FONTSIGNATURE after the PANOSE number that names Hebrew or
+		// Arabic takes no substitute: Word draws the font with a font of
+		// that script
+		rtl := len(ffn) >= 19 && ivyfont.RightToLeft(le.Uint32(ffn[15:]))
+		if len(ffn) >= 15 && !rtl {
+			f.word = wordSubstitute(f.name, ffn[0]>>4&7, ffn[3], ffn[5:15])
 		}
 		names = append(names, f)
 	}

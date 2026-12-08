@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/xo/okage/svg"
+
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/charset"
 	ivyfont "github.com/xo/ivy/internal/font"
@@ -71,6 +73,9 @@ const (
 	// destStyleSheet is the style sheet, \stylesheet, whose styles the
 	// conversion keeps.
 	destStyleSheet
+	// destPanose is the PANOSE number of a font of the font table,
+	// \panose, in hexadecimal.
+	destPanose
 )
 
 // charProps are the properties of the characters.
@@ -269,12 +274,15 @@ type picture struct {
 	bin           []byte
 }
 
-// fontEntry is a font of the font table.
+// fontEntry is a font of the font table. panose is its PANOSE number in
+// hexadecimal, and sub the font that Word draws for it, from substitute.
 type fontEntry struct {
 	name    string
 	generic string
 	charset int
 	cpg     int
+	panose  string
+	sub     *string
 }
 
 // state is the state of a group.
@@ -361,6 +369,10 @@ type converter struct {
 	body   *target
 	fonts  map[int]*fontEntry
 	colors []string
+	// fontDB is the font database of the program, and hasFonts caches
+	// hasFont.
+	fontDB   *svg.FontDatabase
+	hasFonts map[string]bool
 	// docFont is the default font, and codePage the code page of the file.
 	docFont  int
 	codePage string
@@ -626,6 +638,10 @@ func (c *converter) text(s *state, b []byte) {
 			// Windows draws a font such as Times New Roman Cyr with its
 			// font, Times New Roman
 			s.font.name = ivyfont.WindowsFamily(s.font.name)
+		}
+	case destPanose:
+		if s.font != nil && len(s.font.panose) < 2*len(ivyfont.Panose{}) {
+			s.font.panose += strings.TrimSpace(string(b))
 		}
 	case destColorTable:
 		for _, ch := range b {

@@ -569,22 +569,19 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29 to 2026-12-09.
 
 65. Build the decisions of 2026-12-08:
-    - D88: a page frame of odf goes to the next page with its anchor.
-    - D89: find when PowerPoint lays out a SmartArt again over its drawing
-      (`libreoffice/pptx/smartart-hprocess9-four-nodes.pptx`, 25.5).
-    - D91: the table of the PANOSE numbers of the fonts of the Windows VM,
-      and the choice of Word for a missing font
-      (`poi/doc/bug47958.doc`: Futura becomes Century Gothic).
-    - D92: shrink a file of an ebook that is wider than its page, as
-      Chromium does (the linear algebra book: 533 pages where calibre
-      gives 457).
-    - D93: a page of moved elements is reflow.
-    - Install Aptos and Aptos Narrow on the Windows VM of the review, and
-      export the references of xlsx again (item 53), as the maintainers
-      asked on 2026-12-08.
+    - D91: read the full table of the PANOSE numbers with
+      `test/cmd/panose` on the Windows VM. The table holds the 47 families
+      of the fonts that the reference PDFs embed. Then make sure that
+      `TestNearestWindows` still gives Century Gothic for Futura.
+    - The incus agent of the Windows VM stopped answering after an update
+      of Windows on 2026-12-08, and sshd still answers. A maintainer fixes
+      the agent. Then install Aptos and Aptos Narrow from
+      `Microsoft Aptos Fonts.zip` of download.microsoft.com in the VM, and
+      export again the references of the files that use them (item 53).
+    - The default remote of incus on the machine of the review is
+      unreachable. Let `ivy-vm.sh` use the remote `local`.
 
-    Source: the review, 2026-12-08.
-
+    Source: the review, 2026-12-08 and 2026-12-09.
 ## Left by the package icc
 
 From the request of the maintainers of 2026-11-20 for the package `icc`

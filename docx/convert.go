@@ -2,6 +2,7 @@ package docx
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"path"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/drawingml"
+	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/formula"
 	"github.com/xo/ivy/internal/layout"
 	"github.com/xo/ivy/internal/memfs"
@@ -83,8 +85,10 @@ type converter struct {
 	// on a dark shading.
 	autoColor string
 	// generic maps the name of a font to its generic family, from the font
-	// table.
-	generic map[string]string
+	// table, and substitutes to the font that Word draws when Windows does
+	// not have it (wordSubstitute).
+	generic     map[string]string
+	substitutes map[string]string
 	fontCache
 	// defaultTab is the distance of the default tab stops, in points.
 	defaultTab float64
@@ -238,17 +242,18 @@ type field struct {
 func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	c := &converter{
 		d: d, ctx: ctx, lim: d.lim, log: d.log,
-		generic:    map[string]string{},
-		fontCache:  fontCache{fonts: map[string]bool{}},
-		defaultTab: 36,
-		breakAt:    -1,
-		rels:       map[string]map[string]ooxml.Relationship{},
-		files:      map[string]string{},
-		recolored:  map[recolorKey]string{},
-		running:    map[string]string{},
-		charts:     map[string]layout.Object{},
-		hfHeights:  map[string]hfHeight{},
-		hfHTML:     map[string]string{},
+		generic:     map[string]string{},
+		substitutes: map[string]string{},
+		fontCache:   fontCache{fonts: map[string]bool{}},
+		defaultTab:  36,
+		breakAt:     -1,
+		rels:        map[string]map[string]ooxml.Relationship{},
+		files:       map[string]string{},
+		recolored:   map[recolorKey]string{},
+		running:     map[string]string{},
+		charts:      map[string]layout.Object{},
+		hfHeights:   map[string]hfHeight{},
+		hfHTML:      map[string]string{},
 	}
 	c.w = &c.body
 	main, err := d.doc.MainPart(d.lim)
@@ -465,13 +470,16 @@ func (c *converter) wordRules() string {
 	return "html { " + s.String() + " }\n"
 }
 
-// fontTable reads the generic family of each font of the font table.
+// fontTable reads the generic family of each font of the font table, and
+// the font that Word draws for it when Windows does not have it.
 func (c *converter) fontTable(root roxmltree.Node) {
 	for n := range root.Children() {
 		if !n.IsElement() || n.TagName().Name() != "font" {
 			continue
 		}
 		name := ooxml.Attr(n, "name")
+		var panose ivyfont.Panose
+		noSubstitute := false
 		for e := range n.Children() {
 			if !e.IsElement() {
 				continue
@@ -486,9 +494,38 @@ func (c *converter) fontTable(root roxmltree.Node) {
 				if ooxml.Attr(e, "val") == "fixed" {
 					c.generic[strings.ToLower(name)] = "monospace"
 				}
+			case "charset":
+				// a font of another character set than ANSI or the
+				// default, such as of East Asia, takes no substitute: Word
+				// finds a font of that script
+				v, err := strconv.ParseUint(ooxml.Attr(e, "val"), 16, 8)
+				noSubstitute = noSubstitute || err == nil && v > 1
+			case "sig":
+				// a font of Hebrew or Arabic takes no substitute: Word
+				// finds a font of that script
+				v, err := strconv.ParseUint(ooxml.Attr(e, "usb0"), 16, 32)
+				noSubstitute = noSubstitute || err == nil && ivyfont.RightToLeft(uint32(v))
+			case "panose1":
+				if b, err := hex.DecodeString(ooxml.Attr(e, "val")); err == nil && len(b) == len(panose) {
+					copy(panose[:], b)
+				}
 			}
 		}
+		if sub := wordSubstitute(name, panose); sub != "" && !noSubstitute {
+			c.substitutes[strings.ToLower(name)] = sub
+		}
 	}
+}
+
+// wordSubstitute returns the font that Word draws for the font name when
+// Windows does not have it: the font of Windows with the nearest PANOSE
+// number (D91), or "".
+func wordSubstitute(name string, panose ivyfont.Panose) string {
+	if ivyfont.WindowsHas(name) {
+		return ""
+	}
+	sub, _ := ivyfont.NearestWindows(panose)
+	return sub
 }
 
 // check records an error if the context ends or the document grows past

@@ -375,6 +375,33 @@ func TestMissingFontLine(t *testing.T) {
 	}
 }
 
+// TestPanoseSubstitute checks that a font that the program and Windows do
+// not have draws with the font of Windows with the nearest PANOSE number of
+// the font table, with the height of its lines, as Word draws Century
+// Gothic for Futura Md BT (D91). A font of another character set, or whose
+// signature names Arabic, as IRZar of poi/docx/stress004.docx, takes no
+// substitute.
+func TestPanoseSubstitute(t *testing.T) {
+	fonts := fixture.WordPart{ID: "rIdF", Type: "fontTable", Name: "word/fontTable.xml", Data: fixture.WordXML("w:fonts", `
+<w:font w:name="Futura Md BT"><w:panose1 w:val="020B0802020204020204"/><w:charset w:val="00"/><w:family w:val="swiss"/></w:font>
+<w:font w:name="Ivy Missing Mincho"><w:panose1 w:val="020B0802020204020204"/><w:charset w:val="80"/><w:family w:val="swiss"/></w:font>
+<w:font w:name="IRZar"><w:panose1 w:val="02000506000000020002"/><w:charset w:val="00"/><w:family w:val="auto"/>`+
+		`<w:sig w:usb0="00002003" w:usb1="00000000" w:usb2="00000000" w:usb3="00000000" w:csb0="00000041" w:csb1="00000000"/></w:font>`)}
+	run := func(font string) string {
+		return `<w:p><w:r><w:rPr><w:rFonts w:ascii="` + font + `" w:hAnsi="` + font + `"/></w:rPr><w:t>Text</w:t></w:r></w:p>`
+	}
+	html, _ := convertHTML(t, fixture.DOCX(run("Futura Md BT")+run("Ivy Missing Mincho")+run("IRZar"), fonts))
+	if !strings.Contains(html, `&quot;Futura Md BT&quot;, &quot;Century Gothic&quot;, sans-serif`) || !strings.Contains(html, "line-height: 1.23;") {
+		t.Errorf("expected Century Gothic after Futura Md BT, with its line:\n%s", html)
+	}
+	if !strings.Contains(html, `&quot;Ivy Missing Mincho&quot;, sans-serif`) {
+		t.Errorf("expected no substitute for a font of East Asia:\n%s", html)
+	}
+	if !strings.Contains(html, `&quot;IRZar&quot;, serif`) {
+		t.Errorf("expected no substitute for a font of Arabic:\n%s", html)
+	}
+}
+
 // TestPageBorders checks that the borders of the pages of a section draw
 // at their space from the edge of the paper (aspose/docx/rendering.docx).
 func TestPageBorders(t *testing.T) {
