@@ -57,6 +57,22 @@ func TestImageSoftMaskResize(t *testing.T) {
 	})
 }
 
+// TestImageSmoothEnlargement draws an image of a black, a white and a black
+// pixel at 4 pixels wide, and at 6 pixels wide. PDFium and pdf.js smooth
+// the first image, so the white pixel spreads over two gray pixels. They
+// take the nearest pixel of the second image, which keeps two white pixels.
+func TestImageSmoothEnlargement(t *testing.T) {
+	image := "<< /Type /XObject /Subtype /Image /Width 3 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 3 >>\nstream\n\x00\xff\x00\nendstream"
+	pix := renderPage(t, "q 4 0 0 1 10 50 cm /Im Do Q q 6 0 0 1 10 60 cm /Im Do Q", "<< /XObject << /Im 6 0 R >> >>", image)
+	checkPixels(t, pix, map[[2]uint32][3]uint8{
+		{11, 49}: {159, 159, 159},
+		{12, 49}: {159, 159, 159},
+		{11, 39}: {0, 0, 0},
+		{12, 39}: {255, 255, 255},
+		{13, 39}: {255, 255, 255},
+	})
+}
+
 // TestAlignedTileAxis starts the pixmap of a direction that pads on a pixel
 // of the device, at the scale of the device, and leaves a direction that
 // repeats as upstream lays it out.

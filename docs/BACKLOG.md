@@ -515,11 +515,14 @@ found these faults. Each item names a file of the corpus.
     - The formulas of vsdx need THEMEVAL, LUM and LUMDIFF for colors, in
       `vsdx/eval.go`. The frame of `poi/vsdx/test.vsdx` stays gray where
       Visio draws it blue.
-    - xps ignores the ICC profile of a ContextColor and takes the default
-      CMYK profile. `microsoft/xps/mb02.xps` uses US Web Uncoated, and its
-      cyan is (0, 174, 239) where WPF gives (0, 161, 227). WPF draws
-      nothing for the VisualBrush path at the bottom right of the page,
-      and ivy and libgxps draw it.
+    - WPF draws nothing for the VisualBrush path at the bottom right of
+      the page of `microsoft/xps/mb02.xps`, and ivy and libgxps draw it.
+    - `tika/ai/test-ai-ps.ai` holds only comments: Ghostscript gives no
+      page, and ivy gives one blank page.
+    - Add pdf.js as an oracle of the test module, because D78 depends on
+      it. It runs from the cache of yarn with pdfjs-dist 4.10.38 and
+      @napi-rs/canvas, in `/home/ken/.cache/ivy-ci/c39/tools` of the
+      machine of the review.
     - GDI+ draws the text of `poi/emf/simple-emf-windows.emf` bold and the
       edges of its AlphaBlend icons opaque. Inkscape scores 13.3.
     - The font "Euclid Symbol" of `poi/wmf/64716-image3.wmf` is not a

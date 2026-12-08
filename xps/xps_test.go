@@ -15,6 +15,7 @@ import (
 	"golang.org/x/image/font/gofont/goregular"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/icc"
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/fixture"
 	"github.com/xo/okage"
@@ -312,7 +313,7 @@ func TestParseColor(t *testing.T) {
 		"ContextColor /p.icc 0.5,0.5":   {128, 128, 128, 128},
 	}
 	for s, want := range tests {
-		c, err := parseColor(s)
+		c, err := parseColor(s, nil)
 		if err != nil {
 			t.Fatalf("%q: %v", s, err)
 		}
@@ -326,8 +327,57 @@ func TestParseColor(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"red", "#12", "sc#1", "ContextColor"} {
-		if _, err := parseColor(bad); err == nil {
+		if _, err := parseColor(bad, nil); err == nil {
 			t.Errorf("%q: expected an error", bad)
+		}
+	}
+}
+
+// TestContextColorProfile checks that a ContextColor takes the ICC profile
+// of the package that it names, as Windows and GhostXPS draw the CMYK
+// colors of mb02.xps through its profile. A color whose channels do not fit
+// the profile, or whose profile is missing, keeps the default.
+func TestContextColorProfile(t *testing.T) {
+	prof, err := os.ReadFile(filepath.Join("testdata", "ProPhoto-v2-micro.icc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `<Path Data="M 0,0 H 48 V 48 H 0 Z" Fill="ContextColor ../../Resources/p.icc 1,0.5,0.25,0.75"/>
+	<Path Data="M 48,0 H 96 V 48 H 48 Z" Fill="ContextColor /Resources/missing.icc 1,0.5,0.25,0.75"/>
+	<Path Data="M 0,48 H 48 V 96 H 0 Z" Fill="ContextColor /Resources/p.icc 1,0,0,0,1"/>`
+	img, err := render(t, pkgFile(body, fixture.Entry{Name: "Resources/p.icc", Data: prof}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &image.NRGBA{Pix: []uint8{128, 64, 191, 255}, Stride: 4, Rect: image.Rect(0, 0, 1, 1)}
+	out, err := icc.ToSRGB(t.Context(), src, prof, icc.Perceptual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := rgb(out, 0, 0)
+	if want == [3]uint8{128, 64, 191} {
+		t.Fatalf("expected the profile to change the color, got: %v", want)
+	}
+	c, err := parseColor("ContextColor /p.icc 1,0,0,0,1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := c.ToColorU8()
+	tests := []struct {
+		x, y int
+		want [3]uint8
+	}{
+		{20, 20, want},
+		{70, 20, [3]uint8{128, 64, 191}},
+		{20, 70, [3]uint8{u.Red(), u.Green(), u.Blue()}},
+	}
+	for _, test := range tests {
+		got := rgb(img, test.x, test.y)
+		for i := range got {
+			if d := int(got[i]) - int(test.want[i]); d < -1 || d > 1 {
+				t.Errorf("at (%d, %d): expected %v, got: %v", test.x, test.y, test.want, got)
+				break
+			}
 		}
 	}
 }

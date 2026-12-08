@@ -90,6 +90,11 @@ mark like this:
     interpret, with the key of the image and the size. Each band of a page
     (D47) draws the same image at the same size, so the port makes the
     pixels once. Upstream makes them at each draw.
+12. An image without `/Interpolate` that a drawing enlarges by at most
+    96/72, the scale of pdf.js at a zoom of 100%, is sampled with bilinear
+    filtering, as PDFium and pdf.js draw it (D78). Upstream takes the
+    nearest pixel, and the image then gets steps. A glyph of Type 3 keeps
+    the sampling of upstream.
 
 ## The guards of D18
 

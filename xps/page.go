@@ -46,6 +46,12 @@ type walk struct {
 	pixels int64
 }
 
+// profile returns the ICC profile of the URI of a ContextColor of the part
+// of r, or nil.
+func (r *renderer) profile(uri string) *colorProfile {
+	return r.doc.profile(resolve(r.part, uri))
+}
+
 // fail keeps the first error of an element that the renderer leaves out, and
 // logs each one.
 func (r *renderer) fail(err error) {

@@ -192,6 +192,9 @@ func (r *renderer) drawImage(data renderImageData, alpha *interpret.LumaData, t 
 			smooth = true
 		}
 	}
+	if !r.inType3Glyph && smoothsEnlargement(xScale, yScale) {
+		smooth = true
+	}
 	n := int(imgWidth) * int(imgHeight)
 	if alpha != nil && len(alpha.Data) < n {
 		return
@@ -367,6 +370,30 @@ func snapEdge(v float64) float64 {
 		return r
 	}
 	return v
+}
+
+// maxSmoothScale is the largest number of pixels of the target for one
+// pixel of an image that smoothsEnlargement smooths. It is the scale of
+// pdf.js at a zoom of 100%: 96 pixels for 72 points, with a margin for the
+// rounding of the transform.
+const maxSmoothScale = 96.0 / 72 * 1.001
+
+// smoothsEnlargement reports whether the renderer samples an image with
+// bilinear filtering, although the image does not ask for it, because the
+// transform enlarges the image by xScale and yScale, the pixels of the
+// target for one pixel of the image.
+//
+// Port: upstream takes the nearest pixel of an image without
+// /Interpolate. An image that is enlarged by a little, such as 200 pixels
+// on 200 points at 96 pixels per inch, then doubles every third row and
+// column, and a gradient or a text in the image gets steps. PDFium and
+// pdf.js smooth such an image (getImageSmoothingEnabled of pdf.js
+// src/display/canvas.js), so the port smooths it too
+// (hayro/pdf/image-cmyk-icc-jpg.pdf). A larger enlargement keeps the
+// nearest pixel, as in pdf.js.
+func smoothsEnlargement(xScale, yScale float32) bool {
+	return xScale >= 1 && yScale >= 1 && (xScale > 1 || yScale > 1) &&
+		xScale <= maxSmoothScale && yScale <= maxSmoothScale
 }
 
 // resizedSide returns the side of an image of side pixels at the scale,

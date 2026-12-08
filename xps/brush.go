@@ -44,8 +44,10 @@ func (b *brush) paint(d display.Device, ctm okage.Transform, p *okage.Path, rule
 }
 
 // parseColor parses a color of XPS: #RRGGBB, #AARRGGBB, sc#R,G,B,
-// sc#A,R,G,B, or ContextColor with the values of its profile.
-func parseColor(s string) (okage.Color, error) {
+// sc#A,R,G,B, or ContextColor with the values of its profile. profile
+// returns the ICC profile of the URI of a ContextColor, or nil. profile can
+// be nil.
+func parseColor(s string, profile func(uri string) *colorProfile) (okage.Color, error) {
 	s = strings.TrimSpace(s)
 	switch {
 	case strings.HasPrefix(s, "#"):
@@ -71,9 +73,10 @@ func parseColor(s string) (okage.Color, error) {
 		return c, nil
 	case strings.HasPrefix(s, "ContextColor"):
 		// the values follow the URI of the profile: the alpha, then the
-		// channels. ivy reads them as gray, RGB or CMYK, and ignores the
-		// profile (D5). CMYK takes the default CMYK profile of ivy, a
-		// profile of print as the profiles of XPS files are (D61)
+		// channels. A profile of the package with as many channels
+		// converts them, as Windows and GhostXPS do. Without one, ivy reads
+		// them as gray, RGB or CMYK, and CMYK takes the default CMYK
+		// profile of ivy, a profile of print (D61).
 		fields := strings.Fields(s)
 		if len(fields) < 3 {
 			return okage.Color{}, fmt.Errorf("color %q: %w", s, ivy.ErrFormat)
@@ -83,27 +86,104 @@ func parseColor(s string) (okage.Color, error) {
 			return okage.Color{}, fmt.Errorf("color %q: %w", s, ivy.ErrFormat)
 		}
 		a, ch := clamp(v[0]), v[1:]
+		for i := range ch {
+			ch[i] = clamp(ch[i])
+		}
+		if profile != nil {
+			if p := profile(fields[1]); p != nil && p.channels == len(ch) {
+				if c, ok := p.color(ch, a); ok {
+					return c, nil
+				}
+			}
+		}
 		var c okage.Color
 		switch len(ch) {
 		case 1:
-			c, _ = okage.ColorFromRGBA(clamp(ch[0]), clamp(ch[0]), clamp(ch[0]), a)
+			c, _ = okage.ColorFromRGBA(ch[0], ch[0], ch[0], a)
 		case 3:
-			c, _ = okage.ColorFromRGBA(clamp(ch[0]), clamp(ch[1]), clamp(ch[2]), a)
+			c, _ = okage.ColorFromRGBA(ch[0], ch[1], ch[2], a)
 		default:
-			c = cmykColor(clamp(ch[0]), clamp(ch[1]), clamp(ch[2]), clamp(ch[3]), a)
+			c = cmykColor(ch[0], ch[1], ch[2], ch[3], a)
 		}
 		return c, nil
 	}
 	return okage.Color{}, fmt.Errorf("color %q: %w", s, ivy.ErrFormat)
 }
 
+// colorProfile is the ICC profile of a ContextColor, with the colors that
+// it converted.
+type colorProfile struct {
+	p *icc.Profile
+	// channels is the number of channels of the colors of the profile: 1
+	// for gray, 3 for RGB and 4 for CMYK.
+	channels int
+	// colors maps the channels of a color, as bytes, to its color in sRGB.
+	colors sync.Map
+}
+
+// newColorProfile parses the ICC profile in data. It returns nil when the
+// profile is not valid, or when its colors are not gray, RGB or CMYK.
+func newColorProfile(data []byte) *colorProfile {
+	// the color space of the data is at offset 16 of the header (ICC.1,
+	// 7.2.6)
+	if len(data) < 20 {
+		return nil
+	}
+	var n int
+	switch string(data[16:20]) {
+	case "GRAY":
+		n = 1
+	case "RGB ":
+		n = 3
+	case "CMYK":
+		n = 4
+	default:
+		return nil
+	}
+	p, err := icc.Parse(data)
+	if err != nil {
+		return nil
+	}
+	return &colorProfile{p: p, channels: n}
+}
+
+// color returns the color of the channels ch, each from 0 to 1, with the
+// alpha a, through the profile with the perceptual intent. It reports
+// false when the conversion fails.
+func (cp *colorProfile) color(ch []float32, a float32) (okage.Color, bool) {
+	var px [4]uint8
+	for i, v := range ch {
+		px[i] = uint8(v*255 + 0.5)
+	}
+	rgb, ok := cp.colors.Load(px)
+	if !ok {
+		var img image.Image
+		switch cp.channels {
+		case 1:
+			img = &image.Gray{Pix: px[:1], Stride: 1, Rect: image.Rect(0, 0, 1, 1)}
+		case 3:
+			img = &image.NRGBA{Pix: []uint8{px[0], px[1], px[2], 255}, Stride: 4, Rect: image.Rect(0, 0, 1, 1)}
+		default:
+			img = &image.CMYK{Pix: px[:], Stride: 4, Rect: image.Rect(0, 0, 1, 1)}
+		}
+		out, err := cp.p.ToSRGB(context.Background(), img, icc.Perceptual)
+		if err != nil {
+			return okage.Color{}, false
+		}
+		r, g, b, _ := out.At(0, 0).RGBA()
+		rgb, _ = cp.colors.LoadOrStore(px, [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)})
+	}
+	v := rgb.([3]uint8)
+	col, _ := okage.ColorFromRGBA(float32(v[0])/255, float32(v[1])/255, float32(v[2])/255, a)
+	return col, true
+}
+
 // cmykColors holds the colors of CMYK that cmykColor converted.
 var cmykColors sync.Map
 
 // cmykColor returns the color of CMYK c, m, y and k, each from 0 to 1, with
-// the alpha a, through the default CMYK profile of icc, as Windows draws a
-// CMYK ContextColor of mb02.xps through its profile of US web print. It
-// converts the color naively when the profile fails.
+// the alpha a, through the default CMYK profile of icc. It converts the
+// color naively when the profile fails.
 func cmykColor(c, m, y, k, a float32) okage.Color {
 	px := [4]uint8{uint8(c*255 + 0.5), uint8(m*255 + 0.5), uint8(y*255 + 0.5), uint8(k*255 + 0.5)}
 	rgb, ok := cmykColors.Load(px)
@@ -156,7 +236,7 @@ func (r *renderer) brushValue(s string, res *resources, opacity float32) (*brush
 		}
 		return r.brushNode(node, res, opacity)
 	}
-	c, err := parseColor(s)
+	c, err := parseColor(s, r.profile)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +262,7 @@ func (r *renderer) brushNode(n roxmltree.Node, res *resources, opacity float32) 
 	}
 	switch local(n) {
 	case "SolidColorBrush":
-		c, err := parseColor(attr(n, "Color"))
+		c, err := parseColor(attr(n, "Color"), r.profile)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +298,7 @@ func (r *renderer) gradient(n roxmltree.Node, res *resources, opacity float32) (
 		}
 		var list []stop
 		for _, s := range elements(gs) {
-			c, err := parseColor(attr(s, "Color"))
+			c, err := parseColor(attr(s, "Color"), r.profile)
 			if err != nil {
 				return nil, err
 			}

@@ -31,6 +31,7 @@ import (
 	_ "golang.org/x/image/tiff" // the TIFF decoder, for the images of a page
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/icc"
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/zipdoc"
@@ -83,6 +84,9 @@ type Document struct {
 	mu     sync.Mutex
 	fonts  map[string]fontResult
 	images map[string]imageResult
+	// profiles maps the part name of an ICC profile to the profile, or to
+	// nil when the part is not a profile that converts colors.
+	profiles map[string]*colorProfile
 }
 
 // fontResult is a font that the document loaded, or the error of its load.
@@ -125,11 +129,12 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error
 		return nil, err
 	}
 	d := &Document{
-		pkg:    &pkg{archive: archive, lim: lim},
-		lim:    lim,
-		log:    o.cfg.Log(),
-		fonts:  make(map[string]fontResult),
-		images: make(map[string]imageResult),
+		pkg:      &pkg{archive: archive, lim: lim},
+		lim:      lim,
+		log:      o.cfg.Log(),
+		fonts:    make(map[string]fontResult),
+		images:   make(map[string]imageResult),
+		profiles: make(map[string]*colorProfile),
 	}
 	d.rels = d.pkg.rels("/")
 	seq, ok := find(d.rels, relFixedRepresentation)
@@ -302,6 +307,24 @@ func (d *Document) image(ctx context.Context, name string) imageResult {
 		d.images[name] = r
 	}
 	return r
+}
+
+// profile returns the ICC profile in the part name, which it parses once,
+// or nil when the part is missing or holds no profile that converts colors.
+func (d *Document) profile(name string) *colorProfile {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if p, ok := d.profiles[name]; ok {
+		return p
+	}
+	var p *colorProfile
+	if data, err := d.pkg.read(name); err == nil && len(data) < icc.MaxProfileSize {
+		p = newColorProfile(data)
+	}
+	if len(d.profiles) < d.lim.MaxObjects {
+		d.profiles[name] = p
+	}
+	return p
 }
 
 // deobfuscate undoes the obfuscation of an embedded font in place. The key is
