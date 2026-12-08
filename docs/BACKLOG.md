@@ -316,28 +316,31 @@ found these faults. Each item names a file of the corpus.
     Source: the test module, 2026-11-29.
 
 53. Print the sheets as Excel does in these cases:
-    - A text box of `poi/xls/external-name.xls` runs past the page, and
-      Excel prints a second band for it.
-    - The bottom edge of the chart of `poi/xlsx/45540-classic-header.xlsx`
-      falls onto a second page, and Excel prints an empty band. ivy gives
-      9 pages where Excel gives 11.
+    - Excel prints an empty band for the empty cells of "Hires by
+      Location" of `poi/xlsx/45540-classic-header.xlsx` (columns E to I,
+      with wrap or italic), and not for centered cells (`54288.xlsx` rows
+      90 to 94) or cells with the font of a link. Find the rule.
+    - The free space at the foot of a page of Excel lies between 0.54 and
+      1.56 points. `poi/xls/42464-exp-ptg-ok.xls` breaks with 1.92, maybe
+      from the errors of the fitted heights of its rows.
+    - The width of the column of row numbers is measured from one file
+      only. The footer code &F (the name of the file) prints nothing.
+    - The rows in MS PGothic of `poi/xls/landscape-a4-japanese.xls` (22.43)
+      are higher than in Excel.
     - ivy extends the print range for a text that overflows the last
       column, as `poi/xls/28772.xls` and
       `poi/xls/basic-expense-template-2011.xls` show. Find the rule of
       Excel with more files.
-    - Print the headings of the rows and the columns (`printOptions
-      headings` and the record PRINTHEADERS), as
-      `libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx` does.
-    - Find the height of a row on the screen in pixels. It is probably
-      `tmHeight` plus 2, or the VDMX table: Excel gives 15 pixels for
-      Arial 8 and ivy 14 (`poi/xls/57925.xls`).
+    - Find the height of a row on the screen in pixels for the fonts
+      other than Arial 8, which is 15 pixels (`poi/xls/57925.xls`).
     - Find the padding of a wrapped cell. `poi/xls/42464-exp-ptg-ok.xls`
       needs at least 4 pixels, and `poi/xls/51626.xls` looks closer to 2.
     - The thin borders of xls print darker and thicker than in Excel
       (`poi/xls/landscape-a4-drawing.xls`).
 
-    The Windows VM lacks Aptos Narrow, so the reference of
-    `repo/xlsx/chart-data-table.xlsx` is wrong. Source: the review,
+    The Windows VM lacks Aptos Narrow, so the references of
+    `repo/xlsx/chart-data-table.xlsx`, the treemaps and the sunburst are
+    about 15% too wide. Source: the review,
     2026-11-29.
 
 54. Lay out the text of Word as Word does in these cases:

@@ -116,6 +116,7 @@ func (b *book) readWorksheet(sh *sheet.Sheet, part string, index int) error {
 			}
 		case "printOptions":
 			sh.Gridlines = flag(n, "gridLines", false)
+			sh.Headings = flag(n, "headings", false)
 			sh.Page.CenterH = flag(n, "horizontalCentered", false)
 			sh.Page.CenterV = flag(n, "verticalCentered", false)
 		case "pageMargins":

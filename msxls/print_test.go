@@ -262,3 +262,15 @@ func TestDefaultMargins(t *testing.T) {
 		})
 	}
 }
+
+func TestPrintHeaders(t *testing.T) {
+	// the record PRINTHEADERS asks for the headings of the rows and the
+	// columns, and PRINTGRIDLINES for the gridlines
+	sh := bookOf(t, sheetWorkbook(biffRec(recPrintHeaders, u16(1)), biffRec(recPrintGridlines, u16(1)))).Sheets[0]
+	if !sh.Headings || !sh.Gridlines {
+		t.Errorf("expected the headings and the gridlines, got %t and %t", sh.Headings, sh.Gridlines)
+	}
+	if sh := bookOf(t, sheetWorkbook()).Sheets[0]; sh.Headings {
+		t.Error("expected no headings without the record PRINTHEADERS")
+	}
+}

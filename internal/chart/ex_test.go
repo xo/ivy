@@ -250,6 +250,42 @@ func TestPointLabels(t *testing.T) {
 	render(t, c, 300, 200)
 }
 
+// TestEdgeLabels checks the label of a point whose manual layout is in the
+// mode edge: its left and top sides go at x and y of the chart, as Excel
+// places the labels of the pie of poi/xlsx/45540-classic-header.xlsx. The
+// label takes the number format of the labels of its series.
+func TestEdgeLabels(t *testing.T) {
+	cats := strCache("A", "a", "b")
+	dLbls := `<c:dLbls><c:dLbl><c:idx val="0"/><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/>` +
+		`<c:x val="0.75"/><c:y val="0.2"/></c:manualLayout></c:layout><c:showPercent val="1"/></c:dLbl>` +
+		`<c:numFmt formatCode="0.0%" sourceLinked="0"/><c:showPercent val="1"/></c:dLbls>`
+	xml := chartXML("", `<c:pieChart><c:varyColors val="1"/>`+
+		strings.Replace(ser(0, "S", "", cats, "1", "3"), "</c:ser>", dLbls+"</c:ser>", 1)+`</c:pieChart>`, "", "")
+	c, err := Parse(xml, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := c.plots[0].series[0].labels
+	if pt := l.points[0]; pt == nil || !pt.xEdge || !pt.yEdge || pt.dx != 0.75 || pt.dy != 0.2 {
+		t.Fatalf("expected a label in the mode edge, got %+v", l.points[0])
+	}
+	tg, ok := tagOf(l, 0, func(l labels) string { return labelText(l, "S", "a", 1, 0.25, "") })
+	if !ok || len(tg.lines) != 1 || tg.lines[0] != "25.0%" {
+		t.Fatalf("expected the percent in the format of the series, got %+v", tg)
+	}
+	cv := &canvas{w: 400, h: 200, t: newTexter(fontdb.Default(), "Go")}
+	b := block{lines: tg.lines, st: textStyle{size: 10}}
+	w, h := cv.t.size(b)
+	x, y := tg.at(cv, b, 10, 10, alignStart, alignCenter)
+	if math.Abs(x-300) > 1e-9 || math.Abs(y-(40+h/2)) > 1e-9 {
+		t.Errorf("expected the label at (300, %v), got (%v, %v)", 40+h/2, x, y)
+	}
+	if x, _ := tg.at(cv, b, 10, 10, alignEnd, alignCenter); math.Abs(x-(300+w)) > 1e-9 {
+		t.Errorf("expected the right side of the label at %v, got %v", 300+w, x)
+	}
+	render(t, c, 400, 200)
+}
+
 // TestRichLabel checks that each run of the rich text of a label keeps its
 // own style: the name is regular, and the percent takes the bold of the
 // body.

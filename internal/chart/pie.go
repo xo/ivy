@@ -207,7 +207,9 @@ func (cv *canvas) pie(b box, inner bool) {
 			})
 			if ok {
 				mx, my := polar(x, y, (in+outer)/2, (a0+a1)/2)
-				cv.t.draw(cv.dev, block{lines: t.lines, st: t.st, spans: t.spans}, mx+t.dx*cv.w, my+t.dy*cv.h, alignCenter, alignCenter, 0)
+				bl := block{lines: t.lines, st: t.st, spans: t.spans}
+				mx, my = t.at(cv, bl, mx, my, alignCenter, alignCenter)
+				cv.t.draw(cv.dev, bl, mx, my, alignCenter, alignCenter, 0)
 			}
 		}
 	}
@@ -362,9 +364,8 @@ func (cv *canvas) pieLabels(p *plot, s *series, cx, cy, r, start, dir, k float64
 		} else {
 			l.y = cy + (l.y-cy)*k
 		}
-		if t.dx != 0 || t.dy != 0 {
-			l.x += t.dx * cv.w
-			l.y += t.dy * cv.h
+		if t.dx != 0 || t.dy != 0 || t.xEdge || t.yEdge {
+			l.x, l.y = t.at(cv, bl, l.x, l.y, l.align(), alignCenter)
 			l.fixed = true
 			l.ex, l.ey = polar(ox, oy, r, mid)
 			l.ey = cy + (l.ey-cy)*k

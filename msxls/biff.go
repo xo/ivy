@@ -55,6 +55,7 @@ const (
 	recRightMargin          = 0x0027
 	recTopMargin            = 0x0028
 	recBottomMargin         = 0x0029
+	recPrintHeaders         = 0x002A
 	recPrintGridlines       = 0x002B
 	recWSBool               = 0x0081
 	recHCenter              = 0x0083

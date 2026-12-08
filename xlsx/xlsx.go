@@ -16,12 +16,12 @@
 // colors of the theme, the merged cells, the widths of the columns and the
 // heights of the rows, the hidden rows and columns, the page setup with the
 // scale and the fit to pages, the print areas and the print titles, the
-// manual page breaks, the headers and the footers, and the gridlines that
-// printOptions asks for. As Excel prints, a page has no gridlines unless
-// the sheet asks for them. A sheet without a header shows its name in
-// small grey text at the top left of each page. The widths of the columns
-// and the heights of the rows are those that Excel prints, and a row keeps
-// its height as in Excel.
+// manual page breaks, the headers and the footers, and the gridlines and
+// the headings of the rows and the columns that printOptions asks for. As
+// Excel prints, a page has no gridlines unless the sheet asks for them. A
+// sheet without a header shows its name in small grey text at the top left
+// of each page. The widths of the columns and the heights of the rows are
+// those that Excel prints, and a row keeps its height as in Excel.
 //
 // The pictures, the charts and the shapes of the drawings show at their
 // cells, and a chart sheet shows its chart on a page of its own.

@@ -140,6 +140,9 @@ type tag struct {
 	st     textStyle
 	pos    string
 	dx, dy float64
+	// xEdge and yEdge place the left and the top side of the label at dx
+	// and dy (pointLabel).
+	xEdge, yEdge bool
 }
 
 // tagOf returns the label of the point i of a series with the labels l, or
@@ -152,7 +155,7 @@ func tagOf(l labels, i int, text func(l labels) string) (tag, bool) {
 			return t, false
 		}
 		t.st = pt.text.merge(l.text)
-		t.dx, t.dy = pt.dx, pt.dy
+		t.dx, t.dy, t.xEdge, t.yEdge = pt.dx, pt.dy, pt.xEdge, pt.yEdge
 		if pt.position != "" {
 			t.pos = pt.position
 		}
@@ -162,6 +165,12 @@ func tagOf(l labels, i int, text func(l labels) string) (tag, bool) {
 		}
 		src = pt.labels
 		src.text = t.st
+		if !src.hasFormat {
+			// the label of a point takes the number format of the labels
+			// of its series, as Excel shows the percentages of
+			// poi/xlsx/45540-classic-header.xlsx
+			src.format = l.format
+		}
 	}
 	if !src.show() {
 		return t, false
@@ -174,14 +183,36 @@ func tagOf(l labels, i int, text func(l labels) string) (tag, bool) {
 	return t, true
 }
 
+// at returns the point of the label t, the block b, that goes at (x, y)
+// with the alignments ha and va: moved by its offset, or at its place in the
+// chart in the mode edge.
+func (t tag) at(cv *canvas, b block, x, y float64, ha, va int) (float64, float64) {
+	if t.xEdge || t.yEdge {
+		w, h := cv.t.size(b)
+		if t.xEdge {
+			x = t.dx*cv.w + w*float64(ha)/2
+		}
+		if t.yEdge {
+			y = t.dy*cv.h + h*float64(va)/2
+		}
+	}
+	if !t.xEdge {
+		x += t.dx * cv.w
+	}
+	if !t.yEdge {
+		y += t.dy * cv.h
+	}
+	return x, y
+}
+
 // label adds a label on the data at (x, y), moved by its offset.
 func (pl *plane) label(t tag, x, y float64, ha, va int) {
 	if len(t.lines) == 0 || math.IsNaN(x) || math.IsNaN(y) || len(pl.labels) >= maxPoints {
 		return
 	}
-	x += t.dx * pl.cv.w
-	y += t.dy * pl.cv.h
-	pl.labels = append(pl.labels, placed{b: block{lines: t.lines, st: t.st, spans: t.spans}, x: x, y: y, ha: ha, va: va})
+	b := block{lines: t.lines, st: t.st, spans: t.spans}
+	x, y = t.at(pl.cv, b, x, y, ha, va)
+	pl.labels = append(pl.labels, placed{b: b, x: x, y: y, ha: ha, va: va})
 }
 
 // bars draws the bars of a plot.

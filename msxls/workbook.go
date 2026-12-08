@@ -352,8 +352,11 @@ type rawSheet struct {
 	setup     []byte
 	fit       bool
 	gridlines bool
-	header    string
-	footer    string
+	// headings is set by the record PRINTHEADERS: the pages print the
+	// headings of the rows and the columns
+	headings bool
+	header   string
+	footer   string
 	// hfFlags are the flags of the record HeaderFooter of the sheet, when
 	// hasHF is set.
 	hfFlags   uint16
@@ -658,6 +661,8 @@ func (w *workbook) sheetRecord(sh *rawSheet, rec record, add func(cell), pending
 		sh.fit = r.u16()&0x0100 != 0
 	case recPrintGridlines:
 		sh.gridlines = r.u16() != 0
+	case recPrintHeaders:
+		sh.headings = r.u16() != 0
 	case recHCenter:
 		sh.page.CenterH = r.u16() != 0
 	case recVCenter:

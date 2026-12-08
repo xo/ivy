@@ -341,8 +341,11 @@ type labels struct {
 	set                bool
 	value, percent     bool
 	category, seriesOf bool
-	// format is the number format of the values, or empty.
-	format string
+	// format is the number format of the values, or empty. hasFormat says
+	// that the labels give a number format, which can be empty for the
+	// format of the source.
+	format    string
+	hasFormat bool
 	// separator is the text between the parts of a label, or empty for
 	// the default.
 	separator string
@@ -365,8 +368,11 @@ type pointLabel struct {
 	hasText bool
 	deleted bool
 	// dx and dy move the label from its place, as fractions of the size of
-	// the chart.
-	dx, dy float64
+	// the chart. When xEdge or yEdge is set, dx or dy is the place of the
+	// left or the top side of the label in the chart instead (the mode
+	// edge of c:manualLayout).
+	dx, dy       float64
+	xEdge, yEdge bool
 }
 
 // show says whether the labels draw anything.

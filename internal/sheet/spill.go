@@ -87,11 +87,11 @@ func (w *writer) spillEnd(row *Row, limit int) int {
 	if cell.Col != limit || !spillsRight(cell, st) {
 		return -1
 	}
-	left := w.textWidth(cell, st) - w.sh.colWidth(cell.Col)
+	left := w.textWidth(cell, st) - w.colWidth(cell.Col)
 	c := cell.Col
 	for left > 0.5 && c+1 < MaxCols && c-cell.Col < maxSpillCols {
 		c++
-		left -= w.sh.colWidth(c)
+		left -= w.colWidth(c)
 	}
 	// the merges are few, and the test of them comes last
 	if c <= limit || w.inMerge(row.Index, cell.Col) || w.inMerge(row.Index, c) {
@@ -136,7 +136,7 @@ func (w *writer) carry(row *Row, col0, f int) (*Cell, int) {
 func (w *writer) spanWidth(c0, c1 int) float64 {
 	width := 0.0
 	for c := c0; c < c1; c++ {
-		width += w.sh.colWidth(c)
+		width += w.colWidth(c)
 	}
 	return width
 }
@@ -170,7 +170,7 @@ func (w *writer) ownFirst(band []int) int {
 func (w *writer) writeCarry(cell *Cell, src int, band []int, k int, row *Row) int {
 	st := w.style(cell.Style)
 	off := w.spanWidth(src, band[k])
-	left := w.textWidth(cell, st) - off - w.sh.colWidth(band[k])
+	left := w.textWidth(cell, st) - off - w.colWidth(band[k])
 	span := 1
 	for k+span < len(band) && left > 0.5 && !w.sh.Gridlines {
 		c := band[k+span]
@@ -181,7 +181,7 @@ func (w *writer) writeCarry(cell *Cell, src int, band []int, k int, row *Row) in
 		if w.inMerge(row.Index, c) || (next == nil && w.style(w.cellStyle(row, nil, c)).visible()) {
 			break
 		}
-		left -= w.sh.colWidth(c)
+		left -= w.colWidth(c)
 		span++
 	}
 	b := &w.body
@@ -229,7 +229,7 @@ func marksOf(res *condResult) bool {
 func (w *writer) cutAtBand(i int, row *Row, cell *Cell, st *Style, band []int, k int) bool {
 	width := 0.0
 	for _, c := range band[k:] {
-		width += w.sh.colWidth(c)
+		width += w.colWidth(c)
 	}
 	if w.textWidth(cell, st) <= width+0.5 {
 		return false

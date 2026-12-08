@@ -11,7 +11,8 @@
 // next rows, as Excel prints "over, then down". The rows of the print
 // titles repeat at the top of each page, and the columns of the print
 // titles at the left of each band. A band ends at its last row that shows
-// something, as Excel prints no page without ink.
+// something, as Excel prints no page without ink. A sheet can print the
+// headings of its rows and its columns on each page.
 //
 // The conditional formats of a sheet change the look of its cells: a
 // style, a color scale, a data bar or an icon. The comments of the cells
@@ -85,6 +86,10 @@ type Sheet struct {
 	Page Page
 	// Gridlines draws the light lines between the cells.
 	Gridlines bool
+	// Headings prints the headings of the rows and the columns, as Excel
+	// prints them: the number of each row at its left and the letters of
+	// each column above it, on each page.
+	Headings bool
 	// PrintAreas are the ranges to print. Without one, the page shows the
 	// cells that hold data or a visible style.
 	PrintAreas []Range

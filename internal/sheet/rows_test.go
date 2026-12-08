@@ -46,6 +46,7 @@ func TestPrintHeight(t *testing.T) {
 		{Font{Family: "Calibri", Size: 11}, 121},
 		{Font{Family: "Calibri", Size: 16}, 171},
 		{Font{Family: "Arial", Size: 12}, 123},
+		{Font{Family: "Arial", Size: 8}, 85},
 	} {
 		got, ok := printHeight(db, test.font, math.Round(test.font.Size*printDPI/72))
 		if !ok || got != test.want {
@@ -192,5 +193,11 @@ func TestMeasuredFonts(t *testing.T) {
 		if got := NewExcelRows(nil, test.font).Default(); math.Abs(got-test.want*72/600) > 1e-9 {
 			t.Errorf("%v: expected the default height of %v dots, got: %v points", test.font, test.want, got)
 		}
+	}
+	// Excel fits a row of Arial of 8 points to 15 pixels, as
+	// poi/xls/57925.xls prints
+	e := NewExcelRows(nil, Font{Family: "Arial", Size: 10})
+	if got := e.Line(Font{Family: "Arial", Size: 8}); math.Abs(got-e.printed(15)) > 1e-9 {
+		t.Errorf("expected a line of Arial of 8 points of 15 pixels, got: %v points", got)
 	}
 }

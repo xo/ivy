@@ -116,8 +116,9 @@ func TestWorkbookHTML(t *testing.T) {
 	}
 	doc := docs[0]
 	for _, want := range []string{
-		// A4 in landscape, with the margins of the sheet
-		"@page{size:841.89pt 595.28pt;margin:72pt 36pt 72pt 36pt;",
+		// A4 in landscape, with the margins of the sheet, and 1 point more
+		// at the bottom that the rows of Excel do not take
+		"@page{size:841.89pt 595.28pt;margin:72pt 36pt 73pt 36pt;",
 		// the header goes 2.52 points under the header margin, as high
 		// as Excel prints a line of Arial of 12 points that wraps
 		`@top-left{content:"Report";vertical-align:top;padding-top:31.32pt;white-space:pre;font-family:"Arial", sans-serif;font-size:12pt;font-weight:bold;}`,
@@ -250,6 +251,20 @@ func TestFitToPage(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("expected the sheet on 1 page, got: %d", n)
+	}
+}
+
+func TestPrintHeadings(t *testing.T) {
+	// printOptions headings prints the headings of the rows and the
+	// columns, as libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx asks
+	book := fixture.XLSXBook{Sheets: []fixture.XLSXSheet{{Name: "Headings",
+		Body: `<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><printOptions headings="1" gridLines="1"/>`}}}
+	d := open(t, fixture.XLSX(book), ivy.Config{})
+	_, docs := sourceOf(t, d)
+	for _, want := range []string{`<td class="hd">A</td>`, `<td class="hd">1</td>`} {
+		if !strings.Contains(docs[0], want) {
+			t.Errorf("expected %q in the sheet:\n%s", want, docs[0])
+		}
 	}
 }
 

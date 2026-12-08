@@ -192,6 +192,13 @@ type writer struct {
 	// headHTML is the start of the document, up to the start tag of its
 	// body.
 	headHTML string
+	// colLimit is the width of the widest column that the pages print, in
+	// points, or 0 for no limit (colWidth).
+	colLimit float64
+	// headW and headH are the width of the column of the headings of the
+	// rows and the height of the row of the headings of the columns, in
+	// points, or 0 when the sheet does not print them (Sheet.Headings).
+	headW, headH float64
 }
 
 // derivedKey names a style that conditional formats make: the style of
@@ -234,6 +241,20 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 	for _, i := range sh.ColBreaks {
 		w.colBreaks[i] = true
 	}
+	if wb.Excel && !sh.Page.Fit {
+		// Excel prints a column that is wider than the page as wide as the
+		// page: its text wraps at the edge of the page, and a text that
+		// goes past it goes on in the next column, on the next page, as
+		// the column A of poi/xls/external-name.xls and poi/xls/d-star.xls
+		// prints. The scale is the scale of the page, which a sheet that
+		// fits its cells to pages does not have.
+		s := sh.Page.Scale
+		if s <= 0 {
+			s = 1
+		}
+		pw, _ := w.printable()
+		w.colLimit = pw / min(4, max(0.1, s))
+	}
 	w.cond = sh.evalCond()
 	w.images = sh.Images[:min(len(sh.Images), maxImages)]
 	w.ends = make([][2]int, len(w.images))
@@ -244,6 +265,16 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 		}
 	}
 	return w
+}
+
+// colWidth returns the width of the column i that the pages print, in
+// points, or 0 if it is hidden: at most colLimit.
+func (w *writer) colWidth(i int) float64 {
+	cw := w.sh.colWidth(i)
+	if w.colLimit > 0 && cw > w.colLimit {
+		return w.colLimit
+	}
+	return cw
 }
 
 // style returns the style of the index i, or the default style.
@@ -292,11 +323,15 @@ func (w *writer) usedRange() (Range, bool) {
 	return r, r.Row1 >= 0
 }
 
-// imageEnd returns the cell of the bottom right corner of an image.
+// imageEnd returns the cell of the bottom right corner of an image. An
+// image whose bottom falls on the bottom of a row ends in the next row, as
+// the anchor of Excel names that row: Excel prints the row under the chart
+// of the sheet "Top Six Functions" of poi/xlsx/45540-classic-header.xlsx,
+// on a page of its own.
 func (w *writer) imageEnd(img Image) (int, int) {
 	col, x := img.Col, img.DX+img.Width
 	for range 1024 {
-		cw := w.sh.colWidth(col)
+		cw := w.colWidth(col)
 		if x <= cw || col >= MaxCols-1 {
 			break
 		}
@@ -306,7 +341,7 @@ func (w *writer) imageEnd(img Image) (int, int) {
 	row, y := img.Row, img.DY+img.Height
 	for range 4096 {
 		rh := w.sh.rowHeight(w.sh.row(row))
-		if y <= rh || row >= MaxRows-1 {
+		if y < rh-1e-6 || row >= MaxRows-1 {
 			break
 		}
 		y -= rh
@@ -455,11 +490,30 @@ func (w *writer) paper() (float64, float64) {
 
 // printable returns the width and the height of the area of the page
 // within its margins, at least an inch each, without the areas of the
-// header and the footer.
+// header and the footer, and without the foot of a page of Excel
+// (bottomSlack).
 func (w *writer) printable() (float64, float64) {
 	pw, ph := w.paper()
 	p := w.sh.Page
-	return max(72, pw-p.Left-p.Right), max(72, ph-p.Top-p.Bottom-w.areas())
+	return max(72, pw-p.Left-p.Right), max(72, ph-p.Top-p.Bottom-w.areas()-w.slack())
+}
+
+// bottomSlack is the height in points at the bottom of a page of Excel that
+// the rows do not take. Excel moves the row under the chart of the sheet
+// "Top Six Functions" of poi/xlsx/45540-classic-header.xlsx to the next
+// page, although it leaves 0.54 points free. It keeps on their pages the
+// rows that leave 1.89 points in the sheet "SOCO-ENT" of
+// poi/xlsx/54288.xlsx, and 1.56 points in the sheet "Compare to totals" of
+// poi/xlsx/conditional-formatting-samples.xlsx.
+const bottomSlack = 1
+
+// slack returns the height at the bottom of a page that the rows do not
+// take: bottomSlack for Excel, else 0.
+func (w *writer) slack() float64 {
+	if w.wb.Excel {
+		return bottomSlack
+	}
+	return 0
 }
 
 // areas returns the height of the areas of the header and the footer, at
@@ -484,7 +538,7 @@ func (w *writer) printRange(r Range) error {
 	var cols []int
 	width := 0.0
 	for c := r.Col0; c <= r.Col1; c++ {
-		if cw := sh.colWidth(c); cw > 0 {
+		if cw := w.colWidth(c); cw > 0 {
 			cols = append(cols, c)
 			width += cw
 		}
@@ -495,12 +549,13 @@ func (w *writer) printRange(r Range) error {
 	var titleCols []int
 	if t := sh.TitleCols; t != nil {
 		for c := max(0, t.First); c <= min(t.Last, MaxCols-1); c++ {
-			if sh.colWidth(c) > 0 {
+			if w.colWidth(c) > 0 {
 				titleCols = append(titleCols, c)
 			}
 		}
 	}
-	w.scale = w.scaleFor(r, width)
+	w.setHeadings(r)
+	w.scale = w.scaleFor(r, width+w.headW)
 	bands := w.bands(cols, titleCols)
 	if w.sh.Page.OverThenDown && len(bands) > 1 {
 		return w.overThenDown(r, bands, titleCols)
@@ -525,6 +580,26 @@ func (w *writer) printRange(r Range) error {
 		}
 	}
 	return nil
+}
+
+// setHeadings sets headW and headH for the range r. Excel prints the
+// headings in the font of the default style, in a column 4 digits wide for
+// rows of 1 digit, as libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx
+// prints, and in a row of the default height.
+func (w *writer) setHeadings(r Range) {
+	w.headW, w.headH = 0, 0
+	if !w.sh.Headings {
+		return
+	}
+	digits := len(strconv.Itoa(r.Row1 + 1))
+	w.headW = float64(digits+3) * DigitOf(w.style(0).Font, 11).Print
+	w.headH = w.sh.grid(w.sh.DefaultRowHeight)
+}
+
+// colLetters returns the letters of the column col, from 0, such as AB.
+func colLetters(col int) string {
+	name := CellName(0, col)
+	return name[:len(name)-1]
 }
 
 // overThenDown writes the tables of the range r in the order over, then
@@ -562,7 +637,7 @@ func (w *writer) overThenDown(r Range, bands [][]int, titleCols []int) error {
 func (w *writer) rowPages(r Range, breaks bool) []Range {
 	sh := w.sh
 	_, ph := w.printable()
-	full := ph/w.scale - 2
+	full := ph/w.scale - 2 - w.headH
 	avail := full
 	if t := sh.TitleRows; t != nil {
 		for i := max(0, t.First); i <= min(t.Last, MaxRows-1) && i-t.First < 4096; i++ {
@@ -619,10 +694,15 @@ func (w *writer) titlesInPlace(row0, row1 int) bool {
 // lastRow returns the last row of the range r that shows something in the
 // columns of band, or r.Row0-1 when no row does: a cell with text or with
 // a style that draws, a merged cell, or an image. The columns of band are
-// sorted.
+// sorted. A sheet that prints the headings shows each
+// row, with its heading, as the first band of
+// libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx prints.
 func (w *writer) lastRow(r Range, band []int) int {
 	if len(band) == 0 {
 		return r.Row0 - 1
+	}
+	if w.sh.Headings {
+		return r.Row1
 	}
 	in := func(c0, c1 int) bool {
 		k := sort.SearchInts(band, c0)
@@ -754,18 +834,17 @@ func (w *writer) height(r Range) float64 {
 // with the title columns in each band after the first. A manual break of
 // a column starts a band.
 func (w *writer) bands(cols, titleCols []int) [][]int {
-	sh := w.sh
 	pw, _ := w.printable()
-	avail := pw / w.scale
+	avail := pw/w.scale - w.headW
 	titleWidth := 0.0
 	for _, c := range titleCols {
-		titleWidth += sh.colWidth(c)
+		titleWidth += w.colWidth(c)
 	}
 	var bands [][]int
 	var band []int
 	used := 0.0
 	for _, c := range cols {
-		cw := sh.colWidth(c)
+		cw := w.colWidth(c)
 		if len(band) > 0 && (used+cw > avail+0.01 || w.colBreaks[c]) {
 			bands = append(bands, band)
 			band, used = nil, 0
@@ -929,6 +1008,10 @@ func (w *writer) css(b *strings.Builder) {
 	w.styleCSS(b, def, false)
 	b.WriteString("}\n")
 	b.WriteString("td.c{overflow:hidden}\ntd.a{position:relative}\n")
+	if w.sh.Headings {
+		b.WriteString("td.hd{padding:0;text-align:center;overflow:hidden;background-color:transparent;border:" +
+			pt(max(0.5, headingBorder*s)) + " solid #000000}\n")
+	}
 	b.WriteString("div.cl{position:absolute;left:0;top:0;overflow:hidden}\ndiv.wc{overflow:hidden}\n")
 	b.WriteString("div.db,img.ic{position:absolute}\nspan.t{position:relative}\n")
 	b.WriteString("span.r{display:inline-block}\nspan.cr{display:inline-block}\n")
@@ -1063,8 +1146,9 @@ func (w *writer) pageRule(b *strings.Builder) {
 	pw, ph := w.paper()
 	top := max(0, p.Top) + max(p.HeaderArea, 0)*w.areaScale()
 	bottom := max(0, p.Bottom) + max(p.FooterArea, 0)*w.areaScale()
+	// the footer stays at its place in the margin, which takes the slack
 	b.WriteString("@page{size:" + pt(pw) + " " + pt(ph) + ";margin:" +
-		pt(top) + " " + pt(max(0, p.Right)) + " " + pt(bottom) + " " + pt(max(0, p.Left)) + ";")
+		pt(top) + " " + pt(max(0, p.Right)) + " " + pt(bottom+w.slack()) + " " + pt(max(0, p.Left)) + ";")
 	header, footer := w.sh.Header, w.sh.Footer
 	if header.Empty() && footer.Empty() && w.sh.Name != "" {
 		// The name of the sheet, small and light, tells a reader which
@@ -1192,9 +1276,9 @@ func (w *writer) tableOf(r Range, band []int, titles bool) error {
 	b := &w.body
 	span := tableSpan{start: b.Len()}
 	b.WriteString(`<table class="sh"`)
-	total := 0.0
+	total := w.headW
 	for _, c := range band {
-		total += sh.colWidth(c)
+		total += w.colWidth(c)
 	}
 	b.WriteString(` style="width:` + pt(total*w.scale))
 	if top := w.centerTop(r); top > 0 {
@@ -1202,30 +1286,44 @@ func (w *writer) tableOf(r Range, band []int, titles bool) error {
 	}
 	b.WriteString(`"`)
 	b.WriteString("><colgroup>")
+	if w.headW > 0 {
+		b.WriteString(`<col style="width:` + pt(w.headW*w.scale) + `">`)
+	}
 	for _, c := range band {
-		b.WriteString(`<col style="width:` + pt(sh.colWidth(c)*w.scale) + `">`)
+		b.WriteString(`<col style="width:` + pt(w.colWidth(c)*w.scale) + `">`)
 	}
 	b.WriteString("</colgroup>")
+	// the head holds the headings of the columns and the print titles,
+	// which repeat on each page
+	var head Range
+	hasTitles := false
 	if t := sh.TitleRows; t != nil && titles {
-		head := Range{Row0: max(0, t.First), Row1: min(t.Last, MaxRows-1), Col0: r.Col0, Col1: r.Col1}
-		if head.Row0 <= head.Row1 {
-			b.WriteString("<thead>")
-			var titles tableSpan
-			w.rec = &titles
+		head = Range{Row0: max(0, t.First), Row1: min(t.Last, MaxRows-1), Col0: r.Col0, Col1: r.Col1}
+		hasTitles = head.Row0 <= head.Row1
+	}
+	if w.headH > 0 || hasTitles {
+		b.WriteString("<thead>")
+		if w.headH > 0 {
+			w.columnHeadings(band)
+			span.heads, span.head, span.headTop = 1, round2(w.headH*w.scale), headingBorder
+		}
+		if hasTitles {
+			var rec tableSpan
+			w.rec = &rec
 			err := w.rows(head, band, false)
 			w.rec = nil
 			if err != nil {
 				return err
 			}
-			b.WriteString("</thead>")
-			span.heads = len(titles.rows)
-			for _, row := range titles.rows {
+			span.heads += len(rec.rows)
+			for _, row := range rec.rows {
 				span.head += row.h
 			}
-			if len(titles.rows) > 0 {
-				span.headTop = titles.rows[0].top
+			if w.headH == 0 && len(rec.rows) > 0 {
+				span.headTop = rec.rows[0].top
 			}
 		}
+		b.WriteString("</thead>")
 	}
 	b.WriteString("<tbody>")
 	span.body = b.Len()
@@ -1239,6 +1337,43 @@ func (w *writer) tableOf(r Range, band []int, titles bool) error {
 	return err
 }
 
+// headingBorder is the width in points of the lines around the headings of
+// the rows and the columns.
+const headingBorder = 0.75
+
+// columnHeadings writes the row of the headings of the columns of band,
+// after the corner above the headings of the rows.
+func (w *writer) columnHeadings(band []int) {
+	if !w.spend(2 + len(band)) {
+		return
+	}
+	b := &w.body
+	b.WriteString(`<tr><td class="hd"></td>`)
+	for _, c := range band {
+		b.WriteString(`<td class="hd">` + colLetters(c) + "</td>")
+	}
+	b.WriteString("</tr>")
+}
+
+// rowHeading writes the heading of the row i, h points high, when the
+// sheet prints the headings. A row lower than a line of the font holds a
+// lower line, as Excel cuts the number.
+func (w *writer) rowHeading(i int, h float64) {
+	if w.headW <= 0 {
+		return
+	}
+	b := &w.body
+	b.WriteString(`<td class="hd"`)
+	size := w.style(0).Font.Size
+	if size <= 0 {
+		size = DefaultStyle.Font.Size
+	}
+	if avail := (h - headingBorder) * w.scale; size*w.scale*1.22 > avail {
+		b.WriteString(` style="line-height:` + pt(max(0.1, avail)) + `"`)
+	}
+	b.WriteString(">" + strconv.Itoa(i+1) + "</td>")
+}
+
 // centerTop returns the space above the table of the rows of r, in points,
 // that centers the rows down the page, or 0. Only the rows that fit on one
 // page, without a manual break, are centered.
@@ -1246,7 +1381,7 @@ func (w *writer) centerTop(r Range) float64 {
 	if !w.sh.Page.CenterV {
 		return 0
 	}
-	h := w.height(r)
+	h := w.height(r) + w.headH
 	if t := w.sh.TitleRows; t != nil && (t.First < r.Row0 || t.Last > r.Row1) {
 		h += w.height(Range{Row0: max(0, t.First), Row1: min(t.Last, MaxRows-1)})
 	}
@@ -1396,6 +1531,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 		}
 		w.body.WriteString(">")
 		firstRow = false
+		w.rowHeading(i, h)
 		for k, c := range band {
 			text[k] = cover[k] != nil
 			if cell := row.cell(c); cell != nil && (cell.Text != "" || len(cell.Runs) > 0) {
@@ -1798,7 +1934,7 @@ func (w *writer) marks(res *condResult, h float64, cols []int) bool {
 	s := w.scale
 	width := 0.0
 	for _, c := range cols {
-		width += w.sh.colWidth(c)
+		width += w.colWidth(c)
 	}
 	b := &w.body
 	hide := false
@@ -1861,7 +1997,7 @@ func (w *writer) mayOverflow(cell *Cell, st *Style, cols []int) bool {
 	}
 	width := -2 * cellPadding
 	for _, c := range cols {
-		width += w.sh.colWidth(c)
+		width += w.colWidth(c)
 	}
 	return TextWidth(text, size)*1.25 > width
 }
@@ -2003,7 +2139,7 @@ func (w *writer) spanHeight(row0, row1 int, skipTitles bool) float64 {
 // firstCol returns the first column of the merge m that is not hidden.
 func (w *writer) firstCol(m Range) int {
 	for c := m.Col0; c <= m.Col1 && c < MaxCols; c++ {
-		if w.sh.colWidth(c) > 0 {
+		if w.colWidth(c) > 0 {
 			return c
 		}
 	}
@@ -2044,13 +2180,13 @@ func (w *writer) imagesAt(i, k int, band []int, m *mergeState) []placed {
 			c >= img.Col && c <= col1 && (k == 0 || band[k-1] < img.Col):
 			p := placed{img: img, dx: img.DX, dy: img.DY, slice: true, clipH: w.sh.rowHeight(w.sh.row(i))}
 			for cc := img.Col; cc < c && cc-img.Col < 1024; cc++ {
-				p.dx -= w.sh.colWidth(cc)
+				p.dx -= w.colWidth(cc)
 			}
 			for rr := img.Row; rr < i; rr++ {
 				p.dy -= w.sh.rowHeight(w.sh.row(rr))
 			}
 			for j := k; j < len(band) && band[j] <= col1; j++ {
-				p.clipW += w.sh.colWidth(band[j])
+				p.clipW += w.colWidth(band[j])
 			}
 			out = append(out, p)
 		case m == nil && img.Row == i && img.Col == c:
@@ -2060,7 +2196,7 @@ func (w *writer) imagesAt(i, k int, band []int, m *mergeState) []placed {
 			img.Row >= i && img.Col >= c:
 			dx, dy := img.DX, img.DY
 			for cc := c; cc < img.Col; cc++ {
-				dx += w.sh.colWidth(cc)
+				dx += w.colWidth(cc)
 			}
 			for rr := i; rr < img.Row && rr-i < 4096; rr++ {
 				dy += w.sh.rowHeight(w.sh.row(rr))
@@ -2176,7 +2312,7 @@ func (w *writer) shrink(cell *Cell, st *Style, cols []int) float64 {
 	}
 	width := 0.0
 	for _, c := range cols {
-		width += w.sh.colWidth(c)
+		width += w.colWidth(c)
 	}
 	width -= 2 * cellPadding
 	n := utf8.RuneCountInString(cell.Text)
@@ -2204,7 +2340,7 @@ func (w *writer) overflow(cell *Cell, st *Style, cols []int) string {
 	}
 	width := -2 * cellPadding
 	for _, c := range cols {
-		width += w.sh.colWidth(c)
+		width += w.colWidth(c)
 	}
 	need := 0.0
 	for _, r := range cell.Text {

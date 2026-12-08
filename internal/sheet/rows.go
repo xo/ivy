@@ -66,8 +66,12 @@ type rowMetrics struct {
 // rows of S pixels: Courier of 9.5 points in poi/xls/59830.xls, MS Sans
 // Serif of 10 points in poi/xls/28772.xls and SimSun of 12 points, the
 // default font of Excel in Chinese, in poi/xls/19599-2.xls. Windows draws
-// MS Sans Serif with Microsoft Sans Serif.
+// MS Sans Serif with Microsoft Sans Serif. They also give S of Arial of 8
+// points: Excel fits a row of one line of it to 15 pixels, as
+// poi/xls/57925.xls prints, and the formula gives 14. P of Arial of 8
+// points is the P of the formula.
 var measuredRows = map[rowFont]rowMetrics{
+	{family: "arial", size: 8}:                 {85, 15},
 	{family: "courier", size: 9.5}:             {98, 17},
 	{family: "ms sans serif", size: 10}:        {103, 17},
 	{family: "microsoft sans serif", size: 10}: {103, 17},

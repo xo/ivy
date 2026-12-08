@@ -832,7 +832,7 @@ func (p *dmlParser) labelPart(e roxmltree.Node, l *labels) {
 	case "separator":
 		l.separator, l.hasSep = text(e), true
 	case "numFmt":
-		l.format = ooxml.Attr(e, "formatCode")
+		l.format, l.hasFormat = ooxml.Attr(e, "formatCode"), true
 		if ooxml.Attr(e, "sourceLinked") == "1" {
 			l.format = ""
 		}
@@ -868,6 +868,15 @@ func (p *dmlParser) pointLabel(n roxmltree.Node) (int, *pointLabel) {
 						pt.dx = v
 					case "y":
 						pt.dy = v
+					}
+				}
+				for m := range elements(ml) {
+					edge := ooxml.Attr(m, "val") == "edge"
+					switch m.TagName().Name() {
+					case "xMode":
+						pt.xEdge = edge
+					case "yMode":
+						pt.yEdge = edge
 					}
 				}
 			}
