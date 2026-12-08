@@ -1,6 +1,6 @@
 # D86. The review searches the shift of an element, and counts conversions for confidence
 
-Status: Decided. Amends D81.
+Status: Decided. Amends D81. Amended by D93.
 
 D81 gave the review the class "moved", which pairs a missing element and an
 extra element of the same shape. On 2026-12-02 it paired only 7 pages of

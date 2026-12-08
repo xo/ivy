@@ -1,6 +1,6 @@
 # D60. The layout places a float at a position on the page
 
-Status: Decided.
+Status: Decided. Amended by D87. Amended by D88.
 
 Word places a frame, a table that floats and a shape at a vertical
 position from the top of the page or of the margin. The text wraps around

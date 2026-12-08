@@ -1,6 +1,6 @@
 # D76. SmartArt without a drawing is a phase of its own
 
-Status: Decided.
+Status: Decided. Amended by D89.
 
 A file of PowerPoint, Word or Excel keeps a drawing of each SmartArt in a
 part `dsp:drawing`, and ivy draws that part. A file that another program

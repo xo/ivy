@@ -79,7 +79,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D57 | [The lines of a large document are laid out ahead on goroutines](D057-the-lines-of-a-large-document-are-laid-out-ahead-on-goroutines.md) | Decided |
 | D58 | [pdfenc writes the pages of a document as PDF through okage](D058-pdfenc-writes-the-pages-of-a-document-as-pdf-through-okage.md) | Decided |
 | D59 | [The space before is left out at the top of a column](D059-the-space-before-is-left-out-at-the-top-of-a-column.md) | Decided. Amends D56 |
-| D60 | [The layout places a float at a position on the page](D060-the-layout-places-a-float-at-a-position-on-the-page.md) | Decided |
+| D60 | [The layout places a float at a position on the page](D060-the-layout-places-a-float-at-a-position-on-the-page.md) | Decided. Amended by D87. Amended by D88 |
 | D61 | [The package icc converts the colors of an image to sRGB](D061-the-package-icc-converts-the-colors-of-an-image-to-srgb.md) | Decided. Amends D16 |
 | D62 | [ivy reads and writes LaTeX with a copy of go-tex/engine](D062-ivy-reads-and-writes-latex-with-a-copy-of-go-tex-engine.md) | Decided |
 | D63 | [The layout wraps the text on both sides of a float](D063-the-layout-wraps-the-text-on-both-sides-of-a-float.md) | Decided |
@@ -95,7 +95,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D73 | [A program gives markdown its highlighter of code](D073-a-program-gives-markdown-its-highlighter-of-code.md) | Decided |
 | D74 | [The module fonts holds Noto fonts for the other scripts](D074-the-module-fonts-holds-noto-fonts-for-the-other-scripts.md) | Decided |
 | D75 | [The module fonts holds the slanted and the small capital faces of Latin Modern](D075-the-module-fonts-holds-the-slanted-and-the-small-capital-faces-of-latin-modern.md) | Decided |
-| D76 | [SmartArt without a drawing is a phase of its own](D076-smartart-without-a-drawing-is-a-phase-of-its-own.md) | Decided |
+| D76 | [SmartArt without a drawing is a phase of its own](D076-smartart-without-a-drawing-is-a-phase-of-its-own.md) | Decided. Amended by D89 |
 | D77 | [The layout takes four rules of Word](D077-the-layout-takes-four-rules-of-word.md) | Decided |
 | D78 | [A fix that PDFium and pdf.js agree on can differ from hayro](D078-a-fix-that-pdfium-and-pdfjs-agree-on-can-differ-from-hayro.md) | Decided. Amends D14 |
 | D79 | [The art borders of Word are a module of their own](D079-the-art-borders-of-word-are-a-module-of-their-own.md) | Decided |
@@ -105,4 +105,11 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D83 | [ivy draws the pages of binary Visio and Publisher files](D083-ivy-draws-the-pages-of-binary-visio-and-publisher-files.md) | Decided. Amends D30 |
 | D84 | [Ebooks take the media screen, and a CJK text file joins its English lines](D084-ebooks-take-the-media-screen-and-a-cjk-text-file-joins-its-english-lines.md) | Decided. Amends D68 |
 | D85 | [msdoc draws the borders of paragraphs](D085-msdoc-draws-the-borders-of-paragraphs.md) | Decided |
-| D86 | [The review searches the shift of an element, and counts conversions for confidence](D086-the-review-searches-the-shift-of-an-element-and-counts-conversions-for-confidence.md) | Decided. Amends D81 |
+| D86 | [The review searches the shift of an element, and counts conversions for confidence](D086-the-review-searches-the-shift-of-an-element-and-counts-conversions-for-confidence.md) | Decided. Amends D81. Amended by D93 |
+| D87 | [A page float taller than its area breaks across pages](D087-a-page-float-taller-than-its-area-breaks-across-pages.md) | Decided. Amends D60 |
+| D88 | [A page frame of OpenDocument goes with its anchor](D088-a-page-frame-of-opendocument-goes-with-its-anchor.md) | Decided. Amends D60 |
+| D89 | [SmartArt follows PowerPoint on a stale drawing](D089-smartart-follows-powerpoint-on-a-stale-drawing.md) | Decided. Amends D76 |
+| D90 | [Ebooks lay out lines and fallback fonts as Chromium does](D090-ebooks-lay-out-lines-and-fallback-fonts-as-chromium-does.md) | Decided |
+| D91 | [Word replaces a missing font by its PANOSE number](D091-word-replaces-a-missing-font-by-its-panose-number.md) | Decided |
+| D92 | [A book shrinks a file wider than its page](D092-a-book-shrinks-a-file-wider-than-its-page.md) | Decided |
+| D93 | [A page of moved elements is reflow](D093-a-page-of-moved-elements-is-reflow.md) | Decided. Amends D86 |

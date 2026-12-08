@@ -466,8 +466,8 @@ found these faults. Each item names a file of the corpus.
 
 60. Lay out OpenDocument as LibreOffice does in these cases:
     - LibreOffice moves a paragraph and its page frame to the next page
-      together (pages 3 and 4 of `libreoffice/odt/tdf148897.odt`, 30.1).
-      D60 keeps the frame on its page.
+      together (pages 3 and 4 of `libreoffice/odt/tdf148897.odt`, 30.1),
+      as D88 decides.
     - LibreOffice wraps the text of both columns of a section around a
       page frame (`libreoffice/odt/tdf152106.odt`). It needs a design of
       the layout.
@@ -564,6 +564,23 @@ found these faults. Each item names a file of the corpus.
     - A built-in layout without its part is still left out (D76 point 2).
 
     Source: chain 28 of the review, 2026-11-29.
+
+65. Build the decisions of 2026-12-08:
+    - D88: a page frame of odf goes to the next page with its anchor.
+    - D89: find when PowerPoint lays out a SmartArt again over its drawing
+      (`libreoffice/pptx/smartart-hprocess9-four-nodes.pptx`, 25.5).
+    - D91: the table of the PANOSE numbers of the fonts of the Windows VM,
+      and the choice of Word for a missing font
+      (`poi/doc/bug47958.doc`: Futura becomes Century Gothic).
+    - D92: shrink a file of an ebook that is wider than its page, as
+      Chromium does (the linear algebra book: 533 pages where calibre
+      gives 457).
+    - D93: a page of moved elements is reflow.
+    - Install Aptos and Aptos Narrow on the Windows VM of the review, and
+      export the references of xlsx again (item 53), as the maintainers
+      asked on 2026-12-08.
+
+    Source: the review, 2026-12-08.
 
 ## Left by the package icc
 
