@@ -305,6 +305,7 @@ func init() {
 	property("text-decoration-style", validateTextDecorationStyle)
 	property("text-decoration-thickness", validateTextDecorationThickness)
 	property("text-indent", validateTextIndent)
+	property("text-shadow", validateTextShadow)
 	property("text-transform", validateTextTransform)
 	property("vertical-align", validateVerticalAlign)
 	property("visibility", validateVisibility)

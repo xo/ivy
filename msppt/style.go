@@ -57,10 +57,12 @@ func (p *pf) over(o *pf) {
 // 2.9.14).
 type cf struct {
 	bold, italic, underline opt[bool]
-	font                    opt[int]
-	size                    opt[int]
-	color                   opt[uint32]
-	position                opt[int]
+	// shadow is the shadow of the glyphs.
+	shadow   opt[bool]
+	font     opt[int]
+	size     opt[int]
+	color    opt[uint32]
+	position opt[int]
 	// eaFont is the font of the East Asian text, from oldEATypeface.
 	eaFont opt[int]
 	// symFont is the font of the characters of a symbol font, from
@@ -76,6 +78,7 @@ func (c *cf) over(o *cf) {
 	c.bold.over(o.bold)
 	c.italic.over(o.italic)
 	c.underline.over(o.underline)
+	c.shadow.over(o.shadow)
 	c.font.over(o.font)
 	c.eaFont.over(o.eaFont)
 	c.symFont.over(o.symFont)
@@ -114,6 +117,7 @@ const (
 	cfBold          = 1 << 0
 	cfItalic        = 1 << 1
 	cfUnderline     = 1 << 2
+	cfShadow        = 1 << 4
 	cfPP9rt         = 0xF << 10
 	cfStyleFlags    = 0x3FF | cfPP9rt
 	cfTypeface      = 1 << 16
@@ -248,6 +252,9 @@ func readCF(b []byte) (cf, int, bool) {
 		}
 		if m&cfUnderline != 0 {
 			c.underline.set(f&4 != 0)
+		}
+		if m&cfShadow != 0 {
+			c.shadow.set(f&cfShadow != 0)
 		}
 		if m&cfPP9rt != 0 {
 			c.pp9rt.set(int(f >> 10 & 0xF))

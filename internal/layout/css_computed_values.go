@@ -321,6 +321,7 @@ func init() {
 		"border-bottom-color", "border-left-color", "column-rule-color",
 		"outline-color", "text-decoration-color")
 	registerComputer(computeBoxShadow, "box-shadow")
+	registerComputer(computeTextShadow, "text-shadow")
 	registerComputer(computePosition, "background-position", "object-position")
 	registerComputer(computeLengthOrPercentageTuple, "transform-origin")
 	registerComputer(computeLengthTuple, "border-spacing", "size", "clip")

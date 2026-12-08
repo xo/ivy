@@ -269,6 +269,9 @@ var InitialValues = map[string]Value{
 	"text_decoration_style":     String("solid"),
 	"text_decoration_thickness": String("auto"),
 	"text_underline_offset":     String("auto"),
+	// Port: upstream does not support text-shadow, see
+	// draw_text_shadow.go.
+	"text_shadow": Tuple{},
 
 	// Overflow Module 3/4 (WD): https://www.w3.org/TR/css-overflow-4/
 	"block_ellipsis": String("none"),
@@ -396,6 +399,7 @@ var Inherited = map[string]bool{
 	"text_align_last":         true,
 	"text_indent":             true,
 	"text_outline":            true,
+	"text_shadow":             true,
 	"text_stroke":             true,
 	"text_transform":          true,
 	"text_underline_offset":   true,

@@ -69,6 +69,10 @@ type text struct {
 	styleLen int
 }
 
+// schemeShadow is the index of the color of the shadows in a color
+// scheme: "shadows" of MS-PPT 2.12.8.
+const schemeShadow = 2
+
 // schemeHyperlink is the index of the color of the hyperlinks in a color
 // scheme: "accent and hyperlink" of MS-PPT 2.12.8.
 const schemeHyperlink = 6

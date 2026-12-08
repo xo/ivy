@@ -443,11 +443,16 @@ func (s *slide) drawChart(frame roxmltree.Node, pics *partPictures, m okage.Tran
 	buf, err := s.p.d.doc.ReadPart(r.Target)
 	var ch *chart.Chart
 	if err == nil {
+		// a chart of Office 2016 without a chart area of its own has no
+		// fill and no border in PowerPoint, which does not draw the chart
+		// area of the style part as Word and Excel do
+		// (libreoffice/pptx/funnel-chart.pptx and
+		// libreoffice/pptx/forum-mso-de-138303.pptx), so the chart takes no
+		// Style
 		ch, err = chart.Parse(buf, chart.Options{
 			Theme:    s.colors.Theme,
 			Config:   s.cfg,
 			Fonts:    fontdb.Of(s.cfg),
-			Style:    func() []byte { return chart.StylePart(s.p.d.doc, r.Target, s.p.d.lim) },
 			Pictures: s.p.picturesOf(r.Target),
 			Width:    w,
 			Height:   h,

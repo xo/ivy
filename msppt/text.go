@@ -1,6 +1,7 @@
 package msppt
 
 import (
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -74,6 +75,27 @@ func (b *builder) font(i int) (string, bool) {
 	return b.d.doc.fonts[i], true
 }
 
+// textShadowOffset is the distance of the shadow of a text from the
+// glyphs, and the radius of its blur, in points.
+const textShadowOffset = 3
+
+// textShadowAlpha is the opacity of the shadow of a text.
+const textShadowAlpha = 0.4
+
+// textShadow returns the shadow of a run whose style has the bit shadow,
+// in the color col of the shadows of the color scheme. PowerPoint draws
+// it 3 points down and to the right, at 45 degrees, with a blur of 3
+// points, as the shadow that it gives such a run when it saves the file
+// as .pptx (poi/pptx/custom-geometry.pptx). It draws the color lighter:
+// the shadow of the title of page 3 of
+// poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt,
+// in the gray 808080, darkens the slide by about a third of the
+// difference.
+func textShadow(col drawingml.RGBA) drawingml.Shadow {
+	d := textShadowOffset * math.Sqrt2 / 2
+	return drawingml.Shadow{Color: col.WithAlpha(textShadowAlpha), DX: d, DY: d, Blur: textShadowOffset, SX: 1, SY: 1}
+}
+
 // defaultKern is the smallest size of the text, in points, that PowerPoint
 // kerns in a .ppt file.
 const defaultKern = 12
@@ -97,6 +119,9 @@ func (b *builder) runStyle(c *cf) drawingml.RunStyle {
 	}
 	if c.underline.ok {
 		rs.Underline.Set(c.underline.v)
+	}
+	if c.shadow.ok && c.shadow.v {
+		rs.Shadow.Set(textShadow(b.scheme[schemeShadow]))
 	}
 	if c.font.ok {
 		if name, ok := b.font(c.font.v); ok {

@@ -390,13 +390,12 @@ found these faults. Each item names a file of the corpus.
       PowerPoint for a spacing in percent.
     - At 110% the first line of `npe.ppt` is higher in PowerPoint by about
       0.1 times 1.2 times the size times the ratio of winAscent.
-    - PowerPoint draws Wingdings 0x2D, a mailbox, for a bullet of U+272D.
-      ivy has no font for it.
-    - Draw the shadows of the runs (`outerShdw`) of
-      `libreoffice/pptx/tdf114848.pptx`. The layout needs `text-shadow`.
-    - The warps textButton draw flat, and the 3D pies of
-      `libreoffice/pptx/libre-office-100610-0.pptx` have no depth and no
-      fill of the plot area.
+    - `with-textbox.ppt` at 130% is 4 pixels off, where the rule of the
+      first line predicts 12, and the files at 150% match the current rule.
+      Measure them with `mutool stext`. No font of the module fonts has
+      the mailbox of Wingdings (U+1F4EA to U+1F4ED, U+272D, U+2709).
+    - textButton with two or three paragraphs draws flat. A shape with no
+      fill and no line probably gives its shadow to its text.
     - The shading of `fillShadeScale` on page 1 of `poi/ppt/41246-2.ppt`
       differs from LibreOffice, which shades in a line. The file has no
       Office reference.

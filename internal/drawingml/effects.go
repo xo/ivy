@@ -100,6 +100,8 @@ func (c *Colors) ParseEffects(n roxmltree.Node) (Effects, bool) {
 		if fx.Shadow != nil {
 			fx.Shadow.SX = pct(numberAttr(e, "sx", 100000))
 			fx.Shadow.SY = pct(numberAttr(e, "sy", 100000))
+			fx.Shadow.KX = numberAttr(e, "kx", 0) / 60000
+			fx.Shadow.KY = numberAttr(e, "ky", 0) / 60000
 		}
 	}
 	if e, ok := child(n, "innerShdw"); ok {

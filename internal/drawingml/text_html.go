@@ -574,6 +574,9 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 	if v, ok := textStroke(s, scale); ok {
 		sb.WriteString(v)
 	}
+	if v, ok := textShadow(s); ok {
+		sb.WriteString(v)
+	}
 	if h := s.Highlight; h.OK {
 		sb.WriteString("background-color:" + h.V.CSS() + ";")
 	}
@@ -606,6 +609,31 @@ func textStroke(s *RunStyle, scale float64) (string, bool) {
 		width *= scale
 	}
 	return "-ivy-text-stroke:" + num(width) + "pt " + c.CSS() + ";", true
+}
+
+// maxShadowScale is the largest difference from 1 of the scale of the
+// shadow of a text that the shadow of CSS stands for.
+const maxShadowScale = 0.05
+
+// textShadow returns the declaration of text-shadow of the outer shadow of
+// the glyphs of a run, a:outerShdw of its properties, and true. PowerPoint
+// draws the shadow under the glyphs, moved and blurred as the shadow of a
+// shape. It returns false for a run without a shadow, and for a shadow
+// that CSS cannot draw: one that is skewed or scaled, as a shadow of
+// perspective, which PowerPoint flattens about a point of the box of the
+// text (page 1 of libreoffice/pptx/tdf114848.pptx), and the shadow of a
+// text without a fill, which is the shadow of the line of the glyphs only
+// (page 28 of poi/pptx/keyframes.pptx).
+func textShadow(s *RunStyle) (string, bool) {
+	sh := s.Shadow.V
+	if !s.Shadow.OK || !s.Paint.Or(Solid(Black)).Visible() || sh.Color.A == 0 || sh.KX != 0 || sh.KY != 0 ||
+		math.Abs(sh.SX-1) > maxShadowScale || math.Abs(sh.SY-1) > maxShadowScale {
+		return "", false
+	}
+	// the offset in thousandths of a point, without the error of the
+	// sine and the cosine of its direction
+	pt := func(v float64) string { return num(math.Round(v*1000)/1000) + "pt " }
+	return "text-shadow:" + pt(sh.DX) + pt(sh.DY) + pt(sh.Blur) + sh.Color.CSS() + ";", true
 }
 
 // escapeText escapes the text of a run for HTML, with the capitals of its

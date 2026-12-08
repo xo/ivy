@@ -74,6 +74,9 @@ type RunStyle struct {
 	// Outline is the outline of the glyphs, from a:ln. The text of a
 	// warp draws it (wordart.go).
 	Outline Opt[Line]
+	// Shadow is the outer shadow of the glyphs, from a:outerShdw of
+	// a:effectLst.
+	Shadow Opt[Shadow]
 	// Highlight is the color behind the text.
 	Highlight Opt[RGBA]
 	// Link reports a hyperlink.
@@ -102,6 +105,7 @@ func (s *RunStyle) Over(o *RunStyle) {
 	s.Symbol.over(o.Symbol)
 	s.Paint.over(o.Paint)
 	s.Outline.over(o.Outline)
+	s.Shadow.over(o.Shadow)
 	s.Highlight.over(o.Highlight)
 	s.Link.over(o.Link)
 	s.Lang.over(o.Lang)
@@ -479,6 +483,13 @@ func (c *Colors) ParseRunStyle(n roxmltree.Node) RunStyle {
 			s.Link.Set(true)
 		case "ln":
 			s.Outline.Set(c.ParseLine(e, DefaultLine(), nil))
+		case "effectLst":
+			// an empty list takes away the shadow of the list style
+			var sh Shadow
+			if fx, ok := c.ParseEffects(e); ok && fx.Shadow != nil {
+				sh = *fx.Shadow
+			}
+			s.Shadow.Set(sh)
 		}
 	}
 	if s.Link.Or(false) {

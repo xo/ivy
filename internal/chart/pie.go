@@ -102,18 +102,28 @@ func (cv *canvas) pie(b box, inner bool) {
 	}
 	first := rings[0]
 	cx, cy := (b.x0+b.x1)/2, (b.y0+b.y1)/2
-	// A 3D pie draws flat, as an ellipse of the ratio k.
-	k := 1.0
+	// A 3D pie draws as an ellipse of the ratio k, with a side below it of
+	// the height side times the radius.
+	k, side := 1.0, 0.0
 	if p.flat3D {
 		k = max(0.2, min(1, math.Sin(c.rotX*math.Pi/180)))
+		side = pieSide * math.Cos(c.rotX*math.Pi/180)
 		if inner {
-			k = max(0.2, min(1, b.h()/b.w()))
+			k = max(0.2, min(1, b.h()/b.w()-side/2))
 		}
 	}
-	r0 := min(b.w(), b.h()/k) / 2
+	r0 := min(b.w(), b.h()/(k+side/2)) / 2
+	if p.flat3D && !inner {
+		// Office leaves about a tenth of the plot area free on each side
+		// of a 3D pie that the file does not place (page 2 of
+		// poi/pptx/libre-office-100610-0.pptx)
+		r0 *= pie3DFit
+	}
 	if !(r0 > 1) {
 		return
 	}
+	// the pie and its side are in the middle of the box
+	cy -= r0 * side / 2
 	explode := first.explode
 	for _, e := range first.explodes {
 		explode = max(explode, e)
@@ -156,9 +166,18 @@ func (cv *canvas) pie(b box, inner bool) {
 	if p.hole > 0 {
 		width = r * (1 - p.hole) / float64(len(rings))
 	}
+	if p.flat3D && !inner {
+		// Office fills the plot area of a 3D pie around the pie and its
+		// side (page 2 of poi/pptx/libre-office-100610-0.pptx)
+		e := r * (1 + explode)
+		cv.rect(box{cx - e - pieInset, cy - e*k - pieInset, cx + e + pieInset, cy + e*k + r*side + pieInset}, c.plotFill, c.plotBorder, thin)
+	}
 	cv.dev.Save()
 	if k != 1 {
 		cv.dev.Concat(okage.TransformFromRow(1, 0, 0, float32(k), 0, float32(cy*(1-k))))
+	}
+	if side > 0 && p.hole == 0 {
+		cv.pieSides(first, cx, cy, r, r*side/k, start, dir)
 	}
 	for ring, s := range rings {
 		total := 0.0
@@ -222,6 +241,72 @@ func (cv *canvas) pie(b box, inner bool) {
 		b := l.b
 		b.center = true
 		cv.t.draw(cv.dev, b, l.x, l.y, l.align(), alignCenter, 0)
+	}
+}
+
+// pieSide is the height of the side of a 3D pie seen from the side, as a
+// fraction of its radius. Seen from the angle rotX, the side is as high as
+// pieSide times the cosine of rotX: 0.23 times the radius at 30 degrees on
+// page 2 of poi/pptx/libre-office-100610-0.pptx.
+const pieSide = 0.267
+
+// pie3DFit is the part of the plot area that a 3D pie takes when the file
+// does not place it.
+const pie3DFit = 0.8
+
+// pieSides draws the sides of the slices of the series s of a 3D pie: the
+// parts of the outline of each slice at the front of the pie, moved down
+// by depth, in a darker color. The space of the device is the space of the
+// circle of the pie, before the pie flattens into an ellipse, so depth is
+// the height of the side in that space.
+func (cv *canvas) pieSides(s *series, cx, cy, r, depth, start, dir float64) {
+	total := 0.0
+	for _, v := range s.vals {
+		if !math.IsNaN(v) {
+			total += math.Abs(v)
+		}
+	}
+	if total == 0 || !(depth > 0) {
+		return
+	}
+	a := start
+	for i, v := range s.vals {
+		if math.IsNaN(v) || v == 0 {
+			continue
+		}
+		d := math.Abs(v) / total * 2 * math.Pi
+		a0, a1 := a, a+dir*d
+		a = a1
+		lo, hi := min(a0, a1), max(a0, a1)
+		x, y := cx, cy
+		if e := explodeOf(s, i); e > 0 {
+			x, y = polar(cx, cy, r*e, (a0+a1)/2)
+		}
+		if s.noFill {
+			continue
+		}
+		col := darker(cv.c.pointColor(s, i, cv.c.plots[0].varyColors))
+		// the front of the pie is where the angle from the top is between
+		// a quarter turn and three quarters of a turn
+		n := math.Floor(lo / (2 * math.Pi))
+		for f := n - 1; f <= n+1; f++ {
+			b0 := max(lo, math.Pi/2+2*math.Pi*f)
+			b1 := min(hi, 3*math.Pi/2+2*math.Pi*f)
+			if b1-b0 < 1e-6 {
+				continue
+			}
+			pb := okage.NewPathBuilder()
+			px, py := polar(x, y, r, b0)
+			pb.MoveTo(float32(px), float32(py))
+			arcTo(pb, x, y, r, b0, b1)
+			qx, qy := polar(x, y+depth, r, b1)
+			pb.LineTo(float32(qx), float32(qy))
+			arcTo(pb, x, y+depth, r, b1, b0)
+			pb.Close()
+			if path, ok := pb.Finish(); ok {
+				cv.fill(path, col)
+			}
+		}
 	}
 }
 

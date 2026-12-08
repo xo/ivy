@@ -360,6 +360,37 @@ func TestPie3D(t *testing.T) {
 	}
 }
 
+// TestPie3DSide checks that a 3D pie draws the side of its slices below
+// them in a darker color, and fills the plot area around the pie, as
+// PowerPoint draws the pies of page 2 of
+// poi/pptx/libre-office-100610-0.pptx.
+func TestPie3DSide(t *testing.T) {
+	xml := chartXML("", `<c:pie3DChart><c:varyColors val="1"/>`+
+		ser(0, "S", "", strCache("A", "a", "b"), "1", "1")+`</c:pie3DChart>`,
+		`<c:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c:spPr>`, "")
+	c, err := Parse(xml, Options{Theme: testTheme(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := render(t, c, 300, 300)
+	// the first slice is the right half of the pie, at the angle of view
+	// of 30 degrees, and its side is below the right half of the ellipse
+	side := darker(color.NRGBA{255, 0, 0, 255})
+	if n := count(pm, side, 150, 150, 300, 300); n < 300 {
+		t.Errorf("expected the side of the first slice, got %d pixels", n)
+	}
+	if n := count(pm, side, 0, 0, 300, 120); n > 0 {
+		t.Errorf("expected no side at the back of the pie, got %d pixels", n)
+	}
+	green := color.NRGBA{0, 255, 0, 255}
+	if n := count(pm, green, 0, 0, 300, 300); n < 1000 {
+		t.Errorf("expected the fill of the plot area, got %d pixels", n)
+	}
+	if got := at(pm, 2, 2); got != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("expected white out of the plot area, got %v", got)
+	}
+}
+
 func TestODFSheetRange(t *testing.T) {
 	doc := strings.Replace(odfChart, `chart:values-cell-range-address="local-table.B2:.B4"`,
 		`chart:values-cell-range-address="'My Sheet'.$D$5:'My Sheet'.$D$7"`, 1)

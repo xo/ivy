@@ -51,6 +51,9 @@ func drawText(s *stream, textbox *Box, offsetX float64, textOverflow string, blo
 		return
 	}
 	layout := textbox.TextLayout
+	// mark is the first command of the text box, which its shadows go
+	// under.
+	mark := len(s.ops)
 
 	// Draw the underline and the overline.
 	textDecorationValues, _ := style.Get("text_decoration_line").(StringSet)
@@ -82,7 +85,7 @@ func drawText(s *stream, textbox *Box, offsetX float64, textOverflow string, blo
 	x, y := textbox.PositionX, textbox.PositionY+textbox.Baseline
 	s.setColor(getColor(style, "color"), false)
 	layout.Reactivate(style)
-	drawFirstLine(s, textbox, textOverflow, blockEllipsis, x, y)
+	outlines := drawFirstLine(s, textbox, textOverflow, blockEllipsis, x, y)
 	if textbox.isTab {
 		// Port: upstream has no tab stops.
 		drawTabLeader(s, textbox, y)
@@ -94,6 +97,8 @@ func drawText(s *stream, textbox *Box, offsetX float64, textOverflow string, blo
 		offsetY := textbox.Baseline - layout.StrikethroughPosition
 		drawTextDecoration(s, textbox, offsetX, offsetY, thickness, textDecorationColor)
 	}
+	// Port: upstream has no text-shadow.
+	drawTextShadows(s, style, outlines, mark)
 	layout.Deactivate()
 }
 
@@ -107,19 +112,20 @@ func isNone(v Value) bool {
 //
 // Port: upstream returns the emojis of the line, which draw_emojis draws.
 // The port draws the color glyphs and the bitmaps of the glyphs of the
-// line, see the comment of the file.
-func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis Value, x, y float64) {
+// line, see the comment of the file. For a text with a shadow, it returns
+// the outlines of the glyphs that it filled, see drawTextShadows.
+func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis Value, x, y float64) []*okage.Path {
 	layout := textbox.TextLayout
 	style := textbox.Style
 
 	// Do not draw the lines with only invisible characters.
 	if strings.TrimSpace(textbox.Text) == "" {
-		return
+		return nil
 	}
 
 	// The minimum font size that Pango handles.
 	if num(style.Get("font_size")) < 1.0/pangoScale {
-		return
+		return nil
 	}
 
 	// Port: pango_layout_set_single_paragraph_mode has no equivalent. The
@@ -185,6 +191,8 @@ func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis V
 	fill := s.state.fill
 	fg := color.NRGBA{R: colorByte(fill.r), G: colorByte(fill.g), B: colorByte(fill.b), A: 0xff}
 	variations := fontVariations(style)
+	shadow := hasTextShadow(style)
+	var outlines []*okage.Path
 	for _, run := range runs {
 		if !run.HasFont || fc == nil {
 			continue
@@ -261,6 +269,11 @@ func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis V
 			s.strokeGlyphs(glyphRun, width)
 			continue
 		}
+		if shadow {
+			if p := glyphRun.Path(); p != nil {
+				outlines = append(outlines, p)
+			}
+		}
 		if fc.syntheticBold(run.Font, style) {
 			// Port: upstream has no synthetic bold, see syntheticBold.
 			// The stroke grows the outlines by a 48th of an em on each
@@ -274,6 +287,7 @@ func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis V
 			s.strokeGlyphsOver(glyphRun, width, c)
 		}
 	}
+	return outlines
 }
 
 // hangingWhite returns the width of the white space at the end of a line

@@ -412,6 +412,9 @@ func TestFormatValue(t *testing.T) {
 		{45000.75, "h:mm AM/PM", "6:00 PM"},
 		{12, "0.0E+00", "1.2E+01"},
 		{7, "@", "7"},
+		// Standard is General in the German Excel
+		{13, "Standard", "13"},
+		{-5, "standard", "-5"},
 	}
 	for _, test := range tests {
 		if got := formatValue(test.v, test.code); got != test.exp {

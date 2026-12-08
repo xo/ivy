@@ -65,6 +65,9 @@ type Shadow struct {
 	Blur float64
 	// SX and SY scale the shadow, from 1.
 	SX, SY float64
+	// KX and KY skew the outer shadow, in degrees. A shape leaves them
+	// out, and a text with a skewed shadow draws no shadow.
+	KX, KY float64
 }
 
 // ShapeTransform returns the transform of a shape of the box at (x, y) of

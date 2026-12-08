@@ -32,6 +32,8 @@ type artPath struct {
 	path  *okage.Path
 	paint Paint
 	line  Line
+	// shadow is the outer shadow of the run, or nil.
+	shadow *Shadow
 }
 
 // warped reports whether the text body draws with a preset text warp.
@@ -40,11 +42,22 @@ func (tb *TextBody) warped() bool {
 	if !w.OK {
 		return false
 	}
-	if archCurves[w.V.Preset] {
+	if archCurves[w.V.Preset] || tb.buttonArch() {
 		return true
 	}
 	g, ok := warpGeometry(w.V.Preset)
 	return ok && len(g.paths) >= 2 && len(g.paths)%2 == 0 && !strings.HasPrefix(w.V.Preset, "textButton")
+}
+
+// buttonArch reports whether the text body draws with the warp textButton
+// as an arch up. The warp puts the first paragraph along the arc at the
+// top of the button, the second along the line across its middle and the
+// third along the arc at its bottom. PowerPoint draws a text of one
+// paragraph along the top arc, as the arch up of the same angle draws it
+// (libreoffice/pptx/tdf116350-texteffects.pptx). A text of more
+// paragraphs draws flat.
+func (tb *TextBody) buttonArch() bool {
+	return tb.Body.Warp.OK && tb.Body.Warp.V.Preset == "textButton" && len(tb.Paragraphs) == 1
 }
 
 // wordArtOp returns the operation that draws the text body of the figure f
@@ -66,6 +79,9 @@ func (s *Scene) wordArtOp(f *Figure, r okage.Rect) sceneOp {
 	}
 	m := f.TextTransform.PreTranslate(r.X(), r.Y())
 	return drawOp(m, func(ctx context.Context, dev display.Device, scale float64) error {
+		for _, p := range paths {
+			drawArtShadow(dev, p, scale)
+		}
 		var errs []error
 		for _, p := range paths {
 			if p.paint.Visible() {
@@ -79,6 +95,44 @@ func (s *Scene) wordArtOp(f *Figure, r okage.Rect) sceneOp {
 		}
 		return errors.Join(errs...)
 	})
+}
+
+// drawArtShadow draws the outer shadow of the outline p of the glyphs of a
+// run of a warp, under all the glyphs of the warp, as PowerPoint draws the
+// shadow of a run (page 1 of libreoffice/pptx/tdf114848.pptx). The
+// shadow covers the fill and the line of the glyphs. A skewed shadow is
+// left out, as in textShadow.
+func drawArtShadow(dev display.Device, p artPath, scale float64) {
+	sh := p.shadow
+	if sh == nil || sh.Color.A == 0 || sh.KX != 0 || sh.KY != 0 ||
+		math.Abs(sh.SX-1) > maxShadowScale || math.Abs(sh.SY-1) > maxShadowScale {
+		return
+	}
+	var paths []*okage.Path
+	var stroke []bool
+	if p.paint.Visible() {
+		paths, stroke = append(paths, p.path), append(stroke, false)
+	}
+	if p.line.Visible() {
+		paths, stroke = append(paths, p.path), append(stroke, true)
+	}
+	if len(paths) == 0 {
+		return
+	}
+	dev.Save()
+	defer dev.Restore()
+	dev.Concat(okage.TransformFromTranslate(float32(sh.DX), float32(sh.DY)))
+	if blurredShadow(dev, paths, stroke, p.line.stroke(), sh.Color, sh.Blur, scale) {
+		return
+	}
+	shader := okage.SolidColor(sh.Color.Okage())
+	for i, q := range paths {
+		if stroke[i] {
+			dev.StrokePath(q, p.line.stroke(), shader)
+		} else {
+			dev.FillPath(q, okage.FillRuleWinding, shader)
+		}
+	}
 }
 
 // wordArt returns the outlines of the glyphs of the text body tb in its
@@ -113,7 +167,11 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 				continue
 			}
 			paint := r.Style.Paint.Or(Solid(Black))
-			runs = append(runs, artPath{path: q, paint: paint, line: r.Style.Outline.Or(Line{Paint: Paint{Kind: PaintNone}})})
+			ap := artPath{path: q, paint: paint, line: r.Style.Outline.Or(Line{Paint: Paint{Kind: PaintNone}})}
+			if sh := r.Style.Shadow; sh.OK {
+				ap.shadow = &sh.V
+			}
+			runs = append(runs, ap)
 		}
 		if len(runs) == 0 {
 			continue
@@ -141,6 +199,9 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 		return nil
 	}
 	tw := tb.Body.Warp.V
+	if tb.buttonArch() {
+		tw.Preset = "textArchUp"
+	}
 	if archCurves[tw.Preset] {
 		return archText(lines, tw, widest, w, h, tb.Body.FromWordArt.Or(false))
 	}

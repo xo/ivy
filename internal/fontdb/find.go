@@ -83,6 +83,12 @@ func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.Fo
 			}
 		}
 	}
+	if base, w, ok := WeightFamily(name); ok {
+		if weight == 400 {
+			weight = w
+		}
+		return Find(db, base, weight, italic)
+	}
 	kind, lang, ok := ClassifyName(name)
 	if !ok {
 		return 0, false
@@ -116,6 +122,44 @@ var aliases = map[string]string{
 func Alias(family string) (string, bool) {
 	s, ok := aliases[strings.ToLower(strings.TrimSpace(family))]
 	return s, ok
+}
+
+// weightNames maps the names of the weights that a family name of the
+// table name of a font can end in, in lower case, to their weights.
+var weightNames = map[string]uint16{
+	"thin":       100,
+	"extralight": 200,
+	"ultralight": 200,
+	"light":      300,
+	"semilight":  350,
+	"medium":     500,
+	"semibold":   600,
+	"demibold":   600,
+	"extrabold":  800,
+	"black":      900,
+	"heavy":      900,
+}
+
+// WeightFamily returns the family and the weight of a family name that
+// ends in the name of a weight, such as Calibri and 300 for Calibri Light,
+// and true. A face of a weight other than regular and bold, such as
+// Calibri Light, has two families in the table name of the font: the
+// family of its style, Calibri Light (name ID 1), and its typographic
+// family, Calibri (name ID 16). The font database of okage knows the face
+// by its typographic family only, so a document that names Calibri Light
+// finds it with the family Calibri and the weight 300. It returns false for
+// a name without such an end.
+func WeightFamily(name string) (string, uint16, bool) {
+	name = strings.TrimSpace(name)
+	i := strings.LastIndexByte(name, ' ')
+	if i <= 0 {
+		return "", 0, false
+	}
+	w, ok := weightNames[strings.ToLower(strings.ReplaceAll(name[i+1:], "-", ""))]
+	if !ok {
+		return "", 0, false
+	}
+	return strings.TrimSpace(name[:i]), w, true
 }
 
 // familyKey returns the key of a family name: its letters and digits in

@@ -779,6 +779,8 @@ func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
 //     the system.
 //  5. All the faces of the program, for the alias of the family that
 //     fontdb.Alias gives, such as URW Gothic for Century Gothic.
+//  6. The family without the name of its weight, at that weight, such as
+//     Calibri at 300 for Calibri Light (fontdb.WeightFamily).
 //
 // A family of the faces of a step hides the same family in the faces of the
 // later steps, as the fonts of @font-face rules do in CSS.
@@ -802,7 +804,18 @@ func (fc *FontConfiguration) query(family svg.FontFamily, q svg.FontQuery) (svg.
 		return id, true
 	}
 	if alias, ok := fontdb.Alias(name); ok && family.Kind == svg.FontFamilyNamed {
-		return fc.queryRange(0, fc.base, alias, q)
+		if id, ok := fc.queryRange(0, fc.base, alias, q); ok {
+			return id, true
+		}
+	}
+	if base, w, ok := fontdb.WeightFamily(name); ok && family.Kind == svg.FontFamilyNamed {
+		// Port: Fontconfig knows a face by each family of its table name,
+		// such as Calibri Light, and okage by its typographic family, such
+		// as Calibri, see fontdb.WeightFamily.
+		if q.Weight == 400 {
+			q.Weight = w
+		}
+		return fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: base}, q)
 	}
 	return 0, false
 }

@@ -2,6 +2,7 @@ package chart
 
 import (
 	"math"
+	"strings"
 
 	"github.com/xo/ivy/internal/numfmt"
 )
@@ -11,12 +12,15 @@ import (
 // internal/numfmt.
 
 // formatValue formats v with the format code of Excel. An empty code is
-// General. A value that is not finite is the empty string.
+// General, and so is Standard, the name of General in the German Excel,
+// which writes it in the caches of a chart (the waterfall chart of
+// libreoffice/pptx/forum-mso-de-138303.pptx). A value that is not finite is
+// the empty string.
 func formatValue(v float64, code string) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return ""
 	}
-	if code == "" {
+	if code == "" || strings.EqualFold(strings.TrimSpace(code), "Standard") {
 		code = "General"
 	}
 	return numfmt.Number(code, v, false).Text
