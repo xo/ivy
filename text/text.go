@@ -543,7 +543,7 @@ func (d *Document) source() layout.Source {
 	src := layout.Source{
 		FS:          d.fsys,
 		Documents:   []string{d.doc},
-		StyleSheets: []string{textStyle(d.paper), ebook.BodyStyle},
+		StyleSheets: []string{textStyle(d.paper), ebook.BrowserStyle, ebook.BodyStyle},
 	}
 	if d.archive != nil {
 		src.StyleSheets = []string{ebook.BookStyleFor(d.paper), bookStyle}

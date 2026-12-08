@@ -1486,6 +1486,10 @@ func splitTextBoxWidth(lc *layoutContext, box *Box, availableWidth *float64, ski
 		}
 		box.MarginTop = halfLeading - shift
 		box.MarginBottom = halfLeading + shift
+		if top, bottom, ok := browserTextExtents(box.Style, lineHeight, m); ok {
+			box.MarginTop = top - m.Baseline
+			box.MarginBottom = bottom - (m.Height - m.Baseline)
+		}
 		// form the top of the content box
 		box.Baseline = m.Baseline
 		// form the top of the margin box

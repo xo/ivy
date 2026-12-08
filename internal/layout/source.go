@@ -47,7 +47,8 @@ type Source struct {
 
 	// MediaType is the media type that the @media rules and the media
 	// attributes of the documents match, such as "screen", or "" for
-	// "print".
+	// "print". It can hold more than one media type, separated by commas,
+	// such as "screen, amzn-kf8".
 	MediaType string
 
 	// Title is the title of the whole work, if the format knows it.

@@ -32,8 +32,14 @@ import (
 //     important, so that the book cannot change them.
 //   - The font of the text is 15px, which is 11.25pt. calibre takes a size
 //     in pixels, so a font of 11pt is not possible.
-//   - A line of Liberation Serif at 15px is 17px high, as Chromium draws
-//     it, so the height of a line is 17/15 of the font.
+//   - The normal height of a line is the one that Chromium gives the font:
+//     its ascent, its descent and its line gap, each rounded to a whole
+//     pixel (BrowserStyle). A line of Liberation Serif at 15px is 17px
+//     high, and a line of FreeSerif is 20px high.
+//   - A character that no font of the text draws takes a font of the
+//     generic family sans-serif, as Chromium asks Fontconfig for it
+//     (BrowserStyle): DejaVu Sans for Arabic, and a Gothic face for
+//     Chinese and Japanese.
 //   - A word that is wider than the column breaks at any letter.
 //   - The code of the generic monospace family is 16/15 of the text, as
 //     Chromium draws it.
@@ -60,10 +66,9 @@ func BookStyleFor(p ivy.Paper) string {
 html {
   font-family: serif;
   font-size: 15px;
-  line-height: 1.1333;
   overflow-wrap: break-word;
 }
-` + BodyStyle + `pre, code, kbd, samp, tt {
+` + BrowserStyle + BodyStyle + `pre, code, kbd, samp, tt {
   font-size: 1.0667em;
 }
 img, svg, video {
@@ -140,8 +145,10 @@ tr[hidden] {
 // BookMediaType is the media type of the style sheets of an ebook. calibre
 // applies the rules of @media screen of a book and leaves out those of
 // @media print, as a reading system does, so an ebook takes the rules that
-// its author made for the screen.
-const BookMediaType = "screen"
+// its author made for the screen. calibre also applies the rules of @media
+// amzn-kf8, the media type of a Kindle of the format KF8, and of @media
+// not print.
+const BookMediaType = "screen, amzn-kf8"
 
 // BodyStyle is the rule of the body that calibre applies to each book and
 // each document that it converts: the body has no margin, and no padding on
@@ -153,6 +160,20 @@ const BodyStyle = `body {
   margin: 0 !important;
   padding-left: 0 !important;
   padding-right: 0 !important;
+}
+`
+
+// BrowserStyle gives the text the line height and the fallback fonts of
+// Chromium, which calibre and the browsers lay out with: the normal height
+// of a line is the ascent, the descent and the line gap of its font, each
+// rounded to a whole pixel (-ivy-line-normal: browser), and a character
+// that no font of the text draws takes a font of the generic family
+// sans-serif (-ivy-font-fallback: browser). BookStyle holds it. A format
+// that calibre or Chrome converts with the page of PaperStyle, such as CHM,
+// Markdown or text, adds it after PaperStyle.
+const BrowserStyle = `html {
+  -ivy-line-normal: browser;
+  -ivy-font-fallback: browser;
 }
 `
 

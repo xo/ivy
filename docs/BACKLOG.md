@@ -425,19 +425,17 @@ found these faults. Each item names a file of the corpus.
     - calibre reads XHTML as HTML, so `xml:lang` does not count for
       `:lang()`. ivy counts it, so `html:lang(ja)` of jlreq applies only
       in ivy.
-    - The fixed line height 1.1333 of the book style fits Liberation
-      Serif. calibre takes the normal height of the font: the FreeSerif of
-      `idpf/epub/accessible-epub-3.epub` gives lines of 20 pixels in
-      calibre and 17 in ivy (see item 10 of "Left by the speed of
-      2026-11-18").
-    - calibre takes DejaVu Sans for Arabic serif text and a Gothic face for
-      CJK text, where ivy takes Times New Roman and a Song face.
-    - The MathML of the linear algebra book is larger than in Chromium: 533
-      pages where calibre gives 457.
-    - calibre drops the `margin-left: 2em` of the header and footer divs of
-      Gutenberg. Find the trigger.
-    - calibre applies `@media not print` and `@media amzn-kf8`, and ivy
-      ignores both.
+    - calibre sets the FreeSerif of `idpf/epub/accessible-epub-3.epub`
+      about 5% narrower than the advances of the font, so its last page
+      drifts ([Letter] 28.28). Find why.
+    - calibre takes the language of the book for the font of CJK text
+      without a language. ivy takes YaHei from the header of
+      `gutenberg/txt/pg24264.txt`, where calibre takes MS Gothic.
+    - calibre removes the fake margins: the `margin-left: 2em` of an
+      element goes for every element of the same computed style when one
+      of them holds 5 or more blocks, as in the header and footer divs of
+      Gutenberg.
+    - `fbreaderj/fb2/testfb2book.fb2` drifts about 5 lines. Find why.
     - The selector `:has(> a > b)` with two combinators never matches in
       cssselect2 of okage, and `:has(> a:has(> b))` does.
 

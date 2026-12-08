@@ -300,7 +300,7 @@ func (d *Document) source() (src layout.Source, err error) {
 	return layout.Source{
 		FS:          d.fsys,
 		Documents:   docs,
-		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.BodyStyle},
+		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.BrowserStyle, ebook.BodyStyle},
 		Title:       d.title(),
 		TOC:         toc,
 	}, nil

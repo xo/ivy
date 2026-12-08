@@ -73,8 +73,8 @@ type shapedText struct {
 	// runs are the runs of one face, in logical order.
 	runs []shapedRun
 	// ascent and descent are the metrics of the first face, for a line
-	// without text.
-	ascent, descent float64
+	// without text, and gap is its line gap, for -ivy-line-normal.
+	ascent, descent, gap float64
 }
 
 // shapedRun is a run of one face and one direction.
@@ -82,8 +82,9 @@ type shapedRun struct {
 	id     svg.FontID
 	hasID  bool
 	glyphs []shapedGlyph
-	// ascent and descent are the metrics of the face, in em.
-	ascent, descent float64
+	// ascent and descent are the metrics of the face, in em, and gap is
+	// its line gap, for -ivy-line-normal.
+	ascent, descent, gap float64
 }
 
 // shapedGlyph is a glyph of a run, in the order of the run, which is the
@@ -205,6 +206,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 		return s, nil
 	}
 	s.ascent, s.descent = faceExtents(primary)
+	s.gap = faceLineGap(primary)
 	if len(runes) == 0 {
 		return s, nil
 	}
@@ -215,7 +217,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 			fc.log.debug("Failed to shape text: %v", r)
 			p = nil
 			s.clusters = s.clusters[:0]
-			s.runs = []shapedRun{{ascent: s.ascent, descent: s.descent}}
+			s.runs = []shapedRun{{ascent: s.ascent, descent: s.descent, gap: s.gap}}
 			for i, r := range runes {
 				s.clusters = append(s.clusters, textCluster{
 					start: runeToByte[i], end: runeToByte[i+1], runeStart: int32(i), r: r,
@@ -290,7 +292,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 				fc.shapeGlyphs = out.Glyphs[:0]
 			}
 			ascent, descent := faceExtents(item.Face)
-			run := shapedRun{id: id, hasID: true, ascent: ascent, descent: descent}
+			run := shapedRun{id: id, hasID: true, ascent: ascent, descent: descent, gap: faceLineGap(item.Face)}
 			if cap(glyphs)-len(glyphs) < len(out.Glyphs) {
 				glyphs = make([]shapedGlyph, 0, max(len(out.Glyphs), len(runes)-input.RunStart))
 			}
@@ -342,7 +344,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 		}
 		if !covered {
 			if len(s.runs) == 0 {
-				s.runs = append(s.runs, shapedRun{id: primaryID, hasID: true, ascent: s.ascent, descent: s.descent})
+				s.runs = append(s.runs, shapedRun{id: primaryID, hasID: true, ascent: s.ascent, descent: s.descent, gap: s.gap})
 			}
 			byRune[i] = textCluster{start: runeToByte[i], end: runeToByte[i+1], runeStart: int32(i), r: r}
 			found[i] = true
@@ -493,6 +495,19 @@ func faceExtents(f *font.Face) (ascent, descent float64) {
 		return 0.9, 0.3
 	}
 	return float64(extents.Ascender) / upem, -float64(extents.Descender) / upem
+}
+
+// faceLineGap returns the line gap of a face, in em, for -ivy-line-normal.
+func faceLineGap(f *font.Face) float64 {
+	upem := float64(f.Upem())
+	if upem == 0 {
+		return 0
+	}
+	extents, ok := f.FontHExtents()
+	if !ok {
+		return 0
+	}
+	return max(float64(extents.LineGap)/upem, 0)
 }
 
 // TextLayout is the class Layout of weasyprint/text/line_break.py, with the
@@ -857,30 +872,75 @@ func (l *TextLayout) measureLineWith(line *TextLine, sp textSpacing) {
 	s := l.shaped
 	x := 0.0
 	ascent, descent := 0.0, 0.0
+	// Port: Pango has no -ivy-line-normal, see browserExtents.
+	browser := l.Style != nil && isStr(l.Style.Get("line_normal"), "browser")
 	// Port: Pango gives a width of 0 to the final space of a line that it
 	// wraps, in zero_line_final_space of pango-layout.c. Without it, words
 	// that fill the width exactly break one word too early.
 	zeroLast := line.wrapped && line.last > line.first && s.clusters[line.last-1].r == ' '
+	// lastRun is the run of the last cluster, whose metrics are in ascent
+	// and descent.
+	lastRun := int32(-1)
 	for i := line.first; i < line.last; i++ {
 		c := &s.clusters[i]
 		if !zeroLast || i != line.last-1 {
 			x += l.advance(i, x, sp)
 		}
-		run := s.runs[c.run]
-		ascent = max(ascent, run.ascent)
-		descent = max(descent, run.descent)
+		if c.run != lastRun {
+			lastRun = c.run
+			run := &s.runs[c.run]
+			a, d := run.ascent, run.descent
+			if browser {
+				a, d = browserExtents(a, d, run.gap, l.fontSize)
+			}
+			ascent, descent = max(ascent, a), max(descent, d)
+		}
 		line.InkTop = max(line.InkTop, c.inkTop*l.fontSize)
 	}
-	if line.last > line.first {
+	switch {
+	case line.last > line.first:
 		// Port: Pango puts the letter spacing between the characters, and
 		// not after the last one. lineSize adds it, as upstream does.
 		x -= sp.letter
-	} else {
+	case browser:
+		ascent, descent = browserExtents(s.ascent, s.descent, s.gap, l.fontSize)
+	default:
 		ascent, descent = s.ascent, s.descent
 	}
 	line.Width = x
+	if browser {
+		// browserExtents gives pixels.
+		line.Ascent = ascent
+		line.Height = ascent + descent
+		return
+	}
 	line.Ascent = ascent * l.fontSize
 	line.Height = (ascent + descent) * l.fontSize
+}
+
+// browserExtents returns the ascent and the descent in pixels of a face of
+// the metrics ascent, descent and gap in em, at the size of size pixels,
+// for -ivy-line-normal: browser. Chromium rounds the ascent, the descent
+// and the line gap of a font to whole pixels, and its normal line height is
+// their sum. Half of the line gap goes above the text, and half below it.
+func browserExtents(ascent, descent, gap, size float64) (a, d float64) {
+	a, d = math.Round(ascent*size), math.Round(descent*size)
+	half := math.Round(gap*size) / 2
+	return a + half, d + half
+}
+
+// browserTextExtents returns the space above and below the baseline of a
+// text box whose line is m, and true, when its style has
+// -ivy-line-normal: browser and a normal line height. Chromium gives such
+// a line the metrics of each font that it draws with, so a fallback font
+// with a larger ascent or descent, such as a font of Georgian, makes the
+// line higher. Pango gives the line the strut of the first font only.
+func browserTextExtents(style *Style, lineHeight float64, m FirstLineMetrics) (top, bottom float64, ok bool) {
+	if !isStr(style.Get("line_normal"), "browser") || !isStr(style.Get("line_height"), "normal") {
+		return 0, 0, false
+	}
+	_, baseline := strut(style)
+	return max(baseline, m.Baseline), max(lineHeight-baseline, m.Height-m.Baseline), true
 }
 
 // GlyphRun is a run of glyphs of one face of a line, for the drawing.
@@ -1586,7 +1646,8 @@ func fontStyleCacheKey(style *Style, includeSize bool) string {
 		key = fontStyleCacheKey(from, includeSize)
 	case includeSize:
 		key = fontStyleCacheKey(style, false) +
-			ValueString(style.Get("font_size")) + ValueString(style.Get("line_height"))
+			ValueString(style.Get("font_size")) + ValueString(style.Get("line_height")) +
+			ValueString(style.Get("line_normal"))
 	default:
 		key = fontKey(style)
 	}
@@ -1621,7 +1682,7 @@ func (s *Style) fontKeyFrom() *Style {
 // sets letter-spacing or line-height keeps its font.
 func fontKeyBits(key string) uint8 {
 	switch {
-	case key == "font_size" || key == "line_height":
+	case key == "font_size" || key == "line_height" || key == "line_normal":
 		return 2
 	case slices.Contains(fontKeyProperties[:], key):
 		return 3

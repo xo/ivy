@@ -85,7 +85,7 @@ func TestSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(src.Documents) != 1 || src.Title != "The Title of ivy" || len(src.StyleSheets) != 3 {
+	if len(src.Documents) != 1 || src.Title != "The Title of ivy" || len(src.StyleSheets) != 4 {
 		t.Fatalf("unexpected source: %+v", src)
 	}
 	buf, err := fs.ReadFile(src.FS, src.Documents[0])

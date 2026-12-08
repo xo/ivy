@@ -307,7 +307,8 @@ func TreeFromXML(doc *roxmltree.Document, maxElements, maxDepth int) *Element {
 	}
 	names := clarkNames{}
 	var elements slab[Element]
-	el := xmlElement(root, names, &elements)
+	input := doc.InputText()
+	el := xmlElement(root, input, names, &elements)
 	type frame struct {
 		src   roxmltree.Node
 		dst   *Element
@@ -336,7 +337,7 @@ func TreeFromXML(doc *roxmltree.Document, maxElements, maxDepth int) *Element {
 				if f.depth >= maxDepth || !budget.take() {
 					continue
 				}
-				c := xmlElement(child, names, &elements)
+				c := xmlElement(child, input, names, &elements)
 				f.dst.appendChild(c)
 				stack = append(stack, frame{child, c, f.depth + 1})
 			}
@@ -346,8 +347,16 @@ func TreeFromXML(doc *roxmltree.Document, maxElements, maxDepth int) *Element {
 }
 
 // xmlElement makes an Element of an element of roxmltree, with no children.
-// names keeps the names of the tree, and elements gives the element.
-func xmlElement(n roxmltree.Node, names clarkNames, elements *slab[Element]) *Element {
+// input is the text of the document, names keeps the names of the tree,
+// and elements gives the element.
+//
+// An attribute of an element of HTML with a prefix of a namespace other
+// than that of XML, such as epub:type, also gets its qualified name in no namespace, as the parser of
+// HTML gives it. calibre reads XHTML as HTML, as html5lib of upstream does,
+// so a selector such as [epub\:type~='page-list'] matches it, as in the
+// style sheets of the samples of EPUB 3. A selector with the namespace,
+// such as [epub|type~='page-list'], matches the attribute too.
+func xmlElement(n roxmltree.Node, input string, names clarkNames, elements *slab[Element]) *Element {
 	name := n.TagName()
 	ns, _ := name.Namespace()
 	tag := name.Name()
@@ -356,9 +365,15 @@ func xmlElement(n roxmltree.Node, names clarkNames, elements *slab[Element]) *El
 	}
 	el := elements.next()
 	el.Tag = tag
+	// Only an element of HTML gets the qualified names, so that an SVG
+	// image keeps its own attributes.
+	html := ns == nsHTML
 	count := 0
-	for range n.Attributes() {
+	for attr := range n.Attributes() {
 		count++
+		if _, ok := prefixedName(attr, input); ok && html {
+			count++
+		}
 	}
 	if count > 0 {
 		el.Attrib = make([]Attr, 0, count)
@@ -366,8 +381,29 @@ func xmlElement(n roxmltree.Node, names clarkNames, elements *slab[Element]) *El
 	for attr := range n.Attributes() {
 		ans, _ := attr.Namespace()
 		el.Attrib = append(el.Attrib, Attr{Name: names.name(ans, attr.Name()), Value: attr.Value()})
+		if qname, ok := prefixedName(attr, input); ok && html {
+			el.Attrib = append(el.Attrib, Attr{Name: qname, Value: attr.Value()})
+		}
 	}
 	return el
+}
+
+// prefixedName returns the qualified name of an attribute with the prefix
+// of a namespace other than that of XML, such as epub:type, from the text
+// of the document. It returns false for another attribute.
+func prefixedName(attr roxmltree.Attribute, input string) (string, bool) {
+	if ns, ok := attr.Namespace(); !ok || ns == "" || ns == nsXML {
+		return "", false
+	}
+	r := attr.RangeQName()
+	if r.Start < 0 || r.End > len(input) || r.Start >= r.End {
+		return "", false
+	}
+	qname := input[r.Start:r.End]
+	if !strings.Contains(qname, ":") {
+		return "", false
+	}
+	return qname, true
 }
 
 // selectorElement adapts an Element to cssselect2.Element, as the

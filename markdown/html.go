@@ -204,7 +204,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	return layout.Source{
 		FS:          &files,
 		Documents:   []string{documentName},
-		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.BodyStyle, styleSheet},
+		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.BrowserStyle, ebook.BodyStyle, styleSheet},
 		Title:       d.title,
 	}, nil
 }

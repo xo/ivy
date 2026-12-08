@@ -173,13 +173,15 @@ type colorGlyphKey struct {
 const maxColorGlyphs = 256
 
 // fallbackKey is the key of a fallback face: the first face of a chain, the
-// character, and the kind and the language of the East Asian text of the
-// style.
+// character, the kind and the language of the East Asian text of the
+// style, and whether the style takes the fallback of a browser
+// (-ivy-font-fallback).
 type fallbackKey struct {
-	first svg.FontID
-	r     rune
-	kind  fontdb.Kind
-	lang  fontdb.Lang
+	first   svg.FontID
+	r       rune
+	kind    fontdb.Kind
+	lang    fontdb.Lang
+	browser bool
 }
 
 // FontConfigurationOptions holds the options of NewFontConfiguration.
@@ -706,7 +708,7 @@ var fontKeyProperties = [...]string{
 	"font_variant_caps", "font_variant_numeric",
 	"font_variant_alternates", "font_variant_east_asian",
 	"font_feature_settings", "font_variation_settings",
-	"font_language_override", "lang",
+	"font_language_override", "lang", "font_fallback",
 }
 
 // maxFamilies bounds the families of font-family that select the faces.
@@ -1201,6 +1203,9 @@ type fontmap struct {
 	// of the style (eastAsianStyle).
 	kind fontdb.Kind
 	lang fontdb.Lang
+	// browser is true when the style takes the fallback of a browser,
+	// with -ivy-font-fallback: browser.
+	browser bool
 	// variations are the variations of the faces of the style, and
 	// variationsKey is their key. newFontmap computes them once.
 	variations    []svg.FontVariation
@@ -1220,6 +1225,12 @@ type fontmapFace struct {
 func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
 	m := &fontmap{fc: fc, style: style, chain: fc.chain(style), byFace: map[*font.Face]svg.FontID{}}
 	m.kind, m.lang = eastAsianStyle(style)
+	if isStr(style.Get("font_fallback"), "browser") {
+		// Port: Chromium asks Fontconfig for a font of the character
+		// without the families of the text, so the fallback is a font of
+		// the generic family sans-serif.
+		m.browser, m.kind = true, fontdb.Sans
+	}
 	m.variations = fontVariations(style)
 	m.variationsKey = variationsKey(m.variations)
 	return m
@@ -1257,7 +1268,7 @@ func (m *fontmap) ResolveFace(r rune) *font.Face {
 	if len(m.chain) == 0 {
 		return nil
 	}
-	key := fallbackKey{first: m.chain[0], r: r}
+	key := fallbackKey{first: m.chain[0], r: r, browser: m.browser}
 	if fontdb.IsCJK(r) {
 		key.kind, key.lang = m.kind, m.lang
 	}
@@ -1265,6 +1276,8 @@ func (m *fontmap) ResolveFace(r rune) *font.Face {
 	if !ok {
 		id = -1
 		if fallback, found := m.eastAsianFallback(r); found {
+			id = int(fallback)
+		} else if fallback, found := m.browserFallback(r); found {
 			id = int(fallback)
 		} else if fallback, found := svg.DefaultFallbackSelector(nil)(r, m.chain, m.fc.db); found {
 			id = int(fallback)
@@ -1323,8 +1336,70 @@ func (m *fontmap) eastAsianFallback(r rune) (svg.FontID, bool) {
 		Stretch: fontStretch(str(m.style.Get("font_stretch"))),
 		Style:   fontStyle(str(m.style.Get("font_style"))),
 	}
+	if family, ok := browserEastAsianFamilies[m.lang]; ok && m.browser {
+		// Port: Fontconfig prefers its own family of the language.
+		id, ok := m.fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: family}, q)
+		if ok && m.fc.covers(id, r) && m.face(id) != nil {
+			return id, true
+		}
+	}
 	for _, id := range m.fc.eastAsianChain(m.kind, m.lang, q) {
 		if m.fc.covers(id, r) && m.face(id) != nil {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+// browserEastAsianFamilies are the families that the default configuration
+// of Fontconfig gives an East Asian character of each language for the
+// generic family sans-serif, as Chromium of calibre draws it: MS Gothic,
+// the first family of its list in 65-nonlatin.conf, for Japanese, and the
+// family of the language for Chinese and Korean, which MS Gothic does not
+// cover. Fontconfig sorts the fonts by the language before the order of
+// the list. A text without a language keeps the order of
+// fontdb.EastAsian.Families, because calibre then takes the language of
+// the book, which the layout does not know.
+var browserEastAsianFamilies = map[fontdb.Lang]string{
+	fontdb.Japanese:           "MS Gothic",
+	fontdb.SimplifiedChinese:  "Microsoft YaHei",
+	fontdb.TraditionalChinese: "Microsoft JhengHei",
+	fontdb.Korean:             "Malgun Gothic",
+}
+
+// browserFallbackFamilies are the families that the default configuration
+// of Fontconfig prefers for the generic family sans-serif, in its order, in
+// 60-latin.conf.
+var browserFallbackFamilies = [...]string{
+	"DejaVu Sans", "Bitstream Vera Sans", "Verdana", "Arial", "Albany AMT",
+	"Luxi Sans", "Nimbus Sans L", "Nimbus Sans", "Helvetica",
+	"Lucida Sans Unicode", "BPG Glaho International", "Tahoma",
+}
+
+// browserFallback returns the face of the first family of
+// browserFallbackFamilies that draws r, with the weight, the style and the
+// stretch of the style, when the style takes the fallback of a browser
+// (-ivy-font-fallback: browser). Chromium on Linux asks Fontconfig for a
+// font that draws the character without the families of the text, so
+// Fontconfig gives a font of its families of sans-serif, such as DejaVu
+// Sans for Arabic and Tahoma for Thai. It returns false when no such
+// family draws r, as without the fonts of the system.
+//
+// Port: Fontconfig sorts the fonts that draw r by the language of the
+// text, then by its families. ivy reads no configuration of Fontconfig
+// (D1), and takes the order of its default configuration.
+func (m *fontmap) browserFallback(r rune) (svg.FontID, bool) {
+	if !m.browser {
+		return 0, false
+	}
+	q := svg.FontQuery{
+		Weight:  uint16(fontWeight(m.style.Get("font_weight"))),
+		Stretch: fontStretch(str(m.style.Get("font_stretch"))),
+		Style:   fontStyle(str(m.style.Get("font_style"))),
+	}
+	for _, family := range browserFallbackFamilies {
+		id, ok := m.fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: family}, q)
+		if ok && m.fc.covers(id, r) && m.face(id) != nil {
 			return id, true
 		}
 	}

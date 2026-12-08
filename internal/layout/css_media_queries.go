@@ -10,6 +10,7 @@ package layout
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/xo/okage/tinycss2"
 )
@@ -17,9 +18,32 @@ import (
 // evaluateMediaQuery is evaluate_media_query in
 // weasyprint/css/media_queries.py. It reports whether the query list matches
 // the media type of the device.
+//
+// Port: the device can have more than one media type, separated by commas,
+// such as "screen, amzn-kf8" for an ebook, and a query "not" and a media
+// type, such as "not print", matches a device without that media type.
+// Upstream has one media type, and does not read "not".
 func evaluateMediaQuery(queryList []string, deviceMediaType string) bool {
 	// TODO: actual support for media queries, not just media types
-	return slices.Contains(queryList, "all") || slices.Contains(queryList, deviceMediaType)
+	if slices.Contains(queryList, "all") {
+		return true
+	}
+	var types []string
+	for t := range strings.SplitSeq(deviceMediaType, ",") {
+		types = append(types, strings.ToLower(strings.TrimSpace(t)))
+	}
+	for _, query := range queryList {
+		if negated, ok := strings.CutPrefix(query, "not "); ok {
+			if !slices.Contains(types, negated) {
+				return true
+			}
+			continue
+		}
+		if slices.Contains(types, query) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseMediaQuery is parse_media_query in weasyprint/css/media_queries.py.
@@ -37,6 +61,16 @@ func parseMediaQuery(log *logger, tokens []tinycss2.Node) ([]string, bool) {
 		if len(part) == 1 {
 			if ident, ok := part[0].(*tinycss2.IdentToken); ok {
 				media = append(media, ident.LowerValue)
+				continue
+			}
+		}
+		// Port: upstream does not read "not" and a media type, such as
+		// "not print".
+		if len(part) == 2 {
+			not, ok1 := part[0].(*tinycss2.IdentToken)
+			ident, ok2 := part[1].(*tinycss2.IdentToken)
+			if ok1 && ok2 && not.LowerValue == "not" {
+				media = append(media, "not "+ident.LowerValue)
 				continue
 			}
 		}

@@ -60,7 +60,9 @@ func TestFontKeysCleared(t *testing.T) {
 	if after == before {
 		t.Fatalf("key %q did not change after Set", after)
 	}
-	if want := fontKey(style) + ValueString(style.Get("font_size")) + ValueString(style.Get("line_height")); after != want {
+	want := fontKey(style) + ValueString(style.Get("font_size")) + ValueString(style.Get("line_height")) +
+		ValueString(style.Get("line_normal"))
+	if after != want {
 		t.Errorf("key %q, want %q", after, want)
 	}
 }

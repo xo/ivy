@@ -83,6 +83,37 @@ div[epub|type~='x'] { height: 100px; background: black }
 	}
 }
 
+// TestKindleMedia checks that a book takes the rules of @media amzn-kf8
+// and of @media not print, as calibre does, and not those of @media not
+// screen.
+func TestKindleMedia(t *testing.T) {
+	d := mustOpen(t, oneDocumentBook(`<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title><style>
+@media amzn-kf8 { div.k { height: 100px; background: black } }
+@media not print { div.n { height: 100px; background: black } }
+@media not screen { div.s { height: 100px; background: black } }
+</style></head><body><div class="k"></div><div class="s"></div><div class="n"></div></body></html>`))
+	img := ebooktest.RenderPage(t, d, 0)
+	if ink := ebooktest.Ink(img, image.Rect(60, 70, 500, 250)); ink < 2*30000 {
+		t.Errorf("expected the blocks of @media amzn-kf8 and not print at the top, got %d pixels of ink", ink)
+	}
+	if ink := ebooktest.Ink(img, image.Rect(60, 270, 500, 350)); ink != 0 {
+		t.Errorf("expected no block of @media not screen, got %d pixels of ink", ink)
+	}
+}
+
+// TestQualifiedAttributeSelector checks that a selector of the qualified
+// name epub:type matches the attribute, as calibre reads XHTML as HTML. The
+// navigation document of a sample of EPUB 3 hides its list of pages so.
+func TestQualifiedAttributeSelector(t *testing.T) {
+	d := mustOpen(t, oneDocumentBook(`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title><style>
+nav[epub\:type~='page-list'] { display: none }
+</style></head><body><nav epub:type="page-list" hidden="hidden"><div style="height: 100px; background: black"></div></nav></body></html>`))
+	img := ebooktest.RenderPage(t, d, 0)
+	if ink := ebooktest.Ink(img, image.Rect(60, 70, 500, 150)); ink != 0 {
+		t.Errorf("expected no list of pages, got %d pixels of ink", ink)
+	}
+}
+
 // TestSVGOnlyPage checks that a document that holds only an SVG image in a
 // block of height 100%, as the page of the cover of a book of Project
 // Gutenberg, fills the page area, as calibre does, and that the SVG fits

@@ -314,6 +314,8 @@ var InitialValues = map[string]Value{
 	"break_justify":  String("none"),
 	"page_align":     String("top"),
 	"text_stroke":    String("none"),
+	"line_normal":    String("auto"),
+	"font_fallback":  String("auto"),
 }
 
 // knownProperties is KNOWN_PROPERTIES in weasyprint/css/properties.py: the
@@ -343,6 +345,7 @@ var Inherited = map[string]bool{
 	"color_scheme":            true,
 	"direction":               true,
 	"empty_cells":             true,
+	"font_fallback":           true,
 	"font_family":             true,
 	"font_feature_settings":   true,
 	"font_kerning":            true,
@@ -371,6 +374,7 @@ var Inherited = map[string]bool{
 	"line_break":              true,
 	"line_height":             true,
 	"line_multiple":           true,
+	"line_normal":             true,
 	"line_numbers":            true,
 	"line_rule":               true,
 	"list_style_image":        true,

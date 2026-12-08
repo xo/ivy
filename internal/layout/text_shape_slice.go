@@ -246,7 +246,7 @@ func (fc *FontConfiguration) sameRuns(p *shapedParent, first, last int, text str
 func (p *shapedParent) slice(first, last, start int) *shapedText {
 	ps := p.s
 	r0, r1 := ps.clusters[first].run, ps.clusters[last-1].run+1
-	s := &shapedText{ascent: ps.ascent, descent: ps.descent, runs: make([]shapedRun, 0, r1-r0)}
+	s := &shapedText{ascent: ps.ascent, descent: ps.descent, gap: ps.gap, runs: make([]shapedRun, 0, r1-r0)}
 	if first == 0 {
 		s.clusters = ps.clusters[:last:last]
 	} else {

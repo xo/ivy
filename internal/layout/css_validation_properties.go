@@ -352,6 +352,8 @@ func init() {
 	property("wrap-shape", validateWrapShape)
 	property("stroke-adjust", validateStrokeAdjust)
 	property("line-baseline", validateLineBaseline)
+	property("line-normal", validateLineNormal)
+	property("font-fallback", validateFontFallback)
 	property("text-outline", validateTextOutline)
 	property("space-shrink", validateSpaceShrink)
 	property("line-rule", validateLineRule)

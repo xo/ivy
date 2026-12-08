@@ -221,7 +221,7 @@ func TestSource(t *testing.T) {
 	if !slices.Equal(src.Documents, []string{"text.html"}) || src.Title != "" {
 		t.Errorf("expected the document without a title, got: %q %q", src.Documents, src.Title)
 	}
-	if len(src.StyleSheets) != 2 || src.StyleSheets[1] != ebook.BodyStyle || !strings.Contains(src.StyleSheets[0], "white-space: pre-wrap") ||
+	if len(src.StyleSheets) != 3 || src.StyleSheets[1] != ebook.BrowserStyle || src.StyleSheets[2] != ebook.BodyStyle || !strings.Contains(src.StyleSheets[0], "white-space: pre-wrap") ||
 		!strings.Contains(src.StyleSheets[0], "monospace") || !strings.Contains(src.StyleSheets[0], "size: letter") {
 		t.Errorf("expected the style sheet of text, got: %q", src.StyleSheets)
 	}

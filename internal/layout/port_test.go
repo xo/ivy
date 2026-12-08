@@ -54,6 +54,12 @@ func TestTreeFromXML(t *testing.T) {
 	if v, _ := p.Get("{http://www.idpf.org/2007/ops}type"); v != "note" {
 		t.Errorf("epub:type: %q", v)
 	}
+	if v, _ := p.Get("epub:type"); v != "note" {
+		t.Errorf("epub:type by its qualified name: %q", v)
+	}
+	if _, ok := root.Get("xml:lang"); ok {
+		t.Error("xml:lang has a qualified name")
+	}
 	if p.Text != "ab" || p.Children[0].Tag != "em" || p.Children[0].Text != "c" || p.Children[0].Tail != "d" {
 		t.Errorf("text: %q %q %q", p.Text, p.Children[0].Text, p.Children[0].Tail)
 	}

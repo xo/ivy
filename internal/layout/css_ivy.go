@@ -66,6 +66,12 @@
 //   - -ivy-text-stroke strokes the outlines of the glyphs of a text with a
 //     color and a width, over the fill of the glyphs, as PowerPoint and
 //     Word draw the line of a run, see drawFirstLine (D82).
+//   - -ivy-line-normal gives the normal line height of a font as Chromium
+//     gives it, with the line gap of the font, as calibre sets an ebook,
+//     see browserExtents.
+//   - -ivy-font-fallback draws a character that no font of the text draws
+//     with a font of the generic family sans-serif, as Chromium does, see
+//     fontmap.browserFallback.
 
 package layout
 
@@ -103,6 +109,8 @@ var ivyProperties = map[string]bool{
 	"break-justify":  true,
 	"page-align":     true,
 	"text-stroke":    true,
+	"line-normal":    true,
+	"font-fallback":  true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -229,6 +237,26 @@ func validateLineMultiple(tokens []tinycss2.Node, _ string) (Value, error) {
 // descent, as in PowerPoint (D71). The property is inherited.
 var validateLineBaseline = singleKeyword(func(keyword string) bool {
 	return keyword == "normal" || keyword == "win"
+})
+
+// validateLineNormal validates -ivy-line-normal: 'auto' or 'browser'.
+// With 'browser', the normal line height of a font is the sum of its
+// ascent, its descent and its line gap, each rounded to a whole pixel, as
+// in Chromium, and half of the line gap goes above the text. With 'auto',
+// it is the ascent and the descent, as in Pango. The property is
+// inherited.
+var validateLineNormal = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "browser"
+})
+
+// validateFontFallback validates -ivy-font-fallback: 'auto' or 'browser'.
+// With 'browser', a character that no font of the text draws takes a font
+// of the generic family sans-serif, as Chromium of calibre takes it: a
+// Gothic face for an East Asian character, and else the first family of
+// the families of Fontconfig for sans-serif that draws it, such as DejaVu
+// Sans. The property is inherited.
+var validateFontFallback = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "browser"
 })
 
 // validatePageTopSpace validates -ivy-page-top-space: 'keep' or 'discard'.
