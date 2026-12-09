@@ -54,6 +54,7 @@ const (
 	recTick           = 0x101E
 	recValueRange     = 0x101F
 	recCatSerRange    = 0x1020
+	recAxcExt         = 0x1062
 	recAxisLine       = 0x1021
 	recDefaultText    = 0x1024
 	recText           = 0x1025
@@ -247,6 +248,14 @@ type chartAxis struct {
 	txPr                   string
 	ifmt                   int
 	title                  *chartText
+
+	// date says that the axis is a date axis, AxcExt with fDateAxis, and
+	// baseUnit is its unit: days, months or years, or empty for the
+	// automatic unit. dateSkip is the major unit of the dates, in units
+	// of baseUnit: Excel labels one unit in dateSkip.
+	date     bool
+	baseUnit string
+	dateSkip int
 }
 
 // chartText is a record Text with what follows it: its text, its font and
@@ -521,6 +530,23 @@ func readChart(recs []record, w *workbook) *biffChart {
 				a.labelSkip = int(le.Uint16(b[2:]))
 				flags := le.Uint16(b[6:])
 				a.between, a.maxCross, a.reverse = flags&0x01 != 0, flags&0x02 != 0, flags&0x04 != 0
+			}
+		case recAxcExt:
+			// MS-XLS 2.4.9: catMin, catMax, catMajor, duMajor, catMinor,
+			// duMinor, duBase, catCrossDate and the flags
+			if a, ok := t.obj.(*chartAxis); ok && len(b) >= 18 {
+				flags := le.Uint16(b[16:])
+				a.date = flags&0x0010 != 0
+				base := le.Uint16(b[12:])
+				if flags&0x0020 == 0 {
+					a.baseUnit = [...]string{"days", "months", "years", ""}[min(base, 3)]
+				}
+				// the major unit in units of the base, which Excel keeps
+				// when it computes it: it labels every second day of
+				// simple-chart.xls
+				if major := int(le.Uint16(b[4:])); le.Uint16(b[6:]) == base && major > 1 && major <= maxChartPoints {
+					a.dateSkip = major
+				}
 			}
 		case recValueRange:
 			if a, ok := t.obj.(*chartAxis); ok && len(b) >= 42 {
@@ -1644,8 +1670,11 @@ func (x *chartXML) axes(p int) {
 	}
 	cat, val := x.c.axes[p][0], x.c.axes[p][1]
 	catElem := "c:catAx"
-	if scatter {
+	switch {
+	case scatter:
 		catElem = "c:valAx"
+	case cat != nil && cat.date:
+		catElem = "c:dateAx"
 	}
 	x.axis(catElem, cat, id+1, id+2, catPos, val, scatter)
 	x.axis("c:valAx", val, id+2, id+1, valPos, cat, scatter)
@@ -1734,7 +1763,8 @@ func (x *chartXML) axis(elem string, a *chartAxis, id, cross int, pos string, ot
 	default:
 		b.WriteString(`<c:crosses val="autoZero"/>`)
 	}
-	if elem == "c:valAx" {
+	switch {
+	case elem == "c:valAx":
 		between := "between"
 		if scatter || (other != nil && other.hasCatRange && !other.between) {
 			between = "midCat"
@@ -1746,8 +1776,13 @@ func (x *chartXML) axis(elem string, a *chartAxis, id, cross int, pos string, ot
 		if a.hasRange && a.auto&0x0008 == 0 && a.minor > 0 {
 			b.WriteString(`<c:minorUnit val="` + num(a.minor) + `"/>`)
 		}
-	} else if a.labelSkip > 1 {
+	case a.labelSkip > 1:
 		b.WriteString(`<c:tickLblSkip val="` + strconv.Itoa(a.labelSkip) + `"/>`)
+	case elem == "c:dateAx" && a.dateSkip > 1:
+		b.WriteString(`<c:tickLblSkip val="` + strconv.Itoa(a.dateSkip) + `"/>`)
+	}
+	if elem == "c:dateAx" && a.baseUnit != "" {
+		b.WriteString(`<c:baseTimeUnit val="` + a.baseUnit + `"/>`)
 	}
 	b.WriteString("</" + elem + ">")
 }

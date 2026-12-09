@@ -70,7 +70,14 @@ type rowMetrics struct {
 // points: Excel fits a row of one line of it to 15 pixels, as
 // poi/xls/57925.xls prints, and the formula gives 14. P of Arial of 8
 // points is the P of the formula.
+//
+// Excel prints a row of the default height of Aptos Narrow of 11 points,
+// the default font of the theme of Office 2023, 127 dots high, as the
+// exports of repo/xlsx/chart-treemap.xlsx and
+// libreoffice/xlsx/named-sheet-views.xlsx show. The files that Excel saves
+// with it give a default height of 15 points, 20 pixels.
 var measuredRows = map[rowFont]rowMetrics{
+	{family: "aptos narrow", size: 11}:         {127, 20},
 	{family: "arial", size: 8}:                 {85, 15},
 	{family: "courier", size: 9.5}:             {98, 17},
 	{family: "ms sans serif", size: 10}:        {103, 17},

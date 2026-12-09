@@ -44,7 +44,9 @@ func (c *converter) blocksHeight(n roxmltree.Node, width, y float64, tops map[ro
 		switch e.TagName().Name() {
 		case "p":
 			tops[e.ID()] = y + h
-			h += c.paragraphHeight(e, width)
+			if !inTextFrame(e) {
+				h += c.paragraphHeight(e, width)
+			}
 		case "tbl":
 			h += c.tableHeight(e, width, depth)
 		case "sdt":

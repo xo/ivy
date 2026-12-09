@@ -5,7 +5,7 @@ import "strings"
 // skipped are the destinations that the conversion leaves out with their
 // content.
 var skipped = map[string]bool{
-	"listtable": true, "listoverridetable": true, "revtbl": true,
+	"revtbl":  true,
 	"rsidtbl": true, "generator": true, "nonshppict": true, "objdata": true,
 	"objclass": true, "objname": true, "themedata": true, "colorschememapping": true,
 	"datastore": true, "latentstyles": true, "xmlnstbl": true, "mmathPr": true,
@@ -32,8 +32,17 @@ func (c *converter) word(s *state, t token) {
 	if c.destination(s, t, starred) {
 		return
 	}
-	if s.dest == destShape {
+	switch s.dest {
+	case destShape:
 		c.shapeWord(t)
+		return
+	case destListTable:
+		c.listWord(t)
+		return
+	case destLevelText:
+		if t.word == "u" || t.word == "uc" {
+			c.charWord(s, t)
+		}
 		return
 	}
 	if s.dest == destSkip || s.dest == destShapeName {
@@ -201,6 +210,10 @@ func (c *converter) destination(s *state, t token, starred bool) bool {
 		s.par = c.defaultPara()
 	case w == "panose" && s.dest == destFontTable && s.font != nil:
 		s.dest = destPanose
+	case w == "listtable" || w == "listoverridetable":
+		s.dest = destListTable
+	case s.dest == destListTable:
+		return c.listDestination(s, w)
 	case skipped[w]:
 		s.dest = destSkip
 	case s.dest == destStyleSheet:
@@ -518,6 +531,12 @@ func (c *converter) paraWord(s *state, t token) bool {
 		p.pageBrk = true
 	case "intbl":
 		p.inTable = true
+	case "ls":
+		p.list = min(max(t.param, 0), 1<<20)
+	case "ilvl":
+		p.level = min(max(t.param, 0), 8)
+	case "nosnaplinegrid":
+		p.noSnap = true
 	case "itap":
 		p.itap = min(max(t.param, 0), maxNesting)
 		p.inTable = p.itap > 0
@@ -699,6 +718,16 @@ func (c *converter) tableWord(t token) bool {
 	case "trpaddl", "trpaddr", "trpaddt", "trpaddb":
 		r.pad[strings.IndexByte("lrtb", t.word[6])] = min(max(t.param, 0), 14400)
 	default:
+		if style, ok := strings.CutPrefix(t.word, "brdr"); ok && borderStyles[style] {
+			// the style of the border of a cell that the border word
+			// before it starts
+			i := strings.IndexByte("trbl", r.side)
+			if i < 0 {
+				return false
+			}
+			cell().borderStyle[i] = style
+			return true
+		}
 		return r.pos.word(t)
 	}
 	return true
@@ -750,6 +779,12 @@ func (c *converter) sectionWord(t token) bool {
 		s.lineMod = min(max(t.param, 0), 100)
 	case "linex":
 		s.lineX = twips
+	case "sectlinegrid":
+		s.linePitch = twips
+	case "sectspecifyl", "sectspecifycl", "sectspecifygen":
+		s.lineGrid = true
+	case "sectdefaultcl":
+		s.lineGrid = false
 	case "linestarts":
 		s.lineStart = min(max(t.param, 1), 32767)
 	case "lineppage":
@@ -791,6 +826,8 @@ func (c *converter) sectionWord(t token) bool {
 		c.codePage = "macintosh"
 	case "deff":
 		c.docFont = t.param
+	case "deftab":
+		c.defTab = min(max(t.param, 0), 31680)
 	case "htmautsp":
 		c.htmlSpacing = true
 	case "expshrtn":

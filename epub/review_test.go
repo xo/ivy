@@ -2,6 +2,8 @@ package epub
 
 import (
 	"image"
+	"image/color"
+	"strings"
 	"testing"
 
 	"github.com/xo/ivy/internal/ebook/ebooktest"
@@ -140,5 +142,58 @@ div { background-color: black; height: 100%; text-align: center }
 	}
 	if ink := ebooktest.Ink(img, image.Rect(bookPage.Min.X, 820, bookPage.Max.X, bookPage.Max.Y)); ink != 0 {
 		t.Errorf("expected no ink below the page area, got %d pixels", ink)
+	}
+}
+
+// TestImageWiderThanBlock checks that an image wider than its block and not
+// wider than the page area keeps its width, as calibre shows the
+// advertisement of accessible-epub-3.epub in a figure with margins of 40px.
+func TestImageWiderThanBlock(t *testing.T) {
+	entries := append(oneDocumentBook(`<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head>
+<body><div style="margin: 0 100px"><img src="pic.png" alt="" style="display: block"/></div></body></html>`),
+		fixture.Entry{Name: "OEBPS/pic.png", Data: fixture.PNG(300, 20, color.Black)})
+	img := ebooktest.RenderPage(t, mustOpen(t, entries), 0)
+	// the image is 300px wide from the margin of 100px, past the 280px of
+	// its block
+	y := bookArea.Min.Y + 5
+	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X+100, y, bookArea.Min.X+400, y+10)); ink != 300*10 {
+		t.Errorf("expected the image 300px wide, got %d pixels of ink", ink)
+	}
+}
+
+// TestFakeMargins checks that the left margin that most of the paragraphs
+// of a document share goes, as calibre removes the fake margins of the
+// license of Project Gutenberg. A heading with another margin and a
+// paragraph of a smaller group keep their margins.
+func TestFakeMargins(t *testing.T) {
+	const span = `<span style="display: inline-block; width: 40px; height: 20px; background: black"></span>`
+	doc := `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title><style>
+div { margin: 0 0 4px 2em; height: 20px }
+div.h { font-size: 150% }
+p { margin: 0 0 4px 100px; height: 20px }
+</style></head><body>
+<div class="h">` + span + `</div>
+` + strings.Repeat(`<div>`+span+`</div>`, 6) + `
+<p>` + span + `</p>
+</body></html>`
+	img := ebooktest.RenderPage(t, mustOpen(t, oneDocumentBook(doc)), 0)
+	// the heading keeps its margin of 2em at 22.5px, 45px
+	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, bookArea.Min.Y+4, bookArea.Min.X+40, bookArea.Min.Y+16)); ink != 0 {
+		t.Errorf("expected the heading to keep its margin, got %d pixels of ink at the edge", ink)
+	}
+	// the six divs start at the left edge of the page area
+	for i := range 6 {
+		y := bookArea.Min.Y + 24*(i+1) + 4
+		if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, y, bookArea.Min.X+30, y+12)); ink != 30*12 {
+			t.Errorf("div %d: expected its block at the left edge, got %d pixels of ink", i, ink)
+		}
+	}
+	// the paragraph keeps its margin of 100px
+	y := bookArea.Min.Y + 24*7 + 4
+	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, y, bookArea.Min.X+90, y+12)); ink != 0 {
+		t.Errorf("expected the paragraph to keep its margin, got %d pixels of ink at the edge", ink)
+	}
+	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X+105, y, bookArea.Min.X+135, y+12)); ink != 30*12 {
+		t.Errorf("expected the paragraph after its margin, got %d pixels of ink", ink)
 	}
 }

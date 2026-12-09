@@ -568,6 +568,7 @@ type collapsedSegment struct {
 	side   string
 	border [4]float64
 	adjust bool
+	lines  *borderLines
 }
 
 // drawCollapsedBorders is draw_collapsed_borders in
@@ -681,7 +682,7 @@ func drawCollapsedBorders(s *stream, table *Box) {
 		}
 		segments = append(segments, collapsedSegment{
 			score: b.score, style: b.Style, width: b.Width, color: b.Color, side: "left",
-			border: [4]float64{posX, posY1, 0, posY2 - posY1}, adjust: b.adjust,
+			border: [4]float64{posX, posY1, 0, posY2 - posY1}, adjust: b.adjust, lines: b.lines,
 		})
 	}
 
@@ -704,7 +705,7 @@ func drawCollapsedBorders(s *stream, table *Box) {
 		posX2 := columnPositions[x+1] + shiftAfter
 		segments = append(segments, collapsedSegment{
 			score: b.score, style: b.Style, width: b.Width, color: b.Color, side: "top",
-			border: [4]float64{posX1, posY, posX2 - posX1, 0}, adjust: b.adjust,
+			border: [4]float64{posX1, posY, posX2 - posX1, 0}, adjust: b.adjust, lines: b.lines,
 		})
 	}
 
@@ -738,6 +739,11 @@ func drawCollapsedBorders(s *stream, table *Box) {
 		s.stacked(func() {
 			// Port: upstream has no -ivy-stroke-adjust.
 			s.state.strokeAdjust = segment.adjust
+			if segment.style == "double" && segment.lines != nil {
+				// Port: upstream has no -ivy-border-top-lines.
+				drawLineBands(s, bx, by, bx+bw, by+bh, segment.width, *segment.lines, segment.color)
+				return
+			}
 			drawLine(s, bx, by, bx+bw, by+bh, segment.width, segment.style, color, 0)
 		})
 	}

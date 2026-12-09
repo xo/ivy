@@ -405,9 +405,11 @@ found these faults. Each item names a file of the corpus.
 57. Settle these points of the review of D80:
     - `test/review/reference-faults.tsv` marks a whole reference, not one
       program that draws it, so a fault of pdf.js alone cannot be marked.
-    - Run pdf.js in Chrome (D96): under node it applies no transfer
-      functions (`pdfjs/pdf/perf-structure-transfer-functions.pdf`).
-      Chrome and pdf.js draw no hatched backdrop through the knockout
+      MuPDF draws six documents wrong, and they make most of the mean of
+      pdf: `perf-text-transformed.pdf`, `pattern-shading-type6-2.pdf`,
+      `colorspace-cos.pdf`, `colorspace-atan.pdf`, `forms.pdf` and
+      `issue13316-reduced.pdf`.
+    - Chrome and pdf.js draw no hatched backdrop through the knockout
       groups of `pdfjs/pdf/knockout-groups.pdf`, and MuPDF and ivy do.
     - Most mixed pages drift by more than 12 pixels, such as rows that
       grow, or hold other content. The shift search cannot change them.
@@ -570,21 +572,95 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review, 2026-11-29 to 2026-12-09.
 
-66. Build the decisions of 2026-12-09:
-    - D96: run pdf.js inside headless Chrome in the review.
-    - D97: keep the signatures of Unicode and of code pages of each font
-      in the table of D91, and prefer a font that covers the text.
-    - D98: a float at a position of the page inside a section with
-      columns belongs to the page (`libreoffice/odt/tdf152106.odt`).
-    - D99: the footnotes of each column (`tdf145826.odt`), the borders of
-      two widths (`tnth*`, `thtn*` of Word), and the skewed shadows of text
-      (`sx`, `sy`, `kx` of `libreoffice/pptx/tdf114848.pptx`).
-    - With Aptos Narrow on the Windows VM, the references of the treemaps
-      and the sunburst of `repo/xlsx` are now right, and ivy scores 20.4,
-      20.1 and 15.1 against them. Lay out the boxes of a treemap as Excel
-      does (item 4 of "Left by the charts").
+66. Finish the decisions of 2026-12-09:
+    - D97: run `test/cmd/panose` on the Windows VM, so that the table of
+      D91 holds the signatures of the fonts. Then make sure that
+      `tdf134063.docx`, `floattable-table-row-keep.docx` and
+      `floattable-deleted-anchor.docx` take Sylfaen, as Word does. The rule
+      that takes the font with the fewest ranges for the first script is a
+      guess. Check it against the table of the VM.
+    - D98 and D99 are on only for `odf`. A section of `docx` with columns
+      (`w:cols` of `w:sectPr`) can turn on `-ivy-float-scope` and
+      `-ivy-column-footnotes` too. Page columns of `odf` (`style:columns`
+      of a page layout) have no footnotes of each column. All the
+      footnote areas of the columns take the height of the tallest, and
+      the separator of a column is faint.
+    - D99: Word puts the top border of a row inside the row
+      (`all-gaps-word.rtf`). The double border of Word is 3 times the
+      width, without the minimum of 1.5 points of ivy. The outset, inset,
+      emboss and engrave borders have no gray shades. The origin of a
+      skewed shadow is a rough fit, and `drawArtShadow` skips a skewed
+      shadow.
 
-    Source: the review, 2026-12-09.
+    Source: the review chains 52 to 59, 2026-12-09.
+
+67. Build the decisions of 2026-12-09, second part:
+    - D102: a floating table of `docx` and `msdoc` stays at its anchor and
+      breaks across pages (`float-t-loop2.doc`, `float-t-loop3.doc`,
+      `float-t-late.doc` and `floattable-compat14.docx`).
+    - D103: a row of `test/review/reference-faults.tsv` can name one
+      program, such as `pdf/mupdf`. Then record the six documents of pdf
+      that MuPDF draws wrong (item 57).
+    - D104: install on the Windows VM the fonts that the documents of item
+      68 name, or record their references as faults.
+    - D106: the review leaves out the name of a sheet that
+      `internal/sheet` draws when a sheet has no header and no footer.
+    - The maintainers allow the download of MS-ODRAW, the Open
+      Specification of Microsoft, for the guide formulas and the arcs of
+      the paths of Office Drawing (item 68, `msppt`).
+
+    Source: the review chains 52 to 59, 2026-12-09.
+
+68. Fix what the review chains 52 to 59 left:
+    - `docx`: the picture of `tdf97090.docx` is 5.9 points low. Word can
+      measure the offset of a paragraph from above its space before.
+      `stress007.docx`: the lines with Office Math are about 2 points
+      taller in Word. `stress006.docx`: page 4 drifts by one line.
+      `endnote-cont-separator.docx`: the separator of the endnotes is about
+      4 points too high. `tdf164905.docx`: Word updated the PAGEREF fields
+      when it exported the reference, so the reference is wrong.
+    - `docx`: the Windows VM has no Noto Sans for `tdf134063.docx`,
+      `tdf152983-1-min.docx`, `floattable-deleted-anchor.docx` and
+      `floattable-table-row-keep.docx`, no Franklin Gothic Book for
+      `stress023.docx`, and no Liberation Serif for `table-indent.docx` and
+      probably `fdo48718-1.docx`. Record them in
+      `test/review/reference-faults.tsv`, or install the fonts.
+    - `docx` can take the number formats of `internal/wordnum` for Chinese,
+      Japanese and Korean, and the tab after the number of `rtf`.
+    - `rtf`: read `\listoverrideformat`. Word gives the Korean lines of
+      `cjklist24.rtf` and `cjklist25.rtf` two pitches of the grid, because
+      its fallback font is taller. Word does not open the files
+      `forcepoint102.rtf`, `forcepoint75-1.rtf`, `forcepoint76-1.rtf`,
+      `forcepoint-swfootnoteframe-1.rtf` and `uxtsorel.rtf`, and
+      `forcepoint92.doc`, so they have no reference of Word.
+    - `msdoc`: a rectangle covers the text box "Leima" of `tdf96277.doc`,
+      because the order of the two shapes is wrong. `bug51890.doc` misses
+      a picture.
+    - `odf`: LibreOffice keeps the space before the first paragraph at the
+      top of column 2 of a section (`tdf145826.odt`). It fits an image as
+      a character into a cell of a frame (`tdf152106.odt`, page 3). A
+      frame in a cell of `tdf116501.odt` is too low, and a text box of its
+      page 2 is missing.
+    - `msxls`: a DEFAULTROWHEIGHT with fUnsynced can take the default
+      height of the font, as `customHeight` of `xlsx` does.
+    - `internal/chart`: a series without a name is "Series 1" in ivy and
+      "Series1" in Excel, in every chart format. The fallback font of
+      Aptos Narrow is wider, so the labels of the treemaps wrap more.
+    - `msppt`: read the guide formulas and the arcs of the paths of
+      MS-ODRAW, for the rays of `missing-moveto.ppt`. Get a reference of
+      PowerPoint for the gradient of `41246-2.ppt`. The reference of
+      LibreOffice of `stress022.pptx` draws an empty SmartArt.
+    - The ebooks: calibre finds the fake margins in the whole book, and ivy
+      in each file. calibre adds a blank page after the cover of
+      `accessible-epub-3.epub` in A4 landscape. The style sheet of
+      Markdown keeps a heading with the next block, and Chrome does not.
+      The text area of calibre is about 1 pixel wider for
+      `testfb2book.fb2`.
+    - The review: `text-cjk-nonembedded.pdf` is now missing, because
+      Chrome and pdf.js draw its text with Droid Sans Fallback, which is
+      bolder than the font of ivy and MuPDF.
+
+    Source: the review chains 52 to 59, 2026-12-09.
 
 ## Left by the package icc
 
@@ -793,15 +869,10 @@ Each item names a file of the corpus.
    puts the middle of the label 0.8 to 3.2 points below the end. ivy uses 9
    points for every chart. A chart of each type with a label is needed to find
    the rule. Source: `internal/chart`, 2026-11-24.
-4. Find when Excel puts the children of a node of a treemap side by side
-   in a box that is a little higher than wide. In the banners of
-   `repo/xlsx/chart-treemap-banner.xlsx`, Excel puts Potato and Carrot side
-   by side in a box of 126.0 by 127.1 points. The squarified layout puts
-   them one over the other. Source: `internal/chart`, 2026-11-21.
-5. Place the label of a trendline of OpenDocument at its `svg:x` and `svg:y`,
+4. Place the label of a trendline of OpenDocument at its `svg:x` and `svg:y`,
    and give it the number format of its style. ivy puts it where Excel puts
    it, with the number format of Excel. Source: `internal/chart`, 2026-11-24.
-6. Compare the trendline of a chart of Excel 97 to 2003 whose line is
+5. Compare the trendline of a chart of Excel 97 to 2003 whose line is
    automatic with Excel. `msxls` draws it as a thin black line, and Excel was
    not measured. Source: `msxls`, 2026-11-25.
 
@@ -1171,8 +1242,10 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
    bytes, only its header, so ivy draws none of the glyphs of the page.
    FreeType and pdf.js keep the other glyphs. okage already keeps a glyph
    whose range is out of the table as a glyph without an outline (okage
-   D67), and a glyph that does not parse can be one too. Source: the review,
-   2026-11-29.
+   D67), and a glyph that does not parse can be one too. Until then,
+   `internal/hayro/pdffont/skrifa_sfnt.go` builds the tables again with
+   each broken glyph empty. Delete `emptyBrokenGlyphs` when okage keeps
+   the glyphs. Source: the review, 2026-11-29.
 3. Place the tall parentheses of a pmatrix of four rows in `texmath`. They
    are out of place and clipped in `latex2e/tex/testmath.tex`. Source: the
    review of LaTeX, 2026-11-29.

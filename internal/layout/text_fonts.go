@@ -689,6 +689,18 @@ var genericFamilies = map[string]svg.FontFamily{
 	"fantasy":       {Kind: svg.FontFamilyFantasy},
 }
 
+// browserUnknownFamilies are the generic families of genericFamilies that
+// Chromium on Linux does not know. A style with the fallback of a browser
+// (-ivy-font-fallback: browser) skips them, as Chromium skips a family
+// that it does not find, so that the next family of font-family applies.
+// The style sheet of GitHub for Markdown gives ui-monospace before
+// Consolas, which Chromium then takes for code.
+var browserUnknownFamilies = map[string]bool{
+	"ui-monospace":  true,
+	"ui-sans-serif": true,
+	"ui-serif":      true,
+}
+
 // fontKey is _font_style_cache_key in weasyprint/text/line_break.py,
 // without the size: the key of the font of a style.
 func fontKey(style *Style) string {
@@ -736,7 +748,11 @@ func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
 	// Port: upstream gives all the families to Fontconfig. The port reads
 	// at most maxFamilies of them.
 	names = names[:min(len(names), maxFamilies)]
+	browser := isStr(style.Get("font_fallback"), "browser")
 	for _, name := range names {
+		if browser && browserUnknownFamilies[strings.ToLower(name)] {
+			continue
+		}
 		if generic, ok := genericFamilies[strings.ToLower(name)]; ok {
 			families = append(families, generic)
 		} else {

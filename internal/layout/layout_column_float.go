@@ -75,9 +75,18 @@ func (s *columnFloatState) collect(column *Box, i int) {
 }
 
 // addColumnFloats adds to the formatting context of the column box column
-// a copy of each float of the columns before it.
+// a copy of each float of the columns before it, and of each float that
+// belongs to the page and that the page placed before its flow (D98).
 func (lc *layoutContext) addColumnFloats(column *Box) {
 	s := &lc.columnFloats
+	for _, f := range lc.pageFloats.scoped {
+		c := f.Copy()
+		if s.copies == nil {
+			s.copies = map[*Box]bool{}
+		}
+		s.copies[c] = true
+		lc.appendExcludedShape(c)
+	}
 	for _, f := range s.floats {
 		if f.column >= s.index {
 			continue

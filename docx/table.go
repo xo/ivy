@@ -642,6 +642,9 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 	for _, side := range [...]string{"top", "right", "bottom", "left"} {
 		if b, _ := border(sides[side]); b != "" {
 			s.set("border-"+side, b)
+			if lines := borderLines(sides[side]); lines != "" {
+				s.set("-ivy-border-"+side+"-lines", lines)
+			}
 		}
 	}
 	pad := 0.0

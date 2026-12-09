@@ -84,6 +84,11 @@ type Source struct {
 	// shrink, or nil. A format puts here the pages that it makes itself to
 	// show an image over the margins of the page, such as a cover page.
 	NoShrink map[string]bool
+
+	// RemoveFakeMargins removes the left and right margins that most of
+	// the paragraphs of a document share, as calibre does when it converts
+	// a book. See removeFakeMargins.
+	RemoveFakeMargins bool
 }
 
 // ShrinkFactor is the most that Chromium shrinks a document whose content

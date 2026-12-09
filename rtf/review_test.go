@@ -227,3 +227,24 @@ func TestWindowsLineRatios(t *testing.T) {
 		}
 	}
 }
+
+// TestBorderLines checks that the borders thin-thick and thick-thin of a
+// paragraph and of a cell have the width of their lines, and the lines of
+// Word, from the outside in, as the PDF files of Word of all-gaps-word.rtf
+// draw them (D99).
+func TestBorderLines(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi{\fonttbl{\f0 Arial;}}
+\pard\brdrt\brdrtnthsg\brdrw60 a\par
+\trowd\clbrdrt\brdrthtnlg\brdrw60\cellx2000\pard\intbl b\cell\row
+\pard c\par}`))
+	for _, want := range []string{
+		"border-top: 4.5pt double black",
+		"-ivy-border-top-lines: 3pt 0.75pt 0.75pt",
+		"border-top: 5.25pt double black",
+		"-ivy-border-top-lines: 0.75pt 3pt 1.5pt",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+}

@@ -39,6 +39,7 @@ const maxLevels = 16
 // chartEx reads cx:chartSpace, whose cx:chart is chart.
 func (p *dmlParser) chartEx(root, chart roxmltree.Node) {
 	c := p.c
+	c.ex = true
 	data := map[string]exData{}
 	if cd, ok := child(root, "chartData"); ok {
 		for d := range elements(cd) {

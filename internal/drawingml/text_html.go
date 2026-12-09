@@ -686,28 +686,51 @@ func textStroke(s *RunStyle, scale float64) (string, bool) {
 }
 
 // maxShadowScale is the largest difference from 1 of the scale of the
-// shadow of a text that the shadow of CSS stands for.
+// shadow of a text that the shadow of CSS stands for without
+// -ivy-shadow-transform.
 const maxShadowScale = 0.05
 
-// textShadow returns the declaration of text-shadow of the outer shadow of
-// the glyphs of a run, a:outerShdw of its properties, and true. PowerPoint
-// draws the shadow under the glyphs, moved and blurred as the shadow of a
-// shape. It returns false for a run without a shadow, and for a shadow
-// that CSS cannot draw: one that is skewed or scaled, as a shadow of
-// perspective, which PowerPoint flattens about a point of the box of the
-// text (page 1 of libreoffice/pptx/tdf114848.pptx), and the shadow of a
-// text without a fill, which is the shadow of the line of the glyphs only
-// (page 28 of poi/pptx/keyframes.pptx).
+// maxShadowSkew is the largest skew of the shadow of a text, in degrees. A
+// shadow of a larger skew is left out.
+const maxShadowSkew = 89
+
+// shadowAligns maps the alignments of a:outerShdw onto the points of the
+// box of -ivy-shadow-transform.
+var shadowAligns = map[string]string{
+	"tl": "left top", "t": "center top", "tr": "right top",
+	"l": "left center", "ctr": "center center", "r": "right center",
+	"bl": "left bottom", "b": "center bottom", "br": "right bottom",
+}
+
+// textShadow returns the declarations of text-shadow of the outer shadow
+// of the glyphs of a run, a:outerShdw of its properties, and true.
+// PowerPoint draws the shadow under the glyphs, moved and blurred as the
+// shadow of a shape. A shadow of perspective, which is skewed or scaled,
+// takes -ivy-shadow-transform: PowerPoint skews and scales it about the
+// point of its alignment in the box of each line of the text (page 1 of
+// libreoffice/pptx/tdf114848.pptx). It returns false for a run without a
+// shadow, and for the shadow of a text without a fill, which is the
+// shadow of the line of the glyphs only (page 28 of
+// poi/pptx/keyframes.pptx).
 func textShadow(s *RunStyle) (string, bool) {
 	sh := s.Shadow.V
-	if !s.Shadow.OK || !s.Paint.Or(Solid(Black)).Visible() || sh.Color.A == 0 || sh.KX != 0 || sh.KY != 0 ||
-		math.Abs(sh.SX-1) > maxShadowScale || math.Abs(sh.SY-1) > maxShadowScale {
+	if !s.Shadow.OK || !s.Paint.Or(Solid(Black)).Visible() || sh.Color.A == 0 ||
+		!(math.Abs(sh.KX) <= maxShadowSkew) || !(math.Abs(sh.KY) <= maxShadowSkew) {
 		return "", false
 	}
 	// the offset in thousandths of a point, without the error of the
 	// sine and the cosine of its direction
 	pt := func(v float64) string { return num(math.Round(v*1000)/1000) + "pt " }
-	return "text-shadow:" + pt(sh.DX) + pt(sh.DY) + pt(sh.Blur) + sh.Color.CSS() + ";", true
+	out := "text-shadow:" + pt(sh.DX) + pt(sh.DY) + pt(sh.Blur) + sh.Color.CSS() + ";"
+	if sh.KX != 0 || sh.KY != 0 || math.Abs(sh.SX-1) > maxShadowScale || math.Abs(sh.SY-1) > maxShadowScale {
+		align, ok := shadowAligns[sh.Align]
+		if !ok {
+			align = shadowAligns["b"]
+		}
+		out += "-ivy-shadow-transform:" + num(sh.SX) + " " + num(sh.SY) + " " +
+			num(sh.KX) + "deg " + num(sh.KY) + "deg " + align + ";"
+	}
+	return out, true
 }
 
 // escapeText escapes the text of a run for HTML, with the capitals of its

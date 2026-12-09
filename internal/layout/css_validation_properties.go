@@ -350,6 +350,8 @@ func init() {
 	property("float-overlap", validateFloatOverlap)
 	property("float-page", validateFloatPage)
 	property("float-follow", validateFloatFollow)
+	property("float-scope", validateFloatScope)
+	property("column-footnotes", validateColumnFootnotes)
 	property("wrap-flow", validateWrapFlow)
 	property("wrap-shape", validateWrapShape)
 	property("stroke-adjust", validateStrokeAdjust)
@@ -364,6 +366,10 @@ func init() {
 	property("trailing-height", validateTrailingHeight)
 	property("page-align", validatePageAlign)
 	property("text-stroke", validateTextStroke)
+	for _, side := range sides {
+		property("border-"+side+"-lines", validateBorderLines)
+	}
+	property("shadow-transform", validateShadowTransform)
 	property("hyphens", validateHyphens, optUnstable)
 	property("hyphenate-character", validateHyphenateCharacter, optUnstable)
 	property("hyphenate-limit-zone", validateHyphenateLimitZone, optUnstable)

@@ -450,11 +450,14 @@ func (c *converter) headerFooter(id, margin string) (string, bool) {
 	var body strings.Builder
 	w := c.w
 	c.w = &body
+	frame := ""
 	for n := range doc.RootElement().Children() {
 		if n.IsElement() {
+			c.openFrame(n, nil, &frame)
 			c.block(n, nil)
 		}
 	}
+	c.closeFrame(&frame)
 	c.w = w
 	floats := ""
 	if c.floats.Len() > 0 {
@@ -585,6 +588,9 @@ func (c *converter) pageBorders(s *section) {
 	for i, side := range [...]string{"top", "right", "bottom", "left"} {
 		if lines[i] != "" {
 			st.set("border-"+side, lines[i])
+			if v := borderLines(s.borders[i]); v != "" {
+				st.set("-ivy-border-"+side+"-lines", v)
+			}
 		}
 	}
 	s.bordersName = "pb" + strconv.Itoa(c.section+1)

@@ -167,3 +167,47 @@ func TestShortGlyphTables(t *testing.T) {
 		t.Errorf("expected the loca table of the caller to stay, got %d bytes", got)
 	}
 }
+
+// TestBrokenGlyph checks that a font with a glyph that go-text cannot parse
+// keeps the outlines of its other glyphs, that the broken glyph has no
+// outline, and that the data of the caller stays (pdfjs/pdf/bug1175962.pdf).
+func TestBrokenGlyph(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "fonts", "liberation", "LiberationSans-Regular.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabs, err := sfntTables(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Glyph 0 gives more contours than its data holds.
+	glyf, loca := tabs[tagGlyf], tabs[tagLoca]
+	binary.BigEndian.PutUint16(glyf[0:], 0x7fff)
+	p, err := newSfntProgram(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gid, ok := p.unicodeGlyph('L')
+	if !ok {
+		t.Fatal("expected the glyph of L")
+	}
+	pen := newOutlinePath()
+	p.outline(gid, pen)
+	if len(pen.path.Elements()) == 0 {
+		t.Error("expected the outline of L")
+	}
+	if adv, ok := p.advance(gid); !ok || adv != 1139 {
+		t.Errorf("expected the advance 1139 of L, got %g, %t", adv, ok)
+	}
+	pen = newOutlinePath()
+	p.outline(0, pen)
+	if len(pen.path.Elements()) != 0 {
+		t.Error("expected no outline for the broken glyph 0")
+	}
+	if got := binary.BigEndian.Uint16(glyf[0:]); got != 0x7fff {
+		t.Errorf("expected the glyf table of the caller to stay, got %#x", got)
+	}
+	if got := tabs[tagLoca]; !bytes.Equal(got, loca) {
+		t.Error("expected the loca table of the caller to stay")
+	}
+}

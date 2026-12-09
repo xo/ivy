@@ -1152,7 +1152,10 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 					lineChildren, &waitingChildren, waitingFloats,
 					absoluteBoxes, fixedBoxes, linePlaceholders, &widths,
 					maxX, positionX, bottomSpace)
-				if child.IsFloated() {
+				// Port: upstream has no -ivy-float-position. A page float
+				// that the flow skips is not in the line. The line can
+				// break before it, and it takes no room in the line (D60).
+				if child.IsFloated() && (!lc.isPageFloat(child) || !lc.pageFloatSkipped(child)) {
 					floatResumeIndex = index + 1
 					if waitingFloats == nil || !slices.Contains(*waitingFloats, child) {
 						maxX -= child.MarginWidth()

@@ -20,7 +20,7 @@ func TestNearestWindows(t *testing.T) {
 		{"no digits", Panose{2}, ""},
 		{"no family kind", Panose{0, 11, 6, 4, 2, 2, 2, 2, 2, 4}, ""},
 	} {
-		got, ok := NearestWindows(tt.panose)
+		got, ok := NearestWindows(tt.panose, Signature{})
 		if got != tt.want || ok != (tt.want != "") {
 			t.Errorf("%s: got %q, %t, want %q", tt.name, got, ok, tt.want)
 		}
@@ -30,7 +30,7 @@ func TestNearestWindows(t *testing.T) {
 // TestNearestMonospaced checks that a monospaced font takes a monospaced
 // font of Windows, and not Arial Narrow, for the PANOSE number of Consolas.
 func TestNearestMonospaced(t *testing.T) {
-	name, ok := NearestWindows(Panose{2, 11, 6, 9, 2, 2, 4, 3, 2, 4})
+	name, ok := NearestWindows(Panose{2, 11, 6, 9, 2, 2, 4, 3, 2, 4}, Signature{})
 	if !ok {
 		t.Fatal("got no font")
 	}

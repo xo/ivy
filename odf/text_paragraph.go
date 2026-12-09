@@ -1757,17 +1757,19 @@ func odtWrapFlow(g odtProps) string {
 // of its left edge from the left edge of its containing block, and width
 // is the width of that block, in points. The block of a frame anchored to
 // the page is the column, and the block of another frame is the content of
-// its paragraph. ok is false when the converter does not know the width of
-// the column: in a table cell, a frame, a header, a footer or a section
-// with columns.
+// its paragraph. The block of a frame that belongs to the page, in a
+// section with columns, is the page area, see pageScoped. ok is false when
+// the converter does not know the width of the column: in a table cell, a
+// frame, a header, a footer or a section with columns.
 func (c *odtConverter) floatLeft(anchor string, g odtProps, x, w float64) (left, width float64, ok bool) {
 	pg := c.layout
-	if pg == nil || pg.columns > 1 || c.columns > 0 || c.cells > 0 || c.nested > 0 || c.part {
+	scoped := c.pageScoped(anchor, g)
+	if pg == nil || pg.columns > 1 || c.columns > 0 && !scoped || c.cells > 0 || c.nested > 0 || c.part {
 		return 0, 0, false
 	}
 	col := pg.width - pg.left - pg.right
 	var pl, pr float64
-	if anchor != "page" {
+	if anchor != "page" && !scoped {
 		pl, pr = c.paraLeft, c.paraRight
 	}
 	width = col - pl - pr
@@ -1815,6 +1817,32 @@ func (c *odtConverter) floatLeft(anchor string, g odtProps, x, w float64) (left,
 	return min(max(left, -14400), 14400), width, true
 }
 
+// pageScoped reports whether a frame anchored by anchor, with the graphic
+// properties g, in a section with columns, belongs to the page, as
+// LibreOffice wraps the text of every column around it (D98): a frame
+// anchored to the page, or a frame at a position from the page or from
+// the page area whose style:horizontal-rel is the page, the page area or
+// a margin of the page. The page area is then its containing block. The
+// section is in the flow of the page: not in a table cell, a frame, a
+// header or a footer, and the page itself has one column.
+func (c *odtConverter) pageScoped(anchor string, g odtProps) bool {
+	pg := c.layout
+	if pg == nil || pg.columns > 1 || c.columns == 0 || c.cells > 0 || c.nested > 0 || c.part {
+		return false
+	}
+	if anchor == "page" {
+		return true
+	}
+	if odtFloatPosition(g, 0) == "" {
+		return false
+	}
+	switch g["horizontal-rel"] {
+	case "page", "page-content", "page-start-margin", "page-end-margin":
+		return true
+	}
+	return false
+}
+
 // floatEdge returns the side and the margin of a frame or a shape that
 // floats at svg:x x, with the graphic properties g, when the converter
 // does not know the width of the column: in a table cell, a frame, a
@@ -1857,9 +1885,10 @@ func (c *odtConverter) floatEdge(anchor string, g odtProps, x float64) (side str
 // pageFloatPosition returns the value of -ivy-float-position of a frame
 // anchored to the page at y points from the top of its area, with the
 // graphic properties g, or "" when the frame stays an absolute box: in a
-// section with columns (D60), or when its style:vertical-rel is not the
-// page or the page area. The caller keeps a frame with the wrap
-// run-through absolute too.
+// table cell, a frame, a header or a footer (D60), or when its
+// style:vertical-rel is not the page or the page area. In a section with
+// columns, the frame belongs to the page (D98). The caller keeps a frame
+// with the wrap run-through absolute too.
 func (c *odtConverter) pageFloatPosition(g odtProps, y float64) string {
 	if _, _, ok := c.floatLeft("page", g, 0, 0); !ok {
 		return ""
@@ -1879,6 +1908,9 @@ func (c *odtConverter) pageFloat(s *odtCSS, g odtProps, x, w float64, position s
 	c.floatSide(s, "page", g, x, w)
 	odtFloatMargins(s, g)
 	s.set("-ivy-float-position", position)
+	if c.pageScoped("page", g) {
+		s.set("-ivy-float-scope", "page")
+	}
 	if g["wrap"] != "none" {
 		s.set("-ivy-wrap-flow", odtWrapFlow(g))
 	}
@@ -1996,7 +2028,7 @@ func (c *odtConverter) floatCenter(anchor string, g odtProps, w float64) (pt flo
 // columns.
 func (c *odtConverter) floatCarrier(page int) bool {
 	_, _, ok := c.floatLeft("page", odtProps{}, 0, 0)
-	return ok && page > 1
+	return ok && c.columns == 0 && page > 1
 }
 
 // leavesCell reports whether the frame or the shape n, anchored by anchor
@@ -2123,6 +2155,9 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		c.floatSide(&s, anchor, g, x, w)
 		if p := odtFloatPosition(g, y); p != "" {
 			s.set("-ivy-float-position", p)
+			if c.pageScoped(anchor, g) {
+				s.set("-ivy-float-scope", "page")
+			}
 			// LibreOffice moves a frame that pushes its paragraph to the
 			// next page to that page with it (tdf148897.odt, D88).
 			s.set("-ivy-float-follow", "anchor")

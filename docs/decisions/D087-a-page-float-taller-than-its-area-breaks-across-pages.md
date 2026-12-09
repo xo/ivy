@@ -1,6 +1,6 @@
 # D87. A page float taller than its area breaks across pages
 
-Status: Decided. Amends D60.
+Status: Decided. Amends D60. Amended by D102.
 
 D60 point 5 lays out a page float without a page break, so a floating table
 of docx that is taller than the rest of the page lost its rest

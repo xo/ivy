@@ -35,6 +35,14 @@
 //   - -ivy-float-follow moves such a float to the next page with its
 //     anchor when it pushes its anchor there, as LibreOffice moves a
 //     frame, see layout_page_float.go (D88).
+//   - -ivy-float-scope puts such a float of a column in the formatting
+//     context of the page, so that the text of every column wraps around
+//     it, as a word processor wraps the columns of a section around a
+//     frame, see layout_page_float.go (D98).
+//   - -ivy-column-footnotes puts the footnotes of each column of a row of
+//     columns at the bottom of the column, as a word processor puts the
+//     footnotes of a section with columns, see layout_column_footnote.go
+//     (D99).
 //   - -ivy-wrap-flow puts the text on both sides of a float, or on one
 //     side of it, as a word processor wraps the text around a picture,
 //     see layout_wrap_flow.go (D63).
@@ -78,10 +86,19 @@
 //   - -ivy-trailing-height leaves the spaces and the tabs at the end of a
 //     line out of the height of the line, as Word sets the line, see
 //     trailingExtent.
+//   - -ivy-border-top-lines, -ivy-border-right-lines,
+//     -ivy-border-bottom-lines and -ivy-border-left-lines give a double
+//     border two or three lines of their own widths, and the gaps between
+//     them, as Word draws its borders thin-thick and thick-thin, see
+//     boxBorderLines (D99).
+//   - -ivy-shadow-transform scales and skews the shadows of text-shadow
+//     about a point of the box of the text, as PowerPoint draws a shadow
+//     of perspective, see shadowTransform (D99).
 
 package layout
 
 import (
+	"math"
 	"slices"
 
 	"github.com/xo/okage/tinycss2"
@@ -105,6 +122,7 @@ var ivyProperties = map[string]bool{
 	"float-overlap":  true,
 	"float-page":     true,
 	"float-follow":   true,
+	"float-scope":    true,
 	"wrap-flow":      true,
 	"wrap-shape":     true,
 	"stroke-adjust":  true,
@@ -119,7 +137,14 @@ var ivyProperties = map[string]bool{
 	"line-normal":    true,
 	"font-fallback":  true,
 
-	"trailing-height": true,
+	"trailing-height":  true,
+	"column-footnotes": true,
+
+	"border-top-lines":    true,
+	"border-right-lines":  true,
+	"border-bottom-lines": true,
+	"border-left-lines":   true,
+	"shadow-transform":    true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -376,6 +401,25 @@ var validateFloatOverlap = singleKeyword(func(keyword string) bool {
 // moves a frame with its paragraph. The property is not inherited (D88).
 var validateFloatFollow = singleKeyword(func(keyword string) bool {
 	return keyword == "none" || keyword == "anchor"
+})
+
+// validateFloatScope validates -ivy-float-scope: 'auto' or 'page'. With
+// 'page', a page float of -ivy-float-position 'page' or 'margin' in a
+// column of a row of columns belongs to the page: its containing block is
+// the page area, and the lines of every column of the page avoid it, as
+// LibreOffice and Word wrap the text of each column of a section around
+// a frame at a position of the page. The property is not inherited (D98).
+var validateFloatScope = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "page"
+})
+
+// validateColumnFootnotes validates -ivy-column-footnotes: 'page' or
+// 'column'. With 'column', the footnotes of a column of a row of columns
+// go at the bottom of the column, in an area as wide as the column, as
+// LibreOffice and Word put the footnotes of a section with columns. The
+// property is not inherited (D99).
+var validateColumnFootnotes = singleKeyword(func(keyword string) bool {
+	return keyword == "page" || keyword == "column"
 })
 
 // computeFloatPosition computes -ivy-float-position: a length in pixels.
@@ -638,4 +682,79 @@ func computeTextStroke(style *Style, name string, value Value) Value {
 		return value
 	}
 	return Tuple{computeLength(style, name, t[0], -1, true), t[1]}
+}
+
+// maxBorderLines is the largest number of lines of a value of
+// -ivy-border-top-lines and the other sides.
+const maxBorderLines = 3
+
+// validateBorderLines validates -ivy-border-top-lines and the properties of
+// the other sides: 'none', or the widths of the lines and of the gaps
+// between them, from the outside of the border to its inside, such as
+// '0.75pt 0.75pt 3pt' for a thin line, a gap and a thick line. The value
+// holds 3 or 5 lengths that are not negative: two or three lines. It
+// applies to a border of the style double, which keeps its width: the
+// lines and the gaps share it in the ratios of their lengths, see
+// boxBorderLines. The property is not inherited (D99).
+func validateBorderLines(tokens []tinycss2.Node, _ string) (Value, error) {
+	if getSingleKeyword(tokens) == "none" {
+		return String("none"), nil
+	}
+	if len(tokens) != 3 && len(tokens) != 2*maxBorderLines-1 {
+		return nil, nil
+	}
+	out := make(Tuple, len(tokens))
+	for i, token := range tokens {
+		d, ok := getLength(token, false, false).(Dimension)
+		if !ok {
+			return nil, nil
+		}
+		out[i] = d
+	}
+	return out, nil
+}
+
+// maxShadowTransform is the largest scale and the largest tangent of a skew
+// of -ivy-shadow-transform.
+const maxShadowTransform = 100
+
+// validateShadowTransform validates -ivy-shadow-transform: 'none', or the
+// scales of the shadows of a text, the horizontal and the vertical one,
+// two numbers, then their skews, the horizontal and the vertical one, two
+// angles between -90deg and 90deg, then the point of the box of the text
+// that stays in place, 'left', 'center' or 'right' and 'top', 'center' or
+// 'bottom', such as '1 0.3 -30deg 0deg left bottom'. The value is a tuple
+// of the scales, the tangents of the skews and the two keywords. The
+// property is inherited (D99).
+func validateShadowTransform(tokens []tinycss2.Node, _ string) (Value, error) {
+	if getSingleKeyword(tokens) == "none" {
+		return String("none"), nil
+	}
+	if len(tokens) != 6 {
+		return nil, nil
+	}
+	out := make(Tuple, 0, 6)
+	for _, token := range tokens[:2] {
+		n, ok := getNumber(token, true, false).(Dimension)
+		if !ok || math.Abs(n.Value) > maxShadowTransform {
+			return nil, nil
+		}
+		out = append(out, Float(n.Value))
+	}
+	for _, token := range tokens[2:4] {
+		a, ok := getAngle(token)
+		if !ok || !(math.Abs(a) < math.Pi/2) {
+			return nil, nil
+		}
+		t := math.Tan(a)
+		if math.Abs(t) > maxShadowTransform {
+			return nil, nil
+		}
+		out = append(out, Float(t))
+	}
+	x, y := getKeyword(tokens[4]), getKeyword(tokens[5])
+	if !in(x, "left", "center", "right") || !in(y, "top", "center", "bottom") {
+		return nil, nil
+	}
+	return append(out, String(x), String(y)), nil
 }

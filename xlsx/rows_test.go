@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/fixture"
 )
 
 // TestRowHeights compares the heights of the rows of the files
@@ -71,6 +72,37 @@ func TestRowHeights(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDefaultRowHeight reads the default height of the rows of a sheet.
+// Without customHeight, Excel gives the rows the default height of the
+// default font, whatever defaultRowHeight holds: chart-treemap.xlsx holds
+// 14.25 points with Aptos Narrow, and Excel prints its rows 127 dots high.
+func TestDefaultRowHeight(t *testing.T) {
+	styles := `<fonts count="1"><font><sz val="11"/><name val="Aptos Narrow"/></font></fonts>` +
+		`<cellXfs count="1"><xf numFmtId="0" fontId="0"/></cellXfs>`
+	tests := []struct {
+		format string
+		want   float64
+	}{
+		{`<sheetFormatPr defaultRowHeight="14.25"/>`, 15.24},
+		{`<sheetFormatPr defaultRowHeight="30" customHeight="1"/>`, 30.48},
+		{``, 15.24},
+	}
+	for _, test := range tests {
+		book := fixture.XLSXBook{Styles: styles, Sheets: []fixture.XLSXSheet{{
+			Name: "Rows",
+			Body: test.format + `<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>`,
+		}}}
+		d := open(t, fixture.XLSX(book), ivy.Config{})
+		wb, err := d.workbook(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := wb.Sheets[0].DefaultRowHeight; math.Abs(got-test.want) > 1e-9 {
+			t.Errorf("%q: expected %v, got: %v", test.format, test.want, got)
+		}
 	}
 }
 

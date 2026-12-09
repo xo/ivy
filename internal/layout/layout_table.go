@@ -34,6 +34,12 @@ type CollapsedBorder struct {
 	//
 	// Port: upstream has no -ivy-stroke-adjust.
 	adjust bool
+	// lines are the lines of a double border with -ivy-border-top-lines
+	// or the property of another side, from the top of a horizontal
+	// border and from the left of a vertical border, or nil.
+	//
+	// Port: upstream has no -ivy-border-top-lines.
+	lines *borderLines
 }
 
 // CollapsedBorderGrid is the result of collapse_table_borders in
@@ -119,6 +125,15 @@ func collapseTableBorders(table *Box, gridWidth, gridHeight int) *CollapsedBorde
 		width := num(boxStyle.Get("border_" + side + "_width"))
 		color := getColor(boxStyle, "border_"+side+"_color")
 		adjust := isStr(boxStyle.Get("stroke_adjust"), "pixels")
+		var lines *borderLines
+		if l, ok := sideBorderLines(boxStyle.Get("border_" + side + "_lines")); ok && style == "double" {
+			// The lines go from the outside of the side, which is at the
+			// bottom or at the right of a cell for those sides.
+			if side == "bottom" || side == "right" {
+				l = l.reversed()
+			}
+			lines = &l
+		}
 
 		// See https://www.w3.org/TR/CSS21/tables.html#border-conflict-resolution.
 		hidden := 0.0
@@ -140,7 +155,7 @@ func collapseTableBorders(table *Box, gridWidth, gridHeight int) *CollapsedBorde
 		}
 		// Strict < so that the earlier call wins in case of a tie.
 		if lessScore(borderGrid[y][x].score, score) {
-			borderGrid[y][x] = CollapsedBorder{score: score, Style: style, Width: width, Color: color, adjust: adjust}
+			borderGrid[y][x] = CollapsedBorder{score: score, Style: style, Width: width, Color: color, adjust: adjust, lines: lines}
 		}
 	}
 

@@ -250,7 +250,7 @@ func TestRefGroups(t *testing.T) {
 	for _, tt := range tests {
 		env := &refEnv{cache: cache, dpi: 96, all: tt.all, keys: map[string]string{}}
 		if tt.pdfjs {
-			env.pdfjs = &pdfjsTool{version: "4.10.38", canvas: "0.1.69"}
+			env.pdfjs = &pdfjsTool{version: "4.10.38"}
 		}
 		j := &refJob{refEnv: env, kind: tt.kind, hash: strings.Repeat("ab", 32), tmp: t.TempDir()}
 		r := routeFor(tt.kind)

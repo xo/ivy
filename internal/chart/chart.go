@@ -161,6 +161,9 @@ type Chart struct {
 	// legendHidden holds the numbers of the entries that the legend leaves
 	// out, c:legendEntry with c:delete.
 	legendHidden map[int]bool
+	// ex says that the chart is a chart of Office 2016, cx:chartSpace,
+	// which has the gaps of exPad, exGap and exLegendPad.
+	ex bool
 	// plotAt is the box of the plot area, as fractions of the size of the
 	// chart, or NaN for the automatic box. plotInner says that the box is
 	// the inner box, without the labels of the axes.

@@ -105,8 +105,10 @@ func hasTextShadow(style *Style) bool {
 // drawTextShadows draws the shadows of text-shadow of style for the
 // outlines of the glyphs of a text, in the paths, under the commands that
 // the stream recorded from the command mark on. The first shadow of the
-// list is on top, and the text is over all of them.
-func drawTextShadows(s *stream, style *Style, paths []*okage.Path, mark int) {
+// list is on top, and the text is over all of them. box is the box of the
+// text, x, y, width and height, which -ivy-shadow-transform takes its
+// point from.
+func drawTextShadows(s *stream, style *Style, paths []*okage.Path, mark int, box [4]float64) {
 	shadows, _ := style.Get("text_shadow").(Tuple)
 	if len(shadows) == 0 || len(paths) == 0 || mark < 0 || mark > len(s.ops) {
 		return
@@ -118,6 +120,11 @@ func drawTextShadows(s *stream, style *Style, paths []*okage.Path, mark int) {
 	p, ok := pb.Finish()
 	if !ok {
 		return
+	}
+	if t, ok := shadowTransform(style, box); ok {
+		if p, ok = p.Transform(t); !ok {
+			return
+		}
 	}
 	text := slices.Clone(s.ops[mark:])
 	s.ops = s.ops[:mark]
@@ -133,6 +140,34 @@ func drawTextShadows(s *stream, style *Style, paths []*okage.Path, mark int) {
 		s.fillShadow(p, lengthValue(shadow[0]), lengthValue(shadow[1]), lengthValue(shadow[2]), color)
 	}
 	s.ops = append(s.ops, text...)
+}
+
+// shadowTransform returns the transform of -ivy-shadow-transform of style
+// for the outlines of a text in the box, x, y, width and height, and true,
+// or false for 'none'. The transform skews the outlines about the point of
+// the box of the property, then scales them about it: the horizontal skew
+// moves a point by the tangent of its angle times its height above the
+// point. PowerPoint draws the shadow of perspective of a line of text so,
+// before it moves the shadow by its offset, as the title of page 1 of
+// libreoffice/pptx/tdf114848.pptx shows (D99).
+func shadowTransform(style *Style, box [4]float64) (okage.Transform, bool) {
+	t, ok := style.Get("shadow_transform").(Tuple)
+	if !ok || len(t) != 6 {
+		return okage.Transform{}, false
+	}
+	sx, sy, kx, ky := num(t[0]), num(t[1]), num(t[2]), num(t[3])
+	ox := box[0] + box[2]*map[string]float64{"left": 0, "center": 0.5, "right": 1}[str(t[4])]
+	oy := box[1] + box[3]*map[string]float64{"top": 0, "center": 0.5, "bottom": 1}[str(t[5])]
+	for _, v := range [...]float64{sx, sy, kx, ky, ox, oy} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return okage.Transform{}, false
+		}
+	}
+	// (x, y) maps onto (ox + sx*(x-ox + kx*(y-oy)), oy + sy*(y-oy + ky*(x-ox)))
+	a, b, c, d := sx, sy*ky, sx*kx, sy
+	e := ox - a*ox - c*oy
+	f := oy - b*ox - d*oy
+	return okage.TransformFromRow(float32(a), float32(b), float32(c), float32(d), float32(e), float32(f)), true
 }
 
 // fillShadow fills the area of the path p, moved by dx and dy, with color.

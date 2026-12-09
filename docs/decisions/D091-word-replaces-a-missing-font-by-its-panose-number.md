@@ -1,6 +1,6 @@
 # D91. Word replaces a missing font by its PANOSE number
 
-Status: Decided. Amended by D97.
+Status: Decided. Amended by D97. Amended by D104.
 
 Word draws a font that the machine lacks with the nearest font that the
 machine has, by the PANOSE number in the font table of the document. Futura

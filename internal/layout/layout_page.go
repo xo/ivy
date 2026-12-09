@@ -1303,13 +1303,23 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 	}
 
 	// Do the layout of the footnote area.
-	footnoteArea = createAnonymousBoxes(lc.builder, footnoteArea.DeepCopy())
-	lc.checkBuilder()
-	if box := blockLevelLayout(lc, footnoteArea, math.Inf(-1), nil, footnoteArea.extra().Page,
-		true, &positionedBoxes, &positionedBoxes, nil, nil, nil, false, noMaxLines).box; box != nil {
-		footnoteArea = box
+	//
+	// Port: upstream has no -ivy-column-footnotes. The footnotes of a
+	// column go in an area at the bottom of the column (D99).
+	if groups := lc.footnoteGroups(footnoteArea.Children); groups != nil {
+		var columnAreas []*Box
+		footnoteArea, columnAreas = lc.layoutColumnFootnotes(footnoteArea, groups, &positionedBoxes)
+		page.ownExtra().footnoteAreas = columnAreas
+	} else {
+		page.ownExtra().footnoteAreas = nil
+		footnoteArea = createAnonymousBoxes(lc.builder, footnoteArea.DeepCopy())
+		lc.checkBuilder()
+		if box := blockLevelLayout(lc, footnoteArea, math.Inf(-1), nil, footnoteArea.extra().Page,
+			true, &positionedBoxes, &positionedBoxes, nil, nil, nil, false, noMaxLines).box; box != nil {
+			footnoteArea = box
+		}
+		footnoteArea.Translate(0, -footnoteArea.MarginHeight(), false)
 	}
-	footnoteArea.Translate(0, -footnoteArea.MarginHeight(), false)
 
 	// Do the layout of fixed boxes.
 	var fixedBoxes []*Box

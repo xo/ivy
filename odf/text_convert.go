@@ -504,6 +504,9 @@ func (c *odtConverter) section(n roxmltree.Node) {
 		if gap, ok := odtLength(p["column-gap"]); ok {
 			s.set("column-gap", odtPt(gap))
 		}
+		// LibreOffice puts the footnotes of a section with columns at
+		// the bottom of each column (libreoffice/odt/tdf145826.odt, D99).
+		s.set("-ivy-column-footnotes", "column")
 	}
 	if v := odtColor(p["background-color"]); v != "" {
 		s.set("background-color", v)

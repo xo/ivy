@@ -48,6 +48,15 @@
 // of the cell, at the same place in it. The columns and the cells are
 // those of the same box of the tree, as the layout of a row of columns or
 // of a table lays them out more than once.
+//
+// A float of -ivy-float-scope: page at a position from the page or from
+// the page area, in a column, belongs to the page (D98). Its containing
+// block is the page area, and the flow places it in the formatting
+// context of the page. The page is always made again with the float
+// before its flow, and the formatting context of each column of the page
+// gets a copy of it, as for the floats of the columns before it, see
+// layout_column_float.go. So the lines of every column avoid it, also
+// those of the columns before the column of its anchor.
 
 package layout
 
@@ -83,6 +92,9 @@ type pageFloat struct {
 	// block is the element of the block of the float, for a float of
 	// -ivy-float-follow: anchor of the formatting context of the page.
 	block *Element
+	// scoped is set for a float of a column that belongs to the page, of
+	// -ivy-float-scope: page.
+	scoped bool
 }
 
 // floatRoot names the formatting context of a page float: the page, a
@@ -97,8 +109,14 @@ type floatRoot struct {
 }
 
 // floatAnchor holds the tops of the line and of the part of the block of
-// a page float on its page, and the top of the content box of its
-// formatting context, for the positions 'line' and 'block'.
+// a page float on its page, for the positions 'line' and 'block', and the
+// highest place of the float. That place is the top of the content box of
+// its cell or of its column, or the top of the page area. When its block
+// starts at the top of the page area, it is the top of the page. Word puts
+// a picture of the first paragraph of a page above the top margin
+// (libreoffice/docx/tdf97090.docx), and keeps a picture of a paragraph
+// lower on the page below it
+// (libreoffice/docx/tdf153613-anchored-after-pg-break.docx).
 type floatAnchor struct {
 	line, block, root float64
 }
@@ -137,6 +155,10 @@ type pageFloatState struct {
 	// the next page with the block of their anchor. The flow stops before
 	// that block.
 	moved []pageFloat
+	// scoped holds the laid out floats of -ivy-float-scope: page that the
+	// page placed before its flow. Each column of the page gets a copy of
+	// them.
+	scoped []*Box
 	// layouts counts the layouts of pages, for the tests.
 	layouts int
 }
@@ -154,7 +176,7 @@ func (lc *layoutContext) startPageFloats(before []pageFloat, order []*Box, waiti
 	s.shapes, s.sources = nil, nil
 	s.order = order
 	s.waiting = slices.Clone(waiting)
-	s.moved = nil
+	s.moved, s.scoped = nil, nil
 	s.layouts++
 }
 
@@ -246,10 +268,16 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 	}
 	s := &lc.pageFloats
 	root, rootBox, _ := lc.pageFloatRoot()
+	scoped := false
+	if rootBox != nil && rootBox.IsColumn && s.page != nil && pageScoped(box) {
+		// The float belongs to the page (D98).
+		root, rootBox, scoped = floatRoot{}, nil, true
+		containingBlock = pageAreaBlock(containingBlock, s.page)
+	}
 	if floatPage(box) > lc.currentPage && rootBox == nil {
 		// The float waits for its page.
 		if !slices.ContainsFunc(s.waiting, func(f pageFloat) bool { return f.box == box }) {
-			f := pageFloat{box: box, containingBlock: containingBlock.Copy()}
+			f := pageFloat{box: box, containingBlock: containingBlock.Copy(), scoped: scoped}
 			if s.page != nil {
 				f.waited, f.pageX = true, s.page.ContentBoxX()
 			}
@@ -264,12 +292,14 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 	switch {
 	case rootBox != nil:
 		at.root = rootBox.ContentBoxY()
+	case s.page != nil && containingBlock.PositionY <= s.page.ContentBoxY()+1e-6:
+		at.root = s.page.PositionY
 	case s.page != nil:
 		at.root = s.page.ContentBoxY()
 	default:
 		at.root = math.Inf(-1)
 	}
-	newBox, breaks := pageFloatLayout(lc, box, containingBlock, at, rootBox == nil, absoluteBoxes, fixedBoxes)
+	newBox, breaks := pageFloatLayout(lc, box, containingBlock, at, rootBox == nil && !scoped, absoluteBoxes, fixedBoxes)
 	if isStr(newBox.Style.Get("float_overlap"), "avoid") {
 		lc.avoidPageFloats(box, newBox)
 	}
@@ -278,7 +308,7 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 		newBox, resumeAt = lc.breakPageFloat(box, containingBlock, newBox, absoluteBoxes, fixedBoxes)
 	}
 	lc.addPageFloatShape(box, newBox)
-	f := pageFloat{box: box, containingBlock: containingBlock.Copy(), newBox: newBox, at: at, root: root}
+	f := pageFloat{box: box, containingBlock: containingBlock.Copy(), newBox: newBox, at: at, root: root, scoped: scoped}
 	if rootBox == nil && isStr(box.Style.Get("float_follow"), "anchor") {
 		f.block = containingBlock.Element
 	}
@@ -298,9 +328,10 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 	// float covers content that the page placed. The layout of a row of
 	// columns or of a table can meet the float more than once, and the
 	// last time counts. A float that broke makes the page again too, so
-	// that the flow stops before its anchor.
+	// that the flow stops before its anchor. A float that belongs to the
+	// page makes the page again too, so that each column avoids it.
 	s.above = slices.DeleteFunc(s.above, func(other pageFloat) bool { return other.box == box })
-	if newBox.PositionY+1e-6 < flowY || f.broken {
+	if newBox.PositionY+1e-6 < flowY || f.broken || f.scoped {
 		s.above = append(s.above, f)
 	}
 	return newBox
@@ -357,7 +388,7 @@ func (lc *layoutContext) placePageFloatsBefore(absoluteBoxes, fixedBoxes *[]*Box
 			containingBlock = containingBlock.Copy()
 			containingBlock.PositionX += dx
 		}
-		newBox, breaks := pageFloatLayout(lc, f.box, containingBlock, f.at, true, absoluteBoxes, fixedBoxes)
+		newBox, breaks := pageFloatLayout(lc, f.box, containingBlock, f.at, !f.scoped, absoluteBoxes, fixedBoxes)
 		if f.newBox != nil && isStr(newBox.Style.Get("float_overlap"), "avoid") {
 			newBox.Translate(0, f.newBox.BorderBoxY()-newBox.BorderBoxY(), false)
 		}
@@ -369,6 +400,9 @@ func (lc *layoutContext) placePageFloatsBefore(absoluteBoxes, fixedBoxes *[]*Box
 		if len(resumeAt) > 0 {
 			lc.addBrokenOutOfFlow(newBox, f.box, containingBlock, resumeAt)
 			lc.markPageFloatRest(newBox)
+		}
+		if f.scoped {
+			s.scoped = append(s.scoped, newBox)
 		}
 		boxes = append(boxes, newBox)
 	}
@@ -687,6 +721,29 @@ func (lc *layoutContext) pageFloatTop(box *Box, at floatAnchor, fit bool) float6
 		y = max(y, top)
 	}
 	return y
+}
+
+// pageScoped reports whether the page float box of a column belongs to
+// the page: it has -ivy-float-scope: page and a position from the page or
+// from the page area (D98).
+func pageScoped(box *Box) bool {
+	if !isStr(box.Style.Get("float_scope"), "page") {
+		return false
+	}
+	t, _ := box.Style.Get("float_position").(Tuple)
+	return len(t) == 2 && (isStr(t[0], "page") || isStr(t[0], "margin"))
+}
+
+// pageAreaBlock returns a copy of the containing block containingBlock of a
+// float that belongs to the page, whose content box has the left edge and
+// the width of the page area of the page box page (D98).
+func pageAreaBlock(containingBlock, page *Box) *Box {
+	block := containingBlock.Copy()
+	block.MarginLeft, block.MarginRight = 0, 0
+	block.PaddingLeft, block.PaddingRight = 0, 0
+	block.BorderLeftWidth, block.BorderRightWidth = 0, 0
+	block.PositionX, block.Width = page.ContentBoxX(), page.Width
+	return block
 }
 
 // floatsRight reports whether the float box floats to the right of its

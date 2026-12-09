@@ -1,6 +1,6 @@
 # D80. The review compares pages by their content and the agreement of the references
 
-Status: Decided. Amends D69. Amended by D81. Amended by D96.
+Status: Decided. Amends D69. Amended by D81. Amended by D96. Amended by D103. Amended by D106.
 
 On 2026-11-29 the review of `test/cmd/review` scored a page with the mean
 difference of the blurred gray images of ivy and of a reference. A page

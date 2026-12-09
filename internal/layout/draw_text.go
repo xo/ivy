@@ -98,7 +98,8 @@ func drawText(s *stream, textbox *Box, offsetX float64, textOverflow string, blo
 		drawTextDecoration(s, textbox, offsetX, offsetY, thickness, textDecorationColor)
 	}
 	// Port: upstream has no text-shadow.
-	drawTextShadows(s, style, outlines, mark)
+	drawTextShadows(s, style, outlines, mark,
+		[4]float64{textbox.PositionX, textbox.PositionY, textbox.Width, textbox.Height})
 	layout.Deactivate()
 }
 

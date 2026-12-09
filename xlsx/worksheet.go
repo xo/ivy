@@ -86,8 +86,13 @@ func (b *book) readWorksheet(sh *sheet.Sheet, part string, index int) error {
 			}
 		case "sheetFormatPr":
 			// the height of a row that the sheet does not list; a row
-			// that it lists without ht takes the height of its cells
-			if v := number(n, "defaultRowHeight", 0); v > 0 && v < 410 {
+			// that it lists without ht takes the height of its cells.
+			// Without customHeight, Excel gives such a row the default
+			// height of the default font, whatever defaultRowHeight
+			// holds: repo/xlsx/chart-treemap.xlsx holds 14.25 points, and
+			// Excel prints its rows 15.24 points high, as the other files
+			// of Aptos Narrow
+			if v := number(n, "defaultRowHeight", 0); v > 0 && v < 410 && flag(n, "customHeight", false) {
 				sh.DefaultRowHeight = rows.Printed(v)
 			}
 			if v := number(n, "defaultColWidth", 0); v > 0 {

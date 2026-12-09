@@ -135,6 +135,10 @@ type parser struct {
 	// the shapes of the footer that the margin or the page places, which
 	// go into the header (shapeBuilder).
 	pageShapes *strings.Builder
+	// inCell is set while the conversion writes the paragraphs of a cell
+	// of a table, and cellShapes once it writes a shape that the cell
+	// places (cellPlaced).
+	inCell, cellShapes bool
 	// notes holds the ranges of the text of the footnotes and of the
 	// endnotes by the characters of their references, once read.
 	notes []map[uint32][2]uint32

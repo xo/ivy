@@ -76,6 +76,10 @@ const (
 	// destPanose is the PANOSE number of a font of the font table,
 	// \panose, in hexadecimal.
 	destPanose
+	// destListTable is the list table or the list override table, and
+	// destLevelText the text of a level of a list, \leveltext.
+	destListTable
+	destLevelText
 )
 
 // charProps are the properties of the characters.
@@ -122,6 +126,13 @@ type paraProps struct {
 	side    byte
 	// noLine is set for a paragraph whose lines have no numbers.
 	noLine bool
+	// list is the number of the list override of the paragraph, from \ls,
+	// or 0, and level its level in the list, from \ilvl.
+	list, level int
+	// noSnap is set for a paragraph whose lines do not snap to the grid
+	// of lines of the section, and grid for a paragraph whose lines snap
+	// to it. The end of the paragraph sets grid.
+	noSnap, grid bool
 	// frame holds the properties of the frame of the paragraph.
 	frame frameProps
 	// tabs holds the tab stops of the paragraph, in the order of the
@@ -192,6 +203,10 @@ type sectionProps struct {
 	// section, from \vertalc, \vertalj or \vertalb, or "" for the top
 	// (D82).
 	pageAlign string
+	// linePitch is the pitch of the grid of lines, from \sectlinegrid, and
+	// lineGrid is set when the lines snap to it.
+	linePitch int
+	lineGrid  bool
 }
 
 // lineNumbers returns the value of -ivy-line-numbers of the section, or ""
@@ -226,8 +241,11 @@ type cellDef struct {
 	// index of the color, or 0, of the borders of the cell: top, right,
 	// bottom and left.
 	borderWidth, borderColor [4]int
-	valign                   byte
-	merged                   bool
+	// borderStyle holds the styles of the borders of the cell, as their
+	// control words without "brdr", or "" for a single line.
+	borderStyle [4]string
+	valign      byte
+	merged      bool
 	// vmerge is 'f' for the first cell of cells that merge down, \clvmgf,
 	// and 'r' for a cell that the cell above covers, \clvmrg.
 	vmerge byte
@@ -348,6 +366,12 @@ type target struct {
 	// \listtext, and markerAt its place in para.
 	marker   string
 	markerAt int
+	// markerChr holds the properties of the characters of the first run
+	// of \listtext. first holds those of the first run of the target, and
+	// hasFirst is set once the target has a run.
+	markerChr charProps
+	first     charProps
+	hasFirst  bool
 	// levels holds the tables of the target, by their level of nesting
 	// from 1.
 	levels []*tableLevel
@@ -423,6 +447,12 @@ type converter struct {
 	hfNum      int
 	files      int
 
+	// lists holds the list table and the counters of the lists.
+	lists *listTable
+	// defTab is the distance of the default tab stops in twips, from
+	// \deftab, or 0 for 720.
+	defTab int
+
 	infoFields map[string]string
 	infoDates  map[string]*[5]int
 	err        error
@@ -441,6 +471,7 @@ func newConverter(ctx context.Context, d *Document) *converter {
 		running:    map[string]string{},
 		infoFields: map[string]string{},
 		infoDates:  map[string]*[5]int{},
+		lists:      newListTable(),
 	}
 	// RTF 1.9.1 gives a paper of 12240 by 15840 twips, US Letter in
 	// portrait, to a file without \paperw and \paperh. The paper of the
@@ -659,6 +690,8 @@ func (c *converter) text(s *state, b []byte) {
 		}
 	case destPict:
 		c.pictHex(s.pict, b)
+	case destLevelText:
+		c.levelText(b, 0)
 	case destFieldInst:
 		if s.field != nil && s.field.inst.Len() < 4096 {
 			s.field.inst.Write(b)
@@ -725,6 +758,10 @@ func (c *converter) runes(s *state, text string) {
 			c.infoFields[s.info] += text
 		case destShapeValue:
 			c.shapeValue(text)
+		case destLevelText:
+			for _, r := range text {
+				c.levelText(nil, r)
+			}
 		}
 		return
 	}
@@ -754,6 +791,9 @@ func (c *converter) addText(s *state, text string) {
 	}
 	if t.run.Len() == 0 {
 		t.runProps = s.chr
+		if !t.hasFirst {
+			t.first, t.hasFirst = s.chr, true
+		}
 	}
 	t.run.WriteString(text)
 }

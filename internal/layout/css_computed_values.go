@@ -372,6 +372,8 @@ func init() {
 	registerComputer(computeVerticalAlign, "vertical-align")
 	registerComputer(computeWordSpacing, "word-spacing")
 	registerComputer(computeTextStroke, "text-stroke")
+	registerComputer(computeLengthTuple, "border-top-lines", "border-right-lines",
+		"border-bottom-lines", "border-left-lines")
 	// The table needs the physical properties and the size of the page of
 	// the init functions above.
 	propertyInfos = newPropertyInfos()

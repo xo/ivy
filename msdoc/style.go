@@ -217,16 +217,17 @@ var generics = [8]string{"serif", "serif", "sans-serif", "monospace", "cursive",
 // with Calibri, as the export of Word shows for "Linux Libertine G" of
 // libreoffice/doc/tdf74328.doc, "Noto Serif" of libreoffice/doc/i120158.doc
 // and "Andika Compact" of libreoffice/doc/landscape-a4-certificate.doc. ff
-// is the family of the FFN, chs its character set and panose its 10 bytes
-// of PANOSE. A font with another character set, such as of East Asia,
+// is the family of the FFN, chs its character set, panose its 10 bytes of
+// PANOSE and sig its FONTSIGNATURE, whose script comes before the PANOSE
+// number (D97). A font with another character set, such as of East Asia,
 // takes "": Word finds a font of that script.
-func wordSubstitute(name string, ff, chs byte, panose []byte) string {
+func wordSubstitute(name string, ff, chs byte, panose []byte, sig ivyfont.Signature) string {
 	if chs > 1 || ivyfont.WindowsHas(name) {
 		return ""
 	}
 	var p ivyfont.Panose
 	copy(p[:], panose)
-	if sub, ok := ivyfont.NearestWindows(p); ok {
+	if sub, ok := ivyfont.NearestWindows(p, sig); ok {
 		return sub
 	}
 	for _, b := range panose[1:] {
@@ -292,11 +293,32 @@ func parseFonts(buf []byte, maxFonts int) []font {
 		// a FONTSIGNATURE after the PANOSE number that names Hebrew or
 		// Arabic takes no substitute: Word draws the font with a font of
 		// that script
-		rtl := len(ffn) >= 19 && ivyfont.RightToLeft(le.Uint32(ffn[15:]))
-		if len(ffn) >= 15 && !rtl {
-			f.word = wordSubstitute(f.name, ffn[0]>>4&7, ffn[3], ffn[5:15])
+		sig := fontSignature(ffn)
+		if len(ffn) >= 15 && !ivyfont.RightToLeft(sig) {
+			f.word = wordSubstitute(f.name, ffn[0]>>4&7, ffn[3], ffn[5:15], sig)
 		}
 		names = append(names, f)
 	}
 	return names
+}
+
+// fontSignature reads the FONTSIGNATURE of the FFN ffn (MS-DOC 2.9.85),
+// after its PANOSE number: the four words fsUsb and the two words fsCsb. A
+// word past the end of ffn is 0.
+func fontSignature(ffn []byte) ivyfont.Signature {
+	var sig ivyfont.Signature
+	word := func(i int) uint32 {
+		off := 15 + 4*i
+		if off+4 > len(ffn) {
+			return 0
+		}
+		return le.Uint32(ffn[off:])
+	}
+	for i := range sig.Unicode {
+		sig.Unicode[i] = word(i)
+	}
+	for i := range sig.CodePages {
+		sig.CodePages[i] = word(len(sig.Unicode) + i)
+	}
+	return sig
 }

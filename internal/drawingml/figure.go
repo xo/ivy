@@ -66,8 +66,12 @@ type Shadow struct {
 	// SX and SY scale the shadow, from 1.
 	SX, SY float64
 	// KX and KY skew the outer shadow, in degrees. A shape leaves them
-	// out, and a text with a skewed shadow draws no shadow.
+	// out.
 	KX, KY float64
+	// Align is the point of the box that the outer shadow scales and
+	// skews about, algn of ECMA-376 Part 1, 20.1.8.49, such as "bl" for
+	// the bottom left corner.
+	Align string
 }
 
 // ShapeTransform returns the transform of a shape of the box at (x, y) of

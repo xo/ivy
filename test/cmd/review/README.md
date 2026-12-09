@@ -251,44 +251,54 @@ of Chrome holds the tag `pdfium4` and the key of the program of Chrome.
 
 ### pdf.js
 
-pdf.js is the PDF engine of Firefox. node runs it with the script
-`test/review/pdfjs.mjs`, which the command writes into the folder of the
-run. The script draws one page with the package `pdfjs-dist` on a canvas
-of the package `@napi-rs/canvas`, and writes a PNG file. It draws the
-CropBox with the rotation of the page, on white, at DPI/72 pixels for a
-point, as MuPDF does. It draws the appearance streams of the annotations,
-with the fields of a form. A page takes about 0.4 seconds.
+pdf.js is the PDF engine of Firefox. It runs in a tab of the headless
+Chrome of the run (D96). The page `test/review/pdfjs.html` loads the
+package `pdfjs-dist` from a server of the command on the loopback
+interface. The server also gives the PDF file to the page. The page draws
+one page with pdf.js on a canvas, and the command takes the canvas as a
+PNG file. pdf.js draws the CropBox with the rotation of the page, on
+white, at DPI/72 pixels for a point, as MuPDF does. It draws the
+appearance streams of the annotations, with the fields of a form. A page
+takes about 0.5 seconds.
 
-The command looks for `node` on the PATH, and for the two packages in the
-folder `node_modules` of the folder of `-pdfjs`, by default the folder
-`pdfjs` of the cache. The review used `pdfjs-dist` 4.10.38 and
-`@napi-rs/canvas` 0.1.69. To install them from the registry of npm, run
-this command in the folder `test`:
+pdf.js runs with the options that it has in a browser, and the canvas has
+the context of a page of the viewer of pdf.js. So the fonts that a PDF
+file does not embed come from the fonts of Chrome, with the configuration
+of fontconfig of "The fonts". On the pages of the kind pdf, the page
+differs from the viewer of pdf.js in Chrome by 0.05 after the blur, on
+average. The viewer draws the fields of a form in HTML, out of its
+canvas, so the pages of forms differ more.
+
+The command looks for the package in the folder `node_modules` of the
+folder of `-pdfjs`, by default the folder `pdfjs` of the cache. It needs
+the files `build/pdf.mjs` and `build/pdf.worker.mjs` of the package. The
+review used `pdfjs-dist` 4.10.38. To install it from the registry of npm,
+run this command in the folder `test`:
 
 ```sh
-npm install --prefix review/cache/pdfjs pdfjs-dist@4.10.38 @napi-rs/canvas@0.1.69
+npm install --prefix review/cache/pdfjs pdfjs-dist@4.10.38
 ```
 
-If node or one of the packages is not there, the report has no column of
-pdf.js, and a note of the report says what is missing. The other
-references do not change.
+If the package is not there, the report has no column of pdf.js, and a
+note of the report says what is missing. The other references do not
+change.
 
 pdf.js applies a transfer function (`/TR`) and the transfer function of a
-soft mask with the SVG filters of a browser. Under node it has no such
-filters, so it draws the page without them. On
-`pdfjs/pdf/perf-structure-transfer-functions.pdf`, MuPDF and pdf.js then
-outvote Chrome, which draws the page as ivy does. So pdf.js under node
-cannot show whether PDFium and pdf.js agree on a transfer function (D78).
-Chrome and pdf.js also draw the knockout groups (`/K true`) of
-`pdfjs/pdf/knockout-groups.pdf` without the hatched backdrop that MuPDF
-and ivy show through them, so MuPDF is the outlier on pages 1 and 2.
+soft mask with the SVG filters of the canvas of Chrome. Under node it had
+no such filters, so MuPDF and pdf.js outvoted Chrome on
+`pdfjs/pdf/perf-structure-transfer-functions.pdf`. In Chrome, pdf.js
+agrees with Chrome and with ivy there (D78). Chrome and pdf.js also draw
+the knockout groups (`/K true`) of `pdfjs/pdf/knockout-groups.pdf`
+without the hatched backdrop that MuPDF and ivy show through them, so
+MuPDF is the outlier on pages 1 and 2.
 
-The cache key of a page of pdf.js holds a hash of the script and of the
-versions of the two packages, and the key of the program of node. The
-report names pdf.js and its packages in the programs of the run. The
-test `TestPDFJS` draws a page with pdf.js and with MuPDF, and makes sure
-that the two pages have the same size and differ by less than 3 after the
-blur.
+The cache key of a page of pdf.js holds a hash of the page and of the
+version of the package, and the key of the program of Chrome. The report
+names pdf.js and its package in the programs of the run. The test
+`TestPDFJS` draws a page with pdf.js and with MuPDF, and makes sure that
+the two pages have the same size and differ by less than 3 after the
+blur. The test `TestPDFJSTransfer` makes sure that pdf.js applies a
+transfer function.
 
 ### markdown-it
 

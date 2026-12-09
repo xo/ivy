@@ -97,38 +97,44 @@ func TestBuildTree(t *testing.T) {
 	}
 }
 
-// TestTreemapExcel lays out the treemap of chart-treemap.xlsx in the plot
-// area of Excel, and compares its rectangles with the rectangles of the
-// PDF file that Excel 2024 printed, measured in points. Excel draws a white
-// line of 1.44 points between the rectangles, which the measures leave out.
+// TestTreemapExcel lays out the treemaps of chart-treemap.xlsx and
+// chart-treemap-banner.xlsx in the plot area of Excel, and compares their
+// rectangles with the rectangles of the PDF files that Excel 2024 printed
+// on 2026-12-09 with Aptos Narrow, measured in points. Excel draws a white
+// line of 1.44 points between the rectangles, which the measures leave
+// out. Excel lays out the leaves and the parents of a node together: Apple
+// is beside Berries, under Citrus, and Milk is over Cheese.
 func TestTreemapExcel(t *testing.T) {
 	levels, vals := groceryLevels()
 	root := buildTree(levels, vals)
 	tests := []struct {
 		name   string
 		banner float64
-		want   map[string][4]float64
+		want   map[string]box
 	}{
-		{"plain", 0, map[string][4]float64{
-			"Orange": {6.48, 56.17, 105.51, 106.95}, "Lemon": {6.48, 164.92, 62.66, 66.26},
-			"Apple": {6.48, 232.62, 182.56, 48.61}, "Lime": {70.94, 164.92, 41.05, 66.26},
-			"Strawberry": {113.79, 56.17, 75.26, 99.38}, "Blueberry": {113.79, 157.00, 75.26, 74.18},
-			"Potato": {190.49, 56.17, 124.59, 82.82}, "Carrot": {190.49, 140.43, 124.59, 52.57},
-			"Lettuce": {190.49, 194.45, 58.69, 86.78}, "Spinach": {250.62, 194.45, 64.46, 57.25},
-			"Kale": {250.62, 253.14, 64.46, 28.09}, "Bread": {316.52, 200.57, 104.79, 80.66},
-			"Milk": {316.88, 56.17, 85.34, 142.95}, "Cheddar": {404.02, 56.17, 58.69, 102.63},
-			"Brie": {404.02, 160.60, 58.69, 38.53}, "Cakes": {422.74, 200.57, 39.97, 80.66},
+		{"plain", 0, map[string]box{
+			"Orange": {6.48, 56.17, 111.63, 172.84}, "Lemon": {113.07, 56.17, 178.25, 125.31},
+			"Lime": {113.07, 127.11, 178.25, 172.48}, "Strawberry": {6.48, 174.29, 108.39, 253.87},
+			"Blueberry": {6.48, 255.67, 108.39, 315.08}, "Apple": {109.83, 174.29, 178.25, 315.08},
+			"Potato": {179.69, 56.17, 268.63, 182.57}, "Carrot": {270.07, 56.17, 326.24, 182.57},
+			"Lettuce": {179.69, 184.01, 249.18, 264.31}, "Spinach": {250.62, 184.01, 326.24, 236.94},
+			"Kale": {250.62, 238.38, 326.24, 264.31}, "Milk": {327.68, 56.17, 436.43, 178.25},
+			"Cheddar": {327.68, 180.05, 405.82, 264.31}, "Brie": {407.27, 180.05, 436.43, 264.31},
+			"Bread": {179.69, 265.75, 364.05, 315.08}, "Cakes": {365.49, 265.75, 436.43, 315.08},
 		}},
-		{"banner", 18.36, map[string][4]float64{
-			"Orange": {6.48, 74.90, 105.51, 97.94}, "Apple": {6.48, 236.58, 182.56, 44.65},
-			"Strawberry": {113.79, 74.90, 75.26, 90.74}, "Lettuce": {190.49, 201.65, 58.69, 79.58},
-			"Milk": {316.88, 74.90, 85.34, 124.23}, "Bread": {316.52, 219.29, 104.79, 61.94},
-			"Cheddar": {404.02, 74.90, 58.69, 89.30}, "Cakes": {422.74, 219.29, 39.97, 61.94},
+		{"banner", 18.36, map[string]box{
+			"Orange": {6.48, 74.90, 111.63, 182.93}, "Lemon": {113.07, 74.90, 178.25, 139.00},
+			"Strawberry": {6.48, 184.37, 108.39, 258.19}, "Apple": {109.83, 184.37, 178.25, 315.08},
+			"Potato": {179.69, 74.90, 268.63, 189.77}, "Carrot": {270.07, 74.90, 326.24, 189.77},
+			"Lettuce": {179.69, 191.21, 249.18, 264.31}, "Spinach": {250.62, 191.21, 300.68, 264.31},
+			"Milk": {327.68, 74.90, 436.43, 186.17}, "Cheddar": {327.68, 187.61, 405.82, 264.31},
+			"Brie": {407.27, 187.61, 436.43, 264.31}, "Bread": {180.05, 284.11, 364.05, 315.08},
+			"Cakes": {365.49, 284.11, 436.43, 315.08},
 		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			tiles := layoutTreemap(root, box{5.76, 55.45, 463.43, 281.95}, test.banner)
+			tiles := layoutTreemap(root, box{5.76, 55.45, 437.15, 315.80}, test.banner)
 			got := map[string]box{}
 			for _, tl := range tiles {
 				if !tl.banner {
@@ -137,13 +143,47 @@ func TestTreemapExcel(t *testing.T) {
 			}
 			for name, w := range test.want {
 				b, ok := got[name]
-				want := box{w[0] - 0.72, w[1] - 0.72, w[0] + w[2] + 0.72, w[1] + w[3] + 0.72}
-				if !ok || math.Abs(b.x0-want.x0) > 2 || math.Abs(b.y0-want.y0) > 2 ||
-					math.Abs(b.x1-want.x1) > 2 || math.Abs(b.y1-want.y1) > 2 {
+				want := box{w.x0 - 0.72, w.y0 - 0.72, w.x1 + 0.72, w.y1 + 0.72}
+				if !ok || math.Abs(b.x0-want.x0) > 1 || math.Abs(b.y0-want.y0) > 1 ||
+					math.Abs(b.x1-want.x1) > 1 || math.Abs(b.y1-want.y1) > 1 {
 					t.Errorf("%s: expected %.1f, got %.1f", name, want, b)
 				}
 			}
 		})
+	}
+}
+
+// TestTreemapGaps draws the treemap of chart-treemap.xlsx at the size that
+// Excel 2024 prints it, 442.92 by 321.6 points, with a title and a legend
+// at the top. Excel puts its plot area 5.76 points from the sides and the
+// bottom and 55.45 points from the top, and the rectangles 0.72 points
+// inside it.
+func TestTreemapGaps(t *testing.T) {
+	theme := testTheme(t)
+	labels := `<cx:dataLabels pos="inEnd"><cx:visibility seriesName="0" categoryName="1" value="0"/></cx:dataLabels>`
+	data := strings.Replace(string(treeXML("treemap", labels, false)), "<cx:chart>",
+		`<cx:chart><cx:title pos="t" align="ctr" overlay="0"><cx:tx><cx:txData><cx:v>Sales by category</cx:v></cx:txData></cx:tx></cx:title>`, 1)
+	c, err := Parse([]byte(data), Options{Theme: theme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := render(t, c, 443, 322)
+	fruit := c.palette(0)
+	top, left := -1, -1
+	for y := range 322 {
+		if count(pm, fruit, 30, y, 31, y+1) > 0 {
+			top = y
+			break
+		}
+	}
+	for x := range 443 {
+		if count(pm, fruit, x, 200, x+1, 201) > 0 {
+			left = x
+			break
+		}
+	}
+	if math.Abs(float64(top)-56.17) > 1.5 || math.Abs(float64(left)-6.48) > 1.5 {
+		t.Errorf("expected the plot area at 6.48, 56.17, got: %d, %d", left, top)
 	}
 }
 

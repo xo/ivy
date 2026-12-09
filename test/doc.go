@@ -22,7 +22,7 @@
 // of ivy of a PDF file takes the words of the file, so a line of text does
 // not pair with the line next to it. A page has a high confidence only
 // when two conversions agree, and a medium confidence when only the
-// renderers of one conversion agree (D86). pdf.js, under node, draws a PDF
+// renderers of one conversion agree (D86). pdf.js, in Chrome, draws a PDF
 // file as a renderer next to MuPDF and Chrome, because D78 asks whether
 // PDFium and pdf.js agree. It draws the same PDF file, so it is not a
 // conversion of its own. Its README.md says how to run it.

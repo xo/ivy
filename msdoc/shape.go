@@ -44,6 +44,11 @@ const (
 	// 2.3.4.44).
 	behindDocument    = 1 << 5
 	useBehindDocument = 1 << 21
+	// layoutInCell is the bit fLayoutInCell of the property groupBools,
+	// and useLayoutInCell its bit of use (MS-ODRAW 2.3.4.44). Word places
+	// a shape of a cell of a table with this bit in the cell.
+	layoutInCell    = 1 << 15
+	useLayoutInCell = 1 << 31
 )
 
 // fspaSize is the size of an FSPA (MS-DOC 2.9.94).
@@ -145,6 +150,9 @@ type drawn struct {
 	// top, 2 at the center and 3 at the right or the bottom, or 0 for
 	// its place.
 	posH, posV int
+	// inCell is set for a shape that a cell of a table places, when its
+	// anchor is in the cell (fLayoutInCell).
+	inCell bool
 	// texts holds the text boxes of the shapes of a group.
 	texts []groupText
 }
@@ -181,6 +189,10 @@ type floating struct {
 	// line is set for a place from the line of the anchor, which by gives
 	// as the paragraph.
 	line bool
+	// cell is set for a shape that its cell of a table places, with the
+	// alignments alignH and alignV of propPosH and propPosV.
+	cell           bool
+	alignH, alignV int
 }
 
 // anchors returns the shapes of the main document, or of the headers when
@@ -282,6 +294,7 @@ func (p *parser) drawnAt(ctx context.Context, cp uint32, header bool) (*drawn, e
 	if v, ok := c.Get(propPosRelV); ok && v <= 3 {
 		d.by, d.line = [...]int{0, 1, 2, 2}[v], v == 3
 	}
+	d.inCell = c.Flag(odraw.PropGroupBools, layoutInCell, useLayoutInCell, true)
 	wp, hp := float64(w)/20, float64(h)/20
 	if pic := p.plainPicture(ctx, s, p.drawing.pics, wp, hp); pic != nil {
 		// a picture, such as that of an OLE object, shows and not its text
@@ -478,15 +491,21 @@ func (p *parser) writeDrawn(b *strings.Builder, d *drawn) {
 	if f.by == 1 {
 		refH = float64(pg.height) / 20
 	}
-	switch d.posH {
-	case 1:
+	if p.inCell && f.wr == 3 && f.by != 2 && d.inCell {
+		// a shape in front of the text or behind it, which its cell
+		// places, takes its place from the cell and not from the page
+		f.cell, f.alignH, f.alignV = true, d.posH, d.posV
+	}
+	switch {
+	case f.cell:
+	case d.posH == 1:
 		f.left = 0
-	case 2:
+	case d.posH == 2:
 		f.left = int((refW - w) / 2 * 20)
-	case 3:
+	case d.posH == 3:
 		f.left = int((refW - w) * 20)
 	}
-	if f.by != 2 {
+	if f.by != 2 && !f.cell {
 		switch d.posV {
 		case 1:
 			f.top = 0
@@ -657,7 +676,7 @@ func anchorAlign(anchor uint32) string {
 // place does not change, as the text box of the footer of
 // poi/doc/64132.doc.
 func (p *parser) shapeBuilder(b *strings.Builder, f *floating, style []string) *strings.Builder {
-	if p.pageShapes != nil && f.by != 2 && slices.Contains(style, "position: absolute") {
+	if p.pageShapes != nil && f.by != 2 && !f.cell && slices.Contains(style, "position: absolute") {
 		return p.pageShapes
 	}
 	return b

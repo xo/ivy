@@ -1,5 +1,6 @@
-// Command panose writes the table of the PANOSE numbers of the fonts of
-// Windows that the package internal/font of ivy holds (D91), as Go source.
+// Command panose writes the table of the PANOSE numbers and the signatures
+// of the fonts of Windows that the package internal/font of ivy holds (D91,
+// D97), as Go source.
 //
 // Usage:
 //
@@ -9,17 +10,19 @@
 // each folder DIR, by default C:\Windows\Fonts and the folder of the fonts
 // of the user, %LOCALAPPDATA%\Microsoft\Windows\Fonts. From each font, it
 // reads only the family name of the name table and the PANOSE number, the
-// weight, the style and the code pages of the OS/2 table. It keeps one face
+// weight, the style, the Unicode ranges (ulUnicodeRange1 to 4) and the
+// code pages (ulCodePageRange1 and 2) of the OS/2 table. It keeps one face
 // for each family: the regular face, else the upright face of the weight
 // nearest to 400. It leaves out a family that lacks the code page Latin 1,
-// a family of the code pages of East Asia, and a family whose PANOSE number
-// holds a 0 (any) past its family kind, because such a number matches any
-// font.
+// and a family of the code pages of East Asia. It also leaves out a family
+// whose PANOSE number holds a 0 (any) past its family kind, because such a
+// number matches any font, unless its signature gives a script past Latin,
+// Greek and Cyrillic, as Sylfaen has (D97).
 //
 // -tsv writes each face that panose reads as one line of TSV instead: the
 // file, the index of the face, the family, the subfamily, the typographic
-// family and subfamily, the weight, fsSelection, the code pages and the
-// PANOSE number.
+// family and subfamily, the weight, fsSelection, the four words of the
+// Unicode ranges, the two words of the code pages and the PANOSE number.
 //
 // To make the table, build panose for Windows, copy it into the VM and run
 // it there:
@@ -35,7 +38,9 @@
 // the fonts that the PDF files of Office in the cache of the review embed.
 // Their subsets keep the tables OS/2 and name. mutool extract wrote them
 // into one folder, and panose read that folder. Make the table again on the
-// VM when its agent answers.
+// VM when its agent answers. The table of 2026-12-09 has no signatures,
+// because panose did not read them then. Its Signature{} values are zero,
+// and a zero signature matches by the PANOSE number alone.
 package main
 
 import (
@@ -48,6 +53,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/xo/ivy/internal/font"
 )
 
 func main() {
@@ -83,8 +90,8 @@ func main() {
 	}
 	if *tsv {
 		for _, f := range faces {
-			fmt.Printf("%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%08x\t%s\n", f.file, f.index,
-				f.family, f.subfamily, f.typoFamily, f.typoSubfamily, f.weight, f.selection, f.codePages, f.panoseString())
+			fmt.Printf("%s\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n", f.file, f.index,
+				f.family, f.subfamily, f.typoFamily, f.typoSubfamily, f.weight, f.selection, f.sigString(), f.panoseString())
 		}
 		return
 	}
@@ -98,8 +105,34 @@ type face struct {
 	family, subfamily         string
 	typoFamily, typoSubfamily string
 	weight, selection         uint16
-	codePages                 uint32
-	panose                    [10]byte
+	// sig holds ulUnicodeRange1 to 4 and ulCodePageRange1 and 2 of the OS/2
+	// table. A table of version 0 has no code pages.
+	sig    font.Signature
+	panose [10]byte
+}
+
+// hexWords returns the words w in hexadecimal, joined by sep.
+func hexWords(w []uint32, sep string) string {
+	s := make([]string, len(w))
+	for i, v := range w {
+		s[i] = fmt.Sprintf("0x%08X", v)
+	}
+	return strings.Join(s, sep)
+}
+
+// sigString returns the six words of the signature of f in hexadecimal,
+// joined by spaces.
+func (f face) sigString() string {
+	return hexWords(f.sig.Unicode[:], " ") + " " + hexWords(f.sig.CodePages[:], " ")
+}
+
+// sigSource returns the signature of f as Go source.
+func (f face) sigSource() string {
+	if f.sig.IsZero() {
+		return "Signature{}"
+	}
+	return fmt.Sprintf("Signature{[4]uint32{%s}, [2]uint32{%s}}",
+		hexWords(f.sig.Unicode[:], ", "), hexWords(f.sig.CodePages[:], ", "))
 }
 
 func (f face) panoseString() string {
@@ -119,10 +152,16 @@ const (
 	cpEastAsia = 0x1F << 17
 )
 
-// keep reports whether the table keeps the family of the face f.
+// keep reports whether the table keeps the family of the face f: a family
+// of the code page Latin 1, and not of East Asia, with a PANOSE number that
+// can match or with a signature that gives a script past Latin, Greek and
+// Cyrillic (D97), as Sylfaen has.
 func (f face) keep() bool {
-	if f.codePages&cpLatin1 == 0 || f.codePages&cpEastAsia != 0 {
+	if f.sig.CodePages[0]&cpLatin1 == 0 || f.sig.CodePages[0]&cpEastAsia != 0 {
 		return false
+	}
+	if _, ok := f.sig.FirstScript(); ok {
+		return true
 	}
 	if f.panose[0] < 2 {
 		return false
@@ -180,15 +219,11 @@ func writeTable(faces []face) {
 	fmt.Println("package font")
 	fmt.Println()
 	fmt.Println("// windowsFonts are the families of the fonts of the Windows VM of the")
-	fmt.Println("// review that Word picks by their PANOSE number, with the number of their")
-	fmt.Println("// regular face (D91).")
+	fmt.Println("// review that Word picks by their PANOSE number and their signature, with")
+	fmt.Println("// the number and the signature of their regular face (D91, D97).")
 	fmt.Println("var windowsFonts = [...]windowsFont{")
 	for _, f := range rows {
-		p := make([]string, len(f.panose))
-		for i, b := range f.panose {
-			p[i] = fmt.Sprint(b)
-		}
-		fmt.Printf("\t{%q, Panose{%s}},\n", f.family, strings.Join(p, ", "))
+		fmt.Printf("\t{%q, Panose{%s}, %s},\n", f.family, strings.ReplaceAll(f.panoseString(), " ", ", "), f.sigSource())
 	}
 	fmt.Println("}")
 	fmt.Println()
@@ -254,8 +289,12 @@ func readFace(buf []byte, off uint32) (face, bool) {
 		selection:     be.Uint16(os2[62:]),
 	}
 	copy(f.panose[:], os2[32:42])
-	if len(os2) >= 82 && be.Uint16(os2) >= 1 {
-		f.codePages = be.Uint32(os2[78:])
+	for i := range f.sig.Unicode {
+		f.sig.Unicode[i] = be.Uint32(os2[42+4*i:])
+	}
+	if len(os2) >= 86 && be.Uint16(os2) >= 1 {
+		f.sig.CodePages[0] = be.Uint32(os2[78:])
+		f.sig.CodePages[1] = be.Uint32(os2[82:])
 	}
 	return f, true
 }

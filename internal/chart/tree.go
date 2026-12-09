@@ -296,10 +296,9 @@ func (cv *canvas) treemap(b box) {
 
 // layoutTreemap lays out the leaves of a tree in the box b, as Excel lays
 // out a treemap: the squarified layout of Bruls, Huizing and van Wijk, with
-// the children of each node from the largest to the smallest. Excel lays
-// out the children that are parents apart from the children that are
-// leaves, each group in a rectangle of its own. A node of the top level
-// with children has a banner bh high above them.
+// the children of each node from the largest to the smallest, the leaves
+// and the parents together. A node of the top level with children has a
+// banner bh high above them.
 func layoutTreemap(root *treeNode, b box, bh float64) []tile {
 	var tiles []tile
 	var place func(n *treeNode, r box, depth int)
@@ -316,27 +315,7 @@ func layoutTreemap(root *treeNode, b box, bh float64) []tile {
 			tiles = append(tiles, tile{b: banner, n: n, banner: true})
 			r.y0 = banner.y1
 		}
-		var inner, leaves []*treeNode
-		for _, c := range n.children {
-			if len(c.children) > 0 {
-				inner = append(inner, c)
-			} else {
-				leaves = append(leaves, c)
-			}
-		}
-		if len(inner) == 0 || len(leaves) == 0 {
-			squarify(n.sorted(), r, func(c *treeNode, cb box) { place(c, cb, depth+1) })
-			return
-		}
-		blocks := []*treeNode{{children: inner}, {children: leaves}}
-		for _, blk := range blocks {
-			for _, c := range blk.children {
-				blk.value += c.value
-			}
-		}
-		squarify((&treeNode{children: blocks}).sorted(), r, func(blk *treeNode, cb box) {
-			squarify(blk.sorted(), cb, func(c *treeNode, cc box) { place(c, cc, depth+1) })
-		})
+		squarify(n.sorted(), r, func(c *treeNode, cb box) { place(c, cb, depth+1) })
 	}
 	squarify(root.sorted(), b, func(c *treeNode, cb box) { place(c, cb, 0) })
 	return tiles

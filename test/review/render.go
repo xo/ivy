@@ -91,8 +91,8 @@ type RenderOptions struct {
 	// Thresholds are the thresholds of the comparison of D80. The zero
 	// value is DefaultThresholds.
 	Thresholds Thresholds
-	// PDFJS is the folder whose folder node_modules holds pdfjs-dist and
-	// @napi-rs/canvas, for pdf.js. An empty PDFJS is the folder pdfjs of
+	// PDFJS is the folder whose folder node_modules holds pdfjs-dist, for
+	// pdf.js in Chrome (D96). An empty PDFJS is the folder pdfjs of
 	// Cache. Without pdf.js, a note of the report says why.
 	PDFJS string
 }
@@ -380,6 +380,7 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 	}
 	defer env.closeChrome()
 	defer env.pageSrv.close()
+	defer env.pdfjs.close()
 	rep := &Report{
 		Created: start.UTC(), DPI: opts.DPI, Pages: opts.Pages, Timeout: opts.Timeout.String(),
 		Notes: notes, Counts: map[string]int{}, Papers: opts.Papers, SystemFonts: opts.SystemFonts,
@@ -443,8 +444,8 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 			rep.Programs = append(rep.Programs, Program{Name: name, Version: v})
 		}
 	}
-	if t := env.pdfjs; t != nil && contains(env.used(), "node") {
-		rep.Programs = append(rep.Programs, Program{Name: "pdf.js", Version: "pdfjs-dist " + t.version + ", @napi-rs/canvas " + t.canvas})
+	if t := env.pdfjs; t != nil && t.used.Load() {
+		rep.Programs = append(rep.Programs, Program{Name: "pdf.js", Version: "pdfjs-dist " + t.version})
 	}
 	rep.Elapsed = time.Since(start).Seconds()
 	if err := writeReport(opts.Out, rep, opts.Worst); err != nil {
@@ -621,7 +622,7 @@ func toolEnv(ctx context.Context, opts RenderOptions, home string) (*refEnv, []s
 		fonts: hex.EncodeToString(sum[:4]), keys: map[string]string{}, versions: map[string]string{},
 		all: opts.Refs == RefsAll}
 	var notes []string
-	if e.pdfjs, err = findPDFJS(pdfjsFolder(opts.PDFJS, opts.Cache), home); err != nil {
+	if e.pdfjs, err = findPDFJS(pdfjsFolder(opts.PDFJS, opts.Cache)); err != nil {
 		notes = append(notes, "pdf.js does not draw the PDF files: "+err.Error())
 	}
 	out, err := runTool(ctx, env, "", "fc-list", ":", "family")

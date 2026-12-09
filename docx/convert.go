@@ -490,6 +490,7 @@ func (c *converter) fontTable(root roxmltree.Node) {
 		}
 		name := ooxml.Attr(n, "name")
 		var panose ivyfont.Panose
+		var sig ivyfont.Signature
 		noSubstitute := false
 		for e := range n.Children() {
 			if !e.IsElement() {
@@ -514,29 +515,51 @@ func (c *converter) fontTable(root roxmltree.Node) {
 			case "sig":
 				// a font of Hebrew or Arabic takes no substitute: Word
 				// finds a font of that script
-				v, err := strconv.ParseUint(ooxml.Attr(e, "usb0"), 16, 32)
-				noSubstitute = noSubstitute || err == nil && ivyfont.RightToLeft(uint32(v))
+				sig = fontSignature(e)
+				noSubstitute = noSubstitute || ivyfont.RightToLeft(sig)
 			case "panose1":
 				if b, err := hex.DecodeString(ooxml.Attr(e, "val")); err == nil && len(b) == len(panose) {
 					copy(panose[:], b)
 				}
 			}
 		}
-		if sub := wordSubstitute(name, panose); sub != "" && !noSubstitute {
+		if sub := wordSubstitute(name, panose, sig); sub != "" && !noSubstitute {
 			c.substitutes[strings.ToLower(name)] = sub
 		}
 	}
 }
 
 // wordSubstitute returns the font that Word draws for the font name when
-// Windows does not have it: the font of Windows with the nearest PANOSE
-// number (D91), or "".
-func wordSubstitute(name string, panose ivyfont.Panose) string {
+// Windows does not have it: the font of Windows for the script of the
+// signature sig (D97), else the font with the nearest PANOSE number (D91),
+// or "".
+func wordSubstitute(name string, panose ivyfont.Panose, sig ivyfont.Signature) string {
 	if ivyfont.WindowsHas(name) {
 		return ""
 	}
-	sub, _ := ivyfont.NearestWindows(panose)
+	sub, _ := ivyfont.NearestWindows(panose, sig)
 	return sub
+}
+
+// fontSignature reads the signature of a font of the font table from the
+// element w:sig e: the words usb0 to usb3 and csb0 and csb1, in
+// hexadecimal. A word that does not parse is 0.
+func fontSignature(e roxmltree.Node) ivyfont.Signature {
+	var sig ivyfont.Signature
+	word := func(name string) uint32 {
+		v, err := strconv.ParseUint(ooxml.Attr(e, name), 16, 32)
+		if err != nil {
+			return 0
+		}
+		return uint32(v)
+	}
+	for i := range sig.Unicode {
+		sig.Unicode[i] = word("usb" + strconv.Itoa(i))
+	}
+	for i := range sig.CodePages {
+		sig.CodePages[i] = word("csb" + strconv.Itoa(i))
+	}
+	return sig
 }
 
 // check records an error if the context ends or the document grows past

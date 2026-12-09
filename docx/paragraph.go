@@ -101,9 +101,15 @@ func (c *converter) closeFrame(frame *string) {
 // of the width of its text takes the width of the column. A frame of a
 // drop cap in the text floats at the left, and a drop cap in the margin
 // stays a paragraph.
+//
+// A frame at the top of the text after it, at the left or at the right
+// of its column, floats at that side, also in a header or a footer. It
+// takes the width of its text when it has none. Word and LibreOffice put
+// the number of the page in such a frame at the right of the header,
+// beside the text of the header (poi/docx/word-with-attachments.docx).
 func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 	ppr, ok := child(p, "pPr")
-	if !ok || c.margin != "" {
+	if !ok {
 		return "", ""
 	}
 	fp, ok := child(ppr, "framePr")
@@ -111,6 +117,12 @@ func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 		return "", ""
 	}
 	attr := func(name string) string { return attrOf(fp, name) }
+	if key, style, ok := textFrame(attr); ok {
+		return key, style
+	}
+	if c.margin != "" {
+		return "", ""
+	}
 	if attr("dropCap") == "drop" {
 		// A drop cap floats at the left of the paragraph after it, which
 		// wraps around it for the lines of its height, as in Word
@@ -152,6 +164,59 @@ func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 		k.WriteByte(0)
 	}
 	return k.String(), s.String()
+}
+
+// textFrame returns the key and the style of a frame at the top of the
+// text after it, at the left or at the right of its column, from the
+// attributes attr of its w:framePr, see frameOf. ok is false for another
+// frame.
+func textFrame(attr func(string) string) (key, style string, ok bool) {
+	side := attr("xAlign")
+	switch {
+	case side != "left" && side != "right",
+		attr("vAnchor") != "" && attr("vAnchor") != "text",
+		attr("hAnchor") != "" && attr("hAnchor") != "margin" && attr("hAnchor") != "text",
+		attr("dropCap") != "" && attr("dropCap") != "none",
+		attr("wrap") == "none" || attr("wrap") == "notBeside",
+		attr("yAlign") != "" && attr("yAlign") != "inline",
+		math.Abs(number(attr("y"), 0)) > 20:
+		return "", "", false
+	}
+	hs := min(max(number(attr("hSpace"), 0)/20, 0), 720)
+	var s css
+	s.set("float", side)
+	if side == "left" {
+		s.set("margin-right", pt(hs))
+	} else {
+		s.set("margin-left", pt(hs))
+	}
+	if w := min(max(number(attr("w"), 0)/20, 0), maxDrawingSize); w > 0 {
+		s.set("width", pt(w))
+	}
+	if h := min(max(number(attr("h"), 0)/20, 0), maxDrawingSize); h > 0 {
+		s.set(pick(attr("hRule") == "exact", "height", "min-height"), pt(h))
+	}
+	key = "text"
+	for _, name := range [...]string{"w", "h", "hRule", "wrap", "hAnchor", "xAlign", "hSpace"} {
+		key += "\x00" + attr(name)
+	}
+	return key, s.String(), true
+}
+
+// inTextFrame reports whether the paragraph p is in a frame at the top of
+// the text after it, see textFrame. Such a frame floats beside the text,
+// and adds nothing to the height of a header or a footer.
+func inTextFrame(p roxmltree.Node) bool {
+	ppr, ok := child(p, "pPr")
+	if !ok {
+		return false
+	}
+	fp, ok := child(ppr, "framePr")
+	if !ok {
+		return false
+	}
+	_, _, ok = textFrame(func(name string) string { return attrOf(fp, name) })
+	return ok
 }
 
 // cellEnd returns the empty paragraph that ends the cell n after a table,
@@ -855,6 +920,9 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 		}
 		boxed = true
 		s.set("border-"+side, v)
+		if lines := borderLines(ppr["bdr."+key]); lines != "" {
+			s.set("-ivy-border-"+side+"-lines", lines)
+		}
 		width, _ := borderLine(ppr["bdr."+key])
 		switch side {
 		case "top":
@@ -913,7 +981,13 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 		}
 		if next, ok := p.NextSiblingElement(); ok {
 			if np, ok := c.shadeGroup(next, ppr["shd"]); ok {
-				if gap := max(after, np.num("spacing.before", 0)/20); gap > 0 {
+				// The next paragraph of the same style with
+				// w:contextualSpacing adds no spacing before it
+				nb := np.num("spacing.before", 0) / 20
+				if np.on("contextualSpacing") && styleID(next) == styleID(p) {
+					nb = 0
+				}
+				if gap := max(after, nb); gap > 0 {
 					s.set("padding-bottom", pt(gap))
 				}
 				after = 0

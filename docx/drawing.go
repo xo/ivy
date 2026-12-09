@@ -818,6 +818,9 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 			s.set("line-height", "0")
 		}
 	}
+	// The first line of the box does not take the indent of the first
+	// line of its paragraph, which CSS inherits.
+	s.set("text-indent", "0")
 	c.w.WriteString(`<span style="` + attrText(s.String()) + `">`)
 	c.graphic(g, w, h, docAlt(n))
 	c.w.WriteString("</span>")

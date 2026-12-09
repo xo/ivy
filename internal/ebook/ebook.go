@@ -46,6 +46,9 @@ import (
 //   - A word that is wider than the column breaks at any letter.
 //   - The code of the generic monospace family is 16/15 of the text, as
 //     Chromium draws it.
+//   - An image is at most as wide as the page area, not as its block, so
+//     an image in a figure with margins can be wider than the figure. A
+//     video is at most as wide as its block.
 //   - An image is at most as high as the page area. An SVG image is too,
 //     so that a page of the cover that shows its image in an SVG of
 //     height 100% shows the whole image. calibre fits such a page, and cuts
@@ -61,7 +64,7 @@ var BookStyle = BookStyleFor(ivy.Paper{})
 // margins of an ebook. The zero p is the default paper of an ebook, 6 by 9
 // inches (D32).
 func BookStyleFor(p ivy.Paper) string {
-	_, h := BookArea(p)
+	w, h := BookArea(p)
 	return `@page {
   size: ` + PageSize(p, "6in 9in") + ` !important;
   margin: ` + bookMarginY + ` ` + bookMarginX + ` !important;
@@ -74,10 +77,11 @@ html {
 ` + BrowserStyle + BodyStyle + `pre, code, kbd, samp, tt {
   font-size: 1.0667em;
 }
-img, svg, video {
+video {
   max-width: 100%;
 }
 img, svg {
+  max-width: ` + points(w) + `;
   max-height: ` + points(h) + `;
 }
 ` + svgPageStyle + `br {

@@ -80,7 +80,7 @@ A bare number, such as D3, names a decision of this repository, in
 `docs/decisions/`. A decision of another repository names that repository,
 such as dbmeta D110 or okage D16. An open question has a number, and it is at
 the end of `docs/PLAN.md` until the maintainers answer it. The numbers do not
-repeat. The next decision has the number 102, and the next question is
+repeat. The next decision has the number 107, and the next question is
 question 39.
 
 ## Hard rules
@@ -211,6 +211,7 @@ On 2026-11-25 the repository holds these files:
 | `internal/smartart/` | the layout of SmartArt that has no drawing, phase 9 (D76): the data model, the layout definition, the style and the colors of a diagram, the constraints and the rules, and the algorithms of ECMA-376 Part 1, 21.4, as the shapes of a drawing of `internal/drawingml` |
 | `internal/formula/` | the equations of Office Math, MathML and the formulas of OpenDocument, laid out with `texmath` of okage and drawn as an object of the layout |
 | `internal/raster/`, `internal/zipdoc/`, `internal/ooxml/` | the code that the formats share: raster images and pages, zip archives, Office Open XML |
+| `internal/wordnum/` | the number formats of the lists of Word (MSONFC), with the formats of Chinese, Japanese and Korean, which `rtf` and `msdoc` share |
 | `internal/fixture/` | the files that the tests build in memory |
 | `test/` | the test module, with the oracles (D13) |
 

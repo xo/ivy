@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/xo/ivy/internal/ebook"
 )
 
 // This file reads the properties of the rows of the tables, the TAP of
@@ -87,12 +89,34 @@ func (b brc) cssOf(width float64) string {
 	return fmt.Sprintf("%spt %s #%06x", num(width), style, b.color)
 }
 
+// lines returns the value of -ivy-border-top-lines of the border, and its
+// width in points, or "" and 0 for a border that is not thin-thick,
+// thick-thin or thin-thick-thin (D99).
+func (b brc) lines() (string, float64) {
+	if b.none() {
+		return "", 0
+	}
+	return ebook.WordBorderLines(brcStyles[b.typ], min(b.width, 6))
+}
+
+// brcStyles maps the types of borders of two widths of a Brc (MS-DOC
+// 2.9.16) onto their names of RTF.
+var brcStyles = map[byte]string{
+	11: "tnthsg", 12: "thtnsg", 13: "tnthtnsg",
+	14: "tnthmg", 15: "thtnmg", 16: "tnthtnmg",
+	17: "tnthlg", 18: "thtnlg", 19: "tnthtnlg",
+}
+
 // paraWidth returns the width in points of the border of a paragraph: a
 // double line has three times the width of its line, and a thin line
-// keeps its width, which cssWidth makes larger for a cell.
+// keeps its width, which cssWidth makes larger for a cell. A border of
+// two widths has the width of its lines.
 func (b brc) paraWidth() float64 {
 	if b.none() {
 		return 0
+	}
+	if _, w := b.lines(); w > 0 {
+		return w
 	}
 	width := b.width
 	switch b.typ {
@@ -104,10 +128,14 @@ func (b brc) paraWidth() float64 {
 
 // cssWidth returns the width in points of the border that css gives: a
 // double line has three times the width of the line, and at least 1.5
-// points, as a thick line has.
+// points, as a thick line has. A border of two widths has the width of its
+// lines.
 func (b brc) cssWidth() float64 {
 	if b.none() {
 		return 0
+	}
+	if _, w := b.lines(); w > 0 {
+		return w
 	}
 	width := b.width
 	switch b.typ {
@@ -963,7 +991,11 @@ func cellStyle(t *tap, c tableCell, i int, top, bottom bool) string {
 	var style []string
 	borders := cellBorders(t, c, i, top, bottom)
 	for k, br := range borders {
-		style = append(style, "border-"+[...]string{"top", "left", "bottom", "right"}[k]+": "+br.css())
+		side := [...]string{"top", "left", "bottom", "right"}[k]
+		style = append(style, "border-"+side+": "+br.css())
+		if lines, _ := br.lines(); lines != "" {
+			style = append(style, "-ivy-border-"+side+"-lines: "+lines)
+		}
 	}
 	pad := [4]int{0, t.gapHalf, 0, t.gapHalf}
 	var padPt [4]float64

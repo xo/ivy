@@ -374,6 +374,9 @@ type boxExtra struct {
 	CanvasBackground *Background
 	// fixedBoxes are the fixed boxes of a page box.
 	fixedBoxes []*Box
+	// footnoteAreas are the footnote areas of the columns of a page box,
+	// see layout_column_footnote.go (D99).
+	footnoteAreas []*Box
 	// isGenerated is set on a margin box that has content.
 	isGenerated bool
 

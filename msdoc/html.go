@@ -637,7 +637,7 @@ func cssFont(name string) string {
 
 // body converts the paragraphs into the body of an HTML document. The
 // paragraphs of a table become the cells of an HTML table. A table inside a
-// table becomes the paragraphs of its cell. The paragraphs of a frame
+// table becomes a table in its cell. The paragraphs of a frame
 // become a block, see writeFrame. section, when it is not nil, is called
 // before each paragraph, and can end the table or the frame and write the
 // start of a section.
@@ -655,9 +655,19 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 		// next one, -1 after one that does not, and 0 before the first
 		rowKeep int
 	)
+	// nested holds the paragraphs of a table in the current cell, whose
+	// level of nesting is one less, which flushNested writes in the cell.
+	var nested []paragraph
+	flushNested := func() {
+		if len(nested) > 0 {
+			cell.WriteString(p.body(nested, nil))
+			nested = nil
+		}
+	}
 	closeTable := func() {
+		flushNested()
 		if cell.Len() > 0 {
-			cells = append(cells, cell.String())
+			cells = append(cells, p.cellHTML(&cell))
 			cell.Reset()
 		}
 		if len(cells) > 0 {
@@ -710,6 +720,20 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 			continue
 		}
 		closeFrame()
+		if para.pap.itap >= 2 {
+			// a paragraph of a table in a cell, one level down
+			q := para
+			q.pap.itap--
+			switch {
+			case q.pap.innerTtp:
+				q.pap.ttp, q.pap.innerTtp, q.end = true, false, 0x07
+			case q.pap.innerCell:
+				q.pap.innerCell, q.end = false, 0x07
+			}
+			nested = append(nested, q)
+			continue
+		}
+		flushNested()
 		if para.pap.ttp && para.end == 0x07 {
 			// the mark of the end of a row, with the properties of the row
 			cell.Reset()
@@ -726,14 +750,61 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 		case rowKeep == 0:
 			rowKeep = 1
 		}
+		inCell := p.inCell
+		p.inCell = true
 		p.writeParagraph(&cell, para)
+		p.inCell = inCell
 		if para.end == 0x07 && para.pap.itap <= 1 {
-			cells = append(cells, cell.String())
+			cells = append(cells, p.cellHTML(&cell))
 			cell.Reset()
 		}
 	}
 	closeBlocks()
 	return b.String()
+}
+
+// cellHTML returns the HTML of a cell of a table. A cell with a shape that
+// it places holds its paragraphs in a block that the shape takes its
+// place from (cellPlaced).
+func (p *parser) cellHTML(cell *strings.Builder) string {
+	if !p.cellShapes {
+		return cell.String()
+	}
+	p.cellShapes = false
+	return `<div style="position: relative">` + cell.String() + "</div>"
+}
+
+// cellPlaced returns the style of a shape of w by h points that its cell
+// places, in front of the text or behind it, as Word places a shape of a
+// cell with fLayoutInCell. Its place and its alignments are from the cell
+// and not from the page or the margin, and the top, the inside and the
+// outside are the top of the cell.
+func cellPlaced(f *floating, w, h float64) []string {
+	style := []string{"position: absolute"}
+	switch f.alignH {
+	case 1:
+		style = append(style, "left: 0")
+	case 2:
+		style = append(style, "left: 50%", "margin-left: "+num(-w/2)+"pt")
+	case 3:
+		style = append(style, "right: 0")
+	default:
+		style = append(style, "left: "+num(float64(f.left)/20)+"pt")
+	}
+	switch f.alignV {
+	case 1, 4, 5:
+		style = append(style, "top: 0")
+	case 2:
+		style = append(style, "top: 50%", "margin-top: "+num(-h/2)+"pt")
+	case 3:
+		style = append(style, "bottom: 0")
+	default:
+		style = append(style, "top: "+num(float64(f.top)/20)+"pt")
+	}
+	if f.behind {
+		style = append(style, "z-index: -1")
+	}
+	return style
 }
 
 // boxStyle returns the declarations of the spacing before and after the
@@ -794,6 +865,9 @@ func (p *parser) boxStyle(para paragraph) []string {
 		}
 		side := [4]string{"top", "left", "bottom", "right"}[k]
 		style = append(style, "border-"+side+": "+br.cssOf(br.paraWidth()))
+		if lines, _ := br.lines(); lines != "" {
+			style = append(style, "-ivy-border-"+side+"-lines: "+lines)
+		}
 		if k == sideLeft || k == sideRight {
 			style = append(style, "padding-"+side+": "+pt(brcSpace(br)))
 		}
@@ -1282,6 +1356,11 @@ func (p *parser) borderStyle(c chp) []string {
 	space := float64(br.space)
 	style := []string{"border: " + br.css(),
 		"padding: " + num((ratio-1)/2*size+space) + "pt " + num(space) + "pt"}
+	if lines, _ := br.lines(); lines != "" {
+		for _, side := range [...]string{"top", "right", "bottom", "left"} {
+			style = append(style, "-ivy-border-"+side+"-lines: "+lines)
+		}
+	}
 	if p.joinBorder[0] {
 		style = append(style, "border-left: none", "padding-left: 0")
 	}
@@ -1382,6 +1461,9 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 			// does not collapse with that space, as a margin does.
 			style = append(style, "padding-top: "+num(y)+"pt")
 		}
+	case wr == 3 && f.cell:
+		p.cellShapes = true
+		style = append(style, cellPlaced(f, w, h)...)
 	case wr == 3:
 		style = append(style, "position: absolute", "left: "+num(x)+"pt")
 		switch {

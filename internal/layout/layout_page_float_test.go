@@ -409,6 +409,24 @@ func TestPageFloat(t *testing.T) {
 		"P1@50,50 P2@100,70 P3@50,90 P4@50,110 Fa@50,70",
 		2,
 	}, {
+		// On the page, a float from a block at the top of the page area
+		// goes up above it, as Word puts a picture above the top margin
+		// (libreoffice/docx/tdf97090.docx), but not above the page. The
+		// float of the second block stays in the page area.
+		"block above the margin",
+		`<p><span class=f id=a style="-ivy-float-position: block -100px"></span>P1</p>` +
+			`<p><span class=f id=b style="-ivy-float-position: block -100px; width: 50px"></span>P2</p>` + paragraphs(3, 3),
+		"Fa@50,0 Fb@50,50 P1@150,50 P2@100,70 P3@100,90 P4@50,110 P5@50,130",
+		2,
+	}, {
+		// A float from a block that starts lower does not go above the
+		// top of the page area, as in
+		// libreoffice/docx/tdf153613-anchored-after-pg-break.docx.
+		"block below the top",
+		paragraphs(1, 1) + `<p><span class=f id=a style="-ivy-float-position: block -100px"></span>P2</p>` + paragraphs(3, 3),
+		"Fa@50,50 P1@150,50 P2@150,70 P3@150,90 P4@50,110 P5@50,130",
+		2,
+	}, {
 		// In a table cell, a float from its block below the flow covers no
 		// line.
 		"table cell block",
@@ -757,5 +775,87 @@ func TestPageFloatFollow(t *testing.T) {
 				t.Errorf("%d layouts, want %d", layouts, tt.layouts)
 			}
 		})
+	}
+}
+
+func TestFloatScopeValidation(t *testing.T) {
+	for _, tt := range []struct {
+		value string
+		want  Value
+	}{
+		{"auto", String("auto")},
+		{"page", String("page")},
+		{"column", String("auto")},
+		{"page page", String("auto")},
+	} {
+		page := renderPages(t, `<style>@page { size: 100px } div { -ivy-float-scope: `+tt.value+` }</style><div></div>`)[0]
+		var got Value
+		page.Descendants(func(d *Box) bool {
+			if d.ElementTag == "div" {
+				got = d.Style.Get("float_scope")
+			}
+			return true
+		})
+		if got != tt.want {
+			t.Errorf("-ivy-float-scope: %s = %v, want %s", tt.value, got, tt.want)
+		}
+	}
+}
+
+func TestPageFloatScope(t *testing.T) {
+	// The float of P13 in the second column is at 30px from the left of
+	// its containing block and 100px wide, from 70px to 110px.
+	body := func(scope string) string {
+		return pageFloatStyle + `<div style="columns: 2; column-gap: 0; column-fill: auto">` + paragraphs(1, 12) +
+			`<p>P13<span class=f id=a style="-ivy-float-position: margin 20px; -ivy-float-scope: ` + scope +
+			`; -ivy-wrap-flow: both; margin-left: 30px; width: 100px; height: 40px"></span></p>` +
+			paragraphs(14, 3) + `</div>`
+	}
+	for _, tt := range []struct {
+		scope, want string
+		layouts     int
+	}{{
+		// The float is in the second column, at 30px from its left, and
+		// only the lines of that column avoid it (D60).
+		"auto",
+		"P1@50,50 P2@50,70 P3@50,90 P4@50,110 P5@50,130 P6@50,150 P7@50,170 P8@50,190 P9@50,210 P10@50,230 " +
+			"P11@150,50 P12@150,110 P13@150,130 P14@150,150 P15@150,170 P16@150,190 Fa@180,70",
+		2,
+	}, {
+		// The float belongs to the page, at 30px from the left of the page
+		// area. It covers the right of the first column and the left of
+		// the second. The page places it before its flow, and the lines of
+		// both columns avoid it (D98). The first column has no room beside
+		// it.
+		"page",
+		"Fa@80,70 P1@50,50 P2@50,110 P3@50,130 P4@50,150 P5@50,170 P6@50,190 P7@50,210 P8@50,230 " +
+			"P9@150,50 P10@180,70 P11@180,90 P12@150,110 P13@150,130 P14@150,150 P15@150,170 P16@150,190",
+		2,
+	}} {
+		t.Run(tt.scope, func(t *testing.T) {
+			pages, layouts := renderPageFloats(t, body(tt.scope))
+			if got := describePages(pages); got != tt.want {
+				t.Errorf("pages =\n%s\nwant\n%s", got, tt.want)
+			}
+			if layouts != tt.layouts {
+				t.Errorf("%d layouts, want %d", layouts, tt.layouts)
+			}
+		})
+	}
+}
+
+// TestPageFloatSkippedInWord checks that a line keeps the text before a
+// page float that the flow skips, when the float is inside a word that
+// the line does not hold whole. The page places the float before its flow
+// (D60).
+func TestPageFloatSkippedInWord(t *testing.T) {
+	pages, _ := renderPageFloats(t, pageFloatStyle+`<div style="width: 100px">`+paragraphs(1, 1)+
+		`<p>P2 a b c d e f g h i j k l mmmm o pp<span class=f id=a style="-ivy-float-position: margin 20px; -ivy-wrap-flow: both; `+
+		`margin-left: 80px; width: 100px; height: 100px"></span>qq r</p></div>`)
+	got := dumpTexts(pages)
+	for _, want := range []string{"00230.00 00050.00 pp", "00230.00 00090.00 qq"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("texts =\n%s\nwant %q", got, want)
+		}
 	}
 }

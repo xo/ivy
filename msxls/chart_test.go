@@ -14,6 +14,12 @@ import (
 // of one series, with its values in the cache of the chart and the formats
 // of Excel 97.
 func chartRecords() []byte {
+	return chartRecordsAxcExt(nil)
+}
+
+// chartRecordsAxcExt returns the records of chartRecords, with the record
+// AxcExt axcExt in the category axis, if it is not nil.
+func chartRecordsAxcExt(axcExt []byte) []byte {
 	var b biff
 	b.record(recBOF, u16(biff8, bofChart, 0, 0), u32(0, 0))
 	b.record(0x1002, make([]byte, 16))
@@ -33,6 +39,11 @@ func chartRecords() []byte {
 	b.record(recAxisParent, u16(0), make([]byte, 16))
 	b.record(recBegin)
 	b.record(recAxis, u16(0), make([]byte, 16))
+	if axcExt != nil {
+		b.record(recBegin)
+		b.record(recAxcExt, axcExt)
+		b.record(recEnd)
+	}
 	b.record(recAxis, u16(1), make([]byte, 16))
 	b.record(recBegin)
 	b.record(recAxisLine, u16(1))
@@ -82,6 +93,36 @@ func TestChartXML(t *testing.T) {
 	}
 	if obj := w.chartObject(nil, recs, 300, 200, ivy.Config{}); obj == nil {
 		t.Error("expected a chart object")
+	}
+}
+
+// TestChartDateAxis reads a category axis with the record AxcExt whose
+// fDateAxis is set, as Excel writes the axis of the dates of
+// poi/xls/simple-chart.xls, which it places by their dates and labels
+// every second day.
+func TestChartDateAxis(t *testing.T) {
+	tests := []struct {
+		name   string
+		axcExt []byte
+		want   string
+	}{
+		{"auto", u16(36526, 36540, 2, 0, 1, 0, 0, 36526, 0xFF), `<c:tickLblSkip val="2"/></c:dateAx>`},
+		{"months", u16(36526, 36540, 1, 1, 1, 0, 1, 36526, 0xDF), `<c:crosses val="autoZero"/><c:baseTimeUnit val="months"/></c:dateAx>`},
+		{"category", u16(36526, 36540, 2, 0, 1, 0, 0, 36526, 0xEF), `<c:catAx><c:axId val="101"/>`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			w := &workbook{version: biff8, palette: defaultPalette, formats: map[int]string{}}
+			var recs []record
+			for rec := range records(chartRecordsAxcExt(test.axcExt), 0) {
+				if rec.typ != recBOF && rec.typ != recEOF {
+					recs = append(recs, rec)
+				}
+			}
+			if xml := readChart(recs, w).xml(w, nil); !strings.Contains(xml, test.want) {
+				t.Errorf("expected %q in the chart:\n%s", test.want, xml)
+			}
+		})
 	}
 }
 

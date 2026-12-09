@@ -8,6 +8,7 @@ import (
 	"github.com/xo/okage/svg"
 
 	"github.com/xo/ivy/internal/drawingml"
+	"github.com/xo/ivy/internal/ebook"
 	"github.com/xo/ivy/internal/fontdb"
 )
 
@@ -554,6 +555,11 @@ func (c *converter) runBorder(p props) []decl {
 		{"border", value},
 		{"padding", pt((c.lineRatio(p)-1)/2*size+space) + " " + pt(space)},
 	}
+	if lines := borderLines(p["bdr"]); lines != "" {
+		for _, side := range [...]string{"top", "right", "bottom", "left"} {
+			out = append(out, decl{"-ivy-border-" + side + "-lines", lines})
+		}
+	}
 	if c.joinBorder[0] {
 		out = append(out, decl{"border-left", "none"}, decl{"padding-left", "0"})
 	}
@@ -587,6 +593,9 @@ func borderLine(v string) (float64, string) {
 	}
 	width := number(f[1], 4) / 8
 	style := "solid"
+	if _, total := ebook.WordBorderLines(rtfBorderStyle(f[0]), min(max(width, 0.25), 12)); total > 0 {
+		return total, "double"
+	}
 	switch {
 	case f[0] == "double", strings.HasPrefix(f[0], "thinThick"), strings.HasPrefix(f[0], "thickThin"), f[0] == "triple":
 		style = "double"
@@ -602,4 +611,42 @@ func borderLine(v string) (float64, string) {
 		width = number(f[1], 0) * 3 / 7
 	}
 	return min(max(width, 0.25), 12), style
+}
+
+// borderLines returns the value of -ivy-border-top-lines of a border of
+// WordprocessingML, "val sz color space", or "" for a border that is not
+// thin-thick, thick-thin or thin-thick-thin (D99).
+func borderLines(v string) string {
+	f := strings.Fields(v)
+	if len(f) != 4 {
+		return ""
+	}
+	lines, _ := ebook.WordBorderLines(rtfBorderStyle(f[0]), min(max(number(f[1], 4)/8, 0.25), 12))
+	return lines
+}
+
+// rtfBorderStyle returns the name of RTF of a style of a border of
+// WordprocessingML of two widths (ECMA-376 Part 1, 17.18.2), such as
+// "tnthsg" for thinThickSmallGap, or "".
+func rtfBorderStyle(val string) string {
+	var order string
+	switch {
+	case strings.HasPrefix(val, "thinThickThin"):
+		order, val = "tnthtn", val[len("thinThickThin"):]
+	case strings.HasPrefix(val, "thinThick"):
+		order, val = "tnth", val[len("thinThick"):]
+	case strings.HasPrefix(val, "thickThin"):
+		order, val = "thtn", val[len("thickThin"):]
+	default:
+		return ""
+	}
+	switch val {
+	case "SmallGap":
+		return order + "sg"
+	case "MediumGap":
+		return order + "mg"
+	case "LargeGap":
+		return order + "lg"
+	}
+	return ""
 }

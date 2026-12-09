@@ -66,6 +66,31 @@ func TestBrowserTextExtents(t *testing.T) {
 	}
 }
 
+// TestBrowserUnknownFamilies checks that -ivy-font-fallback: browser skips
+// ui-monospace, as Chromium on Linux does, so that the next family of
+// font-family applies, and that the generic family applies otherwise.
+func TestBrowserUnknownFamilies(t *testing.T) {
+	fc := eastAsianConfig(t, false)
+	tests := []struct {
+		fallback string
+		exp      bool
+	}{
+		{"browser", true},
+		{"auto", false},
+	}
+	for _, test := range tests {
+		style := eastAsianStyleOf(fc, "", "ui-monospace", "Liberation Serif")
+		style.Set("font_fallback", String(test.fallback))
+		chain := fc.chain(style)
+		if len(chain) == 0 {
+			t.Fatalf("%s: no face", test.fallback)
+		}
+		if got := familyOf(t, fc, chain[0]) == "Liberation Serif"; got != test.exp {
+			t.Errorf("%s: expected Liberation Serif first %t, got %s", test.fallback, test.exp, familyOf(t, fc, chain[0]))
+		}
+	}
+}
+
 // closeTo reports whether a and b differ by less than 1/1000 of a pixel.
 func closeTo(a, b float64) bool {
 	return a-b < 1e-3 && b-a < 1e-3

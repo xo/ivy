@@ -1,11 +1,11 @@
 package msdoc
 
 import (
-	"strconv"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/xo/ivy/internal/fontdb"
+	"github.com/xo/ivy/internal/wordnum"
 )
 
 // This file reads the lists of a document of Word 97: the PlfLst, with the
@@ -29,8 +29,8 @@ const (
 // nfcNone and nfcBullet are the formats of a number that show no number,
 // and a bullet (MS-DOC 2.9.158).
 const (
-	nfcBullet = 23
-	nfcNone   = 255
+	nfcBullet = wordnum.Bullet
+	nfcNone   = wordnum.None
 )
 
 // listLevel is a level of a list: its first number, the format of its
@@ -287,55 +287,7 @@ func symbolRune(c rune) rune {
 	return c
 }
 
-// formatNumber returns the number n in the format nfc (MS-DOC 2.9.158):
-// decimal, roman or letters. Another format is decimal.
+// formatNumber returns the number n in the format nfc (MS-DOC 2.9.158).
 func formatNumber(n int, nfc byte) string {
-	switch nfc {
-	case 1:
-		return roman(n, true)
-	case 2:
-		return roman(n, false)
-	case 3:
-		return letters(n, 'A')
-	case 4:
-		return letters(n, 'a')
-	case 22:
-		if n < 10 && n >= 0 {
-			return "0" + strconv.Itoa(n)
-		}
-	case nfcBullet:
-		return ""
-	}
-	return strconv.Itoa(n)
-}
-
-// roman returns n in roman numerals, or in decimal out of 1 to 3999.
-func roman(n int, upper bool) string {
-	if n < 1 || n > 3999 {
-		return strconv.Itoa(n)
-	}
-	var b strings.Builder
-	for _, r := range [...]struct {
-		v int
-		s string
-	}{{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}} {
-		for n >= r.v {
-			b.WriteString(r.s)
-			n -= r.v
-		}
-	}
-	if upper {
-		return strings.ToUpper(b.String())
-	}
-	return b.String()
-}
-
-// letters returns n as letters from first: a to z, then aa to zz, as in
-// Word.
-func letters(n int, first rune) string {
-	if n < 1 {
-		return strconv.Itoa(n)
-	}
-	n--
-	return strings.Repeat(string(first+rune(n%26)), min(n/26+1, 32))
+	return wordnum.Format(n, int(nfc))
 }

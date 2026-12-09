@@ -61,6 +61,10 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 	// only the floats of the columns of the box before them.
 	defer func(state columnFloatState) { lc.columnFloats = state }(lc.columnFloats)
 	lc.columnFloats = columnFloatState{container: box}
+	// Port: upstream has no -ivy-column-footnotes. The columns of the box
+	// name the column of their footnotes, see layout_column_footnote.go
+	// (D99).
+	defer func(column *footnoteColumn) { lc.footnoteColumn = column }(lc.footnoteColumn)
 
 	if isStr(style.Get("position"), "relative") {
 		// New containing block, use a new absolute list
@@ -206,6 +210,7 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 		if item.block != nil {
 			// We have a spanning block, we display it like other blocks
 			block := item.block
+			lc.footnoteColumn = nil
 			resolvePercentages(block, containingBlock)
 			block.PositionX = box.ContentBoxX()
 			block.PositionY = currentPositionY
@@ -269,6 +274,7 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 			for i := range count {
 				// Render one column
 				lc.startColumn(columnBox, i, originalPageIsEmpty && pageTop, forced)
+				lc.setFootnoteColumn(box, i, width, gap)
 				result := blockBoxLayout(lc, columnBox,
 					lc.pageBottom-currentPositionY-height,
 					columnSkipStack, containingBlock,
@@ -299,6 +305,7 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 					// Get the minimum size needed to render the next box
 					if len(columnSkipStack) > 0 {
 						lc.startColumn(columnBox, i+1, false, forced)
+						lc.setFootnoteColumn(box, i+1, width, gap)
 						nextBox := blockBoxLayout(lc, columnBox, math.Inf(1), columnSkipStack,
 							containingBlock, true, new([]*Box), new([]*Box), []float64{},
 							firstLetterStyle, firstLineStyle, false, noMaxLines).box
@@ -427,6 +434,7 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 			}
 			previousSkip := skip
 			lc.startColumn(columnBox, i, originalPageIsEmpty && pageTop, forced)
+			lc.setFootnoteColumn(box, i, width, gap)
 			result := blockBoxLayout(lc, columnBox, bottomSpace, skip, containingBlock,
 				originalPageIsEmpty, absoluteBoxes, fixedBoxes, nil,
 				firstLetterStyle, firstLineStyle, false, noMaxLines)

@@ -29,6 +29,13 @@ func TestExcelRows(t *testing.T) {
 	if got := NewExcelRows(nil, Font{Family: "Calibri"}).Scale(); math.Abs(got-calibriRowScale) > 1e-9 {
 		t.Errorf("expected the scale %v, got: %v", calibriRowScale, got)
 	}
+	// Aptos Narrow of 11 points: Excel prints the rows of
+	// repo/xlsx/chart-treemap.xlsx 127 dots high, and a row of 15 points,
+	// 20 pixels, takes as many dots
+	e = NewExcelRows(nil, Font{Family: "Aptos Narrow", Size: 11})
+	if got := e.Default(); math.Abs(got-15.24) > 1e-9 || math.Abs(e.Printed(15)-15.24) > 1e-9 {
+		t.Errorf("expected 15.24 points for the rows of Aptos Narrow, got: %v, %v", got, e.Printed(15))
+	}
 }
 
 func TestPrintHeight(t *testing.T) {

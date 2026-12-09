@@ -359,6 +359,9 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 	}
 	s.set("height", pt(h))
 	s.set("box-sizing", "border-box")
+	// The first line of the box does not take the indent of the first
+	// line of its paragraph, which CSS inherits.
+	s.set("text-indent", "0")
 	if fill != "" {
 		s.set("background-color", fill)
 	}

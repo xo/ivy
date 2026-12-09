@@ -43,9 +43,9 @@
 // of Word with the pictures of the module github.com/xo/ivy/artborders,
 // unless -art-borders is false (D79).
 //
-// render draws a PDF file of the kinds pdf and ai with pdf.js too, under
-// node, from the packages in the folder of -pdfjs (D78). Without node or
-// the packages, the report has no column of pdf.js, and says why.
+// render draws a PDF file of the kinds pdf and ai with pdf.js too, in
+// Chrome, from the package pdfjs-dist in the folder of -pdfjs (D78, D96).
+// Without the package, the report has no column of pdf.js, and says why.
 //
 // render and score compare each page of ivy with the references as D80
 // says: the references agree first, then the page gets a vector of scores
@@ -192,7 +192,7 @@ func run(ctx context.Context, args []string) error {
 		worst := fs.Int("worst", 25, "show in index.html the `N` worst documents of each group and each document that ivy did not render; "+
 			"0 shows each document")
 		text := fs.Bool("text", true, "give the comparison of D80 the words of the pages of ivy and of the references")
-		pdfjs := fs.String("pdfjs", "", "the `folder` whose node_modules holds pdfjs-dist and @napi-rs/canvas, for pdf.js; "+
+		pdfjs := fs.String("pdfjs", "", "the `folder` whose node_modules holds pdfjs-dist, for pdf.js in Chrome; "+
 			"the default is the folder pdfjs of the cache")
 		fs.Usage = func() {
 			_, _ = fmt.Fprint(fs.Output(), "Usage: review render -out DIR [flags]\n\nRenders the corpus with ivy and with the references, and writes the report.\n\n")

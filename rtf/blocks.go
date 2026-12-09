@@ -3,6 +3,7 @@ package rtf
 import (
 	"bytes"
 	"encoding/hex"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -139,7 +140,8 @@ func (c *converter) substitute(e *fontEntry) string {
 	if b, err := hex.DecodeString(e.panose); err == nil && len(b) == len(p) && e.charset <= 1 &&
 		name != "" && !ivyfont.WindowsHas(name) && !c.hasFont(name) {
 		copy(p[:], b)
-		sub, _ = ivyfont.NearestWindows(p)
+		// a font table of RTF gives no signature
+		sub, _ = ivyfont.NearestWindows(p, ivyfont.Signature{})
 	}
 	e.sub = &sub
 	return sub
@@ -332,6 +334,9 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 	if p.first != 0 {
 		s.set("text-indent", pt(p.first))
 	}
+	if c.defTab > 0 && c.defTab != 720 {
+		s.set("tab-size", pt(c.defTab))
+	}
 	s.set("-ivy-tab-stops", tabStops(p))
 	boxed := p.shading > 0
 	for _, b := range sides {
@@ -378,6 +383,9 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 		side := [...]string{"top", "left", "bottom", "right"}[k]
 		v, _ := c.borderCSS(b)
 		s.set("border-"+side, v)
+		if lines := borderLines(b); lines != "" {
+			s.set("-ivy-border-"+side+"-lines", lines)
+		}
 		if k == sideLeft || k == sideRight {
 			s.set("padding-"+side, pt(borderSpace(b)))
 		}
@@ -389,7 +397,25 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 	if !ok {
 		ratio = 1.15
 	}
+	// On a grid of lines, Word gives a line as many lines of the grid as
+	// its font needs, and multiplies them for the spacing. It centers the
+	// text of a single line in its lines of the grid, as CSS does.
+	pitch := 0.0
+	if p.grid && c.section.lineGrid && c.section.linePitch > 0 && !p.noSnap {
+		pitch = float64(c.section.linePitch) / 20
+	}
 	switch {
+	case pitch > 0 && (p.line == 0 || p.line > 0 && p.lineMultiple):
+		mult := 1.0
+		if p.line > 0 {
+			mult = min(float64(p.line)/240, 10)
+		}
+		s.set("line-height", num(math.Ceil(ratio*size/pitch-0.01)*pitch*mult)+"pt")
+		// the fonts of the runs do not change the height of the lines
+		s.set("-ivy-line-rule", "exact")
+		if mult > 1 {
+			s.set("-ivy-line-multiple", num(mult))
+		}
 	case p.line > 0 && p.lineMultiple:
 		s.set("line-height", num(min(float64(p.line)/240, 10)*ratio))
 		// Word puts the line gap of a single line above its text, and
@@ -550,6 +576,8 @@ func (c *converter) endParagraph(s *state) {
 	c.flushBytes(s)
 	t := s.target
 	c.flushRun(t)
+	s.par.grid = t == c.body
+	c.listMarker(s)
 	lvl := paraLevel(s.par)
 	c.closeTables(t, lvl)
 	out := &t.out
@@ -588,7 +616,7 @@ func (c *converter) endParagraph(s *state) {
 	// a paragraph that holds only shapes that float has the line of its
 	// mark, as in Word
 	floats := t.floats > 0 && t.floats == t.para.Len() && t.marker == ""
-	if para := c.runLines(marker(t, s.par), s.par, s.chr); para == "" {
+	if para := c.runLines(marker(t), s.par, s.chr); para == "" {
 		out.WriteString("<br/>")
 	} else {
 		out.WriteString(para)
@@ -665,13 +693,22 @@ func paraSides(p paraProps, bx box) [4]border {
 // borderCSS returns the value of CSS of the border b, and its width in
 // twips. A border without \brdrw has the width of half a point. A double
 // line has three times the width of its line, and a line of \brdrth twice
-// its width.
+// its width. A border thin-thick or thick-thin has the width of its lines,
+// see borderLines.
 func (c *converter) borderCSS(b border) (string, int) {
 	w := b.width
 	if w <= 0 {
 		w = 10
 	}
 	style := "solid"
+	if _, total := ebook.WordBorderLines(b.style, float64(min(w, 120))/20); total > 0 {
+		color := c.color(b.color)
+		if color == "" {
+			color = "black"
+		}
+		w = int(math.Round(total * 20))
+		return pt(w) + " double " + color, w
+	}
 	switch {
 	case b.style == "db" || b.style == "triple" || strings.HasPrefix(b.style, "tnth") || strings.HasPrefix(b.style, "thtn"):
 		style = "double"
@@ -689,6 +726,18 @@ func (c *converter) borderCSS(b border) (string, int) {
 		color = "black"
 	}
 	return pt(w) + " " + style + " " + color, w
+}
+
+// borderLines returns the value of -ivy-border-top-lines of the border b,
+// or "" for a border that is not thin-thick, thick-thin or
+// thin-thick-thin (D99).
+func borderLines(b border) string {
+	w := b.width
+	if w <= 0 {
+		w = 10
+	}
+	lines, _ := ebook.WordBorderLines(b.style, float64(min(w, 120))/20)
+	return lines
 }
 
 // borderEdge returns the width of the border b with its distance from the
@@ -1059,15 +1108,13 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 				}
 				// \brdrw gives the width of the line, and a line without
 				// it is half a point wide.
-				widths[k] = 10
-				if w := def.borderWidth[k]; w > 0 {
-					widths[k] = w
+				bd := border{on: true, style: def.borderStyle[k], width: def.borderWidth[k], color: def.borderColor[k]}
+				var v string
+				v, widths[k] = c.borderCSS(bd)
+				cs.set("border-"+b.side, v)
+				if lines := borderLines(bd); lines != "" {
+					cs.set("-ivy-border-"+b.side+"-lines", lines)
 				}
-				color := c.color(def.borderColor[k])
-				if color == "" {
-					color = "black"
-				}
-				cs.set("border-"+b.side, pt(widths[k])+" solid "+color)
 			}
 			if v := c.color(def.shading); v != "" {
 				cs.set("background-color", v)
@@ -1287,22 +1334,19 @@ func (c *converter) listText(parent, s *state) {
 	c.flushRun(parent.target)
 	parent.target.marker = html
 	parent.target.markerAt = parent.target.para.Len()
+	parent.target.markerChr = s.target.first
 }
 
-// marker returns the paragraph of t with its marker. The paragraph gives
-// its indents after its marker, so the tab after the marker goes to the
-// hanging indent here.
-func marker(t *target, p paraProps) string {
+// marker returns the paragraph of t with its marker. The tab after the
+// marker goes to the hanging indent, which tabStops makes a stop, or to the
+// next stop after the marker, as in Word.
+func marker(t *target) string {
 	para := t.para.String()
 	html := t.marker
 	at := min(t.markerAt, len(para))
 	t.marker = ""
 	if html == "" {
 		return para
-	}
-	if i := strings.LastIndexByte(html, '\t'); i >= 0 && p.first < 0 {
-		html = html[:i] + html[i+1:]
-		html = `<span style="display: inline-block; min-width: ` + pt(-p.first) + `; text-indent: 0">` + html + "</span>"
 	}
 	return para[:at] + html + para[at:]
 }

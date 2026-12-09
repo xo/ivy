@@ -723,6 +723,9 @@ func (b *Book) buildWith(path string, before int, p *Part, fc *FontConfiguration
 	if err != nil {
 		return nil, fmt.Errorf("styling %s: %w", path, err)
 	}
+	if b.src.RemoveFakeMargins {
+		removeFakeMargins(h.EtreeElement, styleFor)
+	}
 	root, footnotes, err := BuildFormattingStructure(h, styleFor, BuildOptions{
 		TargetCollector: targetCollector,
 		CounterStyle:    counterStyle,

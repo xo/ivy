@@ -453,6 +453,8 @@ func (d *Document) source() (src layout.Source, err error) {
 		FontSize:    ebook.BookFontSize,
 		MaxShrink:   layout.ShrinkFactor,
 		NoShrink:    p.pages,
+		// calibre removes the fake margins of a book by default
+		RemoveFakeMargins: true,
 	}, nil
 }
 

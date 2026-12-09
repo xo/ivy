@@ -45,6 +45,28 @@ const (
 	thin = 0.75
 )
 
+// The gaps of the layout of a chart of Office 2016, in points, which take
+// the place of pad and gapPart. Excel 2024 prints the treemap of
+// repo/xlsx/chart-treemap.xlsx, with a title and a legend at the top, with
+// its plot area 5.76 points from the sides and 55.45 points from the top,
+// and the sunburst of repo/xlsx/chart-sunburst.xlsx, with a title only,
+// 26.7 points from the top. The legend of a row of entries takes
+// exLegendPad above and below the row.
+const (
+	exPad       = 5.76
+	exGap       = 4.1
+	exLegendPad = 6.5
+)
+
+// gaps returns the gap between the side of the chart and its parts, and
+// the gap between the title, the legend and the plot area.
+func (c *Chart) gaps() (side, part float64) {
+	if c.ex {
+		return exPad, exGap
+	}
+	return pad, gapPart
+}
+
 // Draw draws the chart onto dev, into the rectangle rect of the user space of
 // dev. The chart lays out at the size of Options, in points, and scales to
 // rect. Without a size, it lays out at the size of rect, as points. Draw
@@ -144,7 +166,8 @@ func (cv *canvas) draw() {
 		width = c.borderWidth
 	}
 	cv.rect(box{0, 0, cv.w, cv.h}, fill, c.border, width)
-	area := box{pad, pad, cv.w - pad, cv.h - pad}
+	side, _ := c.gaps()
+	area := box{side, side, cv.w - side, cv.h - side}
 	area = cv.title(area)
 	area = cv.legend(area)
 	plotBox, inner := area, false
@@ -220,16 +243,17 @@ func (cv *canvas) title(area box) box {
 		b = block{lines: lines, st: st}
 	}
 	_, h := cv.t.size(b)
+	_, gap := c.gaps()
 	if at := c.titleAt; !math.IsNaN(at[0]) && !math.IsNaN(at[1]) {
 		cv.t.draw(cv.dev, b, at[0]*cv.w, at[1]*cv.h, alignStart, alignStart, 0)
 		if at[1]*cv.h < cv.h/3 {
-			area.y0 = max(area.y0, at[1]*cv.h+h+gapPart)
+			area.y0 = max(area.y0, at[1]*cv.h+h+gap)
 		}
 		return area
 	}
 	cv.t.draw(cv.dev, b, cv.w/2, area.y0, alignCenter, alignStart, 0)
 	if !c.titleOver {
-		area.y0 += h + gapPart
+		area.y0 += h + gap
 	}
 	return area
 }
@@ -380,6 +404,7 @@ func (cv *canvas) legend(area box) box {
 		return area
 	}
 	keep := area
+	_, gap := c.gaps()
 	st := c.legendText
 	em := st.size
 	line := false
@@ -419,9 +444,9 @@ func (cv *canvas) legend(area box) box {
 		}
 		switch c.legend {
 		case "left":
-			area.x0 = l.b.x1 + gapPart
+			area.x0 = l.b.x1 + gap
 		default:
-			area.x1 = l.b.x0 - gapPart
+			area.x1 = l.b.x0 - gap
 		}
 	} else {
 		rowH := em * 1.3
@@ -444,9 +469,14 @@ func (cv *canvas) legend(area box) box {
 		rows, rowW = append(rows, cur), append(rowW, curW)
 		rows = rows[:min(len(rows), max(1, int(area.h()/2/rowH)))]
 		lh := float64(len(rows)) * rowH
-		y := area.y1 - lh
+		// a chart of Office 2016 puts space above and below the rows
+		edge := 0.0
+		if c.ex {
+			edge = exLegendPad
+		}
+		y := area.y1 - lh - edge
 		if c.legend == "top" {
-			y = area.y0
+			y = area.y0 + edge
 		}
 		widest := 0.0
 		for r, row := range rows {
@@ -465,9 +495,9 @@ func (cv *canvas) legend(area box) box {
 		}
 		l.b = box{(cv.w - widest) / 2, y, (cv.w + widest) / 2, y + lh}
 		if c.legend == "top" {
-			area.y0 = l.b.y1 + gapPart
+			area.y0 = l.b.y1 + edge + gap
 		} else {
-			area.y1 = l.b.y0 - gapPart
+			area.y1 = l.b.y0 - edge - gap
 		}
 	}
 	if at := c.legendAt; !math.IsNaN(at[0]) && !math.IsNaN(at[1]) {

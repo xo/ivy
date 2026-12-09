@@ -633,7 +633,13 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 
 		if overflow {
 			break
-		} else if pageIsEmpty && lc.overflowsPage(bottomSpace, newPositionY) {
+		} else if pageIsEmpty && !box.IsAbsolutelyPositioned() && lc.overflowsPage(bottomSpace, newPositionY) {
+			// Port: upstream also removes the top margin of an
+			// absolutely positioned box, which then moves. The port keeps
+			// it at its position, as Word keeps a picture that is taller
+			// than the page at its offset
+			// (libreoffice/docx/tdf161718.docx).
+			//
 			// TODO: this is incomplete.
 			// See https://drafts.csswg.org/css-page-3/#allowed-pg-brk
 			// "When an unforced page break occurs here, both the adjoining

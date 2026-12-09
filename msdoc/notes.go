@@ -4,6 +4,8 @@ import (
 	"context"
 	"math"
 	"strings"
+
+	"github.com/xo/ivy/internal/wordnum"
 )
 
 // This file reads the footnotes and the endnotes of a document (MS-DOC
@@ -115,7 +117,7 @@ func (p *parser) writeNote(b *strings.Builder, n *note) {
 		return
 	}
 	p.endnoteCount++
-	mark := roman(p.endnoteCount, false)
+	mark := wordnum.Format(p.endnoteCount, wordnum.LowerRoman)
 	b.WriteString(`<span class="enref">` + mark + "</span>")
 	// the number at the start of the text of the endnote has the
 	// properties of its characters, which are superscript

@@ -828,6 +828,8 @@ func (d *Document) finish(i int) *Box {
 	if len(footnoteArea.Children) > 0 {
 		children = append(children, footnoteArea)
 	}
+	// Port: upstream has no -ivy-column-footnotes (D99).
+	children = append(children, page.extra().footnoteAreas...)
 	if len(noteArea.Children) > 0 {
 		children = append(children, noteArea)
 	}
@@ -992,7 +994,12 @@ type layoutContext struct {
 	renderedNotes           []*Box
 	// currentFootnoteArea is nil until make_page sets it.
 	currentFootnoteArea *Box
-	pageBottom          float64
+	// footnoteColumn is the column whose footnotes go at its bottom that
+	// the layout lays out, or nil, and footnoteColumns the column of each
+	// footnote that has one, see layout_column_footnote.go (D99).
+	footnoteColumn  *footnoteColumn
+	footnoteColumns map[*Box]footnoteColumn
+	pageBottom      float64
 	// stringSet and runningElements map the name of a named string or of
 	// a running element to its values on each page, by page number.
 	stringSet       map[string]map[int][]string
@@ -1416,6 +1423,8 @@ func (lc *layoutContext) layoutFootnote(footnote *Box) bool {
 		lc.footnotes = slices.Delete(lc.footnotes, i, i+1)
 	}
 	lc.currentPageFootnotes = append(lc.currentPageFootnotes, footnote)
+	// Port: upstream has no -ivy-column-footnotes (D99).
+	lc.placeFootnote(footnote)
 	return lc.updateFootnoteArea()
 }
 
@@ -1462,6 +1471,15 @@ func (lc *layoutContext) updateFootnoteArea() bool {
 	area.Children = slices.Clone(lc.currentPageFootnotes)
 	if len(area.Children) == 0 {
 		area.Height = 0
+		if !lc.inColumn {
+			lc.pageBottom -= area.MarginHeight()
+		}
+		return false
+	}
+	// Port: upstream has no -ivy-column-footnotes. The footnotes of the
+	// columns take the height of the tallest column (D99).
+	if height, ok := lc.columnFootnotesHeight(area); ok {
+		area.Height = height
 		if !lc.inColumn {
 			lc.pageBottom -= area.MarginHeight()
 		}

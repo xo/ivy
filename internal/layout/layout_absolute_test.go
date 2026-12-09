@@ -495,3 +495,32 @@ func TestPositionFlexAbsolutePositioning(t *testing.T) {
 func TestPositionGridAbsolutePositioning(t *testing.T) {
 	t.Skip("upstream marks test_grid_absolute_positioning as an expected failure")
 }
+
+// TestPositionAbsoluteTallerThanPage checks that an absolutely positioned
+// box that passes the bottom of the page keeps its top margin, as Word
+// keeps a picture that is taller than the page at its offset
+// (libreoffice/docx/tdf161718.docx). Upstream removes the margin.
+func TestPositionAbsoluteTallerThanPage(t *testing.T) {
+	for _, height := range []string{"10px", "170px"} {
+		pages := renderPages(t, `
+      <style>
+        @page { size: 200px 200px; margin: 50px }
+        body { margin: 0 }
+        p { margin: 0; line-height: 20px }
+      </style>
+      <p><span style="position: absolute; margin-top: -30px; width: 10px; line-height: 0"><img src="pattern.png" style="width: 10px; height: `+height+`"/></span>abc</p>`)
+		found := false
+		pages[0].Descendants(func(b *Box) bool {
+			if b.Style != nil && isStr(b.Style.Get("position"), "absolute") {
+				found = true
+				if y := b.BorderBoxY(); y != 20 {
+					t.Errorf("height %s: the top of the box is at %g, want 20", height, y)
+				}
+			}
+			return true
+		})
+		if !found {
+			t.Errorf("height %s: no absolutely positioned box", height)
+		}
+	}
+}

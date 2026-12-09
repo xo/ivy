@@ -541,7 +541,8 @@ func applyPap(p *pap, s sprm) {
 	case sprmPFInnerTtp:
 		p.innerTtp = v != 0
 	case sprmPItap:
-		p.itap = int(s.value())
+		// Word nests 63 tables at most
+		p.itap = min(max(int(s.value()), 0), 64)
 		if p.itap > 0 {
 			p.inTable = true
 		}

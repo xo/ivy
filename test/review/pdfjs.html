@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pdf.js</title>
+<!-- The page draws one page of a PDF file with pdf.js, for the review of
+     ivy (D96). The server of the review serves the folder of pdfjs-dist at
+     /pdfjs/ and the PDF file at the URL that ivyRender gets. pdf.js runs
+     with the options that it has in a browser, and the canvas has the
+     context of a page of the viewer of pdf.js. -->
+<style>
+body { margin: 0; background: #ffffff; }
+</style>
+<script type="module">
+import * as pdfjs from "/pdfjs/build/pdf.mjs";
+
+pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/build/pdf.worker.mjs";
+
+// ivyRender draws page o.page, from 1, of the PDF file at o.url at o.dpi
+// dots per inch, and returns the page as a PNG image in a data URL. The page
+// is the CropBox with its rotation, on white, as MuPDF draws it. The
+// annotations draw their appearance streams, the fields of a form too.
+window.ivyRender = async (o) => {
+  const doc = await pdfjs.getDocument({
+    url: o.url,
+    password: o.password || undefined,
+    cMapUrl: "/pdfjs/cmaps/",
+    cMapPacked: true,
+    standardFontDataUrl: "/pdfjs/standard_fonts/",
+    verbosity: 0,
+  }).promise;
+  try {
+    const page = await doc.getPage(o.page);
+    const vp = page.getViewport({ scale: o.dpi / 72 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.ceil(vp.width));
+    canvas.height = Math.max(1, Math.ceil(vp.height));
+    document.body.append(canvas);
+    // the context of the canvas of a page of the viewer of pdf.js
+    const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp, annotationMode: pdfjs.AnnotationMode.ENABLE }).promise;
+    const url = canvas.toDataURL("image/png");
+    canvas.remove();
+    return url;
+  } finally {
+    await doc.destroy();
+  }
+};
+window.ivyState = "ready";
+</script>
+<script>
+// A module that does not load ends the page with the error.
+window.addEventListener("error", (e) => {
+  const what = e.target && e.target !== window ? (e.target.src || e.target.tagName) : "";
+  window.ivyState = "error: " + (e.message || "cannot load " + what);
+}, true);
+</script>
+</head>
+<body>
+</body>
+</html>

@@ -367,7 +367,13 @@ func TestFramePlaceHTML(t *testing.T) {
 		`<style:style style:name="run" style:family="graphic"><style:graphic-properties style:wrap="run-through"/></style:style>` +
 		`<style:style style:name="none" style:family="graphic"><style:graphic-properties style:wrap="none" style:vertical-pos="from-top" style:vertical-rel="paragraph"/></style:style>` +
 		`<style:style style:name="center" style:family="graphic"><style:graphic-properties style:wrap="parallel" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>` +
-		`<style:style style:name="indent" style:family="paragraph"><style:paragraph-properties fo:text-indent="18pt"/></style:style>`
+		`<style:style style:name="indent" style:family="paragraph"><style:paragraph-properties fo:text-indent="18pt"/></style:style>` +
+		`<style:style style:name="pagepos" style:family="graphic"><style:graphic-properties style:wrap="parallel" style:vertical-pos="from-top" style:vertical-rel="page" style:horizontal-pos="from-left" style:horizontal-rel="page"/></style:style>` +
+		`<style:style style:name="parapos" style:family="graphic"><style:graphic-properties style:wrap="parallel" style:vertical-pos="from-top" style:vertical-rel="page" style:horizontal-pos="from-left" style:horizontal-rel="paragraph"/></style:style>` +
+		`<style:style style:name="cols" style:family="section"><style:section-properties><style:columns fo:column-count="2" fo:column-gap="0pt"/></style:section-properties></style:style>`
+	section := func(frame string) string {
+		return `<text:section text:style-name="cols"><text:p>A` + frame + `</text:p></text:section>`
+	}
 	frame := func(style, anchor, x, y string) string {
 		return `<draw:frame draw:style-name="` + style + `" text:anchor-type="` + anchor + `" svg:x="` + x + `" svg:y="` + y +
 			`" svg:width="72pt" svg:height="36pt"><draw:text-box><text:p>F</text:p></draw:text-box></draw:frame>`
@@ -389,6 +395,18 @@ func TestFramePlaceHTML(t *testing.T) {
 		// The box of a frame resets the indent of the first line, which
 		// it inherits from its paragraph.
 		{"indent", `<text:p text:style-name="indent">` + frame("plain", "paragraph", "0pt", "0pt") + `A</text:p>`, `-ivy-wrap-flow: both 0pt margin; text-indent: 0; width: 72pt`},
+		// In a section with columns, a frame at a position of the page
+		// belongs to the page, and its margin is from the page area (D98).
+		{"page in columns", section(frame("pagepos", "char", "100pt", "50pt")),
+			`<span style="float: left; margin-left: 64pt; -ivy-float-position: page 50pt; -ivy-float-scope: page; -ivy-float-follow: anchor;`},
+		{"page anchor in columns", section(frame("pagepos", "page", "100pt", "50pt")),
+			`<span style="float: left; margin-left: 64pt; -ivy-float-position: page 50pt; -ivy-float-scope: page;`},
+		// The footnotes of a section with columns go at the bottom of each
+		// column (D99).
+		{"footnotes in columns", section(""), `<div style="columns: 2; column-gap: 0pt; -ivy-column-footnotes: column">`},
+		// A frame from the left of its paragraph stays in its column.
+		{"paragraph in columns", section(frame("parapos", "char", "100pt", "50pt")),
+			`<span style="float: left; margin-left: 100pt; -ivy-float-position: page 50pt; -ivy-float-follow: anchor;`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			html, _ := odtHTML(t, odtStyledFile(styles, tt.body))

@@ -773,6 +773,22 @@ func drawRoundedBorder(s *stream, box *Box, style string, color []*tinycss2.Colo
 		return
 	}
 	s.setColor(color[0], false)
+	if style == "double" {
+		// Port: upstream has no -ivy-border-top-lines.
+		if lines, ok := boxBorderLines(box.Style); ok {
+			widths := [4]float64{box.BorderTopWidth, box.BorderRightWidth, box.BorderBottomWidth, box.BorderLeftWidth}
+			for _, line := range lines {
+				var from, to [4]float64
+				for i, w := range widths {
+					from[i], to[i] = line[i][0]*w, line[i][1]*w
+				}
+				roundedBox(s, box.RoundedBox(from[0], from[1], from[2], from[3]))
+				roundedBox(s, box.RoundedBox(to[0], to[1], to[2], to[3]))
+				s.fill(true)
+			}
+			return
+		}
+	}
 	roundedBox(s, box.RoundedPaddingBox())
 	if style == "double" {
 		roundedBox(s, box.RoundedBoxRatio(1.0/3))
@@ -1031,4 +1047,95 @@ func roundedBox(s *stream, radii RoundedBox) {
 	s.curveTo(x+bl[0]*r, y+h, x, y+h-bl[1]*r, x, y+h-bl[1])
 	s.lineTo(x, y+tl[1])
 	s.curveTo(x, y+tl[1]*r, x+tl[0]*r, y, x+tl[0], y)
+}
+
+// borderLines are the lines of a double border of a side, from the outside
+// of the side to its inside: the parts of the width of the side where each
+// line starts and ends. A line that the side does not have starts and ends
+// at 1, the inside.
+type borderLines [maxBorderLines][2]float64
+
+// sideBorderLines returns the lines of the value v of
+// -ivy-border-top-lines or of the property of another side, or false for
+// 'none' and for lines that have no width (D99).
+func sideBorderLines(v Value) (borderLines, bool) {
+	var out borderLines
+	t, ok := v.(Tuple)
+	if !ok || len(t) < 3 || len(t)%2 == 0 || len(t) > 2*maxBorderLines-1 {
+		return out, false
+	}
+	total := 0.0
+	for _, w := range t {
+		total += max(pixels(w), 0)
+	}
+	if !(total > 0) || math.IsInf(total, 0) {
+		return out, false
+	}
+	at := 0.0
+	for i, w := range t {
+		end := min(at+max(pixels(w), 0)/total, 1)
+		if i%2 == 0 {
+			out[i/2] = [2]float64{at, end}
+		}
+		at = end
+	}
+	for i := (len(t) + 1) / 2; i < maxBorderLines; i++ {
+		out[i] = [2]float64{1, 1}
+	}
+	return out, true
+}
+
+// reversed returns the lines from the inside of the side to its outside,
+// as the parts of its width from the inside.
+func (l borderLines) reversed() borderLines {
+	var out borderLines
+	for i, line := range l {
+		out[i] = [2]float64{1 - line[1], 1 - line[0]}
+	}
+	return out
+}
+
+// boxBorderLines returns the lines of the double borders of the sides of a
+// box with the style, top, right, bottom and left, as the lines of each
+// side: line i of each side is lines[i] at the index of the side. A side
+// without -ivy-border-top-lines or the property of its side has the two
+// lines of CSS, a third of its width each. ok is false when no side has
+// the property (D99).
+func boxBorderLines(style *Style) (lines [maxBorderLines][4][2]float64, ok bool) {
+	for i, side := range sides {
+		l, has := sideBorderLines(style.Get("border_" + side + "_lines"))
+		if !has {
+			l = borderLines{{0, 1.0 / 3}, {2.0 / 3, 1}, {1, 1}}
+		}
+		ok = ok || has
+		for j := range l {
+			lines[j][i] = l[j]
+		}
+	}
+	return lines, ok
+}
+
+// drawLineBands draws the lines of a double border of a collapsed border
+// of a table, a horizontal or a vertical line from (x1, y1) to (x2, y2) of
+// the width thickness. lines are from the top of a horizontal line, and
+// from the left of a vertical line (D99).
+func drawLineBands(s *stream, x1, y1, x2, y2, thickness float64, lines borderLines, color *tinycss2.Color) {
+	if (x1 != x2 && y1 != y2) || color == nil {
+		return
+	}
+	s.stacked(func() {
+		s.setColor(color, false)
+		for _, line := range lines {
+			if line[1] <= line[0] {
+				continue
+			}
+			from, size := (line[0]-0.5)*thickness, (line[1]-line[0])*thickness
+			if x1 == x2 {
+				s.rectangle(x1+from, min(y1, y2), size, math.Abs(y2-y1))
+			} else {
+				s.rectangle(min(x1, x2), y1+from, math.Abs(x2-x1), size)
+			}
+		}
+		s.fill(false)
+	})
 }

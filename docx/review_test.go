@@ -11,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xo/okage/roxmltree"
+
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/fixture"
+	ivyfont "github.com/xo/ivy/internal/font"
 )
 
 // The tests of this file come from the faults that the visual review found
@@ -399,6 +402,21 @@ func TestPanoseSubstitute(t *testing.T) {
 	}
 	if !strings.Contains(html, `&quot;IRZar&quot;, serif`) {
 		t.Errorf("expected no substitute for a font of Arabic:\n%s", html)
+	}
+}
+
+// TestFontSignature checks the signature of a font of the font table, as
+// Noto Sans of libreoffice/docx/tdf134063.docx gives it, which picks the
+// font of Windows for its script (D97).
+func TestFontSignature(t *testing.T) {
+	doc, err := roxmltree.Parse(`<w:sig xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ` +
+		`w:usb0="A10006FF" w:usb1="4000205B" w:usb2="00000010" w:usb3="00000000" w:csb0="0000019F" w:csb1="none"/>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ivyfont.Signature{Unicode: [4]uint32{0xA10006FF, 0x4000205B, 0x10, 0}, CodePages: [2]uint32{0x19F, 0}}
+	if got := fontSignature(doc.RootElement()); got != want {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -1211,5 +1229,113 @@ func TestMarginDrawing(t *testing.T) {
 				t.Errorf("expected %q in the xhtml:\n%s", tt.want, html)
 			}
 		})
+	}
+}
+
+// TestContextualSpacingShading checks that two paragraphs of the same
+// style, with the same shading and with w:contextualSpacing, keep no
+// spacing between them in their shading, as the first two paragraphs of
+// libreoffice/docx/tdf97090.docx in Word.
+func TestContextualSpacingShading(t *testing.T) {
+	para := `<w:p><w:pPr><w:contextualSpacing w:val="true"/><w:spacing w:before="120" w:after="120"/>` +
+		`<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/></w:pPr><w:r><w:t>Text</w:t></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(para+para))
+	if strings.Contains(html, "padding-bottom") {
+		t.Errorf("expected no spacing between the paragraphs in the xhtml:\n%s", html)
+	}
+}
+
+// TestTextFrame checks that a frame at the top of the text after it, at
+// the right of the margin, floats at the right with the width of its text,
+// as the number of the page in the header of
+// poi/docx/word-with-attachments.docx, and that a frame at a position from
+// the text below it does not.
+func TestTextFrame(t *testing.T) {
+	for _, tt := range []struct {
+		name, y string
+		want    bool
+	}{
+		{"top", "1", true},
+		{"below", "720", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := `<w:p><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="` + tt.y + `"/></w:pPr>` +
+				`<w:r><w:t>1</w:t></w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`
+			html, _ := convertHTML(t, fixture.DOCX(body))
+			if got := strings.Contains(html, `<div style="float: right; margin-left: 0pt">`); got != tt.want {
+				t.Errorf("float = %t, want %t, in the xhtml:\n%s", got, tt.want, html)
+			}
+		})
+	}
+}
+
+// TestAnchorTextIndent checks that a floating drawing and a floating VML
+// shape do not take the indent of the first line of their paragraph. In
+// libreoffice/docx/tdf97090.docx, the picture in a paragraph with an
+// indent of 18 points is at the offset from its column in Word.
+func TestAnchorTextIndent(t *testing.T) {
+	ind := `<w:pPr><w:ind w:firstLine="360"/></w:pPr>`
+	for _, tt := range []struct {
+		name, run string
+	}{
+		{"drawing", `<w:r><w:drawing><wp:anchor behindDoc="0" distL="0" distR="0" distT="0" distB="0">` +
+			`<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+			`<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+			`<wp:extent cx="635000" cy="635000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture 1"/>` +
+			`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
+			`</wp:anchor></w:drawing></w:r>`},
+		{"vml", `<w:r><w:pict><v:rect style="position:absolute;margin-left:0;margin-top:0;width:50pt;height:50pt;z-index:1" fillcolor="red"/></w:pict></w:r>`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, fixture.DOCX(`<w:p>`+ind+tt.run+`<w:r><w:t>Text</w:t></w:r></w:p>`))
+			_, span, ok := strings.Cut(html, "<span ")
+			span, _, _ = strings.Cut(span, ">")
+			if !ok || !strings.Contains(span, "text-indent: 0") {
+				t.Errorf("expected the box without the indent, got <span %s> in the xhtml:\n%s", span, html)
+			}
+		})
+	}
+}
+
+// TestBorderLines checks that the borders of two widths of a paragraph, a
+// cell and a page have the width of their lines, and the lines of Word,
+// from the outside in, as the PDF files of Word of
+// pie-chart-data-labels.docx and all-gaps-word.rtf draw them (D99). The
+// thick line of thickThin is inside.
+func TestBorderLines(t *testing.T) {
+	body := `<w:p><w:pPr><w:pBdr><w:top w:val="thinThickSmallGap" w:sz="24" w:space="1" w:color="FF0000"/></w:pBdr></w:pPr>` +
+		`<w:r><w:t>a</w:t></w:r></w:p>` +
+		`<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>` +
+		`<w:tcBorders><w:top w:val="thickThinMediumGap" w:sz="24" w:space="0" w:color="auto"/></w:tcBorders></w:tcPr>` +
+		`<w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr></w:tbl>` +
+		`<w:p><w:r><w:t>c</w:t></w:r></w:p>` +
+		`<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>` +
+		`<w:pgBorders><w:left w:val="thinThickThinLargeGap" w:sz="24" w:space="24" w:color="auto"/></w:pgBorders></w:sectPr>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	for _, want := range []string{
+		"border-top: 4.5pt double",
+		"-ivy-border-top-lines: 3pt 0.75pt 0.75pt",
+		"border-top: 6pt double",
+		"-ivy-border-top-lines: 1.5pt 1.5pt 3pt",
+		"border-left: 9pt double",
+		"-ivy-border-left-lines: 0.75pt 3pt 1.5pt 3pt 0.75pt",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+	for _, tt := range []struct {
+		val   string
+		width float64
+		style string
+	}{
+		{"thinThickSmallGap 24 0 auto", 4.5, "double"},
+		{"thickThinLargeGap 24 0 auto", 5.25, "double"},
+		{"thinThickThinMediumGap 24 0 auto", 9, "double"},
+		{"double 24 0 auto", 9, "double"},
+	} {
+		if w, s := borderLine(tt.val); w != tt.width || s != tt.style {
+			t.Errorf("%s: got %g %s, want %g %s", tt.val, w, s, tt.width, tt.style)
+		}
 	}
 }

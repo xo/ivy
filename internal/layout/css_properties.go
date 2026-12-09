@@ -307,6 +307,7 @@ var InitialValues = map[string]Value{
 	"float_overlap":  String("allow"),
 	"float_page":     String("auto"),
 	"float_follow":   String("none"),
+	"float_scope":    String("auto"),
 	"wrap_flow":      String("auto"),
 	"wrap_shape":     String("none"),
 	"stroke_adjust":  String("none"),
@@ -321,7 +322,14 @@ var InitialValues = map[string]Value{
 	"line_normal":    String("auto"),
 	"font_fallback":  String("auto"),
 
-	"trailing_height": String("auto"),
+	"trailing_height":  String("auto"),
+	"column_footnotes": String("page"),
+
+	"border_top_lines":    String("none"),
+	"border_right_lines":  String("none"),
+	"border_bottom_lines": String("none"),
+	"border_left_lines":   String("none"),
+	"shadow_transform":    String("none"),
 }
 
 // knownProperties is KNOWN_PROPERTIES in weasyprint/css/properties.py: the
@@ -391,6 +399,7 @@ var Inherited = map[string]bool{
 	"page_overflow":           true,
 	"page_top_space":          true,
 	"quotes":                  true,
+	"shadow_transform":        true,
 	"space_shrink":            true,
 	"tab_size":                true,
 	"tab_stops":               true,
@@ -417,8 +426,9 @@ var Inherited = map[string]bool{
 // properties that are not inherited are listed.
 //
 // Port: upstream has no -ivy-float-position, no -ivy-float-overlap, no
-// -ivy-float-page, no -ivy-float-follow, no -ivy-wrap-flow and no
-// -ivy-wrap-shape. They go to the wrapper, which floats (D60, D63, D88).
+// -ivy-float-page, no -ivy-float-follow, no -ivy-float-scope, no
+// -ivy-wrap-flow and no -ivy-wrap-shape. They go to the wrapper, which
+// floats (D60, D63, D88, D98).
 var TableWrapperBoxProperties = map[string]bool{
 	"bottom":              true,
 	"break_after":         true,
@@ -432,6 +442,7 @@ var TableWrapperBoxProperties = map[string]bool{
 	"float_overlap":       true,
 	"float_page":          true,
 	"float_follow":        true,
+	"float_scope":         true,
 	"left":                true,
 	"margin_block_end":    true,
 	"margin_block_start":  true,

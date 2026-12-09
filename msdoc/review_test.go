@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
+	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/odraw"
 )
 
@@ -36,6 +37,23 @@ func TestWindowsFonts(t *testing.T) {
 	p.fonts = fonts
 	if ratio, known := p.lineRatio(0); !known || ratio != 1.1499 {
 		t.Errorf("got the line ratio %g, %t, want 1.1499 of Times New Roman", ratio, known)
+	}
+}
+
+// TestFontSignature checks the FONTSIGNATURE of an FFN after its PANOSE
+// number (D97), and that a short FFN gives the words that it holds.
+func TestFontSignature(t *testing.T) {
+	ffn := make([]byte, 39)
+	for i, v := range []uint32{0xA10006FF, 0x4000205B, 0x10, 0, 0x19F, 0} {
+		binary.LittleEndian.PutUint32(ffn[15+4*i:], v)
+	}
+	want := ivyfont.Signature{Unicode: [4]uint32{0xA10006FF, 0x4000205B, 0x10, 0}, CodePages: [2]uint32{0x19F, 0}}
+	if got := fontSignature(ffn); got != want {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	want = ivyfont.Signature{Unicode: [4]uint32{0xA10006FF}}
+	if got := fontSignature(ffn[:21]); got != want {
+		t.Errorf("got %v for a short FFN, want %v", got, want)
 	}
 }
 
@@ -478,5 +496,89 @@ func TestOverflowMargin(t *testing.T) {
 	}
 	if got := overflowStyle(page{bottom: 1440}); got != "" {
 		t.Errorf("a page of a bottom margin of 1 inch: got %q", got)
+	}
+}
+
+// TestCellShapes checks that a picture in front of the text, which its
+// cell places, is at the center of the cell and not at a place from the
+// page, as the pictures of libreoffice/doc/tdf91632-layout-in-cell-d.doc.
+func TestCellShapes(t *testing.T) {
+	p := testParser(nil, nil)
+	d := &drawn{
+		floating: floating{wr: 3, bx: 1, by: 1, left: 422, top: 1396, pic: &picture{width: 979, height: 939}},
+		posH:     2, posV: 5, inCell: true,
+	}
+	var b strings.Builder
+	b.WriteString("<p>x</p>")
+	p.inCell = true
+	p.writeDrawn(&b, d)
+	p.inCell = false
+	html := p.cellHTML(&b)
+	if !strings.HasPrefix(html, `<div style="position: relative">`) || !strings.Contains(html, "left: 50%") {
+		t.Errorf("expected a block that places the shape at its center:\n%s", html)
+	}
+	style := cellPlaced(&floating{cell: true, alignH: 2, alignV: 5}, 50, 40)
+	if got, want := strings.Join(style, "; "), "position: absolute; left: 50%; margin-left: -25pt; top: 0"; got != want {
+		t.Errorf("cellPlaced = %q, want %q", got, want)
+	}
+	if style := cellPlaced(&floating{cell: true, left: 200, top: 100, behind: true}, 50, 40); !slices.Contains(style, "z-index: -1") || !slices.Contains(style, "left: 10pt") {
+		t.Errorf("unexpected style of a shape behind the text: %q", style)
+	}
+}
+
+// TestNestedTable checks that a table in a cell of a table is a table in
+// that cell, and not paragraphs, as the second table of
+// libreoffice/doc/tdf96277.doc.
+func TestNestedTable(t *testing.T) {
+	p := testParser(nil, nil)
+	in := pap{inTable: true, itap: 1}
+	inner := pap{inTable: true, itap: 2}
+	cellEnd := inner
+	cellEnd.innerCell = true
+	rowEnd := inner
+	rowEnd.innerTtp = true
+	ttp := in
+	ttp.ttp = true
+	paras := []paragraph{
+		{runs: []run{{text: "A", chp: defaultChp()}}, pap: in, end: '\r'},
+		{runs: []run{{text: "B", chp: defaultChp()}}, pap: inner, end: '\r'},
+		{pap: cellEnd, end: '\r'},
+		{pap: rowEnd, end: '\r'},
+		{pap: in, end: 0x07},
+		{pap: ttp, end: 0x07},
+	}
+	html := p.body(paras, nil)
+	if n := strings.Count(html, "<table"); n != 2 {
+		t.Errorf("expected 2 tables, got %d:\n%s", n, html)
+	}
+	if j := strings.LastIndex(html, "<table"); j <= 0 || !strings.Contains(html[j:], ">B<") {
+		t.Errorf("expected B in the inner table:\n%s", html)
+	}
+}
+
+// TestBorderLines checks that a border of two widths of a Brc (MS-DOC
+// 2.9.16) has the lines of Word, with the thin line of thinThick inside,
+// and the width of all its lines, as the PDF files of Word of
+// all-gaps-word.rtf draw it (D99).
+func TestBorderLines(t *testing.T) {
+	for _, tt := range []struct {
+		typ   byte
+		lines string
+		css   string
+	}{
+		{11, "3pt 0.75pt 0.75pt", "4.5pt double #ff0000"},
+		{12, "0.75pt 0.75pt 3pt", "4.5pt double #ff0000"},
+		{13, "0.75pt 0.75pt 3pt 0.75pt 0.75pt", "6pt double #ff0000"},
+		{15, "1.5pt 1.5pt 3pt", "6pt double #ff0000"},
+		{18, "0.75pt 3pt 1.5pt", "5.25pt double #ff0000"},
+		{3, "", "6pt double #ff0000"},
+	} {
+		b := brc{width: 3, typ: tt.typ, color: 0xFF0000}
+		if lines, _ := b.lines(); lines != tt.lines {
+			t.Errorf("type %d: got the lines %q, want %q", tt.typ, lines, tt.lines)
+		}
+		if css := b.css(); css != tt.css {
+			t.Errorf("type %d: got %q, want %q", tt.typ, css, tt.css)
+		}
 	}
 }
