@@ -184,6 +184,8 @@ func FuzzOpen(f *testing.F) {
 	f.Add(vsdxFile())
 	f.Add(vsdFile())
 	f.Add(fuzzDrawing())
+	f.Add(binaryFile(11))
+	f.Add(binaryFile(6))
 	cfg := ivy.Config{Limits: ivy.Limits{MaxMemory: 4 << 20, MaxPixels: 1 << 20, MaxObjects: 10000, MaxDepth: 16}}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		d, err := Open(t.Context(), bytes.NewReader(data), WithConfig(cfg))

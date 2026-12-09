@@ -32,22 +32,76 @@ type textPara struct {
 	runs []textRun
 }
 
-// textOf returns the element Text of the shape, or of the master that it
-// inherits it from, and the depth of the master: 0 for the shape itself.
-func (b *builder) textOf(s *shape) (roxmltree.Node, int, bool) {
+// The kinds of a textNode.
+const (
+	nodeText = iota
+	nodeCP
+	nodePP
+	nodeField
+)
+
+// textNode is a part of the text of a shape: a run of text, a mark of a row
+// of the section Character (cp) or Paragraph (pp), or a field (fld), with
+// the index of its row and, for a field, the text that the file gives it.
+type textNode struct {
+	kind int
+	text string
+	ix   string
+}
+
+// parseText reads the element Text into its nodes.
+func parseText(n roxmltree.Node) []textNode {
+	nodes := []textNode{}
+	size := 0
+	for c := range n.Children() {
+		if size >= maxTextBytes {
+			break
+		}
+		if c.IsText() {
+			t, _ := c.Text()
+			size += len(t)
+			nodes = append(nodes, textNode{kind: nodeText, text: t})
+			continue
+		}
+		if !c.IsElement() {
+			continue
+		}
+		switch c.TagName().Name() {
+		case "cp":
+			nodes = append(nodes, textNode{kind: nodeCP, ix: ooxml.Attr(c, "IX")})
+		case "pp":
+			nodes = append(nodes, textNode{kind: nodePP, ix: ooxml.Attr(c, "IX")})
+		case "fld":
+			var text strings.Builder
+			for t := range c.Children() {
+				if t.IsText() {
+					v, _ := t.Text()
+					text.WriteString(v)
+				}
+			}
+			size += text.Len()
+			nodes = append(nodes, textNode{kind: nodeField, text: text.String(), ix: ooxml.Attr(c, "IX")})
+		}
+	}
+	return nodes
+}
+
+// textOf returns the text of the shape, or of the master that it inherits
+// it from, and the depth of the master: 0 for the shape itself.
+func (b *builder) textOf(s *shape) ([]textNode, int, bool) {
 	for depth := 0; s != nil && depth <= b.lim.MaxDepth; depth++ {
-		if s.hasText {
+		if s.text != nil {
 			return s.text, depth, true
 		}
 		s = b.masterOf(s)
 	}
-	return roxmltree.Node{}, 0, false
+	return nil, 0, false
 }
 
-// splitText reads the element Text into paragraphs: its text, its marks of
-// the rows of the sections Character (cp) and Paragraph (pp), and its
-// fields (fld). depth is the depth of the master that n comes from.
-func (b *builder) splitText(s *shape, n roxmltree.Node, depth int) []textPara {
+// splitText splits the text into paragraphs: its text, its marks of the
+// rows of the sections Character and Paragraph, and its fields. depth is
+// the depth of the master that the text comes from.
+func (b *builder) splitText(s *shape, nodes []textNode, depth int) []textPara {
 	paras := []textPara{{pp: "0"}}
 	cp := "0"
 	size := 0
@@ -80,22 +134,16 @@ func (b *builder) splitText(s *shape, n roxmltree.Node, depth int) []textPara {
 			text = text[i+n:]
 		}
 	}
-	for c := range n.Children() {
-		if c.IsText() {
-			t, _ := c.Text()
-			add(t)
-			continue
-		}
-		if !c.IsElement() {
-			continue
-		}
-		switch c.TagName().Name() {
-		case "cp":
-			cp = ooxml.Attr(c, "IX")
-		case "pp":
-			paras[len(paras)-1].pp = ooxml.Attr(c, "IX")
-		case "fld":
-			add(b.fieldText(fields, c, depth))
+	for _, n := range nodes {
+		switch n.kind {
+		case nodeText:
+			add(n.text)
+		case nodeCP:
+			cp = n.ix
+		case nodePP:
+			paras[len(paras)-1].pp = n.ix
+		case nodeField:
+			add(b.fieldText(fields, n, depth))
 		}
 	}
 	// the text ends with a paragraph mark, which starts no paragraph
@@ -107,21 +155,13 @@ func (b *builder) splitText(s *shape, n roxmltree.Node, depth int) []textPara {
 
 // fieldText returns the text of the field fld: its text, or the value of
 // its row of the section Field, with the page number and the page count.
-// The text of fld is the value of the field when Visio saved the element
-// Text. depth is the depth of the master that the element comes from. A
-// value of a nearer sheet, such as the value of an instance of a master,
-// is newer than the text, and the field shows it.
-func (b *builder) fieldText(c chain, fld roxmltree.Node, depth int) string {
-	var text strings.Builder
-	for t := range fld.Children() {
-		if t.IsText() {
-			v, _ := t.Text()
-			text.WriteString(v)
-		}
-	}
-	ix := ooxml.Attr(fld, "IX")
+// The text of fld is the value of the field when Visio saved the text.
+// depth is the depth of the master that the text comes from. A value of a
+// nearer sheet, such as the value of an instance of a master, is newer
+// than the text, and the field shows it.
+func (b *builder) fieldText(c chain, fld textNode, depth int) string {
 	for _, r := range c.rows("Field", maxRows) {
-		if r.key != ix {
+		if r.key != fld.ix {
 			continue
 		}
 		v, i, _ := r.cell("Value")
@@ -134,11 +174,11 @@ func (b *builder) fieldText(c chain, fld roxmltree.Node, depth int) string {
 		case strings.Contains(f, "PAGENAME"):
 			return b.pageName
 		}
-		if text.Len() == 0 || i < depth && v.v != "" {
+		if fld.text == "" || i < depth && v.v != "" {
 			return v.v
 		}
 	}
-	return text.String()
+	return fld.text
 }
 
 // rowCell returns the cell of the row r with the name, or of the row

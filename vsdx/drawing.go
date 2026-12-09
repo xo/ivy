@@ -50,8 +50,10 @@ type drawing struct {
 type pageRef struct {
 	id, name string
 	// part is the part of the page, or "" for a page without one.
-	part       string
-	sheet      sheet
+	part  string
+	sheet sheet
+	// shapes are the shapes of a page of a binary file, which has no part.
+	shapes     []*shape
 	background bool
 	// backPage is the ID of the background page of the page, or "".
 	backPage string
@@ -77,15 +79,34 @@ type shape struct {
 	// part is the part that holds the shape, for the relationships of its
 	// pictures.
 	part string
-	// text is the element Text, and foreign the element ForeignData. ok
-	// reports each one.
-	text, foreign       roxmltree.Node
-	hasText, hasForeign bool
-	children            []*shape
-	hasChildren         bool
+	// text is the text of the shape, or nil for a shape without the
+	// element Text.
+	text []textNode
+	// foreign is the picture of the shape, or nil.
+	foreign     *foreignData
+	children    []*shape
+	hasChildren bool
 	// del reports a shape that an instance of a group deletes from its
 	// master, which the attribute Del gives.
 	del bool
+}
+
+// foreignData is the picture of a shape: the ID of the relationship of its
+// part, or its data.
+type foreignData struct {
+	rel  string
+	data []byte
+}
+
+// parseForeign reads the element ForeignData.
+func parseForeign(n roxmltree.Node) *foreignData {
+	f := &foreignData{}
+	for c := range elements(n) {
+		if c.TagName().Name() == "Rel" {
+			f.rel = ooxml.Attr(c, "id")
+		}
+	}
+	return f
 }
 
 // The types of the relationships of the parts of Visio.
@@ -392,9 +413,9 @@ func parseShapes(n roxmltree.Node, part string, cnt *counter, depth, maxDepth in
 		for c := range elements(e) {
 			switch c.TagName().Name() {
 			case "Text":
-				s.text, s.hasText = c, true
+				s.text = parseText(c)
 			case "ForeignData":
-				s.foreign, s.hasForeign = c, true
+				s.foreign = parseForeign(c)
 			case "Shapes":
 				s.hasChildren = true
 				s.children = parseShapes(c, part, cnt, depth+1, maxDepth, byID)
@@ -428,6 +449,9 @@ func (dr *drawing) pageContents(name string, cnt *counter) ([]*shape, error) {
 // pageTheme returns the theme of the page part name: the theme that the
 // part names, or the theme of the document.
 func (dr *drawing) pageTheme(name string) *theme {
+	if dr.pkg == nil {
+		return dr.theme
+	}
 	rels, err := dr.pkg.Relationships(name, dr.lim)
 	if err != nil {
 		return dr.theme

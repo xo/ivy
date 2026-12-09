@@ -16,3 +16,5 @@ go-typeset-linebreak	https://github.com/go-typeset/linebreak	copy	BSD-3-Clause	0
 go-typeset-hyphenation	https://github.com/go-typeset/hyphenation	copy	BSD-3-Clause	d9d3c0ca2e61e69ca9fa7252ec732164d6b6e436	d9d3c0ca2e61e69ca9fa7252ec732164d6b6e436	latex/internal/hyphenation
 latin-modern	https://github.com/go-tex/engine	copy	LPPL-1.3c	8234996d66f827438f248e8b0059031f52cb9964	a29375ee1625334e2642e2757598346d4c954cac	fonts/lm
 noto-fonts	https://github.com/notofonts/notofonts.github.io	copy	OFL-1.1	d14cc173a70dc57962ed2d4ad278fc9df83bf9f3	d14cc173a70dc57962ed2d4ad278fc9df83bf9f3	fonts/noto
+poi-hdgf	https://github.com/apache/poi	port	Apache-2.0	8d9b40ac4cb62b1c61759c900fb422abfeac4367	8d9b40ac4cb62b1c61759c900fb422abfeac4367	vsdx/internal/hdgf
+poi-hpbf	https://github.com/apache/poi	port	Apache-2.0	8d9b40ac4cb62b1c61759c900fb422abfeac4367	8d9b40ac4cb62b1c61759c900fb422abfeac4367	pub/internal/quill

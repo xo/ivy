@@ -80,7 +80,7 @@ A bare number, such as D3, names a decision of this repository, in
 `docs/decisions/`. A decision of another repository names that repository,
 such as dbmeta D110 or okage D16. An open question has a number, and it is at
 the end of `docs/PLAN.md` until the maintainers answer it. The numbers do not
-repeat. The next decision has the number 101, and the next question is
+repeat. The next decision has the number 102, and the next question is
 question 39.
 
 ## Hard rules
@@ -192,8 +192,8 @@ On 2026-11-25 the repository holds these files:
 | `internal/drawingml/` | the shapes of DrawingML and the slides: the tables of the preset shapes, made from `presetShapeDefinitions.xml` of ECMA-376, which `testdata/ecma` holds with the copyright notice of Ecma (D24), the colors, fills, lines, pictures and text bodies, and the scene that draws a page of fixed positions, with its text through `internal/layout` |
 | `odf/internal/drawpage/` | the pages of the presentations and the drawings of OpenDocument, on the display list |
 | `msdoc/`, `msxls/`, `msppt/` | Word, Excel and PowerPoint 97 to 2003: the text and the sheets on pages, the summary information and its thumbnail, and RC4 encryption (D12, D24) |
-| `vsdx/` | Visio: the pages of the files of Office Open XML on the display list, with the masters, the styles and the theme (D30), and the thumbnail and the properties of every Visio file |
-| `pub/` | Publisher: the thumbnail and the properties |
+| `vsdx/` | Visio: the pages of the files of Office Open XML and of the binary files of Visio 2000 to 2010 on the display list, with the masters, the styles and the theme (D30, D83), and the thumbnail and the properties of every Visio file. `vsdx/internal/hdgf` holds the port of HDGF of Apache POI, and `vsdx/internal/vsd` reads the chunks into the ShapeSheets (D94) |
+| `pub/` | Publisher: the pages of Publisher 2000 to 2010 on the display list, with the master page behind each page, the shapes and the pictures of the storage Escher, and the text of the stories through the layout, which flows through the linked frames and goes around the shapes. `pub/internal/contents` reads the stream Contents, and `pub/internal/quill` holds the port of the stream layers of HPBF of Apache POI (D83, D94). A file of Publisher 98 shows its thumbnail |
 | `internal/odraw/` | the shapes, the properties and the pictures of Office Drawing (MS-ODRAW), which `msppt` and `msxls` share |
 | `internal/msole/` | the code that the binary Office formats share: the Compound File within the limits, the summary information, the thumbnails in WMF, EMF, DIB, PNG or JPEG, and the password |
 | `internal/pict/` | the pictures of QuickDraw (PICT) in the store of Office Drawing: their lines, shapes, regions, text, bitmaps and images of QuickTime on the display list |

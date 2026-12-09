@@ -829,3 +829,29 @@ func TestFontLines(t *testing.T) {
 		t.Errorf("expected 1.2 times the size without FontLines, got %s", s)
 	}
 }
+
+// TestFlowHTML checks the document of a text that flows through boxes,
+// such as the linked text frames of Publisher: a page for each box, with
+// its size and its insets.
+func TestFlowHTML(t *testing.T) {
+	tb := &TextBody{Paragraphs: []Paragraph{{Runs: []Run{{Text: "text"}}}}}
+	doc, ok := tb.FlowHTML(nil, []FlowBox{{W: 100, H: 50, Insets: [4]float64{1, 2, 3, 4}}, {W: 80, H: 40}})
+	if !ok {
+		t.Fatal("expected a document")
+	}
+	for _, want := range []string{
+		"@page { size: 100pt 50pt; margin: 2pt 3pt 4pt 1pt }",
+		"@page :nth(2) { size: 80pt 40pt; margin: 0pt 0pt 0pt 0pt }",
+		">text<",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("expected %q in:\n%s", want, doc)
+		}
+	}
+	if _, ok := tb.FlowHTML(nil, nil); ok {
+		t.Error("expected no document without a box")
+	}
+	if _, ok := (&TextBody{}).FlowHTML(nil, []FlowBox{{W: 1, H: 1}}); ok {
+		t.Error("expected no document without text")
+	}
+}

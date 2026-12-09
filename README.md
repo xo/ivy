@@ -372,8 +372,8 @@ These packages open a file and give its previews, its pages or both:
 | `github.com/xo/ivy/msdoc` | Word 97 to 2003, .doc and .dot, with a password: the pages, the thumbnail, and the title, the author and the dates |
 | `github.com/xo/ivy/msxls` | Excel 97 to 2003 and Excel 5, .xls and .xlt, with a password: every sheet on pages, the thumbnail and the properties |
 | `github.com/xo/ivy/msppt` | PowerPoint 97 to 2003, .ppt, .pps and .pot, with a password: one page for each slide, with its texts, the thumbnail and the properties |
-| `github.com/xo/ivy/vsdx` | Visio: the pages, the thumbnail and the properties of .vsdx, .vsdm, .vstx and .vstm. The thumbnail and the properties of .vsd, .vst, .vss and the stencils |
-| `github.com/xo/ivy/pub` | Publisher: the thumbnail and the properties |
+| `github.com/xo/ivy/vsdx` | Visio: the pages, the thumbnail and the properties of .vsdx, .vsdm, .vstx and .vstm, and of the binary .vsd and .vst files of Visio 2000 to 2010. The thumbnail and the properties of older binary files, .vss and the stencils |
+| `github.com/xo/ivy/pub` | Publisher: the pages of Publisher 2000 to 2010, with their shapes, pictures and text, the thumbnail and the properties. The thumbnail of Publisher 98 |
 | `github.com/xo/ivy/csv` | CSV, TSV and TAB: the rows as one table on pages |
 | `github.com/xo/ivy/djvu` | DjVu, single and bundled: the pages, the thumbnails, and the title, the authors and the dates of the metadata |
 | `github.com/xo/ivy/emf` | EMF, EMF+ and WMF, also compressed as EMZ and WMZ: the page, and the program and the title of an EMF file |

@@ -10,7 +10,7 @@ A unit is one package, or one file of a port with its tests. Claim a unit
 here before you start it, with the date. When the change is committed,
 delete the claim.
 
-No unit is in progress on 2026-11-27.
+No unit is in progress on 2026-12-09.
 
 ## Found by the visual review
 
@@ -824,6 +824,44 @@ The pages of Visio came on 2026-11-17 (D30).
 2. `vsdx`: draw an OLE object that has no picture, and the theme effects
    other than the shadow: the bevel, the glow and the reflection. No sample
    is in the corpus.
+
+## Left by phase 10
+
+Phase 10 gave the pages of binary Visio and Publisher files on 2026-12-09
+(D83, D94, D101). Against Visio and Publisher, the mean of vsd went from
+13.4 to 7.8, and the mean of pub from 24.1 to 6.8. The goals of the phase
+are under 5 for vsd and under 12 for pub.
+
+1. `vsdx`: `poi/vsd/visio-with-embedded.vsd` scores 46.1. Visio cannot
+   export it, so LibreOffice is its only reference, and LibreOffice draws
+   its OLE objects itself. ivy draws their preview pictures, and one object
+   has no picture, because its stream `OlePres000` has no marker.
+2. `vsdx`: the triangles of the directions of the UML diagram
+   `poi/vsd/44501e.vsd` are missing. The chunk that holds them is not
+   known.
+3. `vsdx`: the fields of a binary file show dates and numbers only in the
+   default format, and their formulas are not evaluated.
+4. `vsdx`: the order of the styles of a shape (fill at offset 34, line at
+   42, text at 50) comes from libvisio and the corpus, not from POI. A file
+   of Visio that shows another order is needed to confirm it.
+5. `pub`: text goes around a shape only on the wider side of the shape.
+6. `pub`: a frame of linked text ignores its vertical alignment and its
+   columns.
+7. `pub`: bold and italic are read as set, not as toggles of the style.
+8. `pub`: a numbered list uses only arabic numbers.
+9. `pub`: a table has no borders.
+10. `pub`: Publisher sets the lines about 5 percent closer than ivy does.
+11. `pub`: a missing serif font falls back to a sans-serif font. The
+    fonts Garamond, Gill Sans, Rockwell Condensed and Franklin Gothic are
+    not on the host of the review.
+12. `pub`: no block of the stream Contents that ivy reads marks the pages
+    that Publisher keeps for itself. ivy shows the pages with shapes, or
+    the first page.
+13. `pub`: [MS-DOC] names STSH, BTEC, BTEP and the FKP pages, but not
+    their layout in Quill. ivy learned the layout from the corpus.
+14. The plan names `link-at10.pub`, `link-at20.pub` and
+    `link-at0-and10.pub` as tests of linked frames. They test hyperlinks.
+    `sample-newsletter.pub` holds the linked frames of the corpus.
 
 ## Left by phase 7c
 

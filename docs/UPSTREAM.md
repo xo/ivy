@@ -105,4 +105,7 @@ ivy also keeps files that are data, not code:
    Style 2 - Accent 1". It is a copy from a test file of Apache POI, which
    PowerPoint wrote. The folder keeps the `LICENSE` and the `NOTICE` of
    Apache POI, and its `README.md` names the file and the commit. It has a
-   row in `upstream/upstreams.tsv` of the kind `copy`.
+   row in `upstream/upstreams.tsv` of the kind `copy`. The ports of the
+   stream layers of HDGF and HPBF of Apache POI, in `vsdx/internal/hdgf`
+   and `pub/internal/quill`, have the rows `poi-hdgf` and `poi-hpbf` of the
+   kind `port`, each with its ledger.

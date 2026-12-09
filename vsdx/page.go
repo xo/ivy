@@ -13,7 +13,6 @@ import (
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/drawingml"
-	"github.com/xo/ivy/internal/ooxml"
 )
 
 // The default size of a page, US Letter, in inches.
@@ -165,17 +164,21 @@ func (b *builder) pageCell(name string) string {
 
 // drawPage draws the shapes of the page p.
 func (b *builder) drawPage(p *pageRef) {
-	if p.part == "" {
-		return
-	}
-	cnt := &counter{max: b.lim.MaxObjects}
-	shapes, err := b.dr.pageContents(p.part, cnt)
-	if err != nil {
-		b.fault(err)
-		return
-	}
-	if cnt.over() {
-		b.fault(fmt.Errorf("page of more than %d objects: %w", b.lim.MaxObjects, ivy.ErrLimit))
+	shapes := p.shapes
+	if b.dr.pkg != nil {
+		if p.part == "" {
+			return
+		}
+		cnt := &counter{max: b.lim.MaxObjects}
+		var err error
+		shapes, err = b.dr.pageContents(p.part, cnt)
+		if err != nil {
+			b.fault(err)
+			return
+		}
+		if cnt.over() {
+			b.fault(fmt.Errorf("page of more than %d objects: %w", b.lim.MaxObjects, ivy.ErrLimit))
+		}
 	}
 	b.readLayers(&p.sheet)
 	// the page has its y axis up, from the bottom of the page
@@ -188,21 +191,28 @@ func (b *builder) drawPage(p *pageRef) {
 	}
 }
 
-// readLayers records the layers of the page that are hidden.
+// readLayers records the layers of the page that are hidden, and those
+// that do not print, which Visio leaves out of a printed page.
 func (b *builder) readLayers(s *sheet) {
 	sec, ok := s.sections["Layer"]
 	if !ok {
 		return
 	}
 	for key, r := range sec.rows {
-		if v, ok := r.cells["Visible"]; ok && v.v == "0" {
-			b.hidden[key] = true
+		for _, name := range [...]string{"Visible", "Print"} {
+			if v, ok := r.cells[name]; ok && v.v == "0" {
+				b.hidden[key] = true
+			}
 		}
 	}
 }
 
-// isHidden reports whether each layer of the shape is hidden.
+// isHidden reports whether the shape does not print, or whether each of
+// its layers is hidden.
 func (b *builder) isHidden(s *shape) bool {
+	if v, _ := b.value(s, "NonPrinting"); isTrue(v) {
+		return true
+	}
 	if len(b.hidden) == 0 {
 		return false
 	}
@@ -836,7 +846,7 @@ func (b *builder) geometry(s *shape, w, h float64) (fill, line []subpath) {
 // master.
 func (b *builder) foreignOf(s *shape) (*shape, bool) {
 	for depth := 0; s != nil && depth <= b.lim.MaxDepth; depth++ {
-		if s.hasForeign {
+		if s.foreign != nil {
 			return s, true
 		}
 		s = b.masterOf(s)
@@ -848,19 +858,17 @@ func (b *builder) foreignOf(s *shape) (*shape, bool) {
 // scene, in the rectangle of the cells ImgOffsetX, ImgOffsetY, ImgWidth
 // and ImgHeight of the shape s.
 func (b *builder) addPicture(fs, s *shape, w, h float64, frame affine, t okage.Transform) {
-	var id string
-	for c := range elements(fs.foreign) {
-		if c.TagName().Name() == "Rel" {
-			id = ooxml.Attr(c, "id")
+	data := fs.foreign.data
+	if data == nil {
+		if fs.foreign.rel == "" || b.dr.pkg == nil {
+			return
 		}
-	}
-	if id == "" {
-		return
-	}
-	data, err := b.dr.picture(fs.part, id)
-	if err != nil {
-		b.fault(err)
-		return
+		var err error
+		data, err = b.dr.picture(fs.part, fs.foreign.rel)
+		if err != nil {
+			b.fault(err)
+			return
+		}
 	}
 	pic := drawingml.NewPicture(data, b.dr.cfg)
 	ox, oy := b.num(s, "ImgOffsetX", 0), b.num(s, "ImgOffsetY", 0)

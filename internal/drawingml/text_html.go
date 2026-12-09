@@ -150,6 +150,58 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 	return sb.String()
 }
 
+// FlowBox is a box of a text that flows through several boxes, such as the
+// linked text frames of Publisher.
+type FlowBox struct {
+	// W and H are the size of the box in points.
+	W, H float64
+	// Insets are the left, top, right and bottom insets of the text in
+	// the box, in points.
+	Insets [4]float64
+}
+
+// FlowHTML returns the text body as one document of HTML whose page n is
+// the box n of boxes. The text that does not fit in a box goes on at the
+// top of the next one. The page n draws at the origin of the box n. The
+// vertical alignment, the columns and the direction of the body do not
+// apply. It returns false for a body without text or without a box.
+func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
+	if tb.Empty() || len(boxes) == 0 {
+		return "", false
+	}
+	var sb strings.Builder
+	b := tb.Body
+	scale := b.FontScale.Or(1)
+	reduction := b.LineReduction.Or(0)
+	whiteSpace := "pre-wrap"
+	if !b.Wrap.Or(true) {
+		whiteSpace = "pre"
+	}
+	sb.WriteString(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>`)
+	for i, fb := range boxes {
+		w, h := max(fb.W, 1), max(fb.H, 1)
+		in := fb.Insets
+		// a box without room for the text keeps 1 point for it
+		t, bt := in[1], min(in[3], max(h-in[1]-1, 0))
+		l, r := in[0], min(in[2], max(w-in[0]-1, 0))
+		sel := ""
+		if i > 0 {
+			sel = fmt.Sprintf(" :nth(%d)", i+1)
+		}
+		fmt.Fprintf(&sb, "\n@page%s { size: %spt %spt; margin: %spt %spt %spt %spt }", sel, num(w), num(h), num(t), num(r), num(bt), num(l))
+	}
+	fmt.Fprintf(&sb, `
+html, body { margin: 0; padding: 0 }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s }
+span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
+</style></head><body><div>`, whiteSpace, kerning(tb.NoKerning), winBaseline(tb.WinBaseline))
+	for i := range tb.Paragraphs {
+		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1, tb)
+	}
+	sb.WriteString("</div></body></html>")
+	return sb.String(), true
+}
+
 // kerning returns the declaration of CSS of the elements p that turns the
 // kerning off, or nothing.
 func kerning(off bool) string {

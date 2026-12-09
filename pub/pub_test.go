@@ -70,6 +70,17 @@ func TestOpenErrors(t *testing.T) {
 
 func FuzzOpen(f *testing.F) {
 	f.Add(publication())
+	f.Add(fixture.Publication{
+		W: 200, H: 100,
+		Palette: []uint32{0x0000FF},
+		Stories: []string{"One\rTwo\r", "Three\r"},
+		Pages: []fixture.PubPage{{Shapes: []fixture.PubShape{
+			{X: 10, Y: 10, W: 50, H: 50, Fill: 0x08000000, Filled: true},
+			{X: 10, Y: 10, W: 80, H: 40, Story: 1, Wrap: []int{0}},
+			{X: 100, Y: 10, W: 80, H: 40, Story: 1},
+			{X: 10, Y: 60, W: 80, H: 30, Story: 2},
+		}}},
+	}.Bytes())
 	cfg := ivy.Config{Limits: ivy.Limits{MaxMemory: 4 << 20, MaxPixels: 1 << 20, MaxObjects: 10000, MaxDepth: 16}}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		d, err := Open(t.Context(), bytes.NewReader(data), WithConfig(cfg))
@@ -80,6 +91,22 @@ func FuzzOpen(f *testing.F) {
 			return
 		}
 		_, _ = d.Describe(t.Context())
+		n, err := d.PageCount(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range min(n, 4) {
+			p, err := d.Page(t.Context(), i)
+			if err != nil {
+				if strings.Contains(err.Error(), "panic") {
+					t.Fatal(err)
+				}
+				continue
+			}
+			if _, err := ivy.RenderImage(t.Context(), p, 8, color.White); err != nil && strings.Contains(err.Error(), "panic") {
+				t.Fatal(err)
+			}
+		}
 		for p, err := range d.Previews(t.Context()) {
 			if err != nil {
 				return

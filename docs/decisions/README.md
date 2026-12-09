@@ -120,3 +120,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D98 | [A page float in columns belongs to the page](D098-a-page-float-in-columns-belongs-to-the-page.md) | Decided. Amends D60 |
 | D99 | [The layout takes footnotes per column, borders of two widths and skewed shadows](D099-the-layout-takes-footnotes-per-column-two-width-borders-and-skewed-shadows.md) | Decided |
 | D100 | [Word and Excel follow the SmartArt rule of PowerPoint](D100-word-and-excel-follow-the-smartart-rule-of-powerpoint.md) | Decided. Amends D89 |
+| D101 | [The ports of POI follow chained tables and guard against loops](D101-the-ports-of-poi-follow-chained-tables-and-guard-loops.md) | Decided |

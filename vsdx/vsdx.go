@@ -1,6 +1,6 @@
 // Package vsdx opens the drawings of Visio: the files of Office Open XML of
 // Visio 2013 and later, .vsdx, .vsdm, .vstx, .vstm, .vssx and .vssm, and
-// the binary files of Visio 2003 to 2010, .vsd, .vst and .vss.
+// the binary files of Visio 2000 to 2010, .vsd, .vst and .vss.
 //
 // The package draws the pages of a file of Office Open XML onto the display
 // list (D10, D30), as [MS-VSDX] gives them: one page for each foreground
@@ -15,13 +15,22 @@
 // inherits from its master, such as Sheet.5!Width*0.5 or IF (see eval). A
 // stencil (.vssx, .vssm) has no pages.
 //
+// A binary file of Visio 2000 to 2010 is a Compound File. The package
+// internal/hdgf, a port of Apache POI, reads the streams and the chunks of
+// its stream VisioDocument, and the package internal/vsd reads the chunks
+// into ShapeSheets, which the package draws as it draws a file of Office
+// Open XML (D94). A cell of a binary file keeps the formulas of its
+// position and of its geometry, which a shape computes again when it
+// inherits them.
+//
 // The package gives the thumbnail and the properties of a drawing. A file
 // of Office Open XML holds its thumbnail in docProps/thumbnail.emf or in a
-// raster image, and its properties in docProps/core.xml. A binary file is
-// a Compound File, which holds them in the stream
-// "\x05SummaryInformation". The package draws a thumbnail in EMF or WMF
-// with internal/metafile. A binary file has no pages (D30): the Document
-// that Format.Open returns for it is not an ivy.Pager.
+// raster image, and its properties in docProps/core.xml. A binary file
+// holds them in the stream "\x05SummaryInformation". The package draws a
+// thumbnail in EMF or WMF with internal/metafile. A binary file of Visio 5
+// or older, and a binary file without foreground pages, such as a stencil,
+// have only their thumbnails (D94): the Document that Format.Open returns
+// for them is not an ivy.Pager.
 //
 // A file of Office Open XML that a password protects asks for the password
 // as D12 says.
@@ -30,6 +39,7 @@ package vsdx
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"sync"
@@ -38,6 +48,7 @@ import (
 	"github.com/xo/ivy/internal/ebook"
 	"github.com/xo/ivy/internal/msole"
 	"github.com/xo/ivy/internal/ooxml"
+	"github.com/xo/ivy/vsdx/internal/vsd"
 )
 
 // Format describes the package for the registry of a program.
@@ -59,8 +70,8 @@ var Format = ivy.Format{
 		if err != nil {
 			return nil, err
 		}
-		if d.pkg == nil || !d.pkg.HasPart(pagesPart) {
-			// a binary file and a stencil have only their thumbnails
+		if d.pkg == nil && d.bin == nil || d.pkg != nil && !d.pkg.HasPart(pagesPart) {
+			// an old binary file and a stencil have only their thumbnails
 			return previewDocument{d}, nil
 		}
 		return d, nil
@@ -90,7 +101,9 @@ type Document struct {
 	cfg ivy.Config
 	// pkg is the package of a file of Office Open XML, or nil for a binary
 	// file.
-	pkg     *ooxml.Document
+	pkg *ooxml.Document
+	// bin is the drawing of a binary file of Visio 2000 to 2010, or nil.
+	bin     *vsd.Document
 	summary msole.Summary
 
 	once sync.Once
@@ -136,7 +149,16 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 		if err != nil {
 			return nil, err
 		}
-		return &Document{cfg: cfg, summary: summary}, nil
+		bin, err := readBinary(ctx, f, cfg)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
+			// the file keeps its thumbnail
+			cfg.Log().Debug("vsdx: pages of the binary file left out", "err", err)
+			bin = nil
+		}
+		return &Document{cfg: cfg, bin: bin, summary: summary}, nil
 	}
 	return openPackage(ctx, src, cfg)
 }
@@ -179,11 +201,15 @@ func (d *Document) Describe(ctx context.Context) (ivy.Info, error) {
 // drawing returns the content that the pages share, which the first call
 // reads. A binary file has none.
 func (d *Document) drawing(ctx context.Context) (*drawing, error) {
-	if d.pkg == nil {
+	if d.pkg == nil && d.bin == nil {
 		return nil, nil
 	}
 	d.once.Do(func() {
 		defer ebook.Recover("reading the drawing", &d.err)
+		if d.bin != nil {
+			d.dr = binaryDrawing(d.bin, d.cfg)
+			return
+		}
 		d.dr, d.err = readDrawing(ctx, d)
 	})
 	return d.dr, d.err
