@@ -219,6 +219,9 @@ it was activated. Visio blocked the drawings of Visio 5 and of Visio 2000 to
 `poi/vsd/visio-with-embedded.vsd` with `RPC_E_CALL_REJECTED`, so LibreOffice
 is its only reference. Publisher LTSC 2021 exported the 11 pub files on
 ivy-win11-pub the same day, also before it was activated.
+The export of Publisher uses the intent of a commercial press
+(`pbIntentCommercial`), which keeps the page size of a publication. The
+intent of printing put each A4 page on the Letter paper of the printer.
 
 On 2026-11-17 Office exported 81 of the 85 files. On 2026-11-19 Excel
 exported again the six A4 workbooks that it had put on Letter. Office refuses the other

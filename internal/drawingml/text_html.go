@@ -158,13 +158,18 @@ type FlowBox struct {
 	// Insets are the left, top, right and bottom insets of the text in
 	// the box, in points.
 	Insets [4]float64
+	// Anchor is the vertical alignment of the text in the box: "t", "ctr"
+	// or "b", as the attribute anchor of a:bodyPr. The empty string is
+	// "t".
+	Anchor string
 }
 
 // FlowHTML returns the text body as one document of HTML whose page n is
 // the box n of boxes. The text that does not fit in a box goes on at the
 // top of the next one. The page n draws at the origin of the box n. The
-// vertical alignment, the columns and the direction of the body do not
-// apply. It returns false for a body without text or without a box.
+// anchor of a box places the text in it. The vertical alignment, the
+// columns and the direction of the body do not apply. It returns false
+// for a body without text or without a box.
 func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 	if tb.Empty() || len(boxes) == 0 {
 		return "", false
@@ -188,7 +193,14 @@ func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 		if i > 0 {
 			sel = fmt.Sprintf(" :nth(%d)", i+1)
 		}
-		fmt.Fprintf(&sb, "\n@page%s { size: %spt %spt; margin: %spt %spt %spt %spt }", sel, num(w), num(h), num(t), num(r), num(bt), num(l))
+		align := ""
+		switch fb.Anchor {
+		case "ctr":
+			align = "; -ivy-page-align: center"
+		case "b":
+			align = "; -ivy-page-align: bottom"
+		}
+		fmt.Fprintf(&sb, "\n@page%s { size: %spt %spt; margin: %spt %spt %spt %spt%s }", sel, num(w), num(h), num(t), num(r), num(bt), num(l), align)
 	}
 	fmt.Fprintf(&sb, `
 html, body { margin: 0; padding: 0 }
@@ -290,11 +302,11 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	// as it is (poi/pptx/pptx2svg.pptx).
 	// With FontLines, a line of single spacing is as high as the ascent
 	// and the descent of its fonts, the line-height normal of the layout.
-	factor := tb.lineFactor()
+	factor := tb.paraLineFactor(s)
 	switch ls := s.LineSpacing; {
 	case ls.OK && ls.V.Points:
 		fmt.Fprintf(sb, "line-height:%spt;", num(ls.V.Pt))
-	case tb.FontLines && reduction == 0 && (!ls.OK || ls.V.Pct == 1):
+	case tb.FontLines && !s.LineFactor.OK && reduction == 0 && (!ls.OK || ls.V.Pct == 1):
 		sb.WriteString("line-height:normal;")
 	case ls.OK:
 		fmt.Fprintf(sb, "line-height:%s;", num(max(ls.V.Pct-reduction, 0.1)*factor))
@@ -441,6 +453,16 @@ func (tb *TextBody) lineFactor() float64 {
 	return lineFactor
 }
 
+// paraLineFactor returns the height of a line of single spacing of the
+// paragraph of the style s, for a size of 1: its LineFactor, or the line
+// of the body.
+func (tb *TextBody) paraLineFactor(s *ParaStyle) float64 {
+	if f := s.LineFactor; f.OK && f.V > 0 {
+		return f.V
+	}
+	return tb.lineFactor()
+}
+
 // lineHeights returns the height of the lines of the text body in points,
 // with a line for each paragraph and for each break, and the spaces
 // between the paragraphs. A line that wraps does not count. A line of
@@ -465,7 +487,7 @@ func (tb *TextBody) lineHeights() float64 {
 			size = p.End.Size.Or(defaultSize)
 		}
 		size = scaledSize(size, scale)
-		line := size * tb.lineFactor()
+		line := size * tb.paraLineFactor(&p.Style)
 		if ls := p.Style.LineSpacing; ls.OK && ls.V.Points {
 			line = ls.V.Pt
 		} else if ls.OK {

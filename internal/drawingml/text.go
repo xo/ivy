@@ -183,8 +183,12 @@ type ParaStyle struct {
 	// Align is "l", "ctr", "r", "just", "dist" or "justLow".
 	Align                                Opt[string]
 	LineSpacing, SpaceBefore, SpaceAfter Opt[Spacing]
-	RTL                                  Opt[bool]
-	Bullet                               Opt[Bullet]
+	// LineFactor is the height of a line of single spacing, for a size of
+	// 1, when the font of the paragraph gives it, as Publisher takes it
+	// from the font. Unset, the line takes the height of the text body.
+	LineFactor Opt[float64]
+	RTL        Opt[bool]
+	Bullet     Opt[Bullet]
 	// BulletColor is the color of the bullet. An unset value or a nil one
 	// takes the color of the text.
 	BulletColor Opt[*RGBA]
@@ -225,6 +229,7 @@ func (s *ParaStyle) Over(o *ParaStyle) {
 	s.Indent.over(o.Indent)
 	s.Align.over(o.Align)
 	s.LineSpacing.over(o.LineSpacing)
+	s.LineFactor.over(o.LineFactor)
 	s.SpaceBefore.over(o.SpaceBefore)
 	s.SpaceAfter.over(o.SpaceAfter)
 	s.RTL.over(o.RTL)

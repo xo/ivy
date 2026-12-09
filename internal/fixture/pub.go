@@ -44,6 +44,13 @@ type PubShape struct {
 	// Wrap lists the shapes of the page, by their index, that the text of
 	// the frame goes around.
 	Wrap []int
+	// VAlign is the vertical alignment of the text of a frame: 0 top, 1
+	// middle, 2 bottom.
+	VAlign int
+	// Columns is the number of the columns of a frame, or 0, and
+	// ColumnGap is the space between two columns in points.
+	Columns   int
+	ColumnGap float64
 }
 
 // emuPerPoint is the number of EMUs in a point.
@@ -114,6 +121,9 @@ func (p Publication) contents() ([]byte, [][]int) {
 			seq := add(0x01, func(w *pubWriter) {
 				if sh.Story > 0 {
 					w.u32(0x27, pubU32, uint32(sh.Story))
+				}
+				if sh.VAlign > 0 {
+					w.u32(0x35, pubU32, uint32(sh.VAlign))
 				}
 				w.u32(0xAA, pubU32, uint32(sh.W*emuPerPoint))
 				w.u32(0xAB, pubU32, uint32(sh.H*emuPerPoint))
@@ -256,6 +266,10 @@ func (p Publication) escher(seqs [][]int) []byte {
 				prop(0x01BF, 0x100000)
 			}
 			prop(0x01FF, 0x80000)
+			if sh.Columns > 0 {
+				prop(0x008C, uint32(sh.Columns))
+				prop(0x008D, uint32(sh.ColumnGap*emuPerPoint))
+			}
 			// the anchor is in EMUs from the center of the page
 			x := (sh.X - p.W/2) * emuPerPoint
 			y := (sh.Y - p.H/2) * emuPerPoint

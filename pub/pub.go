@@ -93,6 +93,9 @@ type Document struct {
 	// text of WordArt. fontsOnce reads it on first use.
 	fontsOnce sync.Once
 	fontDB    *svg.FontDatabase
+	// faces resolves the fonts of the text against fontDB. The lock of d
+	// guards it.
+	faces *fontFaces
 	// ctx is the context of the page that is being built.
 	ctx context.Context
 }

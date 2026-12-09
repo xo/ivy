@@ -78,7 +78,7 @@ $visPrintAll = 0                        # VisPrintOutRange
 $IDNO = 7                               # AlertResponse of Visio: answer No to each alert
 $pbDoNotSaveChanges = 3                 # PbSaveOptions
 $pbFixedFormatTypePDF = 2               # PbFixedFormatType
-$pbIntentPrinting = 3                   # PbFixedFormatIntent
+$pbIntentCommercial = 4                 # PbFixedFormatIntent: the page size of the publication
 
 # A password for a file without one: an application then fails on a file
 # that has a password, and does not ask for it.
@@ -289,7 +289,9 @@ function Export-File($state, [string] $src, [string] $dst, [string] $password) {
                 # FileName, ReadOnly, AddToRecentFiles, SaveChanges
                 $doc = $com.Open($src, $true, $false, $pbDoNotSaveChanges)
                 # Format, FileName, Intent, IncludeDocumentProperties
-                $doc.ExportAsFixedFormat($pbFixedFormatTypePDF, $dst, $pbIntentPrinting, $true)
+                # pbIntentPrinting put each A4 page on the Letter paper of the
+                # printer, so the export uses the intent of a commercial press
+                $doc.ExportAsFixedFormat($pbFixedFormatTypePDF, $dst, $pbIntentCommercial, $true)
                 $doc.Close()
             }
         }

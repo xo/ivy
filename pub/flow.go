@@ -130,9 +130,20 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 		if !ok || fs == nil {
 			continue
 		}
-		for _, r := range d.bands(b, p, fs) {
-			boxes = append(boxes, drawingml.FlowBox{W: r.Right - r.Left, H: r.Bottom - r.Top})
-			slots = append(slots, slot{seq: seq, x: r.Left, y: r.Top})
+		var bs drawingml.BodyStyle
+		c := b.chain(p.shape)
+		b.bodyStyle(&bs, fs, c)
+		for _, col := range d.columns(b, p, &bs) {
+			bands := d.bands(b, col, fs)
+			anchor := ""
+			if len(bands) == 1 {
+				// a frame without shapes in it aligns its text
+				anchor = bs.Anchor.Or("t")
+			}
+			for _, r := range bands {
+				boxes = append(boxes, drawingml.FlowBox{W: r.Right - r.Left, H: r.Bottom - r.Top, Anchor: anchor})
+				slots = append(slots, slot{seq: seq, x: r.Left, y: r.Top})
+			}
 		}
 	}
 	tb := &drawingml.TextBody{Paragraphs: paras, WinBaseline: true}
@@ -173,22 +184,40 @@ func (d *Document) pageRect(r odraw.Rect) odraw.Rect {
 	}
 }
 
-// bands returns the parts of the frame p of the shape fs that hold its
-// text, from the top: the box of the frame within its insets, without the
-// shapes that the text goes around. A part goes on the wider side of the
-// shapes beside it.
-func (d *Document) bands(b *builder, p placed, fs *contents.Shape) []odraw.Rect {
+// columns returns the columns of the frame p, with the body style bs of
+// its text, in points on the page, from the left: the box of the frame
+// within its insets, split into the columns of bs.
+func (d *Document) columns(b *builder, p placed, bs *drawingml.BodyStyle) []odraw.Rect {
 	box := d.pageRect(p.box)
-	bs := odraw.BodyStyle(b.chain(p.shape))
+	ins := odraw.BodyStyle(b.chain(p.shape)).Insets
 	in := odraw.Rect{
-		Left:   box.Left + bs.Insets[0].Or(0),
-		Top:    box.Top + bs.Insets[1].Or(0),
-		Right:  box.Right - bs.Insets[2].Or(0),
-		Bottom: box.Bottom - bs.Insets[3].Or(0),
+		Left:   box.Left + ins[0].Or(0),
+		Top:    box.Top + ins[1].Or(0),
+		Right:  box.Right - ins[2].Or(0),
+		Bottom: box.Bottom - ins[3].Or(0),
 	}
 	if in.Right-in.Left < 1 || in.Bottom-in.Top < 1 {
 		return nil
 	}
+	n := bs.Columns.Or(1)
+	gap := max(bs.ColumnGap.Or(0), 0)
+	w := (in.Right - in.Left - gap*float64(n-1)) / float64(n)
+	if n < 2 || w < 1 {
+		return []odraw.Rect{in}
+	}
+	cols := make([]odraw.Rect, n)
+	for i := range cols {
+		l := in.Left + float64(i)*(w+gap)
+		cols[i] = odraw.Rect{Left: l, Top: in.Top, Right: l + w, Bottom: in.Bottom}
+	}
+	return cols
+}
+
+// bands returns the parts of the column in of the shape fs that hold its
+// text, from the top: the column without the shapes that the text goes
+// around. Beside a shape, the text goes on each side that has room for
+// it, the left side first.
+func (d *Document) bands(b *builder, in odraw.Rect, fs *contents.Shape) []odraw.Rect {
 	var outs []odraw.Rect
 	for _, seq := range fs.Wrap {
 		q, ok := d.placed[seq]
@@ -215,29 +244,53 @@ func (d *Document) bands(b *builder, p placed, fs *contents.Shape) []odraw.Rect 
 	slices.Sort(ys)
 	ys = slices.Compact(ys)
 	var bands []odraw.Rect
+	// last holds the indexes in bands of the parts of the interval before
+	last := []int(nil)
 	for i := 0; i+1 < len(ys); i++ {
 		y0, y1 := ys[i], ys[i+1]
 		if y1-y0 < minBandHeight {
 			continue
 		}
-		l, r, ok := freeSpan(in.Left, in.Right, y0, y1, outs)
-		if !ok {
+		spans := freeSpans(in.Left, in.Right, y0, y1, outs)
+		if len(spans) == 0 {
+			last = nil
 			continue
 		}
-		if n := len(bands); n > 0 && bands[n-1].Bottom == y0 && bands[n-1].Left == l && bands[n-1].Right == r {
-			bands[n-1].Bottom = y1
+		if len(spans) == len(last) && bands[last[0]].Bottom == y0 && sameSpans(spans, bands, last) {
+			for _, k := range last {
+				bands[k].Bottom = y1
+			}
 			continue
 		}
-		bands = append(bands, odraw.Rect{Left: l, Top: y0, Right: r, Bottom: y1})
+		last = last[:0:0]
+		for _, sp := range spans {
+			last = append(last, len(bands))
+			bands = append(bands, odraw.Rect{Left: sp.l, Top: y0, Right: sp.r, Bottom: y1})
+		}
 	}
 	return bands
 }
 
-// freeSpan returns the widest span from left to right that none of the
-// boxes outs covers between y0 and y1, and false if it is narrower than
-// minBandWidth.
-func freeSpan(left, right, y0, y1 float64, outs []odraw.Rect) (float64, float64, bool) {
-	type span struct{ l, r float64 }
+// span is a part of a line from left to right, l to r.
+type span struct{ l, r float64 }
+
+// sameSpans reports whether spans are the left and right sides of the
+// bands with the indexes idx.
+func sameSpans(spans []span, bands []odraw.Rect, idx []int) bool {
+	for i, k := range idx {
+		if bands[k].Left != spans[i].l || bands[k].Right != spans[i].r {
+			return false
+		}
+	}
+	return true
+}
+
+// freeSpans returns the spans from left to right that none of the boxes
+// outs covers between y0 and y1, in order, without the spans narrower than
+// minBandWidth. Publisher puts text on each side of a shape that leaves
+// room for it, as the text on both sides of the pagoda of
+// poi/pub/sample-brochure.pub shows.
+func freeSpans(left, right, y0, y1 float64, outs []odraw.Rect) []span {
 	var blocked []span
 	for _, o := range outs {
 		if o.Bottom > y0 && o.Top < y1 {
@@ -247,14 +300,15 @@ func freeSpan(left, right, y0, y1 float64, outs []odraw.Rect) (float64, float64,
 	slices.SortFunc(blocked, func(a, b span) int {
 		return cmp.Compare(a.l, b.l)
 	})
-	best, at := span{}, left
+	var free []span
+	at := left
 	for _, s := range append(blocked, span{right, right}) {
-		if s.l-at > best.r-best.l {
-			best = span{at, s.l}
+		if s.l-at >= minBandWidth {
+			free = append(free, span{at, s.l})
 		}
 		at = max(at, s.r)
 	}
-	return best.l, best.r, best.r-best.l >= minBandWidth
+	return free
 }
 
 // addFlow adds the text of the frame cs from the flow f.

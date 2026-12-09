@@ -206,6 +206,16 @@ func (r *reader) findChunks(s *Stream) error {
 	contents := s.Contents
 	hs := headerSize(r.chunks.version)
 	for pos < len(contents) {
+		if r.chunks.version >= 6 {
+			// ivy: POI reads a chunk header at the end of the chunk before
+			// it. Some chunks have 4 bytes of 0 after them that the rules
+			// of the separators do not give. The type of a chunk is never
+			// 0, so the reader skips the bytes 0 before a header, as
+			// libvisio does.
+			for pos < len(contents) && contents[pos] == 0 {
+				pos++
+			}
+		}
 		if pos+hs > len(contents) {
 			break
 		}

@@ -6,6 +6,9 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+	"unicode/utf16"
+
+	"github.com/xo/okage/svg"
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
@@ -166,6 +169,31 @@ func TestLinkedFrames(t *testing.T) {
 	}
 }
 
+// TestLinkedColumns checks that a linked frame puts its text in its
+// columns, and that the last frame aligns its text as Publisher does.
+func TestLinkedColumns(t *testing.T) {
+	long := strings.Repeat("word word\r", 12)
+	d := openPub(t, fixture.Publication{
+		W: 400, H: 300,
+		Stories: []string{long},
+		Pages: []fixture.PubPage{{Shapes: []fixture.PubShape{
+			{X: 10, Y: 10, W: 200, H: 60, Story: 1, Columns: 2, ColumnGap: 20},
+			{X: 250, Y: 10, W: 100, H: 280, Story: 1, VAlign: 2},
+		}}},
+	})
+	img := render(t, pubPage(t, d, 0))
+	f := d.flows[1]
+	if f == nil || len(f.slots) != 3 || f.slots[1].x < 100 || f.slots[2].x < 250 {
+		t.Fatalf("expected two columns and a frame, got: %+v", f)
+	}
+	if !inked(img, image.Rect(10, 10, 100, 70)) || !inked(img, image.Rect(120, 10, 210, 70)) {
+		t.Error("expected the text in both columns")
+	}
+	if inked(img, image.Rect(250, 10, 350, 60)) || !inked(img, image.Rect(250, 240, 350, 290)) {
+		t.Error("expected the text at the bottom of the last frame")
+	}
+}
+
 // TestWrap checks that the text of a frame goes around the shapes that the
 // frame lists.
 func TestWrap(t *testing.T) {
@@ -188,15 +216,36 @@ func TestWrap(t *testing.T) {
 	}
 }
 
-// TestBands checks the parts of a frame around the shapes in it.
+// TestBands checks the parts of a frame around the shapes in it: the text
+// goes on each side of a shape that has room for it.
 func TestBands(t *testing.T) {
 	outs := []odraw.Rect{{Left: 0, Top: 40, Right: 60, Bottom: 60}}
-	l, r, ok := freeSpan(0, 100, 40, 60, outs)
-	if !ok || l != 60 || r != 100 {
-		t.Errorf("expected the span from 60 to 100, got: %v %v %v", l, r, ok)
+	if got := freeSpans(0, 100, 40, 60, outs); len(got) != 1 || got[0] != (span{60, 100}) {
+		t.Errorf("expected the span from 60 to 100, got: %v", got)
 	}
-	if _, _, ok := freeSpan(0, 100, 40, 60, []odraw.Rect{{Left: 0, Top: 0, Right: 90, Bottom: 100}}); ok {
-		t.Error("expected no span narrower than the limit")
+	if got := freeSpans(0, 100, 40, 60, []odraw.Rect{{Left: 0, Top: 0, Right: 90, Bottom: 100}}); len(got) != 0 {
+		t.Errorf("expected no span narrower than the limit, got: %v", got)
+	}
+	outs = []odraw.Rect{{Left: 40, Top: 40, Right: 60, Bottom: 60}}
+	if got := freeSpans(0, 100, 40, 60, outs); len(got) != 2 || got[0] != (span{0, 40}) || got[1] != (span{60, 100}) {
+		t.Errorf("expected the spans on both sides, got: %v", got)
+	}
+}
+
+// TestWrapBothSides checks that the text of a frame goes on both sides of
+// a shape in the middle of the frame, as Publisher puts it.
+func TestWrapBothSides(t *testing.T) {
+	d := openPub(t, fixture.Publication{
+		W: 300, H: 300,
+		Stories: []string{strings.Repeat("word word word word word\r", 40)},
+		Pages: []fixture.PubPage{{Shapes: []fixture.PubShape{
+			{X: 90, Y: 60, W: 40, H: 100, Fill: 0xFF0000, Filled: true},
+			{X: 10, Y: 10, W: 210, H: 200, Story: 1, Wrap: []int{0}},
+		}}},
+	})
+	img := render(t, pubPage(t, d, 0))
+	if !inked(img, image.Rect(12, 70, 85, 150)) || !inked(img, image.Rect(135, 70, 218, 150)) {
+		t.Error("expected the text on both sides of the shape")
 	}
 }
 
@@ -227,7 +276,7 @@ func TestThumbnailPage(t *testing.T) {
 // TestRunStyle checks the formats of the runs and of the paragraphs of
 // Quill.
 func TestRunStyle(t *testing.T) {
-	q := &quillDoc{fonts: []string{"Arial", "Garamond"}, colors: []uint32{0x08000001}}
+	q := &quillDoc{fonts: []quillFont{{name: "Arial"}, {name: "Garamond", family: familyRoman}}, colors: []uint32{0x08000001}}
 	pal := []contents.PaletteColor{{}, {RGB: 0x0000FF, OK: true}}
 	doc := &Document{doc: &contents.Document{Palette: pal}}
 	ts := &textStyle{q: q, color: doc.color}
@@ -265,6 +314,92 @@ func TestRunStyle(t *testing.T) {
 	}
 }
 
+// TestFlagToggle checks that a flag of a run without the bit typeAbsolute
+// toggles the flag of its style, as "Hindsight" of
+// poi/pub/sample-brochure.pub turns the bold of its style off.
+func TestFlagToggle(t *testing.T) {
+	ts := &textStyle{q: &quillDoc{}}
+	for _, tt := range []struct {
+		style bool
+		typ   byte
+		want  bool
+	}{
+		{false, 0x0A, true},
+		{true, 0x08, false},
+		{true, 0x02, false},
+		{false, 0x02, true},
+		{true, 0x00, true},
+	} {
+		var s drawingml.RunStyle
+		s.Bold.Set(tt.style)
+		ts.runStyle(&s, []byte{charBold, tt.typ})
+		if got := s.Bold.Or(false); got != tt.want {
+			t.Errorf("bold %t, type %#x: got %t, want %t", tt.style, tt.typ, got, tt.want)
+		}
+	}
+}
+
+// TestNumbering checks the numberings of the lists of paragraphs.
+func TestNumbering(t *testing.T) {
+	list := func(nfc uint32) []byte {
+		b := []byte{paraList, 0x8A, 10, 0, 0, 0, listNumbering, 0x22}
+		return le.AppendUint32(b, nfc)
+	}
+	for _, tt := range []struct {
+		props []byte
+		kind  drawingml.BulletKind
+		want  string
+		start int
+	}{
+		{list(nfcUpperRoman), drawingml.BulletNumber, "romanUcPeriod", 1},
+		{list(nfcLowerLetter), drawingml.BulletNumber, "alphaLcPeriod", 1},
+		{append(list(nfcArabic), paraListStart, 0x22, 5, 0, 0, 0), drawingml.BulletNumber, "arabicPeriod", 5},
+		{list(nfcNone), drawingml.BulletNone, "", 0},
+	} {
+		var ps drawingml.ParaStyle
+		paraStyleOf(&ps, tt.props)
+		b := ps.Bullet.Or(drawingml.Bullet{Kind: drawingml.BulletChar})
+		if b.Kind != tt.kind || b.Scheme != tt.want || b.Start != tt.start {
+			t.Errorf("% x: got %+v, want the scheme %q from %d", tt.props, b, tt.want, tt.start)
+		}
+	}
+}
+
+// TestFontFaces checks the fonts of a publication: a font that the
+// database holds keeps its name and gives the height of its line, and a
+// font that it does not hold takes a generic family by its class.
+func TestFontFaces(t *testing.T) {
+	for _, tt := range []struct {
+		f    quillFont
+		want svg.FontFamilyKind
+	}{
+		{quillFont{name: "Garamond"}, svg.FontFamilySerif},
+		{quillFont{name: "No Such Font", family: familyRoman}, svg.FontFamilySerif},
+		{quillFont{name: "No Such Font", family: familyModern}, svg.FontFamilyMonospace},
+		{quillFont{name: "No Such Font"}, svg.FontFamilySansSerif},
+	} {
+		if got := genericKind(tt.f); got != tt.want {
+			t.Errorf("%+v: got %v, want %v", tt.f, got, tt.want)
+		}
+	}
+	d := &Document{}
+	ff := &fontFaces{db: d.fonts()}
+	fc := ff.face(0, quillFont{name: "Go"})
+	if fc.family != "Go" || fc.line < 1 || fc.line > 1.5 {
+		t.Errorf("expected the line of the font Go, got: %+v", fc)
+	}
+	if got := ff.line("Go"); got != fc.line {
+		t.Errorf("expected the line %g of the family Go, got: %g", fc.line, got)
+	}
+	ts := &textStyle{q: &quillDoc{}, faces: ff}
+	p := drawingml.Paragraph{Runs: []drawingml.Run{{Text: "text"}}}
+	p.Runs[0].Style.Latin.Set("Go")
+	ts.setLineFactor(&p)
+	if f := p.Style.LineFactor.Or(0); f != fc.line {
+		t.Errorf("expected the line factor %g of the font, got: %g", fc.line, f)
+	}
+}
+
 // TestFDP checks a page of the formats of runs: the ends of the runs, in
 // code units of the text, and their formats.
 func TestFDP(t *testing.T) {
@@ -285,5 +420,23 @@ func TestFDP(t *testing.T) {
 	}
 	if got := propsAt(runs, 20); got != nil {
 		t.Errorf("expected no format past the runs, got: %v", got)
+	}
+}
+
+// TestField checks the fields of the text: the number of the page for a
+// field of the page, and nothing for the mark of a hyperlink.
+func TestField(t *testing.T) {
+	ts := &textStyle{q: &quillDoc{}, page: 12}
+	for _, tt := range []struct {
+		props []byte
+		want  string
+	}{
+		{[]byte{charField, 0x12, fieldPage, 0xFF}, "12"},
+		{[]byte{charField, 0x12, fieldLink, 0x6D}, ""},
+		{nil, "#"},
+	} {
+		if got := string(utf16.Decode(ts.field(nil, tt.props))); got != tt.want {
+			t.Errorf("% x: got %q, want %q", tt.props, got, tt.want)
+		}
 	}
 }

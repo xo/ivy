@@ -81,7 +81,10 @@ func (d *Document) buildPage(ctx context.Context, n int) (*page, error) {
 		Fonts:      d.fonts(),
 	}
 	if d.quill != nil {
-		b.text = &textStyle{q: d.quill, color: d.color}
+		if d.faces == nil {
+			d.faces = &fontFaces{db: d.fonts()}
+		}
+		b.text = &textStyle{q: d.quill, color: d.color, faces: d.faces, page: n + 1}
 	}
 	pg := &page{scene: b.scene, w: w / emuPerPoint, h: h / emuPerPoint, n: n}
 	defer func() {

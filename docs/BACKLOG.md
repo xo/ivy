@@ -829,37 +829,39 @@ The pages of Visio came on 2026-11-17 (D30).
 
 Phase 10 gave the pages of binary Visio and Publisher files on 2026-12-09
 (D83, D94, D101). Against Visio and Publisher, the mean of vsd went from
-13.4 to 7.8, and the mean of pub from 24.1 to 6.8. The goals of the phase
-are under 5 for vsd and under 12 for pub.
+13.4 to 1.3, and the mean of pub from 24.1 to 5.2. Both meet the goals of
+the phase, under 5 for vsd and under 12 for pub. The mean of vsd leaves
+out `poi/vsd/visio-with-embedded.vsd`. Visio cannot export it, and
+`test/review/reference-faults.tsv` records the faults of LibreOffice, its
+only reference. Three pub files stay above 10: `sample98.pub` (Publisher
+98, which keeps its thumbnail), `sample-newsletter.pub` and `60685.pub`.
 
-1. `vsdx`: `poi/vsd/visio-with-embedded.vsd` scores 46.1. Visio cannot
-   export it, so LibreOffice is its only reference, and LibreOffice draws
-   its OLE objects itself. ivy draws their preview pictures, and one object
-   has no picture, because its stream `OlePres000` has no marker.
-2. `vsdx`: the triangles of the directions of the UML diagram
-   `poi/vsd/44501e.vsd` are missing. The chunk that holds them is not
-   known.
-3. `vsdx`: the fields of a binary file show dates and numbers only in the
-   default format, and their formulas are not evaluated.
+1. `vsdx`: the IDs of the functions of a formula of a field in a binary
+   file are not known, so NOW, PAGENUMBER and PAGECOUNT are not evaluated.
+   The file keeps the last result, and ivy shows it.
+2. `vsdx`: a custom line end (BeginArrow 254, with USE() of a master) is
+   drawn as a filled triangle. Visio draws it hollow, and draws the arrow
+   of a navigable association open, as in `poi/vsd/44501e.vsd`.
+3. `vsdx`: a field does not format the units of an area, such as acres,
+   square centimeters and hectares.
 4. `vsdx`: the order of the styles of a shape (fill at offset 34, line at
-   42, text at 50) comes from libvisio and the corpus, not from POI. A file
-   of Visio that shows another order is needed to confirm it.
-5. `pub`: text goes around a shape only on the wider side of the shape.
-6. `pub`: a frame of linked text ignores its vertical alignment and its
-   columns.
-7. `pub`: bold and italic are read as set, not as toggles of the style.
-8. `pub`: a numbered list uses only arabic numbers.
-9. `pub`: a table has no borders.
-10. `pub`: Publisher sets the lines about 5 percent closer than ivy does.
-11. `pub`: a missing serif font falls back to a sans-serif font. The
-    fonts Garamond, Gill Sans, Rockwell Condensed and Franklin Gothic are
-    not on the host of the review.
-12. `pub`: no block of the stream Contents that ivy reads marks the pages
-    that Publisher keeps for itself. ivy shows the pages with shapes, or
-    the first page.
-13. `pub`: [MS-DOC] names STSH, BTEC, BTEP and the FKP pages, but not
-    their layout in Quill. ivy learned the layout from the corpus.
-14. The plan names `link-at10.pub`, `link-at20.pub` and
+   42, text at 50) comes from a file of libvisio,
+   `tdf154379-DrawingUnits-type.vsd`, and not from a document. The table
+   of POI puts the line style at 34.
+5. `pub`: Publisher fills the two sides of a shape line by line. ivy fills
+   the left side, then the right side.
+6. `pub`: Publisher hyphenates the text. The layout has no hyphenation
+   (D15).
+7. `pub`: a condensed font, such as Rockwell Condensed or Franklin Gothic
+   Condensed, falls back to a wide sans-serif font. The PANOSE table of
+   D91 has no Gill Sans, Rockwell or Elephant.
+8. `pub`: no block of the stream Contents marks the pages that Publisher
+   keeps for itself. A page of the publication has the blocks 0x01 and
+   0x02, and the pages that Publisher keeps have neither, so ivy shows the
+   pages with shapes. The list of the pages ends with four such entries.
+9. `pub`: [MS-DOC] describes the STSH, BTEC, BTEP and FKP of Word, not
+   their layout in Quill. ivy learned the layout from the corpus.
+10. The plan names `link-at10.pub`, `link-at20.pub` and
     `link-at0-and10.pub` as tests of linked frames. They test hyperlinks.
     `sample-newsletter.pub` holds the linked frames of the corpus.
 

@@ -135,6 +135,12 @@ func (h ChunkHeader) HasSeparator() bool {
 		// "for some reason, there are two types that don't have a
 		// separator despite the flags that indicate they do"
 		return false
+	case 0x2d:
+		// ivy: POI gives a separator to a name of the name list at the
+		// level 3. The name of the shape "Pipe flow arrow" of the UML
+		// diagram 44501e.vsd has none, and the next chunk follows its
+		// data. libvisio also reads a name without a separator.
+		return false
 	case 0x69:
 		return true
 	case 0xa9, 0xaa, 0xb4, 0xb6:

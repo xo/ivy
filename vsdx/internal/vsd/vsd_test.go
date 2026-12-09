@@ -112,18 +112,82 @@ func TestBuildText(t *testing.T) {
 	}
 }
 
-func TestReadField(t *testing.T) {
-	data := make([]byte, 20)
-	data[7] = unitString
-	binary.LittleEndian.PutUint32(data[8:], 3)
-	cells := make(map[string]Cell)
-	if id, ok := readField(data, cells); !ok || id != 3 {
-		t.Errorf("expected the name 3, got: %d, %v", id, ok)
+// fieldData returns the data of a chunk of a field of Visio 11: the unit,
+// the value or the ID of the name of a string, the ID of the name of the
+// picture, and the blocks of the formulas.
+func fieldData(unit byte, v float64, str, format int32, blocks ...[]byte) []byte {
+	data := make([]byte, 54)
+	data[7] = unit
+	if unit == unitString {
+		binary.LittleEndian.PutUint32(data[8:], uint32(str))
+	} else {
+		binary.LittleEndian.PutUint64(data[8:], math.Float64bits(v))
 	}
-	data[7] = unitDate
-	binary.LittleEndian.PutUint64(data[8:], math.Float64bits(45000))
-	if _, ok := readField(data, cells); ok || cells["Value"].V != "3/15/2023" {
-		t.Errorf("expected the date 3/15/2023, got: %q", cells["Value"].V)
+	binary.LittleEndian.PutUint32(data[18:], uint32(format))
+	for _, b := range blocks {
+		data = binary.LittleEndian.AppendUint32(data, uint32(6+len(b)))
+		data = append(data, 2, 2)
+		data = append(data, b...)
+	}
+	return data
+}
+
+func TestReadField(t *testing.T) {
+	// the picture "<,%>0.00u" in UTF-16LE
+	pct := make([]byte, 0, 20)
+	for _, c := range "<,%>0.00u\x00" {
+		pct = append(pct, byte(c), 0)
+	}
+	names := map[int]string{0: "dddddd", 1: "@+", 2: "p. nom", 3: "esc(7)", 4: "{<200>}", 5: "{{dd.MM.yyyy}}", 6: "c"}
+	tests := []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"long date", fieldData(unitDate, 39260, 0, 0), "Wednesday, June 27, 2007"},
+		{"capitals", fieldData(unitString, 0, 2, 1), "P. NOM"},
+		{"centimeters", fieldData(unitCentimeters, 1/2.54, 0, 3), "1.00 cm"},
+		{"office date", fieldData(unitDate, 43623, 0, 4), "6/7/2019"},
+		{"date picture", fieldData(unitDate, 43623, 0, 5), "07.06.2019"},
+		{"fieldpicture", fieldData(unitDate, 43623, 0, -1, tokens(0x62, 21, 0, tokCall, uint32(fieldPictureFn), tokEnd)), "Friday, June 7, 2019"},
+		{"picture string", fieldData(0x20, 1, 0, -3, append(append([]byte{tokString, 10}, pct...), tokEnd)), "100.00%"},
+		{"no picture", fieldData(0x20, 2.5, 0, -1), "2.5"},
+		{"general date", fieldData(unitDate, 43623.5, 0, 6), "6/7/2019 12:00:00 PM"},
+		{"angle", fieldData(unitDMS, math.Pi/180*(1+1.0/60), 0, -1), "1 deg 1 min 0 sec"},
+		{"formula first", fieldData(unitDate, 43623, 0, 0, tokens(0x62, 20, 0, tokCall, uint32(fieldPictureFn), tokEnd)), "6/7/2019"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, ok := readField(tt.data, 11)
+			if !ok {
+				t.Fatal("expected a field")
+			}
+			if got, _ := f.text(names); got != tt.want {
+				t.Errorf("expected %q, got: %q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestFormatNumber(t *testing.T) {
+	tests := []struct {
+		v    float64
+		unit int
+		pic  string
+		want string
+	}{
+		{1234.5, 0x20, "#,##0.00", "1,234.50"},
+		{0.5, 0x20, "0.####", "0.5"},
+		{-1, 0x20, "0", "-1"},
+		{math.Pi / 6, unitAngle, "0.# u", "30 deg"},
+		{1, unitInches, "<,mm>0 U", "25 MM"},
+		{0.25, 0x20, "0%", "25%"},
+		{3, 0x20, `0 "pages"`, "3 pages"},
+	}
+	for _, tt := range tests {
+		if got := formatNumber(tt.v, tt.unit, tt.pic); got != tt.want {
+			t.Errorf("formatNumber(%v, %d, %q): expected %q, got: %q", tt.v, tt.unit, tt.pic, tt.want, got)
+		}
 	}
 }
 

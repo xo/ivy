@@ -5,7 +5,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // A binary file keeps the formula of a cell as a block after the fixed
@@ -179,44 +178,4 @@ func readFormulas(def chunkDef, data []byte, start int, cells map[string]Cell) {
 		}
 		b = b[n:]
 	}
-}
-
-// The unit codes of the values of the fields, as the Visio API names them.
-const (
-	unitDate   = 40
-	unitString = 0xe8
-)
-
-// readField reads a row of the section Field into cells: the unit code of
-// its value at 7, then the ID of a name of the name list of the shape for
-// a string, or a number of 8 bytes. It returns the ID of the name of a
-// string, which the caller resolves.
-func readField(data []byte, cells map[string]Cell) (int, bool) {
-	if len(data) < 16 {
-		return 0, false
-	}
-	unit := data[7]
-	if unit == unitString {
-		return int(int32(binary.LittleEndian.Uint32(data[8:]))), true
-	}
-	v, ok := readF64(data, 8)
-	if !ok {
-		return 0, false
-	}
-	if unit == unitDate {
-		cells["Value"] = Cell{V: formatDate(v)}
-		return 0, false
-	}
-	cells["Value"] = Cell{V: formatNum(v)}
-	return 0, false
-}
-
-// formatDate formats a date of Visio, the days since 30 December 1899, as
-// a short date of the United States.
-func formatDate(v float64) string {
-	if v < -1e5 || v > 1e5 {
-		return ""
-	}
-	t := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).Add(time.Duration(v * float64(24*time.Hour)))
-	return t.Format("1/2/2006")
 }

@@ -24,5 +24,14 @@ differences:
 2. `vsdx/internal/hdgf` stops at a pointer that it already followed, and
    takes its limits from `ivy.Config`, as each decoder does (D5).
 
+On the same day the maintainers added two differences of
+`vsdx/internal/hdgf`, which the drawing of `poi/vsd/44501e.vsd` needs:
+
+3. A chunk of the type 0x2d, a name of a name list, has no separator. POI
+   reads a separator after such a name, and then reads the next chunk 4
+   bytes too far.
+4. From Visio 2000, the reader skips the bytes 0 before the header of a
+   chunk. POI reads such bytes as a header.
+
 The `README.md` of each port lists its differences, and an `ivy:` comment
 marks each one in the code.

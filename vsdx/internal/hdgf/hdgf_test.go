@@ -1,6 +1,7 @@
 package hdgf
 
 import (
+	"encoding/binary"
 	"errors"
 	"slices"
 	"strings"
@@ -123,5 +124,61 @@ func TestNewErrors(t *testing.T) {
 	}
 	if _, err := New(doc, ivy.Limits{MaxObjects: 3}); !errors.Is(err, ivy.ErrLimit) {
 		t.Errorf("expected %v, got: %v", ivy.ErrLimit, err)
+	}
+}
+
+// chunk returns a chunk of Visio 11: its header, then its data.
+func chunk(typ uint32, level int16, u3 byte, data []byte) []byte {
+	b := binary.LittleEndian.AppendUint32(nil, typ)
+	b = binary.LittleEndian.AppendUint32(b, 0)
+	b = binary.LittleEndian.AppendUint32(b, 0)
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(data)))
+	b = binary.LittleEndian.AppendUint16(b, uint16(level))
+	b = append(b, u3)
+	return append(b, data...)
+}
+
+func TestFindChunks(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents []byte
+		want     []uint32
+	}{
+		{
+			// the name list has a trailer and a separator, and the name of
+			// the level 3 has none
+			"name",
+			slices.Concat(
+				chunk(0x2c, 2, 0x54, make([]byte, 20)), make([]byte, 12),
+				chunk(0x2d, 3, 0x54, []byte("P\x00i\x00p\x00e\x00\x00\x00")),
+				chunk(0x68, 2, 0x54, make([]byte, 24)),
+			),
+			[]uint32{0x2c, 0x2d, 0x68},
+		},
+		{
+			// 4 bytes 0 that no rule gives come before the next chunk
+			"bytes 0",
+			slices.Concat(
+				chunk(0x9b, 2, 0x51, make([]byte, 16)), make([]byte, 4),
+				chunk(0x9c, 2, 0x51, make([]byte, 16)),
+			),
+			[]uint32{0x9b, 0x9c},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &reader{chunks: chunkFactory{version: 11}, lim: ivy.Limits{}.WithDefaults()}
+			s := &Stream{Contents: tt.contents}
+			if err := r.findChunks(s); err != nil {
+				t.Fatal(err)
+			}
+			var got []uint32
+			for _, c := range s.Chunks {
+				got = append(got, c.Header.Type)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("expected the chunks %#x, got: %#x", tt.want, got)
+			}
+		})
 	}
 }

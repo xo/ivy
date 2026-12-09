@@ -38,3 +38,10 @@ The port differs from POI in these ways:
    `ivy.ErrFormat`.
 3. The port leaves out the writing of the streams and the classes of the
    debug output of POI.
+4. A chunk of the type 0x2d, a name of a name list, has no separator. POI
+   gives a separator to such a name at the level 3, and then reads the
+   next chunk 4 bytes too far. The comment `ivy:` in `chunks.go` marks it.
+5. From Visio 2000, the reader skips the bytes 0 before the header of a
+   chunk. Some chunks have 4 bytes 0 after them that the rules of POI do
+   not give, and POI then reads the bytes 0 as a header. The comment
+   `ivy:` in `streams.go` marks it.

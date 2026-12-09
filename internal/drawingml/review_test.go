@@ -830,18 +830,39 @@ func TestFontLines(t *testing.T) {
 	}
 }
 
+// TestLineFactor checks that the line factor of a paragraph, which
+// Publisher takes from the font, replaces the line of the body and the
+// line of FontLines.
+func TestLineFactor(t *testing.T) {
+	p := Paragraph{Runs: []Run{{Text: "a"}}}
+	p.Style.LineFactor.Set(1.15)
+	for _, tb := range []*TextBody{{}, {FontLines: true}} {
+		var sb strings.Builder
+		writeParagraph(&sb, &p, nil, 1, 0, true, true, tb)
+		if s := sb.String(); !strings.Contains(s, "line-height:1.15;") {
+			t.Errorf("expected the line factor of the paragraph, got %s", s)
+		}
+	}
+	p.Style.LineSpacing.Set(Spacing{Pct: 2})
+	var sb strings.Builder
+	writeParagraph(&sb, &p, nil, 1, 0, true, true, &TextBody{})
+	if s := sb.String(); !strings.Contains(s, "line-height:2.3;") {
+		t.Errorf("expected 2 times the line factor, got %s", s)
+	}
+}
+
 // TestFlowHTML checks the document of a text that flows through boxes,
 // such as the linked text frames of Publisher: a page for each box, with
-// its size and its insets.
+// its size, its insets and the vertical alignment of its text.
 func TestFlowHTML(t *testing.T) {
 	tb := &TextBody{Paragraphs: []Paragraph{{Runs: []Run{{Text: "text"}}}}}
-	doc, ok := tb.FlowHTML(nil, []FlowBox{{W: 100, H: 50, Insets: [4]float64{1, 2, 3, 4}}, {W: 80, H: 40}})
+	doc, ok := tb.FlowHTML(nil, []FlowBox{{W: 100, H: 50, Insets: [4]float64{1, 2, 3, 4}}, {W: 80, H: 40, Anchor: "b"}})
 	if !ok {
 		t.Fatal("expected a document")
 	}
 	for _, want := range []string{
 		"@page { size: 100pt 50pt; margin: 2pt 3pt 4pt 1pt }",
-		"@page :nth(2) { size: 80pt 40pt; margin: 0pt 0pt 0pt 0pt }",
+		"@page :nth(2) { size: 80pt 40pt; margin: 0pt 0pt 0pt 0pt; -ivy-page-align: bottom }",
 		">text<",
 	} {
 		if !strings.Contains(doc, want) {

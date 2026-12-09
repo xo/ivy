@@ -58,3 +58,32 @@ func TestWindowsHas(t *testing.T) {
 		}
 	}
 }
+
+// TestPanoseGeneric checks the generic families of the fonts of the table
+// of the fonts of Windows.
+func TestPanoseGeneric(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		want string
+	}{
+		{"Garamond", "serif"},
+		{"garamond", "serif"},
+		{"Century Gothic", "sans-serif"},
+		{"Courier New", "monospace"},
+	} {
+		p, ok := WindowsPanose(tt.name)
+		if !ok {
+			t.Errorf("%s: expected the font in the table", tt.name)
+			continue
+		}
+		if got, _ := p.Generic(); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	if _, ok := WindowsPanose("Futura Md BT"); ok {
+		t.Error("expected no PANOSE number for a font outside the table")
+	}
+	if _, ok := (Panose{3}).Generic(); ok {
+		t.Error("expected no generic family for a script font")
+	}
+}

@@ -234,9 +234,15 @@ type object struct {
 	// pending holds the rows that name their data in shapeData.
 	pending []pendingRow
 	// names holds the strings of the name list of the shape, by their IDs,
-	// and fields the rows of the section Field whose values are names.
+	// and fields the rows of the section Field, whose texts need the names.
 	names  map[int]string
-	fields []pendingRow
+	fields []pendingField
+}
+
+// pendingField is a row of the section Field and the field of its chunk.
+type pendingField struct {
+	row *Row
+	f   field
 }
 
 // rowCount is a row of the section Character or Paragraph, and the count
@@ -366,8 +372,12 @@ func (r *reader) readChunks(chunks []*hdgf.Chunk, id int) []*object {
 // readStyles reads the IDs of the styles of a sheet, at the offsets 34, 42
 // and 50 of the data of its chunk: the line style, the fill style and the
 // text style of a style or a page, and the fill style, the line style and
-// the text style of a shape. The styles of the shapes of the corpus show
-// that order, and libvisio reads them in it.
+// the text style of a shape. A file confirms the order of a shape: in
+// tdf154379-DrawingUnits-type.vsd of the tests of libvisio, a shape takes
+// at 34 a style that holds only the cells of a fill, at 42 a style that
+// holds only the cells of a line, and at 50 a style that holds only the
+// cells of a text. chunks_parse_cmds.tbl of POI gives the line style at 34
+// for a shape too, and that file shows that it is wrong.
 func readStyles(s *Sheet, data []byte, shape bool) {
 	offs := [...]int{34, 42, 50}
 	if shape {
@@ -508,8 +518,8 @@ func (r *reader) readCellChunk(o *object, l *list, c *hdgf.Chunk, id int) {
 		if l != nil && l.section != nil && l.typ == typeFieldList && len(l.section.Rows) < r.lim.MaxObjects {
 			row := &Row{IX: id, Cells: make(map[string]Cell)}
 			l.section.Rows = append(l.section.Rows, row)
-			if name, ok := readField(data, row.Cells); ok {
-				o.fields = append(o.fields, pendingRow{row: row, data: name})
+			if f, ok := readField(data, r.version); ok {
+				o.fields = append(o.fields, pendingField{row: row, f: f})
 			}
 		}
 		return
@@ -712,8 +722,10 @@ func (o *object) end(r *reader) {
 		}
 	}
 	for _, p := range o.fields {
-		if name, ok := o.names[p.data]; ok {
-			p.row.Cells["Value"] = Cell{V: name}
+		text, pic := p.f.text(o.names)
+		p.row.Cells["Value"] = Cell{V: text}
+		if pic != "" {
+			p.row.Cells["Format"] = Cell{V: pic}
 		}
 	}
 	for _, p := range o.pending {

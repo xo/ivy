@@ -32,6 +32,41 @@ func WindowsHas(family string) bool {
 	return false
 }
 
+// WindowsPanose returns the PANOSE number of the font family of the
+// Windows VM of the review, and true. It returns false when the table of
+// D91 does not hold the family. The case of family does not matter.
+func WindowsPanose(family string) (Panose, bool) {
+	key := strings.ToLower(strings.TrimSpace(family))
+	for _, f := range windowsFonts {
+		if strings.ToLower(f.name) == key {
+			return f.panose, true
+		}
+	}
+	return Panose{}, false
+}
+
+// Generic returns the generic family of CSS of a font of the PANOSE number
+// p: "serif" for a serif style of Latin text, "sans-serif" for a sans
+// serif style, and "monospace" for a monospaced proportion. It returns
+// false when p does not give it.
+func (p Panose) Generic() (string, bool) {
+	if p[0] != 2 {
+		return "", false
+	}
+	if p[panoseProportion] == panoseMonospaced {
+		return "monospace", true
+	}
+	switch serifClass(p[panoseSerif]) {
+	case 0:
+		if p[panoseSerif] >= 2 {
+			return "serif", true
+		}
+	case 1:
+		return "sans-serif", true
+	}
+	return "", false
+}
+
 // NearestWindows returns the family of the font of the Windows VM of the
 // review whose PANOSE number is nearest to p, and true. Word draws a font
 // that Windows does not have with that font, as Century Gothic for Futura

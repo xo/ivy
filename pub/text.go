@@ -3,6 +3,7 @@ package pub
 import (
 	"encoding/binary"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 
@@ -52,15 +53,63 @@ const (
 	maxTabs = 64
 )
 
-// listBullet is the id of the block of the bullet character in the block
-// of the list of a paragraph.
-const listBullet = 0x01
+// The ids of the blocks in the block of the list of a paragraph: the
+// numbering of the list, and its bullet character.
+const (
+	listNumbering = 0x00
+	listBullet    = 0x01
+)
+
+// paraListStart is the id of the block of a paragraph that gives the first
+// number of a list that starts again.
+const paraListStart = 0x15
+
+// The numberings of a list. They are values of MSONFC of [MS-DOC]: the
+// files of the corpus give 0x17 to a list of bullets, and 0xFF to a
+// paragraph without a list, as MSONFC does.
+const (
+	nfcArabic      = 0x00
+	nfcUpperRoman  = 0x01
+	nfcLowerRoman  = 0x02
+	nfcUpperLetter = 0x03
+	nfcLowerLetter = 0x04
+	nfcArabicLZ    = 0x16
+	nfcBullet      = 0x17
+	nfcNone        = 0xFF
+)
+
+// numberSchemes maps a numbering of a list to the scheme of drawingml.
+// Publisher ends a number with a period by default. An ordinal, a number
+// in words and any other numbering take arabic numbers.
+var numberSchemes = map[uint32]string{
+	nfcArabic:      "arabicPeriod",
+	nfcUpperRoman:  "romanUcPeriod",
+	nfcLowerRoman:  "romanLcPeriod",
+	nfcUpperLetter: "alphaUcPeriod",
+	nfcLowerLetter: "alphaLcPeriod",
+	nfcArabicLZ:    "arabicPeriod",
+}
 
 // The characters of the text of a story with a meaning of their own.
 const (
 	chParagraph = 0x0D
 	chLine      = 0x0B
 	chTab       = 0x09
+	// chField holds the place of a field in the text, such as the
+	// number of the page.
+	chField = '#'
+)
+
+// charField is the id of the block of the format of a run that marks a
+// field. The low byte of its value is the kind of the field. The files of
+// the corpus show the kinds fieldPage, in "Page #" of
+// poi/pub/sample-newsletter.pub, and fieldLink, before the text of each
+// hyperlink of poi/pub/sample3.pub. Publisher draws the number of the page
+// for the first, and nothing for the second.
+const (
+	charField = 0x00
+	fieldPage = 0x05
+	fieldLink = 0x06
 )
 
 // defaultTab is the distance between two default tab stops, in points:
@@ -89,7 +138,7 @@ type quillDoc struct {
 	paraRuns  []fmtRun
 	charStyle [][]byte
 	paraStyle [][]byte
-	fonts     []string
+	fonts     []quillFont
 	// colors are the colors of the text, each an OfficeArtCOLORREF.
 	colors []uint32
 	// cells maps the id of the story of a table to the ends of the text of
@@ -252,34 +301,59 @@ func styleSheet(b []byte) (chars, paras [][]byte) {
 	return chars, paras
 }
 
-// fontNames reads the names of the fonts from the part FONT: the number of
-// the fonts after 4 bytes, then after 12 more bytes the offset of each font
-// from the byte 20. A font has the length of its name in 2 bytes, then the
-// name in UTF-16.
-func fontNames(b []byte) []string {
+// quillFont is a font of the part FONT: its name, and its family, as the
+// family of a LOGFONT of Windows gives it (FF_ROMAN is 1, FF_SWISS 2,
+// FF_MODERN 3, FF_SCRIPT 4 and FF_DECORATIVE 5), or 0 when the part does
+// not give it.
+type quillFont struct {
+	name   string
+	family byte
+}
+
+// The families of the fonts of the part FONT, as a LOGFONT of Windows
+// gives them. The files of the corpus show them: Times New Roman, Garamond
+// and Rockwell Condensed are roman, and Tahoma and Franklin Gothic Book are
+// swiss.
+const (
+	familyRoman  = 1
+	familySwiss  = 2
+	familyModern = 3
+)
+
+// fontNames reads the fonts from the part FONT: the number of the fonts
+// after 4 bytes, then after 12 more bytes the offset of each font from the
+// byte 20. A font has the length of its name in 2 bytes, the name in
+// UTF-16, 2 bytes, then the family of the font and its pitch in a byte
+// each.
+func fontNames(b []byte) []quillFont {
 	if len(b) < 20 {
 		return nil
 	}
 	n := int(le.Uint32(b[4:]))
-	var names []string
+	var fonts []quillFont
 	for i := 0; i < n && 20+4*i+4 <= len(b); i++ {
 		off := 20 + int(le.Uint32(b[20+4*i:]))
 		if off < 0 || off+2 > len(b) {
-			names = append(names, "")
+			fonts = append(fonts, quillFont{})
 			continue
 		}
 		l := int(le.Uint16(b[off:]))
-		if off+2+2*l > len(b) {
-			names = append(names, "")
+		end := off + 2 + 2*l
+		if end > len(b) {
+			fonts = append(fonts, quillFont{})
 			continue
 		}
 		u := make([]uint16, l)
 		for j := range u {
 			u[j] = le.Uint16(b[off+2+2*j:])
 		}
-		names = append(names, strings.TrimRight(string(utf16.Decode(u)), "\x00"))
+		f := quillFont{name: strings.TrimRight(string(utf16.Decode(u)), "\x00")}
+		if end+3 < len(b) {
+			f.family = b[end+2]
+		}
+		fonts = append(fonts, f)
 	}
-	return names
+	return fonts
 }
 
 // textColors reads the colors of the text from the part "PL  ": the
@@ -310,12 +384,53 @@ type textStyle struct {
 	q *quillDoc
 	// color resolves an OfficeArtCOLORREF of the text.
 	color func(v uint32) drawingml.RGBA
+	// faces resolves the fonts of the text, or is nil to take their names
+	// as they are.
+	faces *fontFaces
+	// page is the number of the page of the text, from 1, or 0 when it is
+	// not known.
+	page int
 }
 
-// flag reports whether a block of the type of a flag is set. The type 0x08
-// clears it and the type 0x0A sets it.
-func flag(b contents.Block) bool {
-	return b.Type&0x02 != 0
+// font returns the face of the font i of the part FONT, and false for a
+// font that the part does not name.
+func (ts *textStyle) font(i int) (fontFace, bool) {
+	if i < 0 || i >= len(ts.q.fonts) || ts.q.fonts[i].name == "" {
+		return fontFace{}, false
+	}
+	if ts.faces == nil {
+		return fontFace{family: ts.q.fonts[i].name}, true
+	}
+	return ts.faces.face(i, ts.q.fonts[i]), true
+}
+
+// lineFactor returns the height of a line of single spacing of the font
+// family of a run, for a size of 1, or 0 when the font does not give it.
+func (ts *textStyle) lineFactor(family string) float64 {
+	if ts.faces == nil {
+		return 0
+	}
+	return ts.faces.line(family)
+}
+
+// The bits of the type of a block of a flag of a run, such as bold. A
+// block whose type has typeAbsolute sets the flag to typeOn: the type 0x0A
+// sets it and 0x08 clears it. A block without typeAbsolute toggles the
+// flag of the style when it has typeOn: the type 0x02 makes a run of a
+// bold style regular, as "Hindsight" of poi/pub/sample-brochure.pub shows.
+const (
+	typeOn       = 0x02
+	typeAbsolute = 0x08
+)
+
+// flag returns the value of the flag of a run that the block b gives, over
+// the value cur of the style of the run.
+func flag(cur bool, b contents.Block) bool {
+	on := b.Type&typeOn != 0
+	if b.Type&typeAbsolute != 0 {
+		return on
+	}
+	return cur != on
 }
 
 // runStyle sets the fields of s that the blocks props give.
@@ -323,9 +438,9 @@ func (ts *textStyle) runStyle(s *drawingml.RunStyle, props []byte) {
 	for b := range contents.Blocks(props) {
 		switch b.ID {
 		case charBold:
-			s.Bold.Set(flag(b))
+			s.Bold.Set(flag(s.Bold.Or(false), b))
 		case charItalic:
-			s.Italic.Set(flag(b))
+			s.Italic.Set(flag(s.Italic.Or(false), b))
 		case charSize:
 			if v := float64(int32(b.Value)) / 12700; v > 0 && v < 4000 {
 				s.Size.Set(v)
@@ -340,16 +455,22 @@ func (ts *textStyle) runStyle(s *drawingml.RunStyle, props []byte) {
 				s.Baseline.Set(-0.25)
 			}
 		case charSmallCaps:
-			if flag(b) {
+			if flag(s.Caps.Or("") == "small", b) {
 				s.Caps.Set("small")
+			} else if s.Caps.Or("") == "small" {
+				s.Caps.Set("none")
 			}
 		case charAllCaps:
-			if flag(b) {
+			if flag(s.Caps.Or("") == "all", b) {
 				s.Caps.Set("all")
+			} else if s.Caps.Or("") == "all" {
+				s.Caps.Set("none")
 			}
 		case charFont:
-			if i, ok := fontIndex(b); ok && i < len(ts.q.fonts) && ts.q.fonts[i] != "" {
-				s.Latin.Set(ts.q.fonts[i])
+			if i, ok := fontIndex(b); ok {
+				if fc, ok := ts.font(i); ok && fc.family != "" {
+					s.Latin.Set(fc.family)
+				}
 			}
 		case charColor:
 			for c := range b.Children() {
@@ -419,7 +540,11 @@ func paraStyleOf(s *drawingml.ParaStyle, props []byte) {
 		case paraSpaceAfter:
 			s.SpaceAfter.Set(drawingml.Spacing{Points: true, Pt: float64(int32(b.Value)) / 12700})
 		case paraList:
-			s.Bullet.Set(listBulletOf(b))
+			start, ok := contents.ReadProps(props).Value(paraListStart)
+			if !ok || start < 1 || start > 32767 {
+				start = 1
+			}
+			s.Bullet.Set(listBulletOf(b, int(start)))
 		case paraTabs:
 			if tabs := tabStops(b); len(tabs) > 0 {
 				s.Tabs.Set(tabs)
@@ -458,10 +583,18 @@ func tabStops(b contents.Block) []drawingml.TabStop {
 }
 
 // listBulletOf returns the bullet of the block of the list of a
-// paragraph: a character, or a number when the list gives no character.
-func listBulletOf(b contents.Block) drawingml.Bullet {
+// paragraph: a character, a number of its numbering from start, or no
+// bullet for the numbering nfcNone.
+func listBulletOf(b contents.Block, start int) drawingml.Bullet {
+	nfc := uint32(nfcArabic)
 	for c := range b.Children() {
-		if c.ID == listBullet && c.Value != 0 && c.Value < 0x110000 {
+		switch c.ID {
+		case listNumbering:
+			nfc = c.Value
+		case listBullet:
+			if c.Value == 0 || c.Value >= 0x110000 {
+				continue
+			}
 			r := rune(c.Value)
 			if r == 0xB7 {
 				// the bullet of the font Symbol
@@ -470,7 +603,13 @@ func listBulletOf(b contents.Block) drawingml.Bullet {
 			return drawingml.Bullet{Kind: drawingml.BulletChar, Char: string(r)}
 		}
 	}
-	return drawingml.Bullet{Kind: drawingml.BulletNumber, Scheme: "arabicPeriod", Start: 1}
+	switch scheme, ok := numberSchemes[nfc]; {
+	case nfc == nfcNone || nfc == nfcBullet:
+		return drawingml.Bullet{Kind: drawingml.BulletNone}
+	case ok:
+		return drawingml.Bullet{Kind: drawingml.BulletNumber, Scheme: scheme, Start: start}
+	}
+	return drawingml.Bullet{Kind: drawingml.BulletNumber, Scheme: "arabicPeriod", Start: start}
 }
 
 // propsAt returns the blocks of the format of the run of runs that holds
@@ -551,6 +690,8 @@ func (ts *textStyle) paragraphs(start, end int) []drawingml.Paragraph {
 		case chLine:
 			flush()
 			cur.Runs = append(cur.Runs, drawingml.Run{Break: true, Style: runStyle})
+		case chField:
+			text = ts.field(text, cp)
 		default:
 			if c < 0x20 && c != chTab {
 				continue
@@ -562,7 +703,43 @@ func (ts *textStyle) paragraphs(start, end int) []drawingml.Paragraph {
 	if cur != nil {
 		cur.End = runStyle
 	}
+	for i := range paras {
+		ts.setLineFactor(&paras[i])
+	}
 	return paras
+}
+
+// field appends to text the character chField of a run with the format
+// props: the number of the page for a field of the page, nothing for the
+// mark of a hyperlink, and the character itself otherwise.
+func (ts *textStyle) field(text []uint16, props []byte) []uint16 {
+	v, ok := contents.ReadProps(props).Value(charField)
+	switch {
+	case ok && v&0xFF == fieldPage && ts.page > 0:
+		for _, r := range strconv.Itoa(ts.page) {
+			text = append(text, uint16(r))
+		}
+		return text
+	case ok && v&0xFF == fieldLink:
+		return text
+	}
+	return append(text, chField)
+}
+
+// setLineFactor sets the height of a line of single spacing of the
+// paragraph p from the font of its first run with text, as drawingml takes
+// the size of the paragraph from that run.
+func (ts *textStyle) setLineFactor(p *drawingml.Paragraph) {
+	run := p.End
+	for _, r := range p.Runs {
+		if r.Text != "" {
+			run = r.Style
+			break
+		}
+	}
+	if f := ts.lineFactor(run.Latin.Or("")); f > 0 {
+		p.Style.LineFactor.Set(f)
+	}
 }
 
 // storyText returns the paragraphs of the story id, and false if the
