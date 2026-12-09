@@ -1,0 +1,18 @@
+<!--
+  The configuration of the Office Deployment Tool for the Publisher VM of
+  the review, ivy-win11-pub: Publisher LTSC 2021, volume licensed, 64-bit,
+  in English. Office LTSC 2024 has no Publisher, and Publisher 2021 cannot
+  share a computer with Office LTSC 2024, so Publisher has a VM of its own.
+  The maintainer activates it with a license of the maintainer.
+-->
+<Configuration>
+  <Add OfficeClientEdition="64" Channel="PerpetualVL2021">
+    <Product ID="Publisher2021Volume">
+      <Language ID="en-us" />
+    </Product>
+  </Add>
+  <Updates Enabled="FALSE" />
+  <Display Level="None" AcceptEULA="TRUE" />
+  <Property Name="AUTOACTIVATE" Value="0" />
+  <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
+</Configuration>

@@ -7,23 +7,38 @@
 # question: the license agreements, the first run, Protected View and the
 # blocks of old file formats. It also makes Excel keep the paper of a sheet,
 # and makes "Microsoft Print to PDF" the default printer of the user. The maintainer installs and activates Office
-# by hand, in the desktop of the VM, before the script runs. If Office is
-# not installed, the script stops.
+# by hand, in the desktop of the VM, before the script runs. If neither Word
+# nor Publisher is installed, the script stops.
 #
 # With -Install, the script first installs Office with the Office Deployment
-# Tool and office.xml, which must be next to this script. It does not
-# activate Office.
+# Tool and the configuration that -Config names: office.xml next to this
+# script by default, or publisher.xml for the Publisher VM, ivy-win11-pub.
+# It does not activate Office.
 
-param([switch]$Install)
+param([switch]$Install, [string]$Config)
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-$word = 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE'
-if (-not (Test-Path $word) -and -not $Install) {
-	throw "Office is not installed: there is no $word. Install Office in the desktop of the VM, or run the script with -Install"
+if (-not $Config) {
+	$Config = Join-Path $here 'office.xml'
 }
-if (-not (Test-Path $word)) {
+# Word is on ivy-win11 and Publisher on ivy-win11-pub.
+$office = 'C:\Program Files\Microsoft Office\root\Office16'
+function Find-Office {
+	foreach ($exe in 'WINWORD.EXE', 'MSPUB.EXE') {
+		$path = Join-Path $office $exe
+		if (Test-Path $path) {
+			return $path
+		}
+	}
+	return $null
+}
+$word = Find-Office
+if (-not $word -and -not $Install) {
+	throw "Office is not installed: there is no WINWORD.EXE or MSPUB.EXE in $office. Install Office in the desktop of the VM, or run the script with -Install"
+}
+if (-not $word) {
 	$work = 'C:\ivy\odt'
 	New-Item -ItemType Directory -Force -Path $work | Out-Null
 	$odt = Join-Path $work 'setup.exe'
@@ -32,9 +47,13 @@ if (-not (Test-Path $word)) {
 		Invoke-WebRequest -UseBasicParsing -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile $odt
 	}
 	Write-Output 'installing Office, which takes a while'
-	$p = Start-Process -FilePath $odt -ArgumentList @('/configure', (Join-Path $here 'office.xml')) -WorkingDirectory $work -Wait -PassThru
+	$p = Start-Process -FilePath $odt -ArgumentList @('/configure', $Config) -WorkingDirectory $work -Wait -PassThru
 	if ($p.ExitCode -ne 0) {
 		throw "the Office Deployment Tool exited with $($p.ExitCode)"
+	}
+	$word = Find-Office
+	if (-not $word) {
+		throw "the Office Deployment Tool installed neither Word nor Publisher"
 	}
 }
 Write-Output ('Office: ' + (Get-Item $word).VersionInfo.ProductVersion)
@@ -73,7 +92,7 @@ Set-UserValue "$o\Common\Privacy" UserContentDisabled 2
 Set-UserValue "$o\Common\Privacy" DownloadContentDisabled 2
 Set-UserValue "$o\Common\Privacy" ControllerConnectedServicesEnabled 2
 Set-UserValue "$o\Registration" AcceptAllEulas 1
-foreach ($app in 'Word', 'Excel', 'PowerPoint', 'Visio') {
+foreach ($app in 'Word', 'Excel', 'PowerPoint', 'Visio', 'Publisher') {
 	# Protected View opens a file read only, in a view without automation.
 	Set-UserValue "$o\$app\Security\ProtectedView" DisableInternetFilesInPV 1
 	Set-UserValue "$o\$app\Security\ProtectedView" DisableAttachementsInPV 1

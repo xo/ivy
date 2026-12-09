@@ -1,19 +1,21 @@
 #!/bin/bash
-# ivy-vm.sh drives the two VMs that give the review the references of
+# ivy-vm.sh drives the three VMs that give the review the references of
 # Microsoft Office, Windows and Apple iWork. The VMs are in the incus project
-# ivy: ivy-win11 (Windows 11 with Office Professional Plus 2024 and Visio
-# Professional 2024) and ivy-macos (macOS 15 with Pages, Keynote and
-# Numbers). README.md in this folder says how they were made.
+# ivy: ivy-win11 (Windows 11 with Office LTSC Professional Plus 2024 and
+# Visio LTSC Professional 2024), ivy-win11-pub (Windows 11 with Publisher
+# LTSC 2021) and ivy-macos (macOS 15 with Pages, Keynote and Numbers).
+# README.md in this folder says how they were made.
 #
-#   ivy-vm.sh start win|mac
-#   ivy-vm.sh stop win|mac
-#   ivy-vm.sh setup win|mac
-#   ivy-vm.sh windows SCRIPT NAME EXTENSIONS [ARGS]
+#   ivy-vm.sh start win|pub|mac
+#   ivy-vm.sh stop win|pub|mac
+#   ivy-vm.sh setup win|pub|mac
+#   [VM=pub] ivy-vm.sh windows SCRIPT NAME EXTENSIONS [ARGS]
 #   ivy-vm.sh iwork
 #
 # `windows` copies the corpus files of the given kinds (such as
 # docx,doc,xlsx), under their manifest names and with passwords.tsv, from the
-# bundle subcommand of the review into C:\ivy\files of ivy-win11, runs SCRIPT there in the
+# bundle subcommand of the review into C:\ivy\files of ivy-win11, or of
+# ivy-win11-pub when VM=pub, runs SCRIPT there in the
 # desktop of the user with `-Source C:\ivy\files -Out C:\ivy\out\NAME` and
 # ARGS, and copies C:\ivy\out\NAME back into the cache of the review, under
 # test/review/cache/NAME. NAME can hold a slash, such as windows/xps.
@@ -36,12 +38,16 @@ REPO=$(cd "$HERE/../../../.." && pwd)
 CACHE=${CACHE:-$REPO/test/review/cache}
 PROJECT=ivy
 WIN=ivy-win11
+PUB=ivy-win11-pub
 MAC=ivy-macos
 
 # The VMs run on the incus of this host. The default remote of the client
 # can be another host, so the commands go to the local socket unless
 # INCUS_REMOTE names another remote.
 export INCUS_REMOTE=${INCUS_REMOTE:-local}
+
+# WVM is the Windows VM that wexec and the export of `windows` run on.
+WVM=$WIN
 
 die() {
 	echo "ivy-vm: $*" >&2
@@ -51,13 +57,14 @@ die() {
 vm() {
 	case "$1" in
 		win) echo "$WIN" ;;
+		pub) echo "$PUB" ;;
 		mac) echo "$MAC" ;;
-		*) die "unknown VM $1, want win or mac" ;;
+		*) die "unknown VM $1, want win, pub or mac" ;;
 	esac
 }
 
 wexec() {
-	incus exec "$WIN" --project "$PROJECT" -- powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$1" < /dev/null
+	incus exec "$WVM" --project "$PROJECT" -- powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$1" < /dev/null
 }
 
 mexec() {
@@ -98,7 +105,10 @@ stop() {
 	name=$(vm "$1")
 	case "$1" in
 		# incus stop waits for Windows, which can ignore the ACPI request.
-		win) wexec 'Stop-Computer -Force' || true ;;
+		win | pub)
+			WVM=$name
+			wexec 'Stop-Computer -Force' || true
+			;;
 		mac) mexec shutdown -h now || true ;;
 	esac
 	for _ in $(seq 1 60); do
@@ -186,6 +196,13 @@ setup() {
 			incus file push "$HERE/windows/setup.ps1" "$HERE/windows/office.xml" "$HERE/windows/run-as-user.ps1" "$WIN/ivy/" --project "$PROJECT" < /dev/null
 			wexec '& C:\ivy\setup.ps1'
 			;;
+		pub)
+			WVM=$PUB
+			start pub
+			wexec 'New-Item -ItemType Directory -Force C:\ivy | Out-Null'
+			incus file push "$HERE/windows/setup.ps1" "$HERE/windows/publisher.xml" "$HERE/windows/run-as-user.ps1" "$PUB/ivy/" --project "$PROJECT" < /dev/null
+			wexec '& C:\ivy\setup.ps1 -Config C:\ivy\publisher.xml'
+			;;
 		mac)
 			start mac
 			mexec mkdir -p /Users/user/ivy
@@ -209,19 +226,24 @@ windows() {
 		echo "the cache $CACHE/$name is up to date; FORCE=1 or RETRY=1 runs the export again"
 		return 0
 	fi
-	start win
+	local key=${VM:-win}
+	case "$key" in
+		win | pub) WVM=$(vm "$key") ;;
+		*) die "unknown Windows VM $key, want win or pub" ;;
+	esac
+	start "$key"
 	wexec "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue C:\\ivy\\files, 'C:\\ivy\\out\\$name'; New-Item -ItemType Directory -Force C:\\ivy\\scripts | Out-Null"
-	incus file push "$HERE/windows/run-as-user.ps1" "$WIN/ivy/" --project "$PROJECT" < /dev/null
-	incus file push "$script" "$WIN/ivy/scripts/" --project "$PROJECT" < /dev/null
-	echo "copying $n files into $WIN"
-	incus file push -r "$tmp/files" "$WIN/ivy/" --project "$PROJECT" < /dev/null
+	incus file push "$HERE/windows/run-as-user.ps1" "$WVM/ivy/" --project "$PROJECT" < /dev/null
+	incus file push "$script" "$WVM/ivy/scripts/" --project "$PROJECT" < /dev/null
+	echo "copying $n files into $WVM"
+	incus file push -r "$tmp/files" "$WVM/ivy/" --project "$PROJECT" < /dev/null
 	local base
 	base=$(basename "$script")
 	wexec "& C:\\ivy\\run-as-user.ps1 -Script C:\\ivy\\scripts\\$base -Done C:\\ivy\\out\\$name\\.done -Arguments '-Source C:\\ivy\\files -Out C:\\ivy\\out\\$name $*'" || true
 	mkdir -p "$CACHE/$name"
 	local out
 	out=$(mktemp -d)
-	incus file pull -r "$WIN/ivy/out/$name" "$out/" --project "$PROJECT" < /dev/null
+	incus file pull -r "$WVM/ivy/out/$name" "$out/" --project "$PROJECT" < /dev/null
 	cp -r "$out/$(basename "$name")/." "$CACHE/$name/"
 	rm -rf "$out"
 	record "$name" "$tmp/sent"
@@ -257,10 +279,10 @@ iwork() {
 cmd=${1:-}
 shift || true
 case "$cmd" in
-	start) start "${1:?win or mac}" ;;
-	stop) stop "${1:?win or mac}" ;;
-	setup) setup "${1:?win or mac}" ;;
+	start) start "${1:?win, pub or mac}" ;;
+	stop) stop "${1:?win, pub or mac}" ;;
+	setup) setup "${1:?win, pub or mac}" ;;
 	windows) windows "$@" ;;
 	iwork) iwork ;;
-	*) die "usage: ivy-vm.sh start|stop|setup win|mac, windows SCRIPT NAME EXTENSIONS [ARGS], or iwork" ;;
+	*) die "usage: ivy-vm.sh start|stop|setup win|pub|mac, windows SCRIPT NAME EXTENSIONS [ARGS], or iwork" ;;
 esac

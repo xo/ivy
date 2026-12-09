@@ -8,11 +8,14 @@ and copy the results into the cache of the review.
 
 | VM | System | Programs |
 | --- | --- | --- |
-| `ivy-win11` | Windows 11 Pro | Office Professional Plus 2024, with the fonts Aptos. Visio Professional 2024 is not installed yet. The XPS stack of WPF. GDI+ |
+| `ivy-win11` | Windows 11 Pro | Office LTSC Professional Plus 2024, with the fonts Aptos. Visio LTSC Professional 2024. The XPS stack of WPF. GDI+ |
+| `ivy-win11-pub` | Windows 11 Pro | Publisher LTSC 2021 |
 | `ivy-macos` | macOS 15 on Intel | Pages, Keynote and Numbers 12.1, with the signature of the App Store |
 
-Publisher is not part of Office 2024, so a Publisher file has LibreOffice as
-its only reference.
+Office LTSC 2024 has no Publisher, and Publisher LTSC 2021 cannot share a
+computer with it. The Office Deployment Tool refuses it with "This product
+can't be installed on the selected update channel". So Publisher has a VM of
+its own, `ivy-win11-pub`.
 
 ## How the VMs were made
 
@@ -97,6 +100,16 @@ time, so `RealTimeIsUniversal` is 0. `incus restart` does not restart
 Windows, so the scripts shut it down from inside. Do not run a copy and its
 topi VM at the same time.
 
+On 2026-12-09 `ivy-win11-pub` was copied from the snapshot `base` of
+ivy-win11, which has no Office. The copy on btrfs takes almost no disk.
+In the copy, the password of `user` does not expire, Fast Startup is off,
+and the name of the computer is IVY-WIN11-PUB. The Office Deployment Tool
+installed Publisher LTSC 2021 with `windows/publisher.xml`:
+
+```sh
+incus copy ivy-win11/base ivy-win11-pub --project ivy -p windows11
+```
+
 Start one VM at a time, and first make sure that no other VM of the host
 runs, in any project. On 2026-11-17 ivy-win11, ivy-macos and topi-macos ran
 at the same time, and the host ran out of memory and stopped. Each Windows
@@ -161,11 +174,18 @@ whether to run `ivy-macos` on another host.
    printer of the user. If Office is not installed, it stops.
    `windows/setup.ps1 -Install` installs Office with the Office Deployment
    Tool and `windows/office.xml` instead, but does not activate it.
-4. Run `ivy-vm.sh stop win` before you start the Mac VM.
-5. Run `ivy-vm.sh setup mac`. If no Apple ID is signed in, it stops and says
+4. Run `ivy-vm.sh stop win`.
+5. Run `ivy-vm.sh start pub`. Open the desktop with `incus console
+   ivy-win11-pub --project ivy --type=vga`, and activate Publisher with a
+   license of the maintainers. Then run `ivy-vm.sh setup pub`, which sets
+   Publisher for the user as step 3 does for Office.
+   `windows/setup.ps1 -Install -Config C:\ivy\publisher.xml` installs
+   Publisher with the Office Deployment Tool, but does not activate it.
+6. Run `ivy-vm.sh stop pub` before you start the Mac VM.
+7. Run `ivy-vm.sh setup mac`. If no Apple ID is signed in, it stops and says
    so. Open the desktop with `incus console ivy-macos --project ivy
    --type=vga`, sign in to the App Store, and run the setup again.
-6. Run `ivy-vm.sh iwork` once while you watch the desktop of the Mac. macOS
+8. Run `ivy-vm.sh iwork` once while you watch the desktop of the Mac. macOS
    asks once for each of Pages, Keynote and Numbers whether `ivy-export` can
    control it. Click OK.
 
@@ -178,12 +198,17 @@ command. For example:
 test/cmd/review/vm/ivy-vm.sh windows test/cmd/review/windows/office2pdf.ps1 msoffice docx,doc,rtf,xlsx,xls,pptx,ppt -Passwords C:\\ivy\\files\\passwords.tsv
 test/cmd/review/vm/ivy-vm.sh windows test/cmd/review/windows/xps2png.ps1 windows/xps xps,oxps
 test/cmd/review/vm/ivy-vm.sh windows test/cmd/review/windows/metafile2png.ps1 windows/gdiplus emf,wmf,emz,wmz
-test/cmd/review/vm/ivy-vm.sh iwork
 test/cmd/review/vm/ivy-vm.sh stop win
+VM=pub test/cmd/review/vm/ivy-vm.sh windows test/cmd/review/windows/office2pdf.ps1 msoffice pub
+test/cmd/review/vm/ivy-vm.sh stop pub
+test/cmd/review/vm/ivy-vm.sh iwork
 ```
 
+`VM=pub` runs the export on ivy-win11-pub. Its PDF files go into the same
+folder of the cache, `msoffice`, as the other files of Office.
+
 Add `vsdx,vsd` to the extensions of the Office export when Visio is
-installed. Without Visio, the export records the Visio files as failed, and
+activated. Without Visio, the export records the Visio files as failed, and
 only `RETRY=1` sends them again.
 
 On 2026-11-17 Office exported 81 of the 85 files. On 2026-11-19 Excel
