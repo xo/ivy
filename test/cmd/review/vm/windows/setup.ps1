@@ -108,6 +108,9 @@ $blocks = @{
 	'Word'       = 'Word2Files', 'Word60Files', 'Word95Files', 'Word97Files', 'Word2000Files', 'Word2003Files', 'Word2007Files', 'RtfFiles', 'OpenDocumentTextFiles'
 	'Excel'      = 'XL2Worksheets', 'XL3Worksheets', 'XL4Worksheets', 'XL4Workbooks', 'XL95Workbooks', 'XL9597WorkbooksandTemplates', 'XL97WorkbooksandTemplates', 'XL2000Files', 'OpenDocumentSpreadsheetFiles', 'DBaseFiles', 'SYLKFiles', 'DifandSylkFiles'
 	'PowerPoint' = 'PowerPoint95Files', 'PowerPoint97Files', 'PowerPoint2000Files', 'OpenDocumentPresentationFiles'
+	# Visio blocked the drawings of Visio 5 and of Visio 2000 to 2002 by
+	# default, with "a file type that is blocked by your File Block settings".
+	'Visio'      = 'Visio50AndEarlierFiles', 'Visio2000Files', 'Visio2003Files'
 }
 foreach ($app in $blocks.Keys) {
 	foreach ($name in $blocks[$app]) {

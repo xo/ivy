@@ -207,9 +207,18 @@ test/cmd/review/vm/ivy-vm.sh iwork
 `VM=pub` runs the export on ivy-win11-pub. Its PDF files go into the same
 folder of the cache, `msoffice`, as the other files of Office.
 
-Add `vsdx,vsd` to the extensions of the Office export when Visio is
-activated. Without Visio, the export records the Visio files as failed, and
-only `RETRY=1` sends them again.
+The Visio files have an export of their own:
+
+```sh
+test/cmd/review/vm/ivy-vm.sh windows test/cmd/review/windows/office2pdf.ps1 msoffice vsdx,vsd
+```
+
+On 2026-12-09 Visio exported 12 of the 13 Visio files of the corpus, before
+it was activated. Visio blocked the drawings of Visio 5 and of Visio 2000 to
+2002 until `setup.ps1` turned off their File Block. Visio rejects
+`poi/vsd/visio-with-embedded.vsd` with `RPC_E_CALL_REJECTED`, so LibreOffice
+is its only reference. Publisher LTSC 2021 exported the 11 pub files on
+ivy-win11-pub the same day, also before it was activated.
 
 On 2026-11-17 Office exported 81 of the 85 files. On 2026-11-19 Excel
 exported again the six A4 workbooks that it had put on Letter. Office refuses the other

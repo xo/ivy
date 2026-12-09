@@ -87,7 +87,9 @@ wait_agent() {
 start() {
 	local name others
 	name=$(vm "$1")
-	if [ "$(incus list "$name" --project "$PROJECT" -f csv -c s)" != RUNNING ]; then
+	# The name is a regular expression of incus, so it is anchored: ivy-win11
+	# also matches ivy-win11-pub.
+	if [ "$(incus list "^$name\$" --project "$PROJECT" -f csv -c s)" != RUNNING ]; then
 		# Two or three VMs at a time took all the memory of the host and
 		# stopped it, so start a VM only when no other VM runs, in any project.
 		others=$(incus list --all-projects type=virtual-machine status=running -f csv -c en < /dev/null | tr '\n' ' ')
@@ -112,7 +114,7 @@ stop() {
 		mac) mexec shutdown -h now || true ;;
 	esac
 	for _ in $(seq 1 60); do
-		[ "$(incus list "$name" --project "$PROJECT" -f csv -c s)" = STOPPED ] && return 0
+		[ "$(incus list "^$name\$" --project "$PROJECT" -f csv -c s)" = STOPPED ] && return 0
 		sleep 5
 	done
 	incus stop --force "$name" --project "$PROJECT" < /dev/null
