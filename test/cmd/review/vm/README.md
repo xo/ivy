@@ -8,7 +8,7 @@ and copy the results into the cache of the review.
 
 | VM | System | Programs |
 | --- | --- | --- |
-| `ivy-win11` | Windows 11 Pro | Office Professional Plus 2024. Visio Professional 2024 is not installed yet. The XPS stack of WPF. GDI+ |
+| `ivy-win11` | Windows 11 Pro | Office Professional Plus 2024, with the fonts Aptos. Visio Professional 2024 is not installed yet. The XPS stack of WPF. GDI+ |
 | `ivy-macos` | macOS 15 on Intel | Pages, Keynote and Numbers 12.1, with the signature of the App Store |
 
 Publisher is not part of Office 2024, so a Publisher file has LibreOffice as
@@ -131,6 +131,14 @@ Each start of the VM now boots Windows fully, and the agent answers about
 over SSH with the key of the host as `user`, read
 `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime`, and run
 `Restart-Service Incus-Agent -Force`.
+
+On 2026-12-09 the 28 faces of Aptos, from `Microsoft Aptos Fonts.zip` of
+download.microsoft.com, went into `C:\Windows\Fonts` of ivy-win11, each
+with its value under `HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts`.
+Office 2024 draws Aptos and Aptos Narrow with them, as Microsoft 365 does.
+The references of the 24 files of the corpus that name Aptos were exported
+again. `test/cmd/panose` read the PANOSE numbers of the fonts of the VM
+into `internal/font/windowsfonts.go` (D91).
 
 The default remote of the incus client of the host can be another host.
 `ivy-vm.sh` sets `INCUS_REMOTE=local`, so its commands go to the local

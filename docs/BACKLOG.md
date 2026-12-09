@@ -570,20 +570,6 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review, 2026-11-29 to 2026-12-09.
 
-65. Build the decisions of 2026-12-08:
-    - D91: read the full table of the PANOSE numbers with
-      `test/cmd/panose` on the Windows VM. The table holds the 47 families
-      of the fonts that the reference PDFs embed. Then make sure that
-      `TestNearestWindows` still gives Century Gothic for Futura.
-    - The incus agent of the Windows VM stopped answering after an update
-      of Windows on 2026-12-08, and sshd still answers. A maintainer fixes
-      the agent. Then install Aptos and Aptos Narrow from
-      `Microsoft Aptos Fonts.zip` of download.microsoft.com in the VM, and
-      export again the references of the files that use them (item 53).
-    - The default remote of incus on the machine of the review is
-      unreachable. Let `ivy-vm.sh` use the remote `local`.
-
-    Source: the review, 2026-12-08 and 2026-12-09.
 66. Build the decisions of 2026-12-09:
     - D96: run pdf.js inside headless Chrome in the review.
     - D97: keep the signatures of Unicode and of code pages of each font
@@ -593,6 +579,10 @@ found these faults. Each item names a file of the corpus.
     - D99: the footnotes of each column (`tdf145826.odt`), the borders of
       two widths (`tnth*`, `thtn*` of Word), and the skewed shadows of text
       (`sx`, `sy`, `kx` of `libreoffice/pptx/tdf114848.pptx`).
+    - With Aptos Narrow on the Windows VM, the references of the treemaps
+      and the sunburst of `repo/xlsx` are now right, and ivy scores 20.4,
+      20.1 and 15.1 against them. Lay out the boxes of a treemap as Excel
+      does (item 4 of "Left by the charts").
 
     Source: the review, 2026-12-09.
 

@@ -55,8 +55,12 @@ func PaperSize(n int) (float64, float64, bool) {
 // measures the widths of the columns in the digits of the default font. A
 // font that is not in the table has digits of 0.55.
 var digitWidths = map[string]float64{
-	"calibri": 0.5068, "carlito": 0.5068, "aptos": 0.53, "aptos narrow": 0.46,
-	"arial": 0.5562, "liberation sans": 0.5562, "helvetica": 0.5562, "microsoft sans serif": 0.5562,
+	"calibri": 0.5068, "carlito": 0.5068, "aptos": 0.53,
+	// Aptos Narrow has digits of 507 units of 1000 in the widths of the
+	// font that Excel puts in the PDF files that it exports, as
+	// repo/xlsx/chart-treemap.xlsx shows
+	"aptos narrow": 0.507,
+	"arial":        0.5562, "liberation sans": 0.5562, "helvetica": 0.5562, "microsoft sans serif": 0.5562,
 	"times new roman": 0.5, "liberation serif": 0.5, "times": 0.5, "palatino linotype": 0.5,
 	"cambria": 0.5537, "caladea": 0.5537, "georgia": 0.6138, "constantia": 0.5464,
 	"courier new": 0.6001, "liberation mono": 0.6001, "courier": 0.6001, "consolas": 0.5498,
