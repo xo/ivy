@@ -117,8 +117,9 @@ type TOCEntry struct {
 // safe for concurrent use.
 type Splitter interface {
 	// Split returns the parts of the document path, in order, or nil when
-	// the book lays out the document whole.
-	Split(path string) []Part
+	// the book lays out the document whole. lines gives the heights of the
+	// lines of text, which can make a row higher than its height.
+	Split(path string, lines LineHeights) []Part
 	// Recut returns the part that takes the place of next, the part after
 	// part, when the probe row of part does not start a page. row is the
 	// first row of the page that holds the probe row of part. The new part
@@ -126,8 +127,33 @@ type Splitter interface {
 	Recut(part, next Part, row int) Part
 }
 
+// LineHeights gives a Splitter the heights of the lines of text, as the
+// layout of the book lays them out with its fonts.
+type LineHeights interface {
+	// LineHeight returns the height in points of a line of text of the
+	// font f whose line-height is normal: the strut of a block of that
+	// font. It returns 0 when the font has no line.
+	LineHeight(f LineFont) float64
+}
+
+// LineFont is a font of a line of text, for LineHeights.
+type LineFont struct {
+	// Families are the families of the property font-family, in order,
+	// with a generic family such as sans-serif.
+	Families []string
+	// Size is the size of the font in points.
+	Size float64
+	// Bold and Italic are set for the font-weight bold and the
+	// font-style italic.
+	Bold, Italic bool
+}
+
 // Part is a part of a long document (D55). A row of a part is an element
 // tr of its document. The rows are counted in tree order, from 0.
+//
+// The document of a part has no @font-face rule, because the book can draw
+// the pages of a part that it laid out with another font configuration
+// (D48).
 //
 // The document of a part holds more rows than the pages that the book
 // keeps. The rows before the cut row keep the borders and the merged cells

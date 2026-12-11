@@ -1,6 +1,7 @@
 package zipdoc
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"image"
@@ -70,6 +71,44 @@ func TestReadLimits(t *testing.T) {
 	a := open(t, ivy.Limits{MaxMemory: 4}, fixture.Entry{Name: "big", Data: []byte("12345")})
 	if _, err := a.Read(a.Find("big")); !errors.Is(err, ivy.ErrLimit) {
 		t.Errorf("expected ErrLimit, got: %v", err)
+	}
+}
+
+func TestReadSize(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456789"), 1000)
+	a := open(t, ivy.Limits{}, fixture.Entry{Name: "a", Data: data})
+	got, err := a.Read(a.Find("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, data) || cap(got) != len(data)+1 {
+		t.Errorf("expected %d bytes in a buffer of %d, got: %d in %d", len(data), len(data)+1, len(got), cap(got))
+	}
+	// A size in the header that lies makes a buffer that the data can
+	// hold, and the buffer grows when the data is longer.
+	for _, test := range []struct {
+		method                 uint16
+		compressed, size, want uint64
+	}{
+		{zip.Store, 100, 1 << 40, 100},
+		{zip.Deflate, 100, 1 << 40, 100 * maxDeflateRatio},
+		{zip.Deflate, 1 << 40, 1 << 40, maxSizeHint},
+		{zip.Deflate, 1 << 40, 10, 10},
+	} {
+		a := &Archive{size: 1 << 50, lim: ivy.Limits{MaxMemory: 1 << 40}}
+		f := &zip.File{FileHeader: zip.FileHeader{Method: test.method, CompressedSize64: test.compressed, UncompressedSize64: test.size}}
+		if got := a.sizeHint(f); uint64(got) != test.want {
+			t.Errorf("%+v: expected %d, got: %d", test, test.want, got)
+		}
+	}
+	for _, size := range []int{0, 3, 10, 100} {
+		got, err := readAll(bytes.NewReader(data[:10]), size, 10)
+		if err != nil || !bytes.Equal(got, data[:10]) {
+			t.Errorf("size %d: expected %q, got: %q, %v", size, data[:10], got, err)
+		}
+		if _, err := readAll(bytes.NewReader(data[:11]), size, 10); !errors.Is(err, ivy.ErrLimit) {
+			t.Errorf("size %d: expected ErrLimit, got: %v", size, err)
+		}
 	}
 }
 

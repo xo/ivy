@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -45,22 +46,38 @@ func none(int) string { return "" }
 // number of the lines that the pages took from the galley.
 func galleyPagesOf(t *testing.T, source string, o GalleyOptions) (string, int) {
 	t.Helper()
+	return galleyBookOf(t, []string{source}, o)
+}
+
+// galleyBookOf lays out the documents of the HTML sources in a book with
+// the galley options o, and returns a dump of the boxes of its pages and the
+// number of the lines that the pages and the count took from the galleys.
+func galleyBookOf(t *testing.T, sources []string, o GalleyOptions) (string, int) {
+	t.Helper()
 	defer SetGalleyOptions(o)()
-	fsys := fstest.MapFS{"a.html": {Data: []byte(source)}}
+	fsys := fstest.MapFS{}
+	names := make([]string, 0, len(sources))
+	for i, source := range sources {
+		name := fmt.Sprintf("d%d.html", i)
+		fsys[name] = &fstest.MapFile{Data: []byte(source)}
+		names = append(names, name)
+	}
 	font, err := os.ReadFile("testdata/weasyprint.otf")
 	if err != nil {
 		t.Fatal(err)
 	}
 	fsys["weasyprint.otf"] = &fstest.MapFile{Data: font}
-	b := NewBook(Source{FS: fsys, Documents: []string{"a.html"}}, BookOptions{})
+	b := NewBook(Source{FS: fsys, Documents: names}, BookOptions{})
 	ctx := context.Background()
 	n, err := b.PageCount(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	taken := 0
-	if doc := b.docs[0].doc; doc != nil {
-		taken = doc.lc.lines.taken
+	taken := b.taken
+	for _, bd := range b.docs {
+		if bd.doc != nil {
+			taken += bd.doc.lc.lines.taken
+		}
 	}
 	var dump strings.Builder
 	for i := range n {
@@ -78,6 +95,21 @@ func galleyPagesOf(t *testing.T, source string, o GalleyOptions) (string, int) {
 	return dump.String(), taken
 }
 
+// diffGalley fails the test at the first line where the dumps differ.
+func diffGalley(t *testing.T, want, got string) {
+	t.Helper()
+	if got == want {
+		return
+	}
+	wl, gl := strings.Split(want, "\n"), strings.Split(got, "\n")
+	for i := range min(len(wl), len(gl)) {
+		if wl[i] != gl[i] {
+			t.Fatalf("pages differ at line %d of %d:\nwant %s\n got %s", i, len(wl), wl[i], gl[i])
+		}
+	}
+	t.Fatalf("pages differ: %d lines, want %d", len(gl), len(wl))
+}
+
 // checkGalley lays out the HTML source without the galley and with a
 // galley of one block in each part, and fails the test when the pages are
 // not the same. When take is set, the pages must take some lines from the
@@ -86,15 +118,7 @@ func checkGalley(t *testing.T, source string, take bool) {
 	t.Helper()
 	want, _ := galleyPagesOf(t, source, GalleyOptions{Off: true})
 	got, taken := galleyPagesOf(t, source, GalleyOptions{OneBlock: true, Wait: true})
-	if got != want {
-		wl, gl := strings.Split(want, "\n"), strings.Split(got, "\n")
-		for i := range min(len(wl), len(gl)) {
-			if wl[i] != gl[i] {
-				t.Fatalf("pages differ at line %d of %d:\nwant %s\n got %s", i, len(wl), wl[i], gl[i])
-			}
-		}
-		t.Fatalf("pages differ: %d lines, want %d", len(gl), len(wl))
-	}
+	diffGalley(t, want, got)
 	t.Logf("%d lines from the galley", taken)
 	if take && taken == 0 {
 		t.Error("the pages took no line from the galley")
@@ -144,6 +168,25 @@ func TestGalley(t *testing.T) {
 				}
 				return ""
 			}), true},
+		{"static position", ".a { position: absolute; right: 0; font-size: 8px } .f { position: fixed; left: 2px }",
+			galleyParagraphs(60, func(i int) string {
+				switch i % 4 {
+				case 0:
+					return fmt.Sprintf(`<span class="a">[%d]</span>`, i)
+				case 2:
+					return `<span class="f">fix</span>`
+				}
+				return ""
+			}), true},
+		{"static top block", ".a { position: absolute; left: 0; -ivy-static-top: block }",
+			galleyParagraphs(60, func(i int) string {
+				if i%3 == 0 {
+					return fmt.Sprintf(`<span class="a">%d</span>`, i)
+				}
+				return ""
+			}), true},
+		{"counters", "body { counter-reset: n } p { counter-increment: n } p::before { content: counter(n) '. ' } li::marker { content: counter(list-item) ') ' }",
+			galleyParagraphs(40, none) + "<ol>" + strings.Repeat("<li>"+galleyText(6, 20)+"</li>", 30) + "</ol>", true},
 		{"running", "h2 { position: running(head); font-size: 10px } @page { @top-center { content: element(head) } }",
 			galleyParagraphs(60, func(i int) string {
 				if i%8 == 0 {
@@ -210,6 +253,36 @@ func TestGalley(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			checkGalley(t, galleyDocument(tt.style, tt.body), tt.take)
+		})
+	}
+}
+
+// TestGalleyBook tests the galleys of the documents that countAll counts at
+// the same time (D48, D57). The pages are the same as without the galleys,
+// and the count takes lines from them. With 2 CPUs, the goroutines of
+// countAll hold all the CPUs of the budget, and the pages that wait for a
+// part give their CPU to the part.
+func TestGalleyBook(t *testing.T) {
+	sources := []string{
+		galleyDocument("", galleyParagraphs(60, none)),
+		galleyDocument("p { text-indent: 12px }", galleyParagraphs(50, none)),
+		galleyDocument(".a { position: absolute; left: 5px }", galleyParagraphs(70, func(i int) string {
+			if i%5 == 0 {
+				return `<span class="a">abs</span>`
+			}
+			return ""
+		})),
+	}
+	want, _ := galleyBookOf(t, sources, GalleyOptions{Off: true})
+	for _, procs := range []int{2, 8} {
+		t.Run(fmt.Sprint(procs), func(t *testing.T) {
+			defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(procs))
+			got, taken := galleyBookOf(t, sources, GalleyOptions{OneBlock: true, Wait: true})
+			diffGalley(t, want, got)
+			t.Logf("%d lines from the galleys", taken)
+			if taken == 0 {
+				t.Error("the count took no line from the galleys")
+			}
 		})
 	}
 }

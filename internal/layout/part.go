@@ -252,3 +252,37 @@ func (d *Document) setPagesAfter(n int) {
 	d.watch = [3][]*Element{}
 	d.lc.stringSet = map[string]map[int][]string{}
 }
+
+// bookLines is the LineHeights that a book gives its Splitter. It measures
+// the lines with a font configuration of its own, over the fonts of the
+// book, so that it does not take the lock of the configuration of the book,
+// which other books can share (D54).
+type bookLines struct {
+	b  *Book
+	fc *FontConfiguration
+}
+
+// LineHeight satisfies the LineHeights interface.
+func (l *bookLines) LineHeight(f LineFont) float64 {
+	if len(f.Families) == 0 || !(f.Size > 0) {
+		return 0
+	}
+	if l.fc == nil {
+		l.fc = NewFontConfiguration(l.b.fc.prog, FontConfigurationOptions{
+			Limits:     l.b.lim,
+			Logger:     l.b.opts.Logger,
+			FirstFaces: l.b.fc.first,
+		})
+	}
+	style := newInitialStyle(&StyleContext{FontConfig: l.fc, Cache: map[any]any{}})
+	style.Set("font_family", tupleOf(f.Families...))
+	style.Set("font_size", Float(f.Size*lengthsToPixels["pt"]))
+	if f.Bold {
+		style.Set("font_weight", Int(700))
+	}
+	if f.Italic {
+		style.Set("font_style", String("italic"))
+	}
+	h, _ := l.fc.Strut(style)
+	return h * pointsPerPixel
+}

@@ -7,10 +7,16 @@
 // the first line with the next word, and the next line starts a new
 // layout. So the port shaped each character about three times. The port
 // keeps the last long text that it shaped for each font of a style, as a
-// parent. A later text that is the start or the end of the parent takes
-// the glyphs of the parent, when HarfBuzz marks each cut as safe to break
-// and the segmenter gives the text the runs of the parent. The glyphs are
-// the glyphs that the shaper gives for the text.
+// parent. A later text that is a part of the parent takes the glyphs of
+// the parent, when HarfBuzz marks each cut as safe to break and the
+// segmenter gives the text the runs of the parent. The glyphs are the
+// glyphs that the shaper gives for the text.
+//
+// SplitFirstLine shapes a short text at the start of the text that it
+// breaks, and the next line starts in that short text and ends after it.
+// So the first short text of a text shapes the whole text, up to
+// maxParentRunes runes, as the parent, and each line of the text takes
+// its glyphs from it.
 
 package layout
 
@@ -37,6 +43,9 @@ const (
 	maxParentRunes = maxScratch
 	// maxParents bounds the parents of a configuration.
 	maxParents = 256
+	// maxSliceTries bounds the places of a text in its parent that
+	// shapeSlice tries. A short word can be in a parent many times.
+	maxSliceTries = 4
 )
 
 // parentKey is the key of a parent: the font of a style, the value of
@@ -54,6 +63,10 @@ type shapedParent struct {
 	s    *shapedText
 	// runs are the runs of the segmenter, one for each run of s.
 	runs []parentRun
+	// counted is the generation of the cache of the shaped texts that
+	// counts the bytes of the parent, shapedGen of the configuration, or
+	// -1. A part in the cache keeps the glyphs of the parent.
+	counted int
 }
 
 // parentRun is a run that the segmenter gave for a parent: its runes, its
@@ -102,7 +115,7 @@ func newShapedParent(text string, s *shapedText, runs []parentRun) *shapedParent
 		}
 		r.rev = !up
 	}
-	return &shapedParent{text: text, s: s, runs: runs}
+	return &shapedParent{text: text, s: s, runs: runs, counted: -1}
 }
 
 // joins reports whether the shaper joins the letters of a script. It is
@@ -129,9 +142,10 @@ func (fc *FontConfiguration) keepParent(key parentKey, p *shapedParent) {
 	fc.parents[key] = p
 }
 
-// shapeSlice returns the shaped text of a text that is the start or the
-// end of the parent of key, from the glyphs of the parent. It returns nil
-// when the text must be shaped.
+// shapeSlice returns the shaped text of a text that is a part of the
+// parent of key, from the glyphs of the parent. It returns nil when the
+// text must be shaped. inside reports whether the parent holds the text,
+// even when the text must be shaped.
 //
 // A text takes the glyphs of the parent when these facts are true:
 //
@@ -142,29 +156,76 @@ func (fc *FontConfiguration) keepParent(key parentKey, p *shapedParent) {
 //     cuts, with their faces, scripts and directions.
 //
 // Then the shaper gives the text the glyphs of its clusters in the parent.
-func (fc *FontConfiguration) shapeSlice(key parentKey, text string, style *Style) *shapedText {
+// shapeSlice tries the first maxSliceTries places of the text in the
+// parent.
+func (fc *FontConfiguration) shapeSlice(key parentKey, text string, style *Style) (s *shapedText, inside bool) {
 	p := fc.parents[key]
-	if p == nil || text == "" || len(text) >= len(p.text) {
-		return nil
+	if p == nil || text == "" || len(text) > len(p.text) {
+		return nil, false
 	}
-	var start, end int
-	switch {
-	case strings.HasPrefix(p.text, text):
-		start, end = 0, len(text)
-	case strings.HasSuffix(p.text, text):
-		start, end = len(p.text)-len(text), len(p.text)
-	default:
-		return nil
+	if text == p.text {
+		return p.s, true
 	}
+	for from, tries := 0, 0; tries < maxSliceTries; tries++ {
+		i := strings.Index(p.text[from:], text)
+		if i < 0 {
+			break
+		}
+		inside = true
+		start := from + i
+		if s := fc.sliceAt(p, start, text, style, key.rtl); s != nil {
+			return s, true
+		}
+		from = start + 1
+	}
+	return nil, inside
+}
+
+// sliceAt returns the shaped text of a text that the parent holds at the
+// byte start, or nil when the text must be shaped.
+func (fc *FontConfiguration) sliceAt(p *shapedParent, start int, text string, style *Style, rtl bool) *shapedText {
 	first, ok := p.cut(start)
 	if !ok {
 		return nil
 	}
-	last, ok := p.cut(end)
-	if !ok || !fc.sameRuns(p, first, last, text, style, key.rtl) {
+	last, ok := p.cut(start + len(text))
+	if !ok || !fc.sameRuns(p, first, last, text, style, rtl) {
 		return nil
 	}
 	return p.slice(first, last, start)
+}
+
+// shapeHint shapes the hint of SplitFirstLine as the parent of key, when
+// a text of the style starts the hint and the parent does not hold the
+// text. It reports whether the hint is now the parent.
+//
+// The hint ends before its first separator of paragraphs, which a parent
+// cannot hold, and after at most maxParentRunes runes.
+func (fc *FontConfiguration) shapeHint(key parentKey, text string, style *Style) bool {
+	if fc.hintStyle != style || len(text) >= len(fc.hint) || !strings.HasPrefix(fc.hint, text) {
+		return false
+	}
+	hint := fc.hint
+	runes := 0
+	for i, r := range hint {
+		if runes == maxParentRunes || isParagraphSeparator(r) {
+			hint = hint[:i]
+			break
+		}
+		runes++
+	}
+	if len(hint) <= len(text) {
+		return false
+	}
+	// The hint is shaped once. A later text of the style takes the glyphs
+	// of the parent, or shapes on its own.
+	fc.hint, fc.hintStyle = "", nil
+	_, p := fc.shapeText(hint, style, key.rtl)
+	if p == nil {
+		return false
+	}
+	fc.keepParent(key, p)
+	return true
 }
 
 // cut returns the index of the cluster of the parent that starts at the
@@ -241,24 +302,18 @@ func (fc *FontConfiguration) sameRuns(p *shapedParent, first, last int, text str
 }
 
 // slice returns the shaped text of the clusters first to last of the
-// parent, which start at the byte start. A text that starts at the start
-// of the parent shares the clusters and the glyphs of the parent.
+// parent, which start at the byte start. The text shares the clusters and
+// the glyphs of the parent, and its bases give where it starts in the
+// parent.
 func (p *shapedParent) slice(first, last, start int) *shapedText {
 	ps := p.s
 	r0, r1 := ps.clusters[first].run, ps.clusters[last-1].run+1
-	s := &shapedText{ascent: ps.ascent, descent: ps.descent, gap: ps.gap, runs: make([]shapedRun, 0, r1-r0)}
-	if first == 0 {
-		s.clusters = ps.clusters[:last:last]
-	} else {
-		s.clusters = make([]textCluster, last-first)
-		runeStart := ps.clusters[first].runeStart
-		for i, c := range ps.clusters[first:last] {
-			c.start -= int32(start)
-			c.end -= int32(start)
-			c.runeStart -= runeStart
-			c.run -= r0
-			s.clusters[i] = c
-		}
+	s := &shapedText{
+		clusters: ps.clusters[first:last:last],
+		runs:     make([]shapedRun, 0, r1-r0),
+		ascent:   ps.ascent, descent: ps.descent, gap: ps.gap,
+		byteBase: int32(start), runeBase: ps.clusters[first].runeStart,
+		clusterBase: int32(first), runBase: r0,
 	}
 	for i := r0; i < r1; i++ {
 		run := ps.runs[i]
@@ -273,15 +328,7 @@ func (p *shapedParent) slice(first, last, start int) *shapedText {
 			g0 = sort.Search(len(glyphs), func(j int) bool { return int(glyphs[j].cluster) >= first })
 			g1 = sort.Search(len(glyphs), func(j int) bool { return int(glyphs[j].cluster) >= last })
 		}
-		if first == 0 {
-			run.glyphs = glyphs[g0:g1:g1]
-		} else {
-			run.glyphs = make([]shapedGlyph, g1-g0)
-			for j, g := range glyphs[g0:g1] {
-				g.cluster -= int32(first)
-				run.glyphs[j] = g
-			}
-		}
+		run.glyphs = glyphs[g0:g1:g1]
 		s.runs = append(s.runs, run)
 	}
 	return s

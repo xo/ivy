@@ -16,7 +16,7 @@ func nrgba(c color.Color) color.NRGBA {
 
 // near reports whether two colors differ by at most 8 in each channel.
 func near(a, b color.NRGBA) bool {
-	d := func(x, y uint8) bool { return x-y <= 8 || y-x <= 8 }
+	d := func(x, y uint8) bool { return max(x, y)-min(x, y) <= 8 }
 	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B)
 }
 

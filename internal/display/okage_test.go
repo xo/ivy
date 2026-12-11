@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -255,4 +257,174 @@ func TestGroupMaskArea(t *testing.T) {
 			}
 		}
 	}
+}
+
+// clipRects returns the paths of the clips of TestClipRect: rectangles with
+// sides on the grid of the pixels and off it, in both directions, partly
+// outside the target, inside each other, a rectangle with a fifth point and
+// a close, a circle and a triangle. The triangle is the last.
+func clipRects() []*okage.Path {
+	var b okage.PathBuilder
+	b.MoveTo(30, 4)
+	b.LineTo(30, 20)
+	b.LineTo(6, 20)
+	b.LineTo(6, 4)
+	b.LineTo(30, 4)
+	b.Close()
+	closed, _ := b.Finish()
+	var tri okage.PathBuilder
+	tri.MoveTo(3, 3)
+	tri.LineTo(30, 3)
+	tri.LineTo(3, 25)
+	tri.Close()
+	triangle, _ := tri.Finish()
+	circle, _ := okage.PathFromCircle(14.3, 11.6, 5.2)
+	return []*okage.Path{
+		rect(0, 0, 37, 29),
+		rect(4, 3, 20, 15),
+		rect(-5, -7, 20, 15),
+		rect(10, 12, 40, 40),
+		rect(2.5, 3, 20, 15),
+		rect(5, 6, 10, 0),
+		rect(50, 50, 4, 4),
+		rect(3.4, 2.6, 25.2, 18.9),
+		rect(1.2, 0.6, 33.5, 27.7),
+		rect(-3.3, -2.7, 50, 40),
+		rect(6.9, 5.1, 0.3, 12),
+		rect(10.01, 9.99, 7.98, 8.02),
+		closed,
+		circle,
+		triangle,
+	}
+}
+
+// TestClipRect checks that each chain of clips gives the mask that the
+// clips give as paths, where ClipPath makes a mask of NewRectMask or no mask
+// for a rectangle, and that a fill through the clip draws the same pixels.
+func TestClipRect(t *testing.T) {
+	const w, h = 37, 29
+	transforms := []okage.Transform{
+		okage.IdentityTransform(),
+		okage.TransformFromTranslate(3, -2),
+		okage.TransformFromScale(2, 0.5),
+		okage.TransformFromRow(-1, 0, 0, 1, w, 0),
+		okage.TransformFromScale(0.5, 0.5),
+	}
+	paths := clipRects()
+	var rects int
+	for ti, tr := range transforms {
+		for _, aliased := range []bool{false, true} {
+			for i := range paths {
+				for j := range paths {
+					for k := range paths {
+						chain := []*okage.Path{paths[i], paths[j], paths[k]}
+						name := fmt.Sprintf("t%d aliased %t clips %d %d %d", ti, aliased, i, j, k)
+						if checkClipRect(t, name, w, h, tr, aliased, chain) {
+							rects++
+						}
+					}
+				}
+			}
+		}
+	}
+	if rects == 0 {
+		t.Error("expected a chain of clips with a mask of NewRectMask")
+	}
+}
+
+// TestClipRectRandom checks the chains of TestClipRect with rectangles at
+// random places, some on a grid of a sixteenth of a pixel.
+func TestClipRectRandom(t *testing.T) {
+	const w, h = 37, 29
+	rng := rand.New(rand.NewPCG(1, 2))
+	coord := func(limit float32) float32 {
+		v := rng.Float32()*(limit+12) - 6
+		if rng.IntN(2) == 0 {
+			v = float32(math.Round(float64(v)*16)) / 16
+		}
+		return v
+	}
+	paths := clipRects()
+	shapes := paths[len(paths)-2:]
+	for i := range 3000 {
+		chain := make([]*okage.Path, 1+rng.IntN(3))
+		for j := range chain {
+			x0, x1 := coord(w), coord(w)
+			y0, y1 := coord(h), coord(h)
+			chain[j] = rect(min(x0, x1), min(y0, y1), max(x0, x1)-min(x0, x1), max(y0, y1)-min(y0, y1))
+			if rng.IntN(8) == 0 {
+				chain[j] = shapes[rng.IntN(len(shapes))]
+			}
+		}
+		aliased := rng.IntN(4) == 0
+		checkClipRect(t, fmt.Sprintf("random %d", i), w, h, okage.IdentityTransform(), aliased, chain)
+	}
+}
+
+// TestClipLazy checks that a clip makes its mask only when an object draws
+// through it, and that a rectangle that covers the whole clip of the state
+// leaves the clip as it is.
+func TestClipLazy(t *testing.T) {
+	_, d := newDevice(t, 40, 30, okage.IdentityTransform())
+	tri := clipRects()[len(clipRects())-1]
+	d.ClipPath(tri, okage.FillRuleWinding)
+	c := d.state.clip
+	if c == nil || c.m != nil {
+		t.Fatal("expected a clip without a mask")
+	}
+	d.FillPath(rect(35, 26, 2, 2), okage.FillRuleWinding, solid(0, 0, 0, 255))
+	if c.m != nil {
+		t.Error("expected no mask after a fill outside the clip")
+	}
+	d.ClipPath(rect(0.5, 0.5, 35, 28), okage.FillRuleWinding)
+	if d.state.clip != c {
+		t.Error("expected the clip of the state after a rectangle that covers it")
+	}
+	d.FillPath(rect(5, 5, 2, 2), okage.FillRuleWinding, solid(0, 0, 0, 255))
+	if c.m == nil {
+		t.Error("expected a mask after a fill inside the clip")
+	}
+}
+
+// checkClipRect clips a device with the chain of paths, and compares its
+// mask and a fill through it with the mask and the fill of the paths. It
+// reports whether the device ends with a mask of NewRectMask.
+func checkClipRect(t *testing.T, name string, w, h uint32, tr okage.Transform, aliased bool, chain []*okage.Path) bool {
+	t.Helper()
+	dst, d := newDevice(t, w, h, tr)
+	d.SetAntiAlias(!aliased)
+	var want *okage.Mask
+	for _, p := range chain {
+		d.ClipPath(p, okage.FillRuleWinding)
+		if want == nil {
+			want, _ = okage.NewMask(w, h)
+			want.FillPath(p, okage.FillRuleWinding, !aliased, tr)
+		} else {
+			want.IntersectPath(p, okage.FillRuleWinding, !aliased, tr)
+		}
+	}
+	shader := solid(200, 30, 90, 255)
+	d.FillPath(rect(-100, -100, 300, 300), okage.FillRuleWinding, shader)
+	ref, _ := okage.NewPixmap(w, h)
+	pt := okage.DefaultPaint()
+	pt.Shader = shader
+	pt.AntiAlias = !aliased
+	ref.FillPath(rect(-100, -100, 300, 300), &pt, okage.FillRuleWinding, tr, want)
+	if !bytes.Equal(dst.Data(), ref.Data()) {
+		t.Errorf("%s: expected the pixels of the fill through the paths", name)
+	}
+	wd := want.Data()
+	got := make([]byte, len(wd))
+	if !d.state.bounds.Empty() {
+		got = d.state.clip.mask().Data()
+	}
+	if !bytes.Equal(got, wd) {
+		t.Errorf("%s: expected the mask of the paths", name)
+	}
+	for i, v := range wd {
+		if p := image.Pt(i%int(w), i/int(w)); v != 0 && !p.In(d.state.bounds) {
+			t.Fatalf("%s: expected the bounds %v to hold the pixel %v", name, d.state.bounds, p)
+		}
+	}
+	return d.state.clip != nil && d.state.clip.rect
 }

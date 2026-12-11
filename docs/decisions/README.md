@@ -67,16 +67,16 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D45 | [The backlog drops ivy.Cache, keeps JPEG XR, and waits on JPEG and SVM](D045-the-backlog-drops-ivy-cache-keeps-jpeg-xr-and-waits-on-jpeg-and-svm.md) | Decided |
 | D46 | [ivy fills small glyphs with the coverage of okage](D046-ivy-fills-small-glyphs-with-the-coverage-of-okage.md) | Decided. Amends D28 |
 | D47 | [A large page renders in bands on goroutines](D047-a-large-page-renders-in-bands-on-goroutines.md) | Decided |
-| D48 | [A book counts its documents at the same time](D048-a-book-counts-its-documents-at-the-same-time.md) | Decided. Amended by D55 |
+| D48 | [A book counts its documents at the same time](D048-a-book-counts-its-documents-at-the-same-time.md) | Decided. Amended by D55. Amended by D107 |
 | D49 | [A PDF document keeps its decoded images](D049-a-pdf-document-keeps-its-decoded-images.md) | Decided |
 | D50 | [ivy changes okage and magic itself](D050-ivy-changes-okage-and-magic-itself.md) | Decided. Amends D8 |
 | D51 | [msdoc draws its shapes with internal/odraw](D051-msdoc-draws-its-shapes-with-internal-odraw.md) | Decided |
 | D52 | [A line of a word processor can pass the page by its descent](D052-a-line-of-a-word-processor-can-pass-the-page-by-its-descent.md) | Decided |
 | D53 | [A metafile draws glyph indexes through their text](D053-a-metafile-draws-glyph-indexes-through-their-text.md) | Decided |
 | D54 | [The text bodies of a scene share a font configuration](D054-the-text-bodies-of-a-scene-share-a-font-configuration.md) | Decided |
-| D55 | [A long sheet is laid out in parts that end at a probe row](D055-a-long-sheet-is-laid-out-in-parts-that-end-at-a-probe-row.md) | Decided. Amends D48 |
+| D55 | [A long sheet is laid out in parts that end at a probe row](D055-a-long-sheet-is-laid-out-in-parts-that-end-at-a-probe-row.md) | Decided. Amends D48. Amended by D107 |
 | D56 | [The layout follows Word in three places for word processors](D056-the-layout-follows-word-in-three-places-for-word-processors.md) | Decided. Amended by D59 |
-| D57 | [The lines of a large document are laid out ahead on goroutines](D057-the-lines-of-a-large-document-are-laid-out-ahead-on-goroutines.md) | Decided |
+| D57 | [The lines of a large document are laid out ahead on goroutines](D057-the-lines-of-a-large-document-are-laid-out-ahead-on-goroutines.md) | Decided. Amended by D107 |
 | D58 | [pdfenc writes the pages of a document as PDF through okage](D058-pdfenc-writes-the-pages-of-a-document-as-pdf-through-okage.md) | Decided |
 | D59 | [The space before is left out at the top of a column](D059-the-space-before-is-left-out-at-the-top-of-a-column.md) | Decided. Amends D56 |
 | D60 | [The layout places a float at a position on the page](D060-the-layout-places-a-float-at-a-position-on-the-page.md) | Decided. Amended by D87. Amended by D88. Amended by D98. Amended by D102 |
@@ -126,3 +126,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D104 | [Word uses a font that ivy has](D104-word-uses-a-font-that-ivy-has.md) | Decided. Amends D91 |
 | D105 | [A text file keeps the language that ivy guesses](D105-a-text-file-keeps-the-language-that-ivy-guesses.md) | Decided |
 | D106 | [The review ignores the name of a sheet](D106-the-review-ignores-the-name-of-a-sheet.md) | Decided. Amends D80 |
+| D107 | [The count of a book keeps more of its work](D107-the-count-of-a-book-keeps-more-of-its-work.md) | Decided. Amends D48. Amends D55. Amends D57 |

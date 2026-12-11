@@ -810,6 +810,12 @@ func (b *Box) Copy() *Box {
 // copyFrom makes the box a shallow copy of src, as Copy does.
 func (b *Box) copyFrom(src *Box) {
 	src.shareRemovedSides()
+	b.copyFields(src)
+}
+
+// copyFields makes the box a shallow copy of src, with its own copy of the
+// attributes of boxExtra, tableFields and flexItem.
+func (b *Box) copyFields(src *Box) {
 	*b = *src
 	if src.ext != nil {
 		e := *src.ext
@@ -1349,7 +1355,16 @@ func (b *Box) RemoveDecoration(start, end bool) {
 // CopyWithChildren is copy_with_children in weasyprint/formatting_structure/
 // boxes.py. It returns an equivalent box with new children.
 func (b *Box) CopyWithChildren(newChildren []*Box) *Box {
-	c := b.Copy()
+	var c *Box
+	if b.removedSides == nil {
+		// Port: the copy would share a new empty set that the box drops
+		// below, so the copy keeps the nil of an empty set that no other
+		// box shares, and the port makes no set.
+		c = new(Box)
+		c.copyFields(b)
+	} else {
+		c = b.Copy()
+	}
 	c.Children = newChildren
 	// Clear and reset removed decorations as we don't want to keep the
 	// previous data, for example when a box is split between two pages.

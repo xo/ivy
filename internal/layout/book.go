@@ -126,6 +126,9 @@ type Book struct {
 	// loads counts the documents that the book read and laid out, for the
 	// tests of the laziness.
 	loads int
+	// taken counts the lines that the documents of countAll took from their
+	// galleys, for the tests (D57).
+	taken int
 	// err is the first error of a document that the book left out.
 	err error
 	// recordings holds the pages that Render recorded, the most recent
@@ -227,10 +230,14 @@ func NewBook(src Source, opts BookOptions) *Book {
 		log.Warn("layout: book with too many documents", "documents", len(docs), "max", n)
 		docs = docs[:n]
 	}
+	var lines *bookLines
+	if src.Splitter != nil {
+		lines = &bookLines{b: b}
+	}
 	for i, path := range docs {
 		var parts []Part
 		if src.Splitter != nil {
-			parts = src.Splitter.Split(path)
+			parts = src.Splitter.Split(path, lines)
 		}
 		if len(parts) == 0 {
 			b.docs = append(b.docs, &bookDocument{path: path, count: -1, after: -1, source: i})
@@ -281,7 +288,7 @@ func (b *Book) maxPages() int {
 func (b *Book) PageCount(ctx context.Context) (n int, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.countAll(ctx, b.docs)
+	b.countAll(ctx, b.docs, b.nextDocument())
 	for i := range b.docs {
 		if err := b.fix(ctx, i); err != nil {
 			return 0, err
@@ -327,7 +334,8 @@ func (b *Book) Page(ctx context.Context, n int) (ivy.Page, error) {
 		if bd.part != nil && bd.count < 0 && n-offset >= bd.part.Pages {
 			// The page is past the part: count the parts up to the page at
 			// the same time, as PageCount does.
-			b.countAll(ctx, b.partsTo(i, n-offset))
+			parts := b.partsTo(i, n-offset)
+			b.countAll(ctx, parts, parts[len(parts)-1])
 		}
 		if bd.count >= 0 && n >= offset+bd.count {
 			offset += bd.count
@@ -446,7 +454,11 @@ func (b *Book) countAfter(ctx context.Context, bd *bookDocument) error {
 	for i >= 0 && b.docs[i] != bd {
 		i--
 	}
-	b.countAll(ctx, b.docs[i+1:])
+	var next *bookDocument
+	if i+1 < len(b.docs) {
+		next = b.docs[i+1]
+	}
+	b.countAll(ctx, b.docs[i+1:], next)
 	// The parts after bd, in order, so that each one starts at a page
 	// (D55).
 	for j := i + 1; j < len(b.docs); j++ {
@@ -496,8 +508,8 @@ const maxCountWorkers = 8
 // countAll counts the pages of the documents of docs whose count is not
 // known, on up to one goroutine for each CPU, before PageCount walks the
 // documents (D48). Each goroutine lays out a document with a font
-// configuration of its own, keeps its count and drops its layout. The count
-// of a document does not depend on the pages before it, as place assumes.
+// configuration of its own, and keeps its count. The count of a document
+// does not depend on the pages before it, as place assumes.
 // A document that uses counter(pages) in its content, or whose layout
 // fails, keeps no count: the walk lays it out in order, as before. A
 // document that uses counter(pages) only in its margin boxes keeps its
@@ -506,36 +518,57 @@ const maxCountWorkers = 8
 // A part of a long document also keeps the end that its layout finds. Its
 // count is good when the probe row of the part before it starts a page,
 // which fix finds in order (D55).
-func (b *Book) countAll(ctx context.Context, docs []*bookDocument) {
+//
+// The book keeps the layouts of the documents that keepFrom gives, from the
+// document next, so that their pages are not laid out a second time. Each
+// one is laid out with the number of pages before it that keepFrom expects.
+// When the number is not the same, place lays out the document again. The
+// other layouts are dropped, because the number of pages before them is not
+// known.
+//
+// The galleys of the large documents take the CPUs that the goroutines of
+// countAll leave idle: a budget holds one token for each CPU, each
+// goroutine of countAll holds a token until it ends, and a goroutine of a
+// galley holds a token while it lays out a part (D57).
+func (b *Book) countAll(ctx context.Context, docs []*bookDocument, next *bookDocument) {
 	var todo []*bookDocument
 	for _, bd := range docs {
 		if bd.count < 0 && !bd.failed && bd.doc == nil && !bd.loading {
 			todo = append(todo, bd)
 		}
 	}
-	workers := min(runtime.GOMAXPROCS(0), maxCountWorkers, len(todo))
+	cpus := runtime.GOMAXPROCS(0)
+	workers := min(cpus, maxCountWorkers, len(todo))
 	if workers < 2 {
 		return
 	}
+	keep := b.keepFrom(todo, next)
 	counts := make([]counted, len(todo))
 	for i := range counts {
 		counts[i].count = -1
 	}
-	var next atomic.Int64
+	budget := make(cpuBudget, cpus)
+	var taken atomic.Int64
 	var wg sync.WaitGroup
 	for range workers {
+		budget <- struct{}{}
 		wg.Go(func() {
+			defer budget.release()
 			fc := NewFontConfiguration(b.fc.prog, FontConfigurationOptions{
 				Limits:     b.lim,
 				Logger:     b.opts.Logger,
 				FirstFaces: b.fc.first,
 			})
 			for {
-				i := int(next.Add(1)) - 1
+				i := int(taken.Add(1)) - 1
 				if i >= len(todo) || ctx.Err() != nil {
 					return
 				}
-				counts[i] = b.countAlone(ctx, todo[i], fc)
+				before, ok := keep[todo[i]]
+				if !ok {
+					before = -1
+				}
+				counts[i] = b.countAlone(ctx, todo[i], fc, before, budget)
 			}
 		})
 	}
@@ -545,36 +578,123 @@ func (b *Book) countAll(ctx context.Context, docs []*bookDocument) {
 		if c.scale > 0 {
 			bd.scale = c.scale
 		}
+		b.taken += c.taken
 		if c.count >= 0 {
 			bd.count = c.count
 			bd.probed, bd.probeOK, bd.probeRow = c.probed, c.ok, c.row
 		}
 	}
+	// The kept layouts go before the documents that the program asked for,
+	// the first one last, so that they are dropped first.
+	for i, bd := range slices.Backward(todo) {
+		if c := counts[i]; c.doc != nil && c.count >= 0 && len(b.loaded) < maxLoadedDocuments {
+			bd.doc, bd.before = c.doc, c.before
+			b.loaded = slices.Insert(b.loaded, 0, bd)
+		}
+	}
+}
+
+// nextDocument returns the document after the document that the program
+// asked a page of last, or the first document.
+func (b *Book) nextDocument() *bookDocument {
+	if len(b.docs) == 0 {
+		return nil
+	}
+	if len(b.loaded) == 0 {
+		return b.docs[0]
+	}
+	last := b.loaded[len(b.loaded)-1]
+	for i, bd := range b.docs {
+		if bd == last && i+1 < len(b.docs) {
+			return b.docs[i+1]
+		}
+	}
+	return nil
+}
+
+// keepFrom returns the documents of todo whose layouts countAll keeps, with
+// the number of pages before each one. They are the parts of long
+// documents from next, in order, as many as the free places among the
+// loaded documents (maxLoadedDocuments). A document that counts the
+// documents after it is out of the loaded documents while it waits, and
+// takes its place again after. The number of pages before a document is
+// the sum of the counts of the documents before it, with Part.Pages for a
+// part whose count is not known. The documents after a document whose
+// number of pages is not known keep no layout.
+//
+// Only a part keeps its layout, because a part has no @font-face rule
+// (Part): the drawing of an image or an object takes the fonts of the
+// configuration of the book, and these are the fonts of the configuration
+// of the goroutine. The book does not shrink a part either (D92).
+func (b *Book) keepFrom(todo []*bookDocument, next *bookDocument) map[*bookDocument]int {
+	if next == nil {
+		return nil
+	}
+	free := maxLoadedDocuments - len(b.loaded)
+	for _, bd := range b.docs {
+		if bd.loading {
+			free--
+		}
+	}
+	if free <= 0 {
+		return nil
+	}
+	counting := make(map[*bookDocument]bool, len(todo))
+	for _, bd := range todo {
+		counting[bd] = true
+	}
+	keep := map[*bookDocument]int{}
+	before, from := 0, false
+	for _, bd := range b.docs {
+		from = from || bd == next
+		if from && counting[bd] && bd.part != nil {
+			keep[bd] = before
+			if len(keep) == free {
+				break
+			}
+		}
+		switch {
+		case bd.count >= 0:
+			before += bd.count
+		case bd.part != nil:
+			before += bd.part.Pages
+		default:
+			return keep
+		}
+	}
+	return keep
 }
 
 // counted is what countAlone finds of a document: its number of pages, or
 // -1, and for a part, whether its probe row starts a page and the row that
 // the next part starts at otherwise. scale is the scale of its pages that
-// countAlone found (D92), or 0.
+// countAlone found (D92), or 0. doc is the layout that countAlone keeps,
+// with before pages before it, or nil.
 type counted struct {
 	count  int
 	probed bool
 	ok     bool
 	row    int
 	scale  float64
+	doc    *Document
+	before int
+	// taken is the number of lines that the pages took from the galley.
+	taken int
 }
 
 // countAlone lays out a document with fc, and returns its number of pages,
 // or -1 when the walk of PageCount must lay it out: for counter(pages) in
-// its content, an error or a panic.
-func (b *Book) countAlone(ctx context.Context, bd *bookDocument, fc *FontConfiguration) (c counted) {
+// its content, an error or a panic. When before is not negative, it lays
+// out the document with before pages before it, and keeps the layout. The
+// galley of a large document takes the CPUs of budget (D57).
+func (b *Book) countAlone(ctx context.Context, bd *bookDocument, fc *FontConfiguration, before int, budget cpuBudget) (c counted) {
 	defer func() {
 		if recover() != nil {
 			c = counted{count: -1}
 		}
 	}()
 	c.count = -1
-	doc, err := b.buildWith(bd.path, 0, bd.part, fc, bd.scale)
+	doc, err := b.buildGalley(bd.path, nil, max(before, 0), bd.part, fc, bd.scale, budget)
 	if err != nil || doc.pagesInContent {
 		return c
 	}
@@ -586,7 +706,8 @@ func (b *Book) countAlone(ctx context.Context, bd *bookDocument, fc *FontConfigu
 			}
 		}
 		if c.scale > 1 {
-			if doc, err = b.buildWith(bd.path, 0, bd.part, fc, c.scale); err != nil {
+			etree := doc.html.EtreeElement
+			if doc, err = b.buildGalley(bd.path, etree, max(before, 0), bd.part, fc, c.scale, budget); err != nil {
 				return counted{count: -1}
 			}
 		}
@@ -599,7 +720,11 @@ func (b *Book) countAlone(ctx context.Context, bd *bookDocument, fc *FontConfigu
 	if err != nil {
 		return c
 	}
-	return counted{count: n, probed: bd.part != nil, ok: ok, row: row, scale: c.scale}
+	c = counted{count: n, probed: bd.part != nil, ok: ok, row: row, scale: c.scale, taken: doc.lc.lines.taken}
+	if before >= 0 {
+		c.doc, c.before = doc, before
+	}
+	return c
 }
 
 // fix makes sure that the part docs[i] starts at a page (D55). When the
@@ -645,15 +770,22 @@ func (b *Book) partsTo(i, n int) []*bookDocument {
 }
 
 // build reads a document of the book, computes its styles and builds its
-// boxes. A large document gets the plan of its galley, which builds it
-// again on other goroutines (D57).
-func (b *Book) build(bd *bookDocument) (doc *Document, err error) {
-	path, before, part, scale := bd.path, bd.before, bd.part, bd.scale
-	doc, err = b.buildWith(path, before, part, b.fc, scale)
+// boxes. A large document gets the plan of its galley, which computes the
+// styles and builds the boxes again on other goroutines, over the elements
+// of the document (D57).
+func (b *Book) build(bd *bookDocument) (*Document, error) {
+	return b.buildGalley(bd.path, nil, bd.before, bd.part, b.fc, bd.scale, nil)
+}
+
+// buildGalley is buildTree, and gives a large document the plan of its
+// galley, whose goroutines take the CPUs of budget when it is not nil.
+func (b *Book) buildGalley(path string, etree *Element, before int, part *Part, fc *FontConfiguration, scale float64, budget cpuBudget) (*Document, error) {
+	doc, err := b.buildTree(path, etree, before, part, fc, scale)
 	if err == nil {
+		etree := doc.html.EtreeElement
 		doc.prepareGalley(func(fc *FontConfiguration) (*Document, error) {
-			return b.buildWith(path, before, part, fc, scale)
-		})
+			return b.buildTree(path, etree, before, part, fc, scale)
+		}, budget)
 	}
 	return doc, err
 }
@@ -691,17 +823,29 @@ func (b *Book) shrinks(bd *bookDocument) bool {
 	return b.src.MaxShrink > 1 && bd.part == nil && !b.src.NoShrink[bd.path]
 }
 
-// buildWith reads the document path, with before pages before it, as the
+// fetcher returns a fetcher of the files of the source, as LoadHTML makes
+// it.
+func (b *Book) fetcher() *URLFetcher {
+	return &URLFetcher{FS: b.src.FS, MaxSize: b.lim.MaxMemory, Objects: b.src.Objects}
+}
+
+// buildTree reads the document path, with before pages before it, as the
 // part p of a long document when p is not nil, the font configuration fc,
-// and the scale of its pages, which is 1 when it is 0 (D92).
-func (b *Book) buildWith(path string, before int, p *Part, fc *FontConfiguration, scale float64) (doc *Document, err error) {
+// and the scale of its pages, which is 1 when it is 0 (D92). When etree is
+// not nil, it holds the elements of the document that an earlier build
+// read. The layout does not change the elements, so the builds on several
+// goroutines can share them (D57).
+func (b *Book) buildTree(path string, etree *Element, before int, p *Part, fc *FontConfiguration, scale float64) (doc *Document, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			doc, err = nil, fmt.Errorf("%w: panic in %s: %v", ivy.ErrFormat, path, r)
 		}
 	}()
-	h, err := LoadHTML(b.src, path, HTMLOptions{MediaType: b.src.MediaType, Limits: b.lim, Logger: b.opts.Logger})
-	if err != nil {
+	opts := HTMLOptions{MediaType: b.src.MediaType, Limits: b.lim, Logger: b.opts.Logger}
+	var h *HTML
+	if etree != nil {
+		h = NewHTML(etree, pathToURL(path), b.fetcher(), opts)
+	} else if h, err = LoadHTML(b.src, path, opts); err != nil {
 		return nil, err
 	}
 	user := make([]CSSSource, len(b.src.StyleSheets))

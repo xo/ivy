@@ -50,6 +50,9 @@ type GalleyOptions struct {
 	// Early starts the galley at the first page that a document lays out,
 	// and not only for a count or for a page far ahead.
 	Early bool
+	// Started, when it is not nil, counts the galleys that start. When no
+	// galley starts, the layout is the layout without the galley.
+	Started *atomic.Int64
 }
 
 // galleyOptions holds the options of SetGalleyOptions, or nil.
@@ -83,6 +86,45 @@ type galleyPlan struct {
 	tree galleyTree
 	// blocks are the blocks where a part can start, in tree order.
 	blocks []galleyBlock
+	// budget holds the CPUs that the goroutines of the galley share with
+	// the goroutines of countAll, or is nil (D48).
+	budget cpuBudget
+}
+
+// cpuBudget holds a token for each CPU that a set of goroutines can use. A
+// goroutine holds a token while it works. A nil budget has no bound.
+type cpuBudget chan struct{}
+
+// acquire waits for a token, and reports whether it holds one. It holds no
+// token when the budget is nil or when ctx is done.
+func (c cpuBudget) acquire(ctx context.Context) bool {
+	if c == nil {
+		return false
+	}
+	select {
+	case c <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// release gives back a token.
+func (c cpuBudget) release() {
+	<-c
+}
+
+// wait waits until done is closed. A goroutine that holds a token gives it
+// back while it waits, so that the goroutine that it waits for can take
+// it. A nil budget only waits.
+func (c cpuBudget) wait(done <-chan struct{}) {
+	if c == nil {
+		<-done
+		return
+	}
+	c.release()
+	<-done
+	c <- struct{}{}
 }
 
 // galleyTree holds the boxes of a document in tree order.
@@ -185,9 +227,10 @@ func splittable(box *Box) bool {
 }
 
 // prepareGalley makes the plan of the galley of the document, before the
-// layout changes its boxes. rebuild builds the document again. A document
-// with less text than two parts gets no plan.
-func (d *Document) prepareGalley(rebuild func(fc *FontConfiguration) (*Document, error)) {
+// layout changes its boxes. rebuild builds the document again. The
+// goroutines of the galley take the CPUs of budget, when it is not nil. A
+// document with less text than two parts gets no plan.
+func (d *Document) prepareGalley(rebuild func(fc *FontConfiguration) (*Document, error), budget cpuBudget) {
 	if d.part != nil || currentGalleyOptions().Off {
 		return
 	}
@@ -200,7 +243,7 @@ func (d *Document) prepareGalley(rebuild func(fc *FontConfiguration) (*Document,
 	if o.OneBlock {
 		minText = 0
 	}
-	d.galleyPlan = &galleyPlan{rebuild: rebuild, tree: tree, blocks: tree.blocks(minText)}
+	d.galleyPlan = &galleyPlan{rebuild: rebuild, tree: tree, blocks: tree.blocks(minText), budget: budget}
 }
 
 // parts cuts the blocks into parts of about the same length of text. The
@@ -400,6 +443,9 @@ func (d *Document) startGalley(ctx context.Context) {
 	}
 	d.lc.lines.galley = gr
 	d.lc.lines.index = plan.tree.index
+	if o.Started != nil {
+		o.Started.Add(1)
+	}
 	// The first part has no galley: the pages lay out its lines first.
 	parts[0].stop(false)
 	close(parts[0].done)
@@ -407,16 +453,26 @@ func (d *Document) startGalley(ctx context.Context) {
 	next.Store(1)
 	for range min(workers, len(parts)-1) {
 		gr.wg.Go(func() {
-			fc := NewFontConfiguration(fc.prog, FontConfigurationOptions{
-				Limits:     d.lc.limits,
-				FirstFaces: fc.first,
-			})
+			var wfc *FontConfiguration
 			for {
+				held := plan.budget.acquire(gctx)
 				i := int(next.Add(1)) - 1
 				if i >= len(parts) {
+					if held {
+						plan.budget.release()
+					}
 					return
 				}
-				gr.layOut(gctx, parts[i], fc)
+				if wfc == nil {
+					wfc = NewFontConfiguration(fc.prog, FontConfigurationOptions{
+						Limits:     d.lc.limits,
+						FirstFaces: fc.first,
+					})
+				}
+				gr.layOut(gctx, parts[i], wfc)
+				if held {
+					plan.budget.release()
+				}
 			}
 		})
 	}
@@ -439,9 +495,9 @@ func (d *Document) stopGalley() {
 	d.lc.lines.galley = nil
 }
 
-// layOut lays out the lines of a part. It reads, styles and builds the
-// document again with fc, keeps the boxes of the part, and lays them out on
-// a page of galleyHeight. A part whose layout fails or panics gives no
+// layOut lays out the lines of a part. It styles and builds the document
+// again with fc, over the elements that the document read, keeps the boxes
+// of the part, and lays them out on a page of galleyHeight. A part whose layout fails or panics gives no
 // lines.
 func (gr *galleyReader) layOut(ctx context.Context, p *galleyPart, fc *FontConfiguration) {
 	defer close(p.done)
@@ -546,7 +602,7 @@ func (gr *galleyReader) take(lc *layoutContext, key galleyKey) (*Box, skipStack,
 	gr.reached = max(gr.reached, k)
 	p := gr.parts[k]
 	if gr.wait {
-		<-p.done
+		gr.plan.budget.wait(p.done)
 	}
 	if lc.fontConfig.db.Len() != gr.faces {
 		return nil, nil, false
@@ -657,7 +713,7 @@ func (r *galleyRecorder) mapBox(g *Box) (*Box, bool) {
 	if g.ext != nil {
 		e := *g.ext
 		if e.Replacement != nil || e.Footnote != nil || e.Note != nil || e.NoteCall != nil ||
-			e.NoteCallback != nil || e.CachedCounterValues != nil || e.MissingLink != nil ||
+			e.NoteCallback != nil || e.MissingLink != nil ||
 			e.TransformationMatrix != nil || e.Advancements != nil || e.Page != nil ||
 			e.CanvasBackground != nil || e.fixedBoxes != nil {
 			return nil, false
@@ -669,6 +725,12 @@ func (r *galleyRecorder) mapBox(g *Box) (*Box, bool) {
 			return nil, false
 		}
 		e.StringSet = slices.Clone(e.StringSet)
+		// The build gives the same values of the counters in the part and
+		// in the document. The counters of a page reach a box through
+		// MissingLink, and the galley keeps no such box.
+		if e.CachedCounterValues != nil {
+			e.CachedCounterValues = copyCounterValues(e.CachedCounterValues)
+		}
 		c.ext = &e
 	}
 	if g.TextLayout != nil {

@@ -1142,6 +1142,9 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 	var resumeAt skipStack
 	broken := false
 	if skipIndex >= 0 {
+		// Port: upstream makes a list of the floats of each child. The
+		// port keeps one, since the floats go to waitingFloats.
+		var childWaitingFloats []*Box
 		for index := skipIndex; index < len(box.Children); index++ {
 			child := box.Children[index]
 			child.PositionY = box.PositionY
@@ -1166,7 +1169,7 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 
 			isLastChild := index == len(box.Children)-1
 			availableWidth := maxX
-			var childWaitingFloats []*Box
+			childWaitingFloats = childWaitingFloats[:0]
 			split := splitInlineLevel(
 				lc, child, positionX, availableWidth, bottomSpace,
 				skip, containingBlock, absoluteBoxes, fixedBoxes,
@@ -1230,7 +1233,7 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 
 			if canBreak {
 				children = append(children, waitingChildren...)
-				waitingChildren = nil
+				waitingChildren = waitingChildren[:0]
 			}
 
 			if firstLetter.kind == letterNone {

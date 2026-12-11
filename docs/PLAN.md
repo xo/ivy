@@ -520,6 +520,6 @@ answers question 21, D57 answers question 22, D58 answers question 23, and
 D60 answers question 24, D62 answers question 25, D63 answers question 26,
 D64 answers question 27, D65 answers question 28, D67 answers question 29,
 D71 answers question 30, D74 answers question 31, and D75 answers question
-32, D76 answers question 33, and D94 answers questions 34 to 38. No
-question is open. The next question is question 39.
+32, D76 answers question 33, and D94 answers questions 34 to 38. D107
+answers question 39. No question is open. The next question is question 40.
 

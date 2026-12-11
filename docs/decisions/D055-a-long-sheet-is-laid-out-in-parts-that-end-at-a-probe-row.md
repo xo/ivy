@@ -1,6 +1,6 @@
 # D55. A long sheet is laid out in parts that end at a probe row
 
-Status: Decided. Amends D48.
+Status: Decided. Amends D48. Amended by D107.
 
 `internal/sheet` makes one HTML document of each sheet. Before the first
 page of a sheet, the layout reads the whole document, computes the styles

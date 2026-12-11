@@ -202,8 +202,15 @@ func (r *renderer) drawImage(data renderImageData, alpha *interpret.LumaData, t 
 	if data.solid != nil && alpha == nil {
 		return
 	}
-	rgba := r.imagePixels(data, alpha, newWidth, newHeight)
-	if rgba == nil {
+	var img xdraw.Image
+	if data.solid != nil {
+		if mask := r.stencilImage(data, alpha, newWidth, newHeight); mask != nil {
+			img = mask
+		}
+	} else if rgba := r.imagePixels(data, alpha, newWidth, newHeight); rgba != nil {
+		img = rgba
+	}
+	if img == nil {
 		return
 	}
 	additional := kurbo.IdentityAffine
@@ -216,24 +223,33 @@ func (r *renderer) drawImage(data renderImageData, alpha *interpret.LumaData, t 
 	// Pad the images of glyphs of Type 3 with transparent pixels, so that
 	// the sampling of the edges does not make them look bold.
 	if r.inType3Glyph && !keep {
-		padded := image.NewRGBA(image.Rect(0, 0, rgba.Rect.Dx()+4, rgba.Rect.Dy()+4))
-		xdraw.Copy(padded, image.Pt(2, 2), rgba, rgba.Rect, xdraw.Src, nil)
-		rgba = padded
+		img = padImage(img)
 		additional = additional.Mul(kurbo.AffineTranslate(kurbo.NewVec2(-2, -2)))
 	}
 	opts := display.ImageOptions{Opacity: 1, Smooth: smooth}
 	r.dev.Save()
 	defer r.dev.Restore()
 	r.dev.Concat(toTransform(t))
-	if data.solid != nil {
-		mask := &image.Alpha{Pix: make([]byte, len(rgba.Pix)/4), Stride: rgba.Rect.Dx(), Rect: rgba.Rect}
-		for i := range mask.Pix {
-			mask.Pix[i] = rgba.Pix[4*i+3]
-		}
+	if mask, ok := img.(*image.Alpha); ok {
 		r.dev.FillMask(mask, toTransform(additional), opts, data.solid.shader)
 		return
 	}
-	r.dev.DrawImage(rgba, toTransform(additional), opts)
+	r.dev.DrawImage(img, toTransform(additional), opts)
+}
+
+// padImage returns a copy of img, an image of RGBA or an image of alpha,
+// with 2 transparent pixels on each side.
+func padImage(img xdraw.Image) xdraw.Image {
+	b := img.Bounds()
+	r := image.Rect(0, 0, b.Dx()+4, b.Dy()+4)
+	var padded xdraw.Image
+	if _, ok := img.(*image.Alpha); ok {
+		padded = image.NewAlpha(r)
+	} else {
+		padded = image.NewRGBA(r)
+	}
+	xdraw.Copy(padded, image.Pt(2, 2), img, b, xdraw.Src, nil)
+	return padded
 }
 
 // imagePixels returns the pixels of the image with the alpha channel, as an
@@ -245,29 +261,58 @@ func (r *renderer) drawImage(data renderImageData, alpha *interpret.LumaData, t 
 // them in the cache of the decoded images, because each band of a page
 // draws the same image at the same size (D47).
 func (r *renderer) imagePixels(data renderImageData, alpha *interpret.LumaData, newWidth, newHeight uint32) *image.RGBA {
-	if !data.cached || r.global.cache == nil {
-		return buildImagePixels(data, alpha, newWidth, newHeight)
-	}
-	var solid, hasAlpha uint64
-	if data.solid != nil {
-		solid = 1
-	}
-	if alpha != nil {
-		hasAlpha = 1
-	}
-	params := []uint64{solid, hasAlpha, uint64(newWidth), uint64(newHeight)}
-	v, ok := r.global.cache.InterpreterCache.DerivedImage(data.key, params, r.global.imageBudget, func() (any, int64, bool) {
+	build := func() (any, int64, bool) {
 		rgba := buildImagePixels(data, alpha, newWidth, newHeight)
 		if rgba == nil {
 			return nil, 0, false
 		}
 		return rgba, int64(len(rgba.Pix)), true
-	}, r.global.keepImages)
-	rgba, isRGBA := v.(*image.RGBA)
-	if !ok || !isRGBA {
+	}
+	rgba, _ := r.derivedPixels(data, alpha != nil, newWidth, newHeight, build).(*image.RGBA)
+	return rgba
+}
+
+// stencilImage returns the alpha channel of a solid image, resized to
+// newWidth by newHeight pixels, as the stencil of FillMask. The caller must
+// not change the pixels.
+//
+// Port: the port keeps the stencil in the cache of the decoded images, as
+// imagePixels keeps the pixels of an image, so that a band does not take
+// the stencil out of an image of RGBA at each draw.
+func (r *renderer) stencilImage(data renderImageData, alpha *interpret.LumaData, newWidth, newHeight uint32) *image.Alpha {
+	build := func() (any, int64, bool) {
+		n := int(data.width()) * int(data.height())
+		mask := stencilPixels(alpha.Data[:n], data.width(), data.height(), newWidth, newHeight)
+		return mask, int64(len(mask.Pix)), true
+	}
+	mask, _ := r.derivedPixels(data, true, newWidth, newHeight, build).(*image.Alpha)
+	return mask
+}
+
+// derivedPixels returns the value that build makes for the image data at
+// newWidth by newHeight pixels, from the cache of the decoded images when
+// the data is cached. It returns nil when build fails.
+func (r *renderer) derivedPixels(data renderImageData, hasAlpha bool, newWidth, newHeight uint32, build func() (any, int64, bool)) any {
+	if !data.cached || r.global.cache == nil {
+		v, _, ok := build()
+		if !ok {
+			return nil
+		}
+		return v
+	}
+	var solid, withAlpha uint64
+	if data.solid != nil {
+		solid = 1
+	}
+	if hasAlpha {
+		withAlpha = 1
+	}
+	params := []uint64{solid, withAlpha, uint64(newWidth), uint64(newHeight)}
+	v, ok := r.global.cache.InterpreterCache.DerivedImage(data.key, params, r.global.imageBudget, build, r.global.keepImages)
+	if !ok {
 		return nil
 	}
-	return rgba
+	return v
 }
 
 // buildImagePixels builds the pixels of imagePixels.
@@ -278,28 +323,40 @@ func (r *renderer) imagePixels(data renderImageData, alpha *interpret.LumaData, 
 // Poppler do. A color then keeps its weight where the alpha channel is low.
 // In pdfjs/pdf/a1-plans.pdf, the colors of the plans are black where their
 // alpha channel is 0, and the thin lines are then as dark as in MuPDF.
+//
+// The colors of an image of luma, and the alpha channel, resize as one
+// channel each, with resizeGray. A solid image does not come here: its
+// alpha channel is the stencil of stencilImage.
 func buildImagePixels(data renderImageData, alpha *interpret.LumaData, newWidth, newHeight uint32) *image.RGBA {
 	imgWidth, imgHeight := data.width(), data.height()
 	resize := newWidth != imgWidth || newHeight != imgHeight
-	if data.solid != nil {
-		return resizeImage(alphaImage(alpha.Data[:int(imgWidth)*int(imgHeight)], imgWidth, imgHeight), newWidth, newHeight)
+	n := int(imgWidth) * int(imgHeight)
+	if data.luma != nil && resize && len(data.luma.Data) < n {
+		return nil
 	}
 	if !resize || alpha == nil {
+		if data.luma != nil && resize {
+			return resizeGray(data.luma.Data[:n], imgWidth, imgHeight, newWidth, newHeight)
+		}
 		rgba := premultipliedImage(data, alpha, imgWidth, imgHeight)
 		if rgba == nil {
 			return nil
 		}
 		return resizeImage(rgba, newWidth, newHeight)
 	}
-	colors := premultipliedImage(data, nil, imgWidth, imgHeight)
-	if colors == nil {
-		return nil
+	var colors *image.RGBA
+	if data.luma != nil {
+		colors = resizeGray(data.luma.Data[:n], imgWidth, imgHeight, newWidth, newHeight)
+	} else {
+		if colors = premultipliedImage(data, nil, imgWidth, imgHeight); colors == nil {
+			return nil
+		}
+		colors = resizeImage(colors, newWidth, newHeight)
 	}
-	colors = resizeImage(colors, newWidth, newHeight)
-	mask := resizeImage(alphaImage(alpha.Data[:int(imgWidth)*int(imgHeight)], imgWidth, imgHeight), newWidth, newHeight)
+	mask := stencilPixels(alpha.Data[:n], imgWidth, imgHeight, newWidth, newHeight)
 	pix := colors.Pix
 	for i := 0; i < len(pix); i += 4 {
-		a := uint16(mask.Pix[i+3])
+		a := uint16(mask.Pix[i/4])
 		pix[i] = div255(uint16(pix[i]) * a)
 		pix[i+1] = div255(uint16(pix[i+1]) * a)
 		pix[i+2] = div255(uint16(pix[i+2]) * a)
@@ -410,17 +467,45 @@ func resizedSide(side uint32, scale float32) uint32 {
 	return uint32(v)
 }
 
-// alphaImage returns an image of RGBA, premultiplied, of white with the
-// alpha of a, so that a resize of its 4 channels resizes the alpha.
-func alphaImage(a []byte, width, height uint32) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, int(width), int(height)))
-	for i, v := range a {
-		img.Pix[4*i] = v
-		img.Pix[4*i+1] = v
-		img.Pix[4*i+2] = v
-		img.Pix[4*i+3] = v
+// resizeGray returns the gray image g of width by height pixels resized to
+// newWidth by newHeight pixels with the kernel of resampling, as an image
+// of RGBA whose red, green and blue are the gray and whose alpha is 255.
+//
+// It gives the same bytes as resizeImage on the image of RGBA of the gray,
+// with an alpha of 255, but it resizes the rows as one channel instead of
+// four. The kernel of golang.org/x/image/draw resizes the rows of an
+// image.Gray with the same arithmetic that it uses for each channel of an
+// image.RGBA. Then it resizes the columns of both in the same way. Only the
+// alpha between the two steps differs: it is exactly 1 for the gray image,
+// and the resize of 255 for the image of RGBA. The kernel of Hermite has no
+// negative weights, so both are 1 within a few units of the last place of a
+// float64. The kernel limits each color to the alpha, so a color can change
+// only when it is that near to 1, and then it is 255 in both.
+// TestResizeGray compares the two.
+func resizeGray(g []byte, width, height, newWidth, newHeight uint32) *image.RGBA {
+	src := &image.Gray{Pix: g, Stride: int(width), Rect: image.Rect(0, 0, int(width), int(height))}
+	resized := image.NewRGBA(image.Rect(0, 0, int(newWidth), int(newHeight)))
+	resampling.Scale(resized, resized.Rect, src, src.Rect, xdraw.Src, nil)
+	return resized
+}
+
+// stencilPixels returns the alpha channel a of width by height pixels
+// resized to newWidth by newHeight pixels. It resizes a as one channel with
+// resizeGray. The result is the same as the alpha of resizeImage on an
+// image of RGBA whose 4 channels hold a: the kernel resizes each of those
+// channels in the same way, so the alpha is the same as the red, which is
+// the red of resizeGray.
+func stencilPixels(a []byte, width, height, newWidth, newHeight uint32) *image.Alpha {
+	mask := image.NewAlpha(image.Rect(0, 0, int(newWidth), int(newHeight)))
+	if newWidth == width && newHeight == height {
+		copy(mask.Pix, a)
+		return mask
 	}
-	return img
+	resized := resizeGray(a, width, height, newWidth, newHeight)
+	for i := range mask.Pix {
+		mask.Pix[i] = resized.Pix[4*i]
+	}
+	return mask
 }
 
 // premultipliedImage returns the colors of data and the alpha channel as an

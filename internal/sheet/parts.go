@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -95,6 +97,9 @@ type rowSpan struct {
 	// inTall is set when the row is a row of an image that shows whole in
 	// its first cell, after its first row.
 	inTall bool
+	// lines is the index plus 1 of the set of the fonts of the lines of
+	// its cells in writer.lineSets, or 0 for none.
+	lines int32
 }
 
 // holdRows sets the rows of the merged cells that hold each row.
@@ -149,6 +154,106 @@ func (w *writer) borders(style int) {
 	w.bottom = max(w.bottom, side(2))
 }
 
+// cellLines adds the fonts of the lines of the text of a cell of the style
+// st to the fonts of the row, when the writer records the rows. A cell
+// whose text is raised or lowered adds none, because its lines are higher.
+func (w *writer) cellLines(cell *Cell, st *Style) {
+	if w.rec == nil || st.Font.VertAlign != 0 {
+		return
+	}
+	for _, r := range cell.Runs {
+		if r.Font != nil && r.Font.VertAlign != 0 {
+			return
+		}
+	}
+	def := w.style(0).Font
+	w.addLine(st.Font, def)
+	for _, r := range cell.Runs {
+		if r.Font == nil {
+			continue
+		}
+		// a run takes the family and the size of the cell that it does
+		// not set, as content writes it
+		f := *r.Font
+		if f.Family == "" {
+			f.Family, f.Generic = st.Font.Family, st.Font.Generic
+		}
+		if f.Size <= 0 {
+			f.Size = st.Font.Size
+		}
+		w.addLine(f, def)
+	}
+}
+
+// addLine adds the font f to the fonts of the lines of the row, as fontCSS
+// writes it with the default font def, when the writer records the rows.
+func (w *writer) addLine(f, def Font) {
+	if w.rec == nil {
+		return
+	}
+	family, generic := families(f, def)
+	size := f.Size
+	if size <= 0 {
+		size = def.Size
+	}
+	if size <= 0 {
+		size = 11
+	}
+	lf := layout.LineFont{Size: round2(size * w.scale), Bold: f.Bold, Italic: f.Italic}
+	for _, l := range w.rowFonts {
+		if sameFont(l, lf, family, generic) {
+			return
+		}
+	}
+	lf.Families = []string{generic}
+	if family != "" {
+		lf.Families = []string{family, generic}
+	}
+	w.rowFonts = append(w.rowFonts, lf)
+}
+
+// sameFont reports whether the font l is the font f of the families family
+// and generic, as addLine makes it.
+func sameFont(l, f layout.LineFont, family, generic string) bool {
+	if l.Size != f.Size || l.Bold != f.Bold || l.Italic != f.Italic {
+		return false
+	}
+	if family == "" {
+		return len(l.Families) == 1 && l.Families[0] == generic
+	}
+	return len(l.Families) == 2 && l.Families[0] == family && l.Families[1] == generic
+}
+
+// lineSet returns the index plus 1 of the set of the fonts of the lines of
+// the row in lineSets, or 0 when the row has none.
+func (w *writer) lineSet() int32 {
+	if len(w.rowFonts) == 0 {
+		return 0
+	}
+	// most rows have the fonts of the row before them
+	if k := w.lastSet; k > 0 && slices.EqualFunc(w.lineSets[k-1], w.rowFonts, func(a, b layout.LineFont) bool {
+		return a.Size == b.Size && a.Bold == b.Bold && a.Italic == b.Italic && slices.Equal(a.Families, b.Families)
+	}) {
+		return k
+	}
+	var key strings.Builder
+	for _, l := range w.rowFonts {
+		key.WriteString(strings.Join(l.Families, "\x00") + "\x01" + strconv.FormatFloat(l.Size, 'g', -1, 64) +
+			"\x01" + strconv.FormatBool(l.Bold) + strconv.FormatBool(l.Italic) + "\x02")
+	}
+	k, ok := w.lineIndex[key.String()]
+	if !ok {
+		if w.lineIndex == nil {
+			w.lineIndex = map[string]int32{}
+		}
+		w.lineSets = append(w.lineSets, slices.Clone(w.rowFonts))
+		k = int32(len(w.lineSets))
+		w.lineIndex[key.String()] = k
+	}
+	w.lastSet = k
+	return k
+}
+
 // pos is a place in the tables of a sheet: the row r of the table t. The
 // row 0 is the start of the table, and the table len(tables) is the end of
 // the document.
@@ -170,65 +275,118 @@ type parted struct {
 	// the writer expects each one to keep.
 	parts []pos
 	pages []int
+	// lineSets are the sets of the fonts of the lines of the rows, which
+	// rowSpan.lines names. avail is the height of the area of a page, in
+	// points, and n the number of pages of a part.
+	lineSets [][]layout.LineFont
+	avail    float64
+	n        int
+	// mu guards parts and pages, which Split sets.
+	mu sync.Mutex
 }
 
 // split returns the parts of the document of the sheet, which the writer
-// wrote, or nil when the sheet has fewer than 2n pages.
+// wrote, or nil when the sheet has fewer than 2n pages. The parts take the
+// heights of the rows. Split cuts them again with the heights of the lines
+// of the fonts of the book.
 func (w *writer) split(name string, n int) *parted {
 	if n < 1 || len(w.tables) == 0 {
 		return nil
 	}
 	p := &parted{
-		name:   name,
-		base:   strings.TrimSuffix(name, ".html"),
-		head:   w.headHTML,
-		body:   w.body.String(),
-		tail:   w.tables[len(w.tables)-1].end,
-		tables: w.tables,
+		name:     name,
+		base:     strings.TrimSuffix(name, ".html"),
+		head:     w.headHTML,
+		body:     w.body.String(),
+		tail:     w.tables[len(w.tables)-1].end,
+		tables:   w.tables,
+		lineSets: w.lineSets,
+		avail:    w.pageHeight(),
+		n:        n,
 	}
-	avail := w.pageHeight()
-	since, total := 0, 0
-	for t := range p.tables {
-		tb := &p.tables[t]
-		used := 0.0
-		top := tb.headTop
-		for r := range tb.rows {
-			row := &tb.rows[r]
-			if r > 0 && !tb.brkOrFull(r, used, top, avail) {
-				used += row.h
-				continue
-			}
-			// The row r starts a page.
-			if since >= n && (r == 0 || p.cuttable(pos{t, r})) {
-				p.parts = append(p.parts, pos{t, r})
-				p.pages = append(p.pages, since)
-				since = 0
-			}
-			if len(p.parts) == 0 {
-				p.parts = append(p.parts, pos{t, 0})
-			}
-			since++
-			total++
-			used = row.h
-			top = tb.headTop
-			if tb.heads == 0 {
-				top = max(row.top, tb.above(r))
-			}
-		}
-		if len(tb.rows) == 0 {
-			// A table without rows shows its head on a page.
-			if len(p.parts) == 0 {
-				p.parts = append(p.parts, pos{t, 0})
-			}
-			since++
-			total++
-		}
-	}
-	p.pages = append(p.pages, since)
+	var total int
+	p.parts, p.pages, total = p.cut(p.heights(nil))
 	if total < 2*n || len(p.parts) < 2 {
 		return nil
 	}
 	return p
+}
+
+// heights returns the height of each row of each table, in points. A row
+// is as high as its height, or as its highest line of text with the halves
+// of the borders at its top and at its bottom, when lines is not nil.
+func (p *parted) heights(lines layout.LineHeights) [][]float64 {
+	// sets holds the height of the highest line of each set of fonts, or
+	// -1 when it is not known yet.
+	sets := make([]float64, len(p.lineSets))
+	for i := range sets {
+		sets[i] = -1
+	}
+	line := func(k int32) float64 {
+		if lines == nil || k <= 0 || int(k) > len(sets) {
+			return 0
+		}
+		if sets[k-1] < 0 {
+			sets[k-1] = 0
+			for _, f := range p.lineSets[k-1] {
+				sets[k-1] = max(sets[k-1], lines.LineHeight(f))
+			}
+		}
+		return sets[k-1]
+	}
+	heights := make([][]float64, len(p.tables))
+	for t := range p.tables {
+		tb := &p.tables[t]
+		hs := make([]float64, len(tb.rows))
+		for r := range tb.rows {
+			row := &tb.rows[r]
+			hs[r] = row.h
+			if l := line(row.lines); l > 0 {
+				// the borders between two rows collapse into the wider one
+				top := max(row.top, tb.above(r))
+				bottom := row.bottom
+				if r+1 < len(tb.rows) {
+					bottom = max(bottom, tb.rows[r+1].top)
+				}
+				hs[r] = max(hs[r], l+top/2+bottom/2)
+			}
+		}
+		heights[t] = hs
+	}
+	return heights
+}
+
+// cut returns the parts of the sheet, with the rows of the heights that
+// heights gives, the number of pages that each part keeps, and the number
+// of pages of the sheet.
+func (p *parted) cut(heights [][]float64) (parts []pos, pages []int, total int) {
+	since := 0
+	start := func(c pos) {
+		if since >= p.n && (c.r == 0 || p.cuttable(c)) {
+			parts = append(parts, c)
+			pages = append(pages, since)
+			since = 0
+		}
+		if len(parts) == 0 {
+			parts = append(parts, pos{c.t, 0})
+		}
+		since++
+		total++
+	}
+	for t := range p.tables {
+		tb := &p.tables[t]
+		if len(tb.rows) == 0 {
+			// A table without rows shows its head on a page.
+			start(pos{t, 0})
+			continue
+		}
+		for r := 0; r < len(tb.rows); {
+			start(pos{t, r})
+			r = tb.pageEnd(r, heights[t], p.avail)
+		}
+	}
+	pages = append(pages, since)
+	return parts, pages, total
 }
 
 // above returns the width of the border at the bottom of the row before
@@ -240,19 +398,38 @@ func (t *tableSpan) above(r int) float64 {
 	return t.rows[r-1].bottom
 }
 
-// brkOrFull reports whether the row r starts a page: by a manual break, or
-// because it does not fit on the page whose rows take used points, with
-// a border of the width top at the top of the page. The page holds the
-// head, and the halves of the borders at the top and at the bottom of the
-// table. avail is the height of the area of the page.
-func (t *tableSpan) brkOrFull(r int, used, top, avail float64) bool {
-	row := &t.rows[r]
-	if row.brk {
-		return true
+// pageEnd returns the row after the last row of the page that starts at
+// the row r. The rows are as high as heights gives, and avail is the height
+// of the area of the page. A page holds the head, the half of the border
+// at the top of the table, and its rows up to a manual break. The half of
+// the border at the bottom of the table counts only on the page where the
+// table ends: when it does not fit there, the layout lays out the page
+// again with room for it, and the page ends earlier.
+func (t *tableSpan) pageEnd(r int, heights []float64, avail float64) int {
+	top := t.headTop
+	if t.heads == 0 {
+		top = max(t.rows[r].top, t.above(r))
 	}
-	bottom := t.rows[len(t.rows)-1].bottom
-	need := top/2 + t.head + used + row.h + bottom/2
-	return need > avail*(1+1e-9)+1e-6
+	fill := func(avail float64) (end int, used float64) {
+		used = heights[r]
+		end = r + 1
+		for end < len(t.rows) && !t.rows[end].brk && fits(top/2+t.head+used+heights[end], avail) {
+			used += heights[end]
+			end++
+		}
+		return end, used
+	}
+	end, used := fill(avail)
+	if bottom := t.rows[len(t.rows)-1].bottom; end == len(t.rows) && !fits(top/2+t.head+used+bottom/2, avail) {
+		end, _ = fill(avail - bottom/2)
+	}
+	return end
+}
+
+// fits reports whether a height of need points fits in avail points, as
+// the layout compares them.
+func fits(need, avail float64) bool {
+	return need <= avail*(1+1e-9)+1e-6
 }
 
 // pageHeight returns the height of the area of a page, in points, as the
@@ -477,18 +654,25 @@ var (
 )
 
 // Split satisfies the layout.Splitter interface.
-func (s *splitter) Split(path string) []layout.Part {
+func (s *splitter) Split(path string, lines layout.LineHeights) []layout.Part {
 	p := s.sheets[path]
 	if p == nil {
 		return nil
 	}
-	parts := make([]layout.Part, len(p.parts))
-	for i, from := range p.parts {
+	cuts, pages, _ := p.cut(p.heights(lines))
+	p.mu.Lock()
+	p.parts, p.pages = cuts, pages
+	p.mu.Unlock()
+	if len(cuts) < 2 {
+		return nil
+	}
+	parts := make([]layout.Part, len(cuts))
+	for i, from := range cuts {
 		to := pos{len(p.tables), 0}
-		if i+1 < len(p.parts) {
-			to = p.parts[i+1]
+		if i+1 < len(cuts) {
+			to = cuts[i+1]
 		}
-		parts[i] = p.part(from, to, p.pages[i])
+		parts[i] = p.part(from, to, pages[i])
 	}
 	return parts
 }

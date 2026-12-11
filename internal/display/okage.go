@@ -7,6 +7,7 @@ import (
 
 	"github.com/xo/ivy/internal/raster"
 	"github.com/xo/okage"
+	"github.com/xo/okage/path"
 )
 
 // The bounds of the caches of an OkageDevice.
@@ -65,12 +66,93 @@ type OkageDevice struct {
 
 // state is the part of the device that Save pushes.
 type state struct {
-	t    okage.Transform
-	clip *okage.Mask
+	t okage.Transform
+	// clip is the clip of the state, or nil when nothing clips.
+	clip *clip
 	// bounds holds every pixel that clip does not hide: the bounds of the
 	// target when clip is nil. A group draws and composites only inside
 	// the bounds of its clip.
 	bounds image.Rectangle
+}
+
+// clip is a clip of ClipPath, inside the clip parent. It makes its mask the
+// first time that an object draws through it, so that a clip with nothing
+// visible inside it costs no mask. A clip that ClipPath gives a mask of
+// NewRectMask of okage has its mask at once.
+type clip struct {
+	parent *clip
+	// p, rule and t are the arguments of ClipPath, and antiAlias is the
+	// antialiasing of the device at the call. The caller does not change p
+	// after the call, as for a List.
+	p         *okage.Path
+	rule      okage.FillRule
+	t         okage.Transform
+	antiAlias bool
+	// width and height are the size of the target.
+	width, height uint32
+	// bounds holds every pixel that the mask does not hide: the bounds of
+	// the state.
+	bounds image.Rectangle
+	// rect is true when the mask is 255 on the pixels of bounds and 0 on
+	// the other pixels, as a mask of NewRectMask is.
+	rect bool
+	// m is the mask, or nil before the first use.
+	m *okage.Mask
+}
+
+// mask returns the mask of c, and makes it on the first call. A nil clip
+// has a nil mask, which hides nothing. The mask is the mask of the parent
+// times the fill of the path, as the mask that IntersectPath of okage makes
+// on a clone of the mask of the parent.
+//
+// IntersectPath on a mask of NewRectMask first makes the pixels of the
+// whole rectangle. So inside the clip of a rectangle, the mask starts as
+// the rectangle of the bounds of c, which are the bounds of the parent
+// and of the pixels that the fill can cover. Outside them, the fill or the
+// mask of the parent is 0, and the product is the same.
+func (c *clip) mask() *okage.Mask {
+	switch {
+	case c == nil:
+		return nil
+	case c.m != nil:
+		return c.m
+	}
+	var m *okage.Mask
+	switch pc := c.parent; {
+	case pc != nil && pc.rect:
+		rm, ok := rectMask(c.width, c.height, c.bounds)
+		if !ok {
+			return pc.mask()
+		}
+		m = rm
+		m.IntersectPath(c.p, c.rule, c.antiAlias, c.t)
+	case pc != nil:
+		if pm := pc.mask(); pm != nil {
+			m = pm.Clone()
+			m.IntersectPath(c.p, c.rule, c.antiAlias, c.t)
+			break
+		}
+		fallthrough
+	default:
+		nm, ok := okage.NewMask(c.width, c.height)
+		if !ok {
+			return nil
+		}
+		m = nm
+		m.FillPath(c.p, c.rule, c.antiAlias, c.t)
+	}
+	c.m = m
+	return m
+}
+
+// rectMask returns a mask of NewRectMask of okage of the size width by
+// height that is 255 on the pixels of r.
+func rectMask(width, height uint32, r image.Rectangle) (*okage.Mask, bool) {
+	ir, ok := okage.IntRectFromLTRB(int32(r.Min.X), int32(r.Min.Y), int32(r.Max.X), int32(r.Max.Y))
+	if !ok {
+		return nil, false
+	}
+	return okage.NewRectMask(width, height, ir)
 }
 
 // group is a group that BeginGroup started.
@@ -211,7 +293,7 @@ func (d *OkageDevice) fillPath(p *okage.Path, rule okage.FillRule, shader okage.
 	d.draw(func() image.Rectangle { return d.pathBounds(p) }, func(dst *okage.Pixmap, shape bool) {
 		pt := d.paint(shader, shape)
 		pt.Coverage = coverage
-		dst.FillPath(p, &pt, rule, d.state.t, d.state.clip)
+		dst.FillPath(p, &pt, rule, d.state.t, d.state.clip.mask())
 	})
 }
 
@@ -235,36 +317,120 @@ func (d *OkageDevice) strokePath(p *okage.Path, stroke okage.Stroke, shader okag
 	d.draw(func() image.Rectangle { return d.strokeBounds(p, &stroke) }, func(dst *okage.Pixmap, shape bool) {
 		pt := d.paint(shader, shape)
 		pt.StrokeAdjust = adjust
-		dst.StrokePath(p, &pt, &stroke, d.state.t, d.state.clip)
+		dst.StrokePath(p, &pt, &stroke, d.state.t, d.state.clip.mask())
 	})
 }
 
 // ClipPath satisfies the Device interface. An empty path clips everything.
-// A clip inside a clip clones the mask of the state, and only the first clip
-// makes a new mask. A clip outside the bounds of the clip of the state makes
-// no mask: its bounds are empty, and each object then draws nothing.
+// A clip outside the bounds of the clip of the state makes no mask: its
+// bounds are empty, and each object then draws nothing. Another clip makes
+// its mask at its first use, as clip.mask says: a clip inside a clip clones
+// the mask of the outer clip, and only the first clip makes a new mask.
+//
+// A clip of a rectangle along the axes of the pixels needs no fill when no
+// pixel that the clip of the state shows is a pixel that the rectangle
+// covers in part. A fill of the rectangle covers in full each pixel inside
+// it, and no pixel outside the pixels that it touches. So a rectangle that
+// covers in full every pixel of the bounds of the state leaves the clip as
+// it is. Inside no clip, or inside the clip of such a rectangle, the clip
+// is a mask of NewRectMask of okage (okage D86), which holds a rectangle
+// and no pixels. Each such mask gives the same pixels as the mask that the
+// fill makes.
 func (d *OkageDevice) ClipPath(p *okage.Path, rule okage.FillRule) {
 	bounds := d.state.bounds.Intersect(d.pathBounds(p))
 	if bounds.Empty() {
 		d.state.bounds = image.Rectangle{}
 		return
 	}
-	var clip *okage.Mask
-	if p != nil && d.state.clip != nil {
-		clip = d.state.clip.Clone()
-		clip.IntersectPath(p, rule, !d.aliased, d.state.t)
-	} else {
-		m, ok := okage.NewMask(d.dst.Width(), d.dst.Height())
-		if !ok {
-			return
-		}
-		if p != nil {
-			m.FillPath(p, rule, !d.aliased, d.state.t)
-		}
-		clip = m
+	c := &clip{
+		parent:    d.state.clip,
+		p:         p,
+		rule:      rule,
+		t:         d.state.t,
+		antiAlias: !d.aliased,
+		width:     d.dst.Width(),
+		height:    d.dst.Height(),
 	}
-	d.state.bounds = bounds
-	d.state.clip = clip
+	if touched, full, ok := d.axisRect(p); ok {
+		b := d.state.bounds
+		switch {
+		case c.parent != nil && !c.parent.rect:
+			if b.In(full) {
+				return
+			}
+		case touched.Intersect(b).Eq(full.Intersect(b)):
+			// the bounds of the state hold the pixels of the mask of the
+			// parent, or of the target
+			bounds = full.Intersect(b)
+			if bounds.Empty() {
+				d.state.bounds = image.Rectangle{}
+				return
+			}
+			m, ok := rectMask(c.width, c.height, bounds)
+			if !ok {
+				return
+			}
+			c.m, c.rect = m, true
+		}
+	}
+	c.bounds = bounds
+	d.state.clip, d.state.bounds = c, bounds
+}
+
+// maxAxisRect is the largest coordinate of a pixel that axisRect takes. A
+// float32 holds each integer up to it.
+const maxAxisRect = 1 << 24
+
+// axisRect reports whether p is a rectangle along the axes of the pixels
+// under the transform of the state: four corners joined by lines, each line
+// along the x axis or along the y axis. It returns the pixels that the
+// rectangle touches, and the pixels that it covers in full. The corners
+// are mapped with the transform as a fill of p maps them.
+func (d *OkageDevice) axisRect(p *okage.Path) (touched, full image.Rectangle, ok bool) {
+	t := d.state.t
+	if p == nil || t.HasSkew() {
+		return image.Rectangle{}, image.Rectangle{}, false
+	}
+	verbs, pts := p.Verbs(), p.Points()
+	switch {
+	case len(verbs) < 4 || verbs[0] != path.PathVerbMove:
+		return image.Rectangle{}, image.Rectangle{}, false
+	case verbs[len(verbs)-1] == path.PathVerbClose:
+		verbs = verbs[:len(verbs)-1]
+	}
+	if len(verbs) != len(pts) || (len(pts) != 4 && len(pts) != 5) {
+		return image.Rectangle{}, image.Rectangle{}, false
+	}
+	for _, v := range verbs[1:] {
+		if v != path.PathVerbLine {
+			return image.Rectangle{}, image.Rectangle{}, false
+		}
+	}
+	var q [5]okage.Point
+	copy(q[:], pts)
+	t.MapPoints(q[:len(pts)])
+	if len(pts) == 5 && q[4] != q[0] {
+		return image.Rectangle{}, image.Rectangle{}, false
+	}
+	for _, c := range q[:4] {
+		if !(math.Abs(float64(c.X)) <= maxAxisRect && math.Abs(float64(c.Y)) <= maxAxisRect) {
+			return image.Rectangle{}, image.Rectangle{}, false
+		}
+	}
+	// the sides go along x, y, x and y, or along y, x, y and x
+	alongX := q[0].Y == q[1].Y && q[1].X == q[2].X && q[2].Y == q[3].Y && q[3].X == q[0].X
+	alongY := q[0].X == q[1].X && q[1].Y == q[2].Y && q[2].X == q[3].X && q[3].Y == q[0].Y
+	if !alongX && !alongY {
+		return image.Rectangle{}, image.Rectangle{}, false
+	}
+	x0, x1 := float64(min(q[0].X, q[2].X)), float64(max(q[0].X, q[2].X))
+	y0, y1 := float64(min(q[0].Y, q[2].Y)), float64(max(q[0].Y, q[2].Y))
+	touched = image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1)), int(math.Ceil(y1)))
+	l, tp, r, b := int(math.Ceil(x0)), int(math.Ceil(y0)), int(math.Floor(x1)), int(math.Floor(y1))
+	if l < r && tp < b {
+		full = image.Rect(l, tp, r, b)
+	}
+	return touched, full, true
 }
 
 // ClipAdjusted satisfies the ClipAdjuster interface. Under a transform
@@ -400,7 +566,7 @@ func (d *OkageDevice) DrawImage(img image.Image, t okage.Transform, opts ImageOp
 			pp.Opacity = 1
 		}
 		pp.Quality = quality(opts)
-		dst.DrawPixmap(0, 0, pm.AsRef(), &pp, d.state.t.PreConcat(tt), d.state.clip)
+		dst.DrawPixmap(0, 0, pm.AsRef(), &pp, d.state.t.PreConcat(tt), d.state.clip.mask())
 	})
 }
 
@@ -429,7 +595,7 @@ func (d *OkageDevice) FillMask(mask *image.Alpha, t okage.Transform, opts ImageO
 				}
 				p.Opacity = 1
 			}
-			dst.DrawPixmap(0, 0, src.AsRef(), &p, tt, d.state.clip)
+			dst.DrawPixmap(0, 0, src.AsRef(), &p, tt, d.state.clip.mask())
 		})
 		return
 	}
@@ -439,7 +605,7 @@ func (d *OkageDevice) FillMask(mask *image.Alpha, t okage.Transform, opts ImageO
 		return
 	}
 	layer.DrawPixmap(0, 0, pm.AsRef(), &pp, tt, nil)
-	cover := intersect(okage.MaskFromPixmap(layer.AsRef(), okage.MaskTypeAlpha), d.state.clip)
+	cover := intersect(okage.MaskFromPixmap(layer.AsRef(), okage.MaskTypeAlpha), d.state.clip.mask())
 	r, ok := okage.RectFromXYWH(0, 0, float32(d.dst.Width()), float32(d.dst.Height()))
 	if !ok {
 		return
@@ -780,7 +946,7 @@ func (d *OkageDevice) EndGroup() {
 		d.blend(i)
 	}
 	if rect, ok := okage.RectFromLTRB(float32(r.Min.X), float32(r.Min.Y), float32(r.Max.X), float32(r.Max.Y)); ok && !r.Empty() {
-		mask := d.state.clip
+		mask := d.state.clip.mask()
 		if g.g.Mask != nil {
 			if m, mr := d.softMask(g.g.Mask, g.bounds, r); m != nil {
 				mask = d.groupMask(m, mr, r)
@@ -792,7 +958,7 @@ func (d *OkageDevice) EndGroup() {
 			// of its layer.
 			opacity, blend, m := g.g.Opacity, blend, mask
 			if shape {
-				opacity, blend, m = 1, okage.BlendModeSourceOver, d.state.clip
+				opacity, blend, m = 1, okage.BlendModeSourceOver, d.state.clip.mask()
 			}
 			pt := okage.Paint{
 				Shader:     okage.NewPattern(g.layer.AsRef(), okage.SpreadModePad, okage.FilterQualityNearest, opacity, okage.IdentityTransform()),
@@ -938,15 +1104,15 @@ func (d *OkageDevice) groupMask(m *okage.Mask, mr, r image.Rectangle) *okage.Mas
 	if d.scratch == nil {
 		s, ok := okage.NewMask(d.dst.Width(), d.dst.Height())
 		if !ok {
-			return d.state.clip
+			return d.state.clip.mask()
 		}
 		d.scratch = s
 	}
 	w, mw := int(d.dst.Width()), mr.Dx()
 	dst, src := d.scratch.DataMut(), m.Data()
 	var clip []byte
-	if d.state.clip != nil {
-		clip = d.state.clip.Data()
+	if cm := d.state.clip.mask(); cm != nil {
+		clip = cm.Data()
 	}
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		row := dst[y*w+r.Min.X : y*w+r.Max.X]

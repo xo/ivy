@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/color"
 	"io/fs"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -96,7 +97,7 @@ func partRange(name string) (a, b int) {
 }
 
 // Split satisfies the Splitter interface.
-func (s *partSplitter) Split(path string) []Part {
+func (s *partSplitter) Split(path string, _ LineHeights) []Part {
 	if path != "t.html" {
 		return nil
 	}
@@ -145,23 +146,7 @@ func partHashes(t *testing.T, src Source, first ...int) []string {
 	b := NewBook(src, BookOptions{})
 	hash := func(n int) string {
 		t.Helper()
-		p, err := b.Page(ctx, n)
-		if err != nil {
-			t.Fatalf("page %d: %v", n+1, err)
-		}
-		img, err := ivy.RenderImage(ctx, p, 96, color.White)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h := sha256.New()
-		b := img.Bounds()
-		for y := b.Min.Y; y < b.Max.Y; y++ {
-			for x := b.Min.X; x < b.Max.X; x++ {
-				r, g, bl, a := img.At(x, y).RGBA()
-				_, _ = h.Write([]byte{byte(r >> 8), byte(g >> 8), byte(bl >> 8), byte(a >> 8)})
-			}
-		}
-		return hex.EncodeToString(h.Sum(nil)[:8])
+		return partHash(t, b, n)
 	}
 	early := map[int]string{}
 	for _, n := range first {
@@ -179,6 +164,83 @@ func partHashes(t *testing.T, src Source, first ...int) []string {
 		}
 	}
 	return hashes
+}
+
+// partHash returns the hash of the pixels of the page n of the book b.
+func partHash(t *testing.T, b *Book, n int) string {
+	t.Helper()
+	ctx := context.Background()
+	p, err := b.Page(ctx, n)
+	if err != nil {
+		t.Fatalf("page %d: %v", n+1, err)
+	}
+	img, err := ivy.RenderImage(ctx, p, 96, color.White)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	r := img.Bounds()
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			_, _ = h.Write([]byte{byte(r >> 8), byte(g >> 8), byte(bl >> 8), byte(a >> 8)})
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// TestBookPartsKept checks that PageCount keeps the layouts of the parts
+// after the part of the page that the program asked for last, so that the
+// pages of these parts need no second layout, and that Page keeps the
+// layout of the part that holds a page past the parts that the book knows.
+func TestBookPartsKept(t *testing.T) {
+	if runtime.GOMAXPROCS(0) < 2 {
+		t.Skip("countAll lays out the parts on two goroutines at least")
+	}
+	want := partHashes(t, Source{FS: &partSplitter{}, Documents: []string{"t.html"}, StyleSheets: []string{partStyle}})
+	// each part of 6 rows is a page, as Part.Pages expects
+	cuts := []int{6, 12, 18, 24, 30, 36}
+	source := func() (*Book, *partSplitter) {
+		s := &partSplitter{cuts: cuts}
+		return NewBook(Source{FS: s, Documents: []string{"t.html"}, StyleSheets: []string{partStyle}, Splitter: s}, BookOptions{}), s
+	}
+	b, _ := source()
+	if got := partHash(t, b, 0); got != want[0] {
+		t.Error("page 1 differs")
+	}
+	if n, err := b.PageCount(context.Background()); err != nil || n != len(want) {
+		t.Fatalf("expected %d pages, got %d (%v)", len(want), n, err)
+	}
+	if b.loads != 1 {
+		t.Errorf("PageCount loaded %d documents, want 1", b.loads)
+	}
+	for i := range maxLoadedDocuments {
+		if got := partHash(t, b, i); got != want[i] {
+			t.Errorf("page %d differs", i+1)
+		}
+	}
+	if b.loads != 1 {
+		t.Errorf("the pages of the kept parts loaded %d documents, want 1", b.loads)
+	}
+	for i := maxLoadedDocuments; i < len(want); i++ {
+		if got := partHash(t, b, i); got != want[i] {
+			t.Errorf("page %d differs", i+1)
+		}
+	}
+	// page 4 counts the parts up to it, and the footer counts the parts
+	// after it
+	b, _ = source()
+	if got := partHash(t, b, 3); got != want[3] {
+		t.Error("page 4 differs")
+	}
+	if b.loads != 0 {
+		t.Errorf("page 4 loaded %d documents, want 0", b.loads)
+	}
+	for i := range want {
+		if got := partHash(t, b, i); got != want[i] {
+			t.Errorf("page %d differs", i+1)
+		}
+	}
 }
 
 // TestBookParts checks that a book that lays out a document in parts gives
@@ -261,7 +323,7 @@ func TestCountAllMarginPages(t *testing.T) {
 	}
 	// Each document alone, so that the test does not depend on the CPUs.
 	for _, bd := range b.docs {
-		c := b.countAlone(context.Background(), bd, b.fc)
+		c := b.countAlone(context.Background(), bd, b.fc, -1, nil)
 		if want := bd.path != "c2.xhtml"; (c.count >= 0) != want {
 			t.Errorf("%s: got the count %d, want a count %v", bd.path, c.count, want)
 		}

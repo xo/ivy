@@ -10,7 +10,7 @@ A unit is one package, or one file of a port with its tests. Claim a unit
 here before you start it, with the date. When the change is committed,
 delete the claim.
 
-No unit is in progress on 2026-12-09.
+No unit is in progress on 2026-12-11.
 
 ## Found by the visual review
 
@@ -1133,96 +1133,75 @@ only reference. Three pub files stay above 10: `sample98.pub` (Publisher
 The measurement of the speed of 2026-11-18 and D47 left these items. Each
 time is for a page at 96 dpi.
 
-1. Predict the height of a row whose line of text is higher than the row.
-   `internal/sheet` predicts the page breaks of a long sheet from the heights
-   of its rows (D55). At a small scale, such as fit to page at 30%, the line
-   of the font and the halves of the borders make a row of 4.5 points about
-   4.53 points high. Then the probe row of each part does not start a page,
-   and the book lays out the parts one after the other. Text that wraps does
-   the same. Source: `internal/sheet`.
-2. Draw the soft masks of `hayro/pdf/tile-clamp-bug.pdf` faster. A group
-   now draws its soft mask only on the pixels that it composites, but in
-   this document each group covers almost all of the clip of its band. So
-   `softMask` is still about a quarter of the time. The time goes to the
-   content of the masks: the luminosity masks that `applyDrawProps` gives
-   to each drawing, and the alpha mask of an image with an SMask in
-   `drawImageWithAlphaMask`, which has no key for the cache. Find whether
-   the mask of the image can have a key, or draw it without a group.
-   Source: `internal/hayro/render` and `internal/display`.
-3. Allocate less in the boxes of a book. On 2026-11-21 `PageCount` of
-   `idpf/epub/linear-algebra.epub` allocates 1,716 MB in 12.3 million
-   objects, down from 2,088 MB in 23.3 million with okage at 5e860c67. Most
-   of the rest comes from three places:
-   - The lines. `splitInlineBox` of `layout_inline.go` makes about 1.9
-     million objects for each count: the lists `waitingChildren`,
-     `childWaitingFloats` and `newChildren`, the copies of the boxes, and
-     the set of the removed sides that `Box.Copy` makes for each copy.
-   - The text boxes of white space. About 400,000 of the 524,000 text
-     boxes hold only white space, and `inlineInBlock` drops most of them.
-     The layout cannot leave them out, because the collapsible spaces of
-     `ProcessWhitespace` go from one text box to the next. The builder now
-     makes them in blocks, without a new string, and a box is 352 bytes.
-   - okage: `roxmltree` and `cssselect2`. okage D105 made them allocate
-     less, and `internal/layout` gives the children of an element with
-     `AppendChildren`. On 2026-11-26 one run of `test/cmd/perf` on
-     `linear-algebra.epub` allocated 1,252 MB in 6.18 million objects. It
-     allocated 1,268 MB in 7.24 million objects without `AppendChildren`.
-
-   `zipdoc.Archive.Read` also reads each file of a book with
-   `raster.ReadAll`, whose buffer grows as it reads. The size of the entry
-   can give the size of the buffer. Source: `internal/layout`,
-   `internal/zipdoc` and okage, 2026-11-21.
-4. Render each page of a long sheet without a second layout of its parts.
-   `PageCount` lays out the parts on goroutines and drops their layouts (D48),
-   so the pages after it lay out each part again, with its lead page and its
-   probe page. On 2026-11-18 the mean time of a page of
-   `datasets/csv/world-cities.csv` went from 32.5 ms to 36.9 ms, and of
-   `poi/xlsx/many-merges.xlsx` from 25.6 ms to 28.8 ms. Source:
-   `internal/layout`.
-5. Make the clips of a sheet cheaper. Each clip of `OkageDevice.ClipPath`
-   makes a mask of the size of its band, and a clip in a clip clones the mask.
-   On the pages of `poi/xls/legal-portrait.xls` and
-   `poi/xls/landscape-a4-drawing.xls`, which take about 140 ms and 117 ms,
-   `ClipPath` is about a quarter of the time. In
-   `poi/xls/basic-expense-template-2011.xls`, `NewMask` and `Mask.Clone` make
-   about 80% of the bytes that the pages allocate. A rectangle under a
-   transform without a turn can clip without a mask, or the mask can cover
-   only the bounds of the clip. Source: `internal/display`. A picture that
-   rows cut has a clip for each row and for the strip of each row, so a page
-   of `poi/xlsx/picture.xlsx` takes about 12 percent more time with the
-   strips.
-6. Give the galley of D57 the CPUs that `countAll` of D48 leaves idle. The
-   galley does not start for the documents that `countAll` counts at the same
-   time, so a book of many documents gets no galley for its count. Source:
-   D57, 2026-11-19.
-7. Take more lines from the galley of D57. The galley keeps no line that holds
-   an image, an inline-block or a footnote call, and each part reads, styles
-   and builds the document again (open point 1 of D57). The floats of
-   `pg1342-images.html` keep the pages on one goroutine for about a fifth of
-   its lines. Its count went from 1.2 s to 0.76 s, and the count of
-   `pg24264.txt` went from 1.3 s to 0.44 s. Source: D57, 2026-11-19.
-8. Make the test `TestGalley` of the test module faster. It takes about 8
-   minutes on the whole corpus, so it runs only when `IVY_REVIEW_CACHE` is
-   set, and CI does not run it. Source: D57, 2026-11-19.
-9. Shape each text of a paragraph once. A text that is the start or the end
-   of the last long text that the layout shaped for a font takes the glyphs
-   of that text (okage D70, `internal/layout/text_shape_slice.go`). Two kinds
-   of texts still shape again. The short text of the next line starts in the
-   last text and ends after it. A text in the middle of the last text, such
-   as a word for the minimum width of a box, also shapes again. So the layout
-   still shapes about 1.3 characters for each character of the lines of
-   `pg1342-images.html`, and about 1.6 for `pg24264.txt`. A last text that
-   holds the whole paragraph, or a cut at each end of a part, can give these
-   texts their glyphs too. Source: `internal/layout`, 2026-11-19.
-10. Find why the line breaks of page 3 of `idpf/epub/accessible-epub-3.epub`
-    change between okage v0.18.0 and the commit `5e860c67` of okage. Four
-    lines break at another word, such as "are" and "registered". The book sets
-    its text in its own FreeSerif. The shaping of each of these lines, the
-    advances of the glyphs and the flags unsafe-to-break are the same in both
-    versions, so the cause is in another part of the layout of the line: the
-    break opportunities of the segmenter, the loading of a font of
-    `@font-face`, or the shaping of okage D77. No other page of the corpus
-    changes. Source: the update to okage `5e860c67`, 2026-11-21.
+1. Predict the height of a row whose text wraps. `internal/sheet` predicts
+   the height of a row from the line height of its fonts in the book, and
+   from its borders (D107). A cell whose text wraps can make its row higher
+   than the prediction. Then the probe row of a part does not start a page,
+   and the book lays out the parts one after the other. `TestPartsWrap` and
+   `TestPartsMerged` show it. Source: `internal/sheet`, 2026-12-11.
+2. Draw the soft masks of `hayro/pdf/tile-clamp-bug.pdf` faster. On
+   2026-12-11 `softMask` takes about 16% of the time of a page whose images
+   are in the cache. The page draws 28 soft masks, and each band draws each
+   mask once, only on the pixels that it composites. So a key for the cache
+   of the masks does not help. The time goes to the content of the masks, to
+   `MaskFromLuminance` of okage and to the layers of the groups. The group of
+   an image with an SMask keeps its pixels in a layer before the mask
+   applies, as upstream does. A draw of the image without a group rounds the
+   pixels in another way. okage can make `MaskFromLuminance` faster without a
+   change of bits: skip the division by an alpha of 255, and take each byte
+   divided by 255 from a table, as item 6 of "Work for okage" asks. Source:
+   `internal/display` and okage.
+3. Allocate less in the boxes of a book. On 2026-12-11 one run of
+   `test/cmd/perf` on `idpf/epub/linear-algebra.epub` allocated 2,530 MB in
+   14.2 million objects. About 360 MB of it is the text boxes that hold only
+   white space. The layout cannot leave them out, because the collapsible
+   spaces of `ProcessWhitespace` go from one text box into the first text of
+   the next block. A box can go only when it does not change that state, and
+   the builder does not know the state. Most of the rest comes from okage:
+   `roxmltree`, `cssselect2` and `texmath`. Source: `internal/layout` and
+   okage, 2026-12-11.
+4. Render a far page of a long sheet without a second layout of its part.
+   `countAll` keeps the layouts of the parts after the page that the program
+   asked for, as many as there are free places among the 4 loaded documents
+   (D107). A page farther than these parts lays out its part again. Keeping
+   every layout would hold every row in memory (D55). Source:
+   `internal/layout`, 2026-12-11.
+5. Make the masks of the clips of a sheet cheaper to fill. On 2026-12-11 the
+   masks of the clips take about 8 percent of the time of the pages of
+   `poi/xls/legal-portrait.xls` and `poi/xls/landscape-a4-drawing.xls`.
+   `OkageDevice` makes the mask of a clip at its first use. A rectangle that
+   covers each pixel of the clip in full or not at all clips with
+   `NewRectMask` (okage D86) or with no new mask. Most of the other clips of
+   a sheet are the rectangles of the cells, whose sides are not on the grid
+   of the pixels, and the trapezoids of the sides of the borders. Each costs
+   a `Mask.FillPath` of okage, about 7 microseconds, mostly the scan
+   conversion and the pipeline that each fill compiles. Item 7 of "Work for
+   okage" asks for a cheaper fill. Source: `internal/display`, 2026-12-11.
+6. Make the galley of D57 pay in a book of many documents. `countAll` of D48
+   shares its CPUs with the galleys through a budget (D107). The pages of
+   `pg24264-images-3.epub`, 13 documents of about 80 pages each, reach most
+   parts before the parts are ready. Its count takes the same time and
+   allocates 1,020 MB instead of 877 MB. Start a galley in `countAll` only
+   when a CPU is idle, or give the first part more of the text. Source:
+   D57, 2026-12-11.
+7. Take more lines from the galley of D57. The galley keeps no line that
+   holds an image, an inline-block, a footnote call or the placeholder of a
+   positioned box, and no line next to a float. Each part takes the
+   elements of the document, but styles and builds its boxes again. On
+   2026-12-11 the count of `pg1342-images.html` takes 0.15 s and the count
+   of `pg24264.txt` 0.39 s. Source: D57, 2026-12-11.
+8. Shape again fewer parts of a paragraph. The first short text of
+   `SplitFirstLine` shapes the whole text as the parent, and each line takes
+   its glyphs from it (`internal/layout/text_shape_slice.go`). A cut that
+   HarfBuzz marks as unsafe still shapes the part on its own. Liberation
+   Sans kerns a space with T, A, V, W and Y, so a line that starts with one
+   of them shapes again. This is about 4% of the shaped characters of
+   `pg1342-images.html`. Source: `internal/layout`, 2026-12-11.
+9. Lay out the lines of a block without a coroutine. `layout_block.go`
+   starts an `iter.Pull2` coroutine for each block, and each coroutine
+   grows its stack from the minimum. In a CPU profile of
+   `pg1342-images.html` and `pg24264.txt`, the copies of the stacks take
+   0.41 s of 13.35 s. Source: `internal/layout`, 2026-12-11.
 
 ## Work for okage
 
@@ -1254,6 +1233,21 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
    as 10.4 and 12.2 points where pdfLaTeX gives 10.5 and 14.2 points.
    Source: the review of LaTeX, 2026-11-29.
 5. Add `\hdotsfor` to `texmath`. Source: the review of LaTeX, 2026-11-29.
+6. Make `MaskFromLuminance` of `transparency.go` faster, with the same
+   bits. It is about 3% of the time of a page of
+   `hayro/pdf/tile-clamp-bug.pdf`. It can skip the three divisions by an
+   alpha of 255, because a division by 1.0 is exact, and take each byte
+   divided by 255 from a table of 256 floats. Source: item 2 of "Left by the
+   speed of 2026-11-18", 2026-12-11.
+7. Fill a small path into a `Mask` faster. Each `Mask.FillPath` and
+   `Mask.IntersectPath` compiles the pipeline of the blitter of the mask
+   again, which allocates about 3 KB. The pipeline is the same for each
+   fill, so okage can compile it once. A fill of a rectangle along the axes
+   can also give the bytes of the scan converter without it. `IntersectPath`
+   on a mask of `NewRectMask` makes the pixels of the whole rectangle first,
+   and it can make only the pixels of the path. ivy works around this in
+   `clip.mask` of `internal/display`. Source: item 5 of "Left by the speed
+   of 2026-11-18", 2026-12-11.
 
 ## Work for magic
 

@@ -186,6 +186,14 @@ type writer struct {
 	tables      []tableSpan
 	rec         *tableSpan
 	top, bottom float64
+	// rowFonts holds the fonts of the lines of normal height of the cells
+	// of the row that the writer writes. lineSets holds the sets of these
+	// fonts of the rows, lineIndex the index of each set by its key, and
+	// lastSet the index of the set of the row before.
+	rowFonts  []layout.LineFont
+	lineSets  [][]layout.LineFont
+	lineIndex map[string]int32
+	lastSet   int32
 	// tall holds the images that show whole in their first cell, because
 	// they are taller than maxSliceRows rows.
 	tall []int
@@ -905,9 +913,19 @@ func quote(s string) string {
 
 // fontFamily returns the value of font-family for f.
 func fontFamily(f Font, def Font) string {
-	// the generic family follows the family: a font with a family of its
-	// own and no generic family is sans-serif
-	family, generic := f.Family, f.Generic
+	family, generic := families(f, def)
+	if family == "" {
+		return generic
+	}
+	return quote(family) + ", " + generic
+}
+
+// families returns the family and the generic family of the font f, with
+// the family of def when f has none. The generic family follows the
+// family: a font with a family of its own and no generic family is
+// sans-serif.
+func families(f Font, def Font) (family, generic string) {
+	family, generic = f.Family, f.Generic
 	if family == "" {
 		family = def.Family
 		if generic == "" {
@@ -917,10 +935,7 @@ func fontFamily(f Font, def Font) string {
 	if generic == "" {
 		generic = "sans-serif"
 	}
-	if family == "" {
-		return generic
-	}
-	return quote(family) + ", " + generic
+	return family, generic
 }
 
 // fontCSS writes the declarations of the font f, at the scale s. def is
@@ -1370,6 +1385,9 @@ func (w *writer) rowHeading(i int, h float64) {
 	}
 	if avail := (h - headingBorder) * w.scale; size*w.scale*1.22 > avail {
 		b.WriteString(` style="line-height:` + pt(max(0.1, avail)) + `"`)
+	} else {
+		def := w.style(0).Font
+		w.addLine(def, def)
 	}
 	b.WriteString(">" + strconv.Itoa(i+1) + "</td>")
 }
@@ -1521,6 +1539,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 				first: -1, last: -1, inTall: w.inTall(i),
 			})
 			w.top, w.bottom = 0, 0
+			w.rowFonts = w.rowFonts[:0]
 		}
 		w.body.WriteString("<tr")
 		if w.rowBreaks[i] && !firstRow {
@@ -1550,6 +1569,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 		if rec := w.rec; rec != nil {
 			last := &rec.rows[len(rec.rows)-1]
 			last.top, last.bottom = w.top, w.bottom
+			last.lines = w.lineSet()
 		}
 		if !ok {
 			return nil
@@ -1711,12 +1731,16 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			b.WriteString(` rowspan="` + strconv.Itoa(rowspan) + `"`)
 		}
 		var inline []string
+		// normal is set while the lines of the text of the cell have the
+		// normal height of their fonts
+		normal := hasText && rowspan == 1 && !marks && st.Rotation == 0
 		if hasText && cell.Color.A != 0 {
 			inline = append(inline, "color:"+hex(cell.Color))
 		}
 		if hasText && st.Shrink && !st.Wrap {
 			if f := w.shrink(cell, st, band[k:k+colspan]); f > 0 {
 				inline = append(inline, "font-size:"+pt(f))
+				normal = false
 			}
 		}
 		wrap := wraps(st)
@@ -1738,6 +1762,7 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			}
 			if lh := w.lineHeight(cell, st, h, wrap); lh > 0 {
 				inline = append(inline, "line-height:"+pt(lh))
+				normal = false
 			}
 			if wrap && st.Rotation == 0 {
 				// Excel keeps the heights of the rows, and cuts the lines
@@ -1760,6 +1785,9 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 					inline = append(inline, "line-height:"+pt(line))
 				}
 			}
+		}
+		if normal && !wrap {
+			w.cellLines(cell, st)
 		}
 		if len(inline) > 0 {
 			b.WriteString(` style="` + strings.Join(inline, ";") + `"`)

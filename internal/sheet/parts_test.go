@@ -417,3 +417,42 @@ func TestPartsFitPage(t *testing.T) {
 	sh.Header = ParseHeaderFooter("&L&P of &N&R&A")
 	checkParts(t, &Workbook{Styles: partStyles(), Sheets: []*Sheet{sh}}, Options{})
 }
+
+// noRecuts reports a splitter of s whose probe rows failed.
+func noRecuts(t *testing.T, s [2]*splitter) {
+	t.Helper()
+	for k, s := range s {
+		if s != nil && s.recuts.Load() != 0 {
+			t.Errorf("parts %d: expected no probe row that fails, got %d", k, s.recuts.Load())
+		}
+	}
+}
+
+func TestPartsSmallScale(t *testing.T) {
+	skipRace(t)
+	// at 30%, a row of 4.5 points holds a line of Carlito of 3.3 points,
+	// 4.03 points high, and the halves of the gridlines above and below
+	// it: the rows are 4.53 points high, and the parts predict it
+	sh := plainSheet(3000)
+	sh.Page.Fit, sh.Page.FitWidth, sh.Page.FitHeight = true, 1, 20
+	noRecuts(t, checkParts(t, &Workbook{Styles: partStyles(), Sheets: []*Sheet{sh}}, Options{}))
+}
+
+func TestPartsBottomBorder(t *testing.T) {
+	skipRace(t)
+	// a page of Excel keeps a point free at its bottom, and 47 rows of
+	// 14.52 points with borders of 0.75 points fit in the 683 points that
+	// are left: the half of the border at the bottom of the table counts
+	// only on the page where the table ends
+	font := Font{Family: "Calibri", Size: 11}
+	thin := Border{Width: 0.75, Line: "solid"}
+	styles := []Style{{Font: font}, {Font: font, Borders: [4]Border{thin, thin, thin, thin}}}
+	sh := &Sheet{Name: "Sheet", DefaultColWidth: 100, DefaultRowHeight: 14.52, Page: DefaultPage}
+	for i := range 700 {
+		sh.Rows = append(sh.Rows, Row{Index: i, Cells: []Cell{
+			{Col: 0, Text: "row " + strconv.Itoa(i), Style: 1},
+			{Col: 1, Text: strconv.Itoa(i), Style: 1},
+		}})
+	}
+	noRecuts(t, checkParts(t, &Workbook{Styles: styles, Sheets: []*Sheet{sh}, Excel: true}, Options{}))
+}

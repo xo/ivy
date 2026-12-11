@@ -75,6 +75,39 @@ type shapedText struct {
 	// ascent and descent are the metrics of the first face, for a line
 	// without text, and gap is its line gap, for -ivy-line-normal.
 	ascent, descent, gap float64
+	// byteBase, runeBase, clusterBase and runBase are the byte, the rune,
+	// the cluster and the run of the parent where a part of a parent
+	// starts, in text_shape_slice.go, and 0 for a text that the shaper
+	// shaped. A part shares the clusters and the glyphs of the parent, so
+	// their bytes, runes, clusters and runs count from the start of the
+	// parent. The methods of shapedText give them from the start of the
+	// text.
+	byteBase, runeBase, clusterBase, runBase int32
+}
+
+// start returns the byte where the cluster c of the text starts.
+func (s *shapedText) start(c *textCluster) int {
+	return int(c.start - s.byteBase)
+}
+
+// end returns the byte where the cluster c of the text ends.
+func (s *shapedText) end(c *textCluster) int {
+	return int(c.end - s.byteBase)
+}
+
+// runeStart returns the rune where the cluster c of the text starts.
+func (s *shapedText) runeStart(c *textCluster) int {
+	return int(c.runeStart - s.runeBase)
+}
+
+// run returns the run of the cluster c of the text.
+func (s *shapedText) run(c *textCluster) *shapedRun {
+	return &s.runs[c.run-s.runBase]
+}
+
+// cluster returns the index of the cluster of the glyph g of the text.
+func (s *shapedText) cluster(g *shapedGlyph) int {
+	return int(g.cluster - s.clusterBase)
 }
 
 // shapedRun is a run of one face and one direction.
@@ -160,19 +193,40 @@ func (fc *FontConfiguration) shape(text string, style *Style) *shapedText {
 	// A part of the last long text of the font takes its glyphs, in
 	// text_shape_slice.go.
 	pkey := parentKey{font, ValueString(style.Get("font_kerning")), rtl}
-	s := fc.shapeSlice(pkey, text, style)
-	if s == nil {
+	s, inside := fc.shapeSlice(pkey, text, style)
+	if s == nil && !inside && fc.shapeHint(pkey, text, style) {
+		s, inside = fc.shapeSlice(pkey, text, style)
+	}
+	var from *shapedParent
+	if s != nil {
+		from = fc.parents[pkey]
+	} else {
 		var p *shapedParent
 		s, p = fc.shapeText(text, style, rtl)
-		fc.keepParent(pkey, p)
+		// A part of the parent does not take the place of the parent.
+		if !inside {
+			fc.keepParent(pkey, p)
+		}
 	}
 	if len(fc.shaped) >= maxShapedTexts || fc.shapedBytes+len(text) > maxShapedBytes {
-		clear(fc.shaped)
-		fc.shapedBytes = 0
+		fc.clearShaped()
 	}
 	fc.shaped[key] = s
 	fc.shapedBytes += len(text)
+	if from != nil && from.counted != fc.shapedGen {
+		// A part keeps the glyphs of its parent, so the cache counts the
+		// bytes of the parent once.
+		from.counted = fc.shapedGen
+		fc.shapedBytes += len(from.text)
+	}
 	return s
+}
+
+// clearShaped clears the cache of the shaped texts.
+func (fc *FontConfiguration) clearShaped() {
+	clear(fc.shaped)
+	fc.shapedBytes = 0
+	fc.shapedGen++
 }
 
 // shapeText shapes a text. It also returns the text as a parent when later
@@ -804,18 +858,22 @@ loop:
 	for i := range s.clusters {
 		c := &s.clusters[i]
 		if isParagraphSeparator(c.r) {
-			end, next, hasNext = i, int(c.end), true
+			end, next, hasNext = i, s.end(c), true
 			if c.r == '\r' && i+1 < len(s.clusters) && s.clusters[i+1].r == '\n' {
-				next = int(s.clusters[i+1].end)
+				next = s.end(&s.clusters[i+1])
 			}
 			break
 		}
-		canBreak := i > 0 && (l.wrapChar || int(c.runeStart) < len(attrs) && attrs[c.runeStart].IsLineBreak)
+		canBreak := false
+		if i > 0 {
+			r := s.runeStart(c)
+			canBreak = l.wrapChar || r < len(attrs) && attrs[r].IsLineBreak
+		}
 		if canBreak {
 			if overflow {
 				// The line is too long and cannot break before: it breaks
 				// at the first opportunity after the width.
-				end, next, hasNext = i, int(c.start), true
+				end, next, hasNext = i, s.start(c), true
 				line.wrapped = true
 				break
 			}
@@ -823,7 +881,7 @@ loop:
 		}
 		x += l.advance(i, x, sp)
 		if isForcedBreak(c.r) {
-			end, next, hasNext = i+1, int(c.end), true
+			end, next, hasNext = i+1, s.end(c), true
 			break
 		}
 		// Port: Pango sums advances in whole units of Pango, and truncates
@@ -832,11 +890,11 @@ loop:
 		if limit >= 0 && !overflow && !isWhite(c.r) && int64(math.Floor(x*pangoScale)) > limit {
 			switch {
 			case l.wrapChar && i > 0:
-				end, next, hasNext = i, int(c.start), true
+				end, next, hasNext = i, s.start(c), true
 				line.wrapped = true
 				break loop
 			case lastBreak > 0:
-				end, next, hasNext = lastBreak, int(s.clusters[lastBreak].start), true
+				end, next, hasNext = lastBreak, s.start(&s.clusters[lastBreak]), true
 				line.wrapped = true
 				break loop
 			}
@@ -852,7 +910,7 @@ loop:
 	}
 	line.last = end
 	if end < len(s.clusters) {
-		line.Length = int(s.clusters[end].start)
+		line.Length = s.start(&s.clusters[end])
 	} else {
 		line.Length = len(l.Text)
 	}
@@ -888,7 +946,7 @@ func (l *TextLayout) measureLineWith(line *TextLine, sp textSpacing) {
 		}
 		if c.run != lastRun {
 			lastRun = c.run
-			run := &s.runs[c.run]
+			run := s.run(c)
 			a, d := run.ascent, run.descent
 			if browser {
 				a, d = browserExtents(a, d, run.gap, l.fontSize)
@@ -991,8 +1049,9 @@ func (line *TextLine) GlyphRuns() []GlyphRun {
 		run := s.runs[i]
 		gr := GlyphRun{Font: run.id, HasFont: run.hasID, Size: l.fontSize}
 		lastCluster := -1
-		for _, g := range run.glyphs {
-			gc := int(g.cluster)
+		for j := range run.glyphs {
+			g := &run.glyphs[j]
+			gc := s.cluster(g)
 			if gc < line.first || gc >= line.last {
 				continue
 			}
@@ -1006,7 +1065,7 @@ func (line *TextLine) GlyphRuns() []GlyphRun {
 			}
 			gr.Glyphs = append(gr.Glyphs, Glyph{
 				ID: g.id, X: x + g.xOffset*l.fontSize, Y: -g.yOffset * l.fontSize,
-				Advance: advance, Cluster: int(c.start), ClusterEnd: int(c.end),
+				Advance: advance, Cluster: s.start(c), ClusterEnd: s.end(c),
 			})
 			x += advance
 			lastCluster = gc
@@ -1060,10 +1119,12 @@ func logAttrs(text string) []LogAttr {
 	return attrs
 }
 
-// logAttrsScratch holds the buffers of logAttrs.
+// logAttrsScratch holds the buffers of logAttrs and of
+// getNextBreakPointFromText.
 type logAttrsScratch struct {
 	seg   segmenter.Segmenter
 	runes []rune
+	attrs []LogAttr
 }
 
 // logScratch holds the logAttrsScratch that no call of logAttrs uses.
@@ -1313,6 +1374,14 @@ func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 			shortText, text, hasResume = wideText, wideText, true
 		} else {
 			layout = CreateLayout(shortText, style, maxWidth, justificationSpacing)
+			if shortText != text {
+				// Port: the short text shapes the whole text, which the
+				// next lines take their glyphs from (text_shape_slice.go).
+				fc := layout.fc
+				fc.hint, fc.hintStyle = text, style
+				layout.shapedText()
+				fc.hint, fc.hintStyle = "", nil
+			}
 			firstLine, resumeIndex, hasResume = layout.FirstLine()
 			if !hasResume && shortText != text {
 				// The small amount of text fits in one line, give up and use
@@ -1810,11 +1879,18 @@ func (fc *FontConfiguration) CharacterRatio(style *Style, unit string) float64 {
 //
 // Port: Pango takes the language. The rules of go-text do not depend on it.
 func getLogAttrs(text, _ string) []LogAttr {
+	return logAttrs(withoutBidiControls(text))
+}
+
+// withoutBidiControls returns the text with a zero width space in the
+// place of each bidirectional embedding and override, as get_log_attrs
+// in weasyprint/text/line_break.py does.
+func withoutBidiControls(text string) string {
 	// TODO: this should be removed when bidi is supported
 	for _, char := range []string{"\u202a", "\u202b", "\u202c", "\u202d", "\u202e"} {
 		text = strings.ReplaceAll(text, char, "\u200b")
 	}
-	return logAttrs(text)
+	return text
 }
 
 // getNextBreakPoint is get_next_break_point in
@@ -1831,13 +1907,28 @@ func getNextBreakPoint(logAttrs []LogAttr) (int, bool) {
 
 // getNextBreakPointFromText is get_next_break_point_from_text in
 // weasyprint/text/line_break.py.
-func getNextBreakPointFromText(text, lang string) (int, bool) {
+//
+// Port: the function reads only the opportunities to break, so it does not
+// find the words, and it reuses the buffers of logScratch. The layout
+// calls it for the letters around each child of a line.
+func getNextBreakPointFromText(text, _ string) (int, bool) {
 	length := runeLen(text)
 	if text == "" || length < 2 {
 		return 0, false
 	}
-	logAttrs := getLogAttrs(text, lang)
-	return getNextBreakPoint(sliceAttrs(logAttrs, 1, length))
+	buf := logScratch.Get().(*logAttrsScratch)
+	defer logScratch.Put(buf)
+	runes := textRunes(&buf.runes, withoutBidiControls(text), -1)
+	attrs := scratch(&buf.attrs, len(runes)+1)
+	seg := &buf.seg
+	if len(runes) > maxScratch {
+		// The segmenter keeps its buffers, so a long text gets a segmenter
+		// of its own.
+		seg = new(segmenter.Segmenter)
+	}
+	seg.Init(runes)
+	setLineBreaks(seg, runes, attrs)
+	return getNextBreakPoint(sliceAttrs(attrs, 1, length))
 }
 
 // CanBreakText is can_break_text in weasyprint/text/line_break.py. It

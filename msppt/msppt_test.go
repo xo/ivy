@@ -82,7 +82,7 @@ func pixel(img image.Image, x, y int) color.NRGBA {
 
 // close reports whether the colors differ by at most 8 in each channel.
 func closeTo(a, b color.NRGBA) bool {
-	d := func(x, y uint8) bool { return x-y <= 8 || y-x <= 8 }
+	d := func(x, y uint8) bool { return max(x, y)-min(x, y) <= 8 }
 	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B)
 }
 

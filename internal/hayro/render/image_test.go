@@ -9,7 +9,10 @@
 package render
 
 import (
+	"bytes"
+	"image"
 	"math"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/xo/okage/kurbo"
@@ -55,6 +58,44 @@ func TestImageSoftMaskResize(t *testing.T) {
 	checkPixels(t, pix, map[[2]uint32][3]uint8{
 		{50, 49}: {191, 191, 191},
 	})
+}
+
+// TestResizeGray resizes random gray images and alpha channels to many
+// sizes as one channel, and compares the bytes with the resize of the four
+// channels of an image of RGBA, which the port did before. The values 0 and
+// 255 are frequent, because the alpha of a soft mask is often 0 or 255, and
+// a resize of 255 is where the alpha of the two can differ.
+func TestResizeGray(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 300 {
+		w, h := uint32(1+rng.IntN(40)), uint32(1+rng.IntN(40))
+		nw, nh := uint32(1+rng.IntN(int(2*w))), uint32(1+rng.IntN(int(2*h)))
+		g := make([]byte, int(w)*int(h))
+		for i := range g {
+			switch rng.IntN(3) {
+			case 0:
+				g[i] = 255
+			case 1:
+				g[i] = byte(rng.IntN(256))
+			}
+		}
+		gray := image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
+		alpha := image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
+		for i, v := range g {
+			copy(gray.Pix[4*i:], []byte{v, v, v, 255})
+			copy(alpha.Pix[4*i:], []byte{v, v, v, v})
+		}
+		if got, want := resizeGray(g, w, h, nw, nh).Pix, resizeImage(gray, nw, nh).Pix; !bytes.Equal(got, want) {
+			t.Fatalf("resizeGray of %dx%d to %dx%d differs from the resize of RGBA", w, h, nw, nh)
+		}
+		want := resizeImage(alpha, nw, nh).Pix
+		got := stencilPixels(g, w, h, nw, nh).Pix
+		for i, v := range got {
+			if v != want[4*i+3] {
+				t.Fatalf("stencilPixels of %dx%d to %dx%d: pixel %d is %d, want %d", w, h, nw, nh, i, v, want[4*i+3])
+			}
+		}
+	}
 }
 
 // TestImageSmoothEnlargement draws an image of a black, a white and a black

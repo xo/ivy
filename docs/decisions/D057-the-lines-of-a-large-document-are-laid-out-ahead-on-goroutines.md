@@ -1,6 +1,6 @@
 # D57. The lines of a large document are laid out ahead on goroutines
 
-Status: Decided.
+Status: Decided. Amended by D107.
 
 D48 lays out the documents of a book at the same time. A book of one
 document, such as a long text file or one large HTML file, gets nothing

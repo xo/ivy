@@ -120,13 +120,20 @@ type FontConfiguration struct {
 	// segmenter splits the text into runs.
 	segmenter shaping.Segmenter
 	// shaped caches the shaped texts, and shapedBytes counts the bytes of
-	// their texts.
+	// their texts and of their parents. shapedGen counts the times that
+	// the cache was cleared.
 	shaped      map[shapeKey]*shapedText
 	shapedBytes int
+	shapedGen   int
 	// parents holds the last long text of one paragraph that the
 	// configuration shaped, for each font of a style. A later text that is
-	// its start or its end takes its glyphs (okage D70).
+	// a part of it takes its glyphs (okage D70).
 	parents map[parentKey]*shapedParent
+	// hint is the text that SplitFirstLine breaks, and hintStyle is its
+	// style. A text of the style that starts the hint shapes the hint as
+	// its parent, in text_shape_slice.go.
+	hint      string
+	hintStyle *Style
 	// shapeRunes, shapeBytes, shapeGlyphs, shapeItems, shapeClusters,
 	// shapeFound and shapeIndex are the buffers of shapeText, which it
 	// reuses for each text.
@@ -391,8 +398,7 @@ func (fc *FontConfiguration) AddFontFace(ruleDescriptors map[string]Value, urlFe
 		// The new faces change the faces of the families.
 		clear(fc.chains)
 		clear(fc.fallbacks)
-		clear(fc.shaped)
-		fc.shapedBytes = 0
+		fc.clearShaped()
 		clear(fc.parents)
 		clear(fc.strutLayouts)
 		return

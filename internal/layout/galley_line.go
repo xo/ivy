@@ -92,19 +92,36 @@ func (lc *layoutContext) lineAtZero(box *Box, positionY float64, firstLineStyle 
 }
 
 // lineOutOfFlow reports whether a descendant of the line box box is out of
-// the normal flow, such as a float, a positioned box, a running element or
-// a note. The layout of such a line depends on its height.
+// the normal flow, such as a float, a running element or a note. The layout
+// of such a line depends on its height.
+//
+// A box with position absolute or fixed does not count, nor do its
+// descendants. The line only places it at its static position, at the top
+// of the line or of the next line, and moves it with the line, so the layout
+// of the line at a height of 0 moves it as well. The block lays it out later.
+// A box with -ivy-static-top: block counts: the line places it at the top of
+// the containing block.
 func (lc *layoutContext) lineOutOfFlow(box *Box) bool {
 	if out, ok := lc.lines.outOfFlow[box]; ok {
 		return out
 	}
-	out := false
-	box.Descendants(func(d *Box) bool {
-		if d != box && !d.IsInNormalFlow() {
-			out = true
+	var walk func(b *Box) bool
+	walk = func(b *Box) bool {
+		for _, child := range b.Children {
+			switch {
+			case child.IsInNormalFlow() && !child.IsPlaceholder():
+				if walk(child) {
+					return true
+				}
+			case child.IsAbsolutelyPositioned() && !child.IsPlaceholder() &&
+				!isStr(child.Style.Get("static_top"), "block"):
+			default:
+				return true
+			}
 		}
-		return !out
-	})
+		return false
+	}
+	out := walk(box)
 	if lc.lines.outOfFlow == nil {
 		lc.lines.outOfFlow = map[*Box]bool{}
 	}

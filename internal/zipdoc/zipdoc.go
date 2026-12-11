@@ -7,6 +7,7 @@ package zipdoc
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -27,6 +28,8 @@ type Archive struct {
 	zr    *zip.Reader
 	lim   ivy.Limits
 	names map[string]*zip.File
+	// size is the size of the archive in bytes.
+	size int64
 	// keyed is true once the format called Unlock, and password is the
 	// password of the encrypted entries.
 	keyed    bool
@@ -52,7 +55,7 @@ func Open(src ivy.Source, lim ivy.Limits) (*Archive, error) {
 			names[key] = f
 		}
 	}
-	return &Archive{zr: zr, lim: lim, names: names}, nil
+	return &Archive{zr: zr, lim: lim, names: names, size: src.Size()}, nil
 }
 
 // Files returns the entries of the archive, in the order of the archive.
@@ -79,7 +82,59 @@ func (a *Archive) Read(f *zip.File) ([]byte, error) {
 	}
 	// a read-only entry has nothing to flush, so its close cannot lose data
 	defer rc.Close()
-	return raster.ReadAll(rc, a.lim.MaxMemory)
+	return readAll(rc, a.sizeHint(f), a.lim.MaxMemory)
+}
+
+// The bounds of the buffer that Read makes before it reads an entry.
+const (
+	// maxDeflateRatio bounds the ratio of the size of the data of a Deflate
+	// stream to the size of the stream. Deflate gives at most 258 bytes for
+	// a code of 2 bits, about 1032 bytes for each byte of the stream.
+	maxDeflateRatio = 1032
+	// maxSizeHint is the size of the largest buffer that Read makes before
+	// it reads an entry. A larger entry grows the buffer as it reads.
+	maxSizeHint = 64 << 20
+)
+
+// sizeHint returns the size of the buffer that Read makes for the entry f.
+// It is the uncompressed size that the header of the entry gives. The
+// header can give a wrong size, so the size is at most the size that the
+// compressed data of the entry can hold, maxSizeHint and the limit of
+// memory.
+func (a *Archive) sizeHint(f *zip.File) int {
+	// The compressed data of the entry is in the archive.
+	compressed := min(f.CompressedSize64, uint64(max(a.size, 0)))
+	most := compressed
+	if f.Method != zip.Store {
+		most = min(compressed, maxSizeHint) * maxDeflateRatio
+	}
+	return int(min(f.UncompressedSize64, most, maxSizeHint, uint64(max(a.lim.MaxMemory, 0))))
+}
+
+// readAll reads r to its end into a buffer of size bytes, which grows when
+// r holds more. It returns an error that wraps ivy.ErrLimit when r holds
+// more than limit bytes. raster.ReadAll grows its buffer from 512 bytes,
+// which copies a large entry many times.
+func readAll(r io.Reader, size int, limit int64) ([]byte, error) {
+	r = io.LimitReader(r, limit+1)
+	// The extra byte lets the last read find the end without a new buffer.
+	buf := make([]byte, 0, size+1)
+	for {
+		if len(buf) == cap(buf) {
+			buf = append(buf, 0)[:len(buf)]
+		}
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if int64(len(buf)) > limit {
+			return nil, fmt.Errorf("reading more than %d bytes: %w", limit, ivy.ErrLimit)
+		}
+		if errors.Is(err, io.EOF) {
+			return buf, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading: %w", err)
+		}
+	}
 }
 
 // Config returns the size of the image in the entry f, from the first bytes

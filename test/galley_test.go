@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -21,14 +22,19 @@ var galleyKinds = []string{
 }
 
 // TestGalley lays out each document of the corpus of the review whose kind
-// goes through internal/layout without the galley and with a galley of
-// parts of one block, and compares the number of pages and the pixels of
+// goes through internal/layout with a galley of parts of one block and
+// without the galley, and compares the number of pages and the pixels of
 // each page (D57). The galley starts at the first page, and the pages wait
 // for the lines of each part, so that they take the lines of every part.
+// The hash of the commands of a page stands for its pixels, see drawHash.
+// A document in which no galley starts, such as the parts of a long sheet
+// (D55), has the pages of the layout without the galley, and the test skips
+// it.
+//
 // The test reads the corpus from the cache of review that the variable
 // IVY_REVIEW_CACHE names, such as test/review/cache after review fetch. It
-// takes about 8 minutes, so it skips when the variable is not set. It skips
-// the files that are not in the cache.
+// skips when the variable is not set, and it skips the files that are not in
+// the cache.
 func TestGalley(t *testing.T) {
 	repo := ".."
 	cache := os.Getenv("IVY_REVIEW_CACHE")
@@ -60,9 +66,13 @@ func TestGalley(t *testing.T) {
 		cfg := cfg
 		cfg.Password = e.Password()
 		t.Run(e.Name, func(t *testing.T) {
-			want := galleyHashes(t, format, data, cfg, path, layout.GalleyOptions{Off: true})
+			var started atomic.Int64
 			got := galleyHashes(t, format, data, cfg, path,
-				layout.GalleyOptions{OneBlock: true, MaxParts: 16, Wait: true, Early: true})
+				layout.GalleyOptions{OneBlock: true, MaxParts: 16, Wait: true, Early: true, Started: &started})
+			if started.Load() == 0 {
+				t.Skip("no galley starts, so the pages are those of the layout without the galley")
+			}
+			want := galleyHashes(t, format, data, cfg, path, layout.GalleyOptions{Off: true})
 			if len(got) != len(want) {
 				t.Fatalf("expected %d pages, got: %d", len(want), len(got))
 			}
@@ -76,9 +86,8 @@ func TestGalley(t *testing.T) {
 }
 
 // galleyHashes opens data, the file at path, with format and the galley
-// options o, and returns the hash of the pixels of each page at 72 dots
-// per inch. A document that fails to open or to count its pages gives no
-// hash.
+// options o, and returns the hash of each page that drawHash gives. A
+// document that fails to open or to count its pages gives no hash.
 func galleyHashes(t *testing.T, format ivy.Format, data []byte, cfg ivy.Config, path string, o layout.GalleyOptions) []string {
 	t.Helper()
 	defer layout.SetGalleyOptions(o)()
@@ -97,8 +106,18 @@ func galleyHashes(t *testing.T, format ivy.Format, data []byte, cfg ivy.Config, 
 		return nil
 	}
 	hashes := make([]string, count)
+	pixels, why := 0, ""
+	sums := newHashSums()
 	for i := range count {
-		hashes[i] = sheetPageHash(ctx, t, pager, i)
+		var w string
+		hashes[i], w = drawHash(ctx, t, pager, i, sums)
+		if w != "" {
+			pixels++
+			why = w
+		}
+	}
+	if pixels > 0 {
+		t.Logf("%d of %d pages hashed by their pixels: %s", pixels, count, why)
 	}
 	return hashes
 }
