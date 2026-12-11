@@ -1,5 +1,6 @@
 <div align="center">
   <!-- The logo of ivy comes later, at docs/logo/ivy.svg. -->
+  <a href="https://ivy.xoxo.sh" title="ivy.xoxo.sh">ivy.xoxo.sh</a> |
   <a href="#gallery" title="Gallery">Gallery</a> |
   <a href="#installing" title="Installing">Installing</a> |
   <a href="#using" title="Using">Using</a> |
@@ -57,6 +58,12 @@ ivy draws each page with [okage][okage], and a program finds the type of a
 file with [magic][magic] before it calls ivy. A rendering is good enough for a
 person to review the document. It is not an exact copy of the rendering of
 the program that made the document.
+
+The site of ivy, [ivy.xoxo.sh](https://ivy.xoxo.sh), has guides for the
+common tasks, each with a complete program that a test runs, and a gallery
+of pages beside the pages of Microsoft Office, LibreOffice and other
+programs. It also gives each page as Markdown for coding agents, with
+[llms.txt](https://ivy.xoxo.sh/llms.txt).
 
 [okage]: https://github.com/xo/okage
 [magic]: https://github.com/xo/magic
@@ -343,6 +350,9 @@ out, err := icc.ToSRGB(ctx, img, profile, icc.Perceptual)
 
 The documentation of each package on
 [pkg.go.dev](https://pkg.go.dev/github.com/xo/ivy) has examples that run.
+The [guides of the site](https://ivy.xoxo.sh/guides/docx-to-pdf/) show
+complete programs, such as a conversion of DOCX to PDF and of the pages of a
+PDF file to PNG images.
 
 ## Packages
 
