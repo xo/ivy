@@ -212,22 +212,3 @@ Xverb
 		t.Errorf("expected the verbatim at 8pt, got %.2f", x.size)
 	}
 }
-
-func TestReplaceHdotsfor(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		src, exp string
-		ok       bool
-	}{
-		{`a\\\hdotsfor[2]{4}\\b`, `a\\\cdots&\cdots&\cdots&\cdots\\b`, true},
-		{`\hdotsfor3`, `\cdots&\cdots&\cdots`, true},
-		{`\hdotsforx`, `\hdotsforx`, false},
-		{`\hdotsfor{x}`, ``, false},
-	}
-	for _, test := range tests {
-		got, ok := replaceHdotsfor(test.src)
-		if ok != test.ok || ok && got != test.exp {
-			t.Errorf("replaceHdotsfor(%q): expected %q %t, got %q %t", test.src, test.exp, test.ok, got, ok)
-		}
-	}
-}

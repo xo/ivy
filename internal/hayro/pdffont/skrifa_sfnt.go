@@ -64,7 +64,6 @@ type sfntProgram struct {
 var (
 	tagCmap = ot.MustNewTag("cmap")
 	tagCFF  = ot.MustNewTag("CFF ")
-	tagCFF2 = ot.MustNewTag("CFF2")
 	tagGlyf = ot.MustNewTag("glyf")
 	tagHead = ot.MustNewTag("head")
 	tagMaxp = ot.MustNewTag("maxp")
@@ -167,11 +166,6 @@ func newSfntProgram(data []byte, index uint32) (*sfntProgram, error) {
 		return nil, fmt.Errorf("reading OpenType font: %w", err)
 	}
 	f.face = gofont.NewFace(font)
-	if glyfDropped(f.face, tabs) && emptyBrokenGlyphs(tabs, f.numGlyphs) {
-		if fixed, err := goTextFont(tabs); err == nil {
-			font, f.face = fixed, gofont.NewFace(fixed)
-		}
-	}
 	f.upem = float32(font.Upem())
 	if f.upem <= 0 {
 		// Port: skrifa divides by a zero units per em. Go uses 1000.
@@ -243,70 +237,6 @@ func padGlyphTables(tabs map[ot.Tag][]byte, n int) {
 			tabs[tagHmtx] = fixed
 		}
 	}
-}
-
-// glyfDropped reports whether go-text dropped the glyf table of tabs, which
-// face reads. go-text drops the whole table when it cannot parse one glyph.
-// Without the table, glyph 0 has no outline data.
-func glyfDropped(face *gofont.Face, tabs map[ot.Tag][]byte) bool {
-	if len(tabs[tagGlyf]) == 0 || tabs[tagCFF] != nil || tabs[tagCFF2] != nil {
-		return false
-	}
-	var ok bool
-	_ = safely(func() error {
-		_, ok = face.GlyphDataOutline(0)
-		return nil
-	})
-	return !ok
-}
-
-// emptyBrokenGlyphs rebuilds the glyf and loca tables of tabs, for a font
-// of n glyphs, so that each glyph that go-text cannot parse is empty. It
-// reports whether it changed the tables.
-//
-// Port: skrifa reads a glyph only when it draws it, so that a broken glyph
-// has no outline and the other glyphs stay. go-text parses each glyph when
-// it reads the font, and it drops the whole glyf table when one glyph fails.
-// The subset of pdfjs/pdf/bug1175962.pdf has a glyph 0 of 10 bytes, a header
-// with no contours and no length of the instructions. go-text failed on it
-// and drew no glyph of the font. The new loca table holds long offsets, and
-// the new head table, glyf table and loca table are copies, as tabs holds
-// slices of the data of the caller.
-func emptyBrokenGlyphs(tabs map[ot.Tag][]byte, n int) bool {
-	head, glyf := tabs[tagHead], tabs[tagGlyf]
-	if len(head) < 54 || n <= 0 {
-		return false
-	}
-	loca, err := tables.ParseLoca(tabs[tagLoca], n, binary.BigEndian.Uint16(head[50:]) == 1)
-	if err != nil {
-		return false
-	}
-	broken := false
-	fixedGlyf := make([]byte, 0, len(glyf))
-	fixedLoca := make([]byte, 4*(n+1))
-	for i := range n {
-		start, end := loca[i], loca[i+1]
-		if start < end && uint64(end) <= uint64(len(glyf)) {
-			data := glyf[start:end]
-			err := safely(func() error {
-				_, _, err := tables.ParseGlyph(data)
-				return goTextError(err)
-			})
-			if err == nil {
-				fixedGlyf = append(fixedGlyf, data...)
-			} else {
-				broken = true
-			}
-		}
-		binary.BigEndian.PutUint32(fixedLoca[4*(i+1):], uint32(len(fixedGlyf)))
-	}
-	if !broken {
-		return false
-	}
-	fixedHead := append([]byte(nil), head...)
-	binary.BigEndian.PutUint16(fixedHead[50:], 1)
-	tabs[tagHead], tabs[tagGlyf], tabs[tagLoca] = fixedHead, fixedGlyf, fixedLoca
-	return true
 }
 
 // goTextFont builds a font file of the tables and reads it with go-text.

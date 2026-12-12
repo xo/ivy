@@ -827,11 +827,10 @@ Each item names a file of the corpus.
    contents entry in roman when its title switches to sans. Source: the review
    of LaTeX, 2026-11-25.
 10. Find the widths of `latex2e/tex/testmath.tex` that differ from pdfLaTeX,
-    such as `\eqref`. Its page breaks follow the heights of the displays,
-    which items 3 and 4 of "Work for okage" hold: ivy gives 39 pages where
-    pdfLaTeX gives 41. The engine sets `\hdotsfor` as a row of `\cdots`
-    until item 5 of "Work for okage" is done. Source: the review of LaTeX,
-    2026-11-25 and 2026-11-29.
+    such as `\eqref`. Its page breaks follow the heights of the displays:
+    ivy gave 39 pages where pdfLaTeX gives 41. okage v0.26.2 gives the
+    displays the heights of pdfLaTeX, so count the pages again. Source: the
+    review of LaTeX, 2026-11-25 and 2026-11-29.
 11. Leave out the extra `\baselineskip` above the first row of an alignment
     display (gather, align) in `placeAlignmentDisplay`. A gather after a line
     is 45 pixels below it in ivy and 28 in pdfLaTeX. Let a display that is too
@@ -1149,7 +1148,7 @@ time is for a page at 96 dpi.
    applies, as upstream does. A draw of the image without a group rounds the
    pixels in another way. okage can make `MaskFromLuminance` faster without a
    change of bits: skip the division by an alpha of 255, and take each byte
-   divided by 255 from a table, as item 6 of "Work for okage" asks. Source:
+   divided by 255 from a table, as item 1 of "Work for okage" asks. Source:
    `internal/display` and okage.
 3. Allocate less in the boxes of a book. On 2026-12-11 one run of
    `test/cmd/perf` on `idpf/epub/linear-algebra.epub` allocated 2,530 MB in
@@ -1207,39 +1206,13 @@ time is for a page at 96 dpi.
 
 Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
 
-1. Give the ligature of a sequence of more than two glyphs in `typesetting`,
-   for the engine of D62. `Font.LigaturePair` finds only a ligature of two
-   glyphs, and Latin Modern sets "ffl" as one ligature of three glyphs. Today
-   `latex/internal/opentype` shapes such a sequence to find it. The kerning
-   and the ligature of a pair come from `Face.KernPair` and
-   `Font.LigaturePair` (okage D95). Source: D62, 2026-11-20, and
-   `latex/internal/opentype`, 2026-11-28.
-2. Keep the glyphs of a `glyf` table when one glyph does not parse.
-   `tables.ParseGlyf` of `typesetting` returns an error for the whole table
-   when `ParseGlyph` fails on one glyph, and `font.NewFont` then drops the
-   table. The subset of `pdfjs/pdf/bug1175962.pdf` has a glyph 0 of 10
-   bytes, only its header, so ivy draws none of the glyphs of the page.
-   FreeType and pdf.js keep the other glyphs. okage already keeps a glyph
-   whose range is out of the table as a glyph without an outline (okage
-   D67), and a glyph that does not parse can be one too. Until then,
-   `internal/hayro/pdffont/skrifa_sfnt.go` builds the tables again with
-   each broken glyph empty. Delete `emptyBrokenGlyphs` when okage keeps
-   the glyphs. Source: the review, 2026-11-29.
-3. Place the tall parentheses of a pmatrix of four rows in `texmath`. They
-   are out of place and clipped in `latex2e/tex/testmath.tex`. Source: the
-   review of LaTeX, 2026-11-29.
-4. Give a display with the limits of `\sum` and split rows the height and
-   the depth of pdfLaTeX in `texmath`. They are 2 to 4 points shorter, such
-   as 10.4 and 12.2 points where pdfLaTeX gives 10.5 and 14.2 points.
-   Source: the review of LaTeX, 2026-11-29.
-5. Add `\hdotsfor` to `texmath`. Source: the review of LaTeX, 2026-11-29.
-6. Make `MaskFromLuminance` of `transparency.go` faster, with the same
+1. Make `MaskFromLuminance` of `transparency.go` faster, with the same
    bits. It is about 3% of the time of a page of
    `hayro/pdf/tile-clamp-bug.pdf`. It can skip the three divisions by an
    alpha of 255, because a division by 1.0 is exact, and take each byte
    divided by 255 from a table of 256 floats. Source: item 2 of "Left by the
    speed of 2026-11-18", 2026-12-11.
-7. Fill a small path into a `Mask` faster. Each `Mask.FillPath` and
+2. Fill a small path into a `Mask` faster. Each `Mask.FillPath` and
    `Mask.IntersectPath` compiles the pipeline of the blitter of the mask
    again, which allocates about 3 KB. The pipeline is the same for each
    fill, so okage can compile it once. A fill of a rectangle along the axes

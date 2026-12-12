@@ -4,11 +4,7 @@
 // place of go-opentype, so that a new commit of the engine still applies.
 //
 // The kerning of a pair of characters comes from KernPair of okage, and the
-// ligature of a pair from LigaturePair. okage gives no helper for the
-// ligature of a longer sequence, such as "ffl". This package shapes such a
-// sequence with the shaper of okage, with only the one feature on, and reads
-// the result. Item 1 of "Work for okage" in docs/BACKLOG.md asks okage for
-// the helper.
+// ligatures of a sequence, such as "ffl", from LigatureSequence.
 package opentype
 
 import (
@@ -20,13 +16,9 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/font"
-	"github.com/xo/okage/typesetting/di"
 	gofont "github.com/xo/okage/typesetting/font"
 	ot "github.com/xo/okage/typesetting/font/opentype"
 	"github.com/xo/okage/typesetting/font/opentype/tables"
-	"github.com/xo/okage/typesetting/language"
-	"github.com/xo/okage/typesetting/shaping"
-	"golang.org/x/image/math/fixed"
 )
 
 // GlyphIndex is the index of a glyph in a font.
@@ -35,10 +27,9 @@ type GlyphIndex = font.GID
 // Font is a parsed font program. Its methods are safe for concurrent use:
 // a lock guards the face of okage, which keeps caches.
 type Font struct {
-	mu     sync.Mutex
-	face   *gofont.Face
-	shaper shaping.HarfbuzzShaper
-	upem   float64
+	mu   sync.Mutex
+	face *gofont.Face
+	upem float64
 	// draw is the face that the driver draws with. It is a second parse of
 	// the same data, so that drawing does not wait for the lock of face.
 	draw *font.Face
@@ -147,39 +138,6 @@ func (f *Font) advance(gid GlyphIndex) (adv float64) {
 	return float64(f.face.HorizontalAdvance(gofont.GID(gid)))
 }
 
-// shape shapes text with the features on, and all the default features
-// that change the glyphs off, at a size of one unit for each font unit.
-// The caller holds the lock.
-func (f *Font) shape(text []rune, features ...string) (out shaping.Output, ok bool) {
-	defer func() {
-		if recover() != nil {
-			out, ok = shaping.Output{}, false
-		}
-	}()
-	tags := []string{"kern", "liga", "clig", "calt", "rlig", "dlig"}
-	feats := make([]shaping.FontFeature, 0, len(tags))
-	for _, tag := range tags {
-		var on uint32
-		for _, want := range features {
-			if want == tag {
-				on = 1
-			}
-		}
-		feats = append(feats, shaping.FontFeature{Tag: ot.MustNewTag(tag), Value: on})
-	}
-	out = f.shaper.Shape(shaping.Input{
-		Text:         text,
-		RunEnd:       len(text),
-		Direction:    di.DirectionLTR,
-		Face:         f.face,
-		FontFeatures: feats,
-		Size:         fixed.I(int(f.upem)),
-		Script:       language.Latin,
-		Language:     language.NewLanguage("en"),
-	})
-	return out, true
-}
-
 // Face is a font at a size.
 type Face struct {
 	f    *Font
@@ -249,20 +207,19 @@ func (fc *Face) KerningIsContextual() bool {
 	return fc.f.contextual
 }
 
-// Shape returns the glyphs of s with the feature on, such as "liga". It
-// reads the ligature of a pair with LigaturePair of okage, and shapes a
-// longer sequence.
+// Shape returns the glyphs of s with the feature on. It applies only the
+// feature liga, with LigatureSequence of okage. For another feature, it
+// returns the glyphs of the characters.
 func (fc *Face) Shape(s, feature string) []GlyphIndex {
-	text := []rune(s)
-	pair := feature == "liga" && len(text) == 2
-	var left, right GlyphIndex
-	if pair {
-		// a character without a glyph gives the glyph 0, which has no
-		// ligature, as the shaper gives .notdef
-		left, _ = fc.f.GlyphIndex(text[0])
-		right, _ = fc.f.GlyphIndex(text[1])
-	}
 	f := fc.f
+	text := []rune(s)
+	glyphs := make([]gofont.GID, len(text))
+	for i, r := range text {
+		// a character without a glyph gives the glyph 0, which starts no
+		// ligature, as a shaper gives .notdef
+		g, _ := f.GlyphIndex(r)
+		glyphs[i] = gofont.GID(g)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	key := feature + "\x00" + s
@@ -270,30 +227,44 @@ func (fc *Face) Shape(s, feature string) []GlyphIndex {
 		return gids
 	}
 	var gids []GlyphIndex
-	if pair {
-		gids = f.ligaturePair(left, right)
-	} else if out, ok := f.shape(text, feature); ok {
-		gids = make([]GlyphIndex, len(out.Glyphs))
-		for i, g := range out.Glyphs {
-			gids[i] = GlyphIndex(g.GlyphID)
-		}
+	if feature == "liga" {
+		gids = f.ligate(glyphs)
+	} else {
+		gids = plainGlyphs(glyphs)
 	}
 	f.ligatures[key] = gids
 	return gids
 }
 
-// ligaturePair returns the ligature of the pair of glyphs, or the pair when
-// the font has none. The caller holds the lock.
-func (f *Font) ligaturePair(left, right GlyphIndex) (gids []GlyphIndex) {
+// ligate puts the ligature of the font in place of each sequence of glyphs
+// that starts one, from left to right. It gives the glyphs unchanged when
+// okage panics on the font. The caller holds the lock.
+func (f *Font) ligate(glyphs []gofont.GID) (gids []GlyphIndex) {
 	defer func() {
 		if recover() != nil {
-			gids = []GlyphIndex{left, right}
+			gids = plainGlyphs(glyphs)
 		}
 	}()
-	if lig, ok := f.face.LigaturePair(gofont.GID(left), gofont.GID(right)); ok {
-		return []GlyphIndex{GlyphIndex(lig)}
+	gids = make([]GlyphIndex, 0, len(glyphs))
+	for i := 0; i < len(glyphs); {
+		if lig, n, ok := f.face.LigatureSequence(glyphs[i:]); ok {
+			gids = append(gids, GlyphIndex(lig))
+			i += n
+			continue
+		}
+		gids = append(gids, GlyphIndex(glyphs[i]))
+		i++
 	}
-	return []GlyphIndex{left, right}
+	return gids
+}
+
+// plainGlyphs returns glyphs as the glyph indexes of the engine.
+func plainGlyphs(glyphs []gofont.GID) []GlyphIndex {
+	gids := make([]GlyphIndex, len(glyphs))
+	for i, g := range glyphs {
+		gids[i] = GlyphIndex(g)
+	}
+	return gids
 }
 
 // Point is a point of an outline, in font units, with y up.

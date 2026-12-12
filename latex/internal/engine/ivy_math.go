@@ -4,62 +4,8 @@
 package engine
 
 import (
-	"strconv"
 	"strings"
 )
-
-// replaceHdotsfor replaces each \hdotsfor[spacing]{n} of src with n cells of
-// \cdots, the dots of the n columns that \hdotsfor of amsmath fills with one
-// row of dots. The maths layer has no \hdotsfor, and it dropped the whole
-// matrix, such as equation (11) of latex2e/tex/testmath.tex. It reports
-// false when src holds no \hdotsfor that it can read.
-func replaceHdotsfor(src string) (string, bool) {
-	const name = `\hdotsfor`
-	var b strings.Builder
-	done := false
-	for {
-		i := strings.Index(src, name)
-		if i < 0 {
-			break
-		}
-		j := i + len(name)
-		if j < len(src) && isLetterByte(src[j]) {
-			// another command, such as \hdotsforx
-			b.WriteString(src[:j])
-			src = src[j:]
-			continue
-		}
-		j = skipMathSpaces(src, j)
-		if j < len(src) && src[j] == '[' {
-			k := strings.IndexByte(src[j:], ']')
-			if k < 0 {
-				return "", false
-			}
-			j = skipMathSpaces(src, j+k+1)
-		}
-		var arg string
-		switch {
-		case j < len(src) && src[j] == '{':
-			k := strings.IndexByte(src[j:], '}')
-			if k < 0 {
-				return "", false
-			}
-			arg, j = src[j+1:j+k], j+k+1
-		case j < len(src):
-			arg, j = src[j:j+1], j+1
-		}
-		n, err := strconv.Atoi(strings.TrimSpace(arg))
-		if err != nil || n < 1 || n > 64 {
-			return "", false
-		}
-		b.WriteString(src[:i])
-		b.WriteString(strings.TrimSuffix(strings.Repeat(`\cdots&`, n), "&"))
-		src = src[j:]
-		done = true
-	}
-	b.WriteString(src)
-	return b.String(), done
-}
 
 // ivyMath is the format of the macros of ivy for the theorems of amsthm.
 // Compile loads it after ivyLaTeX.

@@ -90,10 +90,11 @@ were built. The build differs from the decision in these points:
    It leaves out `image.go`, `lmoptical.go`, `lmfonts.go` and `texmf.go`
    too, because they use go-gfx or embed fonts and files of LaTeX. The
    files of ivy, `ivy_*.go`, hold their parts that ivy keeps.
-2. The fonts of okage have no helper for the kerning or the ligature of a
-   pair, so `latex/internal/opentype` shapes the pair with the shaper of
-   okage, with only that feature on. "Work for okage" in `BACKLOG.md` still
-   asks for the helpers.
+2. The fonts of okage had no helper for the kerning or the ligature of a
+   pair, so `latex/internal/opentype` shaped the pair with the shaper of
+   okage, with only that feature on. On 2026-12-12 it takes the kerning of
+   a pair from `KernPair` and each ligature from `LigatureSequence` of
+   okage v0.26.2, and it shapes nothing.
 3. okage released `texmath` (okage D78) before this build, so the copy
    does not keep `go-tex/math`. `latex/internal/mathsvg` gives the API of
    go-tex/math on texmath, and the driver draws the glyphs of a formula as

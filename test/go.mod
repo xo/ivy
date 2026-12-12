@@ -7,7 +7,7 @@ require (
 	github.com/chromedp/chromedp v0.24.0
 	github.com/xo/ivy v0.0.0
 	github.com/xo/ivy/artborders v0.0.0
-	github.com/xo/okage v0.25.1
+	github.com/xo/okage v0.26.2
 	github.com/xo/transit v0.7.9
 	github.com/xo/transit/grammars/bash v0.7.9
 	github.com/xo/transit/grammars/c v0.7.9
