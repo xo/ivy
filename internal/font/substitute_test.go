@@ -13,6 +13,7 @@ func TestSubstitute(t *testing.T) {
 		" Courier ":       "Liberation Mono",
 		"Calibri":         "Carlito",
 		"Cambria":         "Caladea",
+		"B Lotus":         "IRLotus",
 		"Comic Sans MS":   "",
 		"":                "",
 	} {

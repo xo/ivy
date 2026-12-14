@@ -12,6 +12,11 @@
 // Bengali, Devanagari, Ethiopic, Georgian, Gujarati, Gurmukhi, Kannada,
 // Khmer, Lao, Malayalam, Myanmar, Oriya, Sinhala, Tamil, Telugu and Thai.
 //
+// The package also holds fonts that Word documents name and that no font of
+// Office replaces, under the SIL Open Font License 1.1 (D115): the Persian
+// fonts IRLotus, IRMitra, IRNazanin, IRNazli and IRYakout, and Literata. A
+// format draws B Lotus, a commercial font, with IRLotus.
+//
 // The package also holds Latin Modern and Latin Modern Math, the fonts of
 // TeX, under the GUST Font License (D62). TeX gives them apart from FS, so
 // that the other formats do not take them for a font of Office. The package
@@ -40,7 +45,7 @@
 // for a character of its script that the font of the text does not draw.
 //
 // The fonts are in their own module, so that a program that does not import
-// it does not hold them. They make a program larger by about 19.1 MB.
+// it does not hold them. They make a program larger by about 23.4 MB.
 package fonts
 
 import (
@@ -50,7 +55,7 @@ import (
 
 // files holds the folders of the fonts.
 //
-//go:embed liberation carlito caladea droid noto
+//go:embed liberation carlito caladea droid noto word
 var files embed.FS
 
 // tex holds the folder of Latin Modern.
@@ -70,6 +75,18 @@ var tex embed.FS
 //     and the license in NOTICE.
 //   - The folder noto holds the Noto fonts of 18 scripts in the regular and
 //     the bold styles, and the license in OFL.txt.
+//   - The folder word/ir holds IRLotus, IRMitra, IRNazanin and IRYakout
+//     in the regular, the bold and the italic styles, and IRNazli in the
+//     regular and the bold styles. Each family has its license in
+//     OFL-<family>.txt.
+//   - The folder word/literata holds Literata in the four styles, and the
+//     license in OFL.txt.
+//
+// A format that does not find a character in the font of the text takes
+// the first face that draws it, in the order of the paths. The folder word
+// comes after the folder noto, so that a format takes the Noto font of a
+// script, and not a font of the folder word, for a character that the font
+// of the text does not draw (D115).
 //
 // Each call returns the same value, so a format can keep the fonts that it
 // read from it.

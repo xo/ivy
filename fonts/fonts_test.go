@@ -46,6 +46,26 @@ var want = map[string]struct {
 
 	"droid/DroidSansFallback.ttf": {"Droid Sans Fallback", "21b96a0377f067833a93af3082eb28d4ffab7a8cd46bfd513286f1d64b7b0949"},
 
+	"word/ir/IRLotus.ttf":          {"IRLotus", "bbed52f13441b27bfa4de344bbea1a13af2021d912f346f395bb7c95e3542769"},
+	"word/ir/IRLotus-Bold.ttf":     {"IRLotus", "04849e779841d5f40fafa64c5633d5e98c0f3421b568f94cfe2c21ff6f06aa6f"},
+	"word/ir/IRLotus-Italic.ttf":   {"IRLotus", "66ecea305a7cb2c90c368fe8536a9711efaf537fdebf206da993eb1ea472db56"},
+	"word/ir/IRMitra.ttf":          {"IRMitra", "ce8b614fd324959594706c39e9aecd7fdae3361182a9021bce9418edd001a307"},
+	"word/ir/IRMitra-Bold.ttf":     {"IRMitra", "4e08c82d2a21f65a2c4630643ef01a0c488b3ad73d001828b575f4e68a4c9981"},
+	"word/ir/IRMitra-Italic.ttf":   {"IRMitra", "5171bf646804ec8097c982549dee58e81e0c716b29f92fb57cd3e9a5a06265c7"},
+	"word/ir/IRNazanin.ttf":        {"IRNazanin", "05e84eec4ca0ff8a1bd9aa9588d6100ef5b7533b9eab279ea5e7433825a707e3"},
+	"word/ir/IRNazanin-Bold.ttf":   {"IRNazanin", "69f47783289acac64bf777cddede7d6eefb82b58aed6d901399df8179868efe1"},
+	"word/ir/IRNazanin-Italic.ttf": {"IRNazanin", "ec89c23ecbc769b46a1d0e8c4449abd48b424c45cf3bfd8c1e81a3abfaa93e66"},
+	"word/ir/IRNazli.ttf":          {"IRNazli", "b225bcbfe8fb4dfcbd474ad46ac25ffa0b9ab7a271d3dfe850293340f0215775"},
+	"word/ir/IRNazli-Bold.ttf":     {"IRNazli", "3d4f5e2f217cfe1cf27487a1ed3384c5be9d805579ddce8772b3e5ea5c404642"},
+	"word/ir/IRYakout.ttf":         {"IRYakout", "5f0803a903f307a9a2fbf0720a83a2e238f567e0b6c71d104ca6dd043af9a5b1"},
+	"word/ir/IRYakout-Bold.ttf":    {"IRYakout", "909d026f30c78a54d26388a13d994de284a000f9cff3c02955d79ada98c8ab4d"},
+	"word/ir/IRYakout-Italic.ttf":  {"IRYakout", "ceddd6b8edf699a5655415c3002df9e584d12f4ff47bf4c94d83e37ab7ca23ba"},
+
+	"word/literata/Literata-Regular.ttf":    {"Literata", "0390890de9bb9d5862a6ba4125b82c61792ccc3d66b63e73eee75c1a16fcd208"},
+	"word/literata/Literata-Bold.ttf":       {"Literata", "b6af95b3b443cdbce964aa06741596987f2f5c3ede46a2bc846e5addd99d061f"},
+	"word/literata/Literata-Italic.ttf":     {"Literata", "198f70cc9a17bab578553fa274b81984d58c440efe26bc06f1d841c194b6691a"},
+	"word/literata/Literata-BoldItalic.ttf": {"Literata", "1dade59381ad02f4679d7e993a7a406472e587ac332af7a6168d3ad9214a99dc"},
+
 	"noto/NotoNaskhArabic-Regular.ttf":    {"Noto Naskh Arabic", "c34fdbd98af4dbc45ca192a23d2eeb77032add83086f5fe32957d23b3f36b221"},
 	"noto/NotoNaskhArabic-Bold.ttf":       {"Noto Naskh Arabic", "380ac34b249d336e1a43c21053df440594e1e3db8f75fabd4d85b649ca1ea4c6"},
 	"noto/NotoSansArmenian-Regular.ttf":   {"Noto Sans Armenian", "73bde9f3c63aa5ed39236e8a2837224605210a98b54d65724676c0119fcaa24c"},
@@ -93,11 +113,17 @@ const (
 // licenses holds the license file of each folder, with a text of its
 // license.
 var licenses = map[string]string{
-	"liberation/LICENSE": ofl,
-	"carlito/OFL.txt":    ofl,
-	"caladea/OFL.txt":    ofl,
-	"droid/NOTICE":       apache,
-	"noto/OFL.txt":       ofl,
+	"liberation/LICENSE":        ofl,
+	"carlito/OFL.txt":           ofl,
+	"caladea/OFL.txt":           ofl,
+	"droid/NOTICE":              apache,
+	"noto/OFL.txt":              ofl,
+	"word/ir/OFL-IRLotus.txt":   ofl,
+	"word/ir/OFL-IRMitra.txt":   ofl,
+	"word/ir/OFL-IRNazanin.txt": ofl,
+	"word/ir/OFL-IRNazli.txt":   ofl,
+	"word/ir/OFL-IRYakout.txt":  ofl,
+	"word/literata/OFL.txt":     ofl,
 }
 
 // TestFonts makes sure that each file of FS is a TrueType font of its

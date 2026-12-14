@@ -34,7 +34,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D12 | [Encrypted files take a password, and DRM is decoded where it is possible](D012-encrypted-files-take-a-password-and-drm-is-decoded-where-it-is-possible.md) | Decided |
 | D13 | [The test module holds the oracles, and runs by hand](D013-the-test-module-holds-the-oracles-and-runs-by-hand.md) | Decided. Amended by D69 |
 | D14 | [ivy reads PDF as a port of hayro and moxcms](D014-ivy-reads-pdf-as-a-port-of-hayro-and-moxcms.md) | Decided. Amended by D16. Amended by D20. Amended by D78 |
-| D15 | [The layout is a port of WeasyPrint on the parsers of okage](D015-the-layout-is-a-port-of-weasyprint-on-the-parsers-of-okage.md) | Decided |
+| D15 | [The layout is a port of WeasyPrint on the parsers of okage](D015-the-layout-is-a-port-of-weasyprint-on-the-parsers-of-okage.md) | Decided. Amended by D112 |
 | D16 | [The port of hayro uses Go, and ports a subset of moxcms](D016-the-port-of-hayro-uses-go-and-ports-a-subset-of-moxcms.md) | Decided. Amends D14. Amended by D17. Amended by D20. Amended by D61 |
 | D17 | [ivy ports all of hayro-ccitt, and decodes JPEG with Go](D017-ivy-ports-all-of-hayro-ccitt-and-decodes-jpeg-with-go.md) | Decided. Amends D16 |
 | D18 | [A port can guard against hostile input](D018-a-port-can-guard-against-hostile-input.md) | Decided |
@@ -43,7 +43,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D21 | [Phase 4 builds its parsers in okage and its decoders in magic](D021-phase-4-builds-its-parsers-in-okage-and-its-decoders-in-magic.md) | Decided |
 | D22 | [A program can give the folder of a Markdown or HTML file](D022-a-program-can-give-the-folder-of-a-markdown-or-html-file.md) | Decided |
 | D23 | [A program can ask for the fonts of the system](D023-a-program-can-ask-for-the-fonts-of-the-system.md) | Decided |
-| D24 | [Phase 5 copies gowemf and draws charts with zuzu](D024-phase-5-copies-gowemf-and-draws-charts-with-zuzu.md) | Decided. Amended by D27. Amended by D110 |
+| D24 | [Phase 5 copies gowemf and draws charts with zuzu](D024-phase-5-copies-gowemf-and-draws-charts-with-zuzu.md) | Decided. Amended by D27. Amended by D110. Amended by D114 |
 | D25 | [ivy derives the keys of OpenDocument with Argon2id](D025-ivy-derives-the-keys-of-opendocument-with-argon2id.md) | Decided |
 | D26 | [ivy reads DjVu with a copy of the decoders of dejapdf](D026-ivy-reads-djvu-with-a-copy-of-the-decoders-of-dejapdf.md) | Decided. Amended by D38 |
 | D27 | [ivy draws the charts of Office itself](D027-ivy-draws-the-charts-of-office-itself.md) | Decided. Amends D24 |
@@ -87,7 +87,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D65 | [A program gives LaTeX its TeX files and its folder](D065-a-program-gives-latex-its-tex-files-and-its-folder.md) | Decided |
 | D66 | [A program gives LaTeX the job name of a document](D066-a-program-gives-latex-the-job-name-of-a-document.md) | Decided |
 | D67 | [A rule line of a text file stands alone](D067-a-rule-line-of-a-text-file-stands-alone.md) | Decided. Amends D34 |
-| D68 | [Chinese and Japanese text keeps its lines](D068-chinese-and-japanese-text-keeps-its-lines.md) | Decided. Amends D34. Amended by D84 |
+| D68 | [Chinese and Japanese text keeps its lines](D068-chinese-and-japanese-text-keeps-its-lines.md) | Decided. Amends D34. Amended by D84. Amended by D113 |
 | D69 | [The review shows one or two oracles for each kind](D069-the-review-shows-one-or-two-oracles-for-each-kind.md) | Decided. Amends D13. Amended by D70. Amended by D80. Amended by D109 |
 | D70 | [markdown-it in Chrome is the reference of Markdown](D070-markdown-it-in-chrome-is-the-reference-of-markdown.md) | Decided. Amends D69 |
 | D71 | [The layout puts the baseline of a slide where PowerPoint does](D071-the-layout-puts-the-baseline-of-a-slide-where-powerpoint-does.md) | Decided |
@@ -130,4 +130,8 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D108 | [The worst score falls back to Chrome when MuPDF is wrong](D108-the-worst-score-falls-back-to-chrome-when-mupdf-is-wrong.md) | Decided. Amends D103 |
 | D109 | [PowerPoint, Visio and Publisher give their own images of pages](D109-powerpoint-visio-and-publisher-give-their-own-images-of-pages.md) | Decided. Amends D69 |
 | D110 | [Arial Narrow is Liberation Sans at 82 percent of its width](D110-arial-narrow-is-liberation-sans-at-82-percent-of-its-width.md) | Decided. Amends D24. Amended by D111 |
-| D111 | [The table of Windows fonts keeps their widths and lines](D111-the-table-of-windows-fonts-keeps-their-widths-and-lines.md) | Decided. Amends D91. Amends D110 |
+| D111 | [The table of Windows fonts keeps their widths and lines](D111-the-table-of-windows-fonts-keeps-their-widths-and-lines.md) | Decided. Amends D91. Amends D110. Amended by D114 |
+| D112 | [Word documents hyphenate with the patterns of TeX](D112-word-documents-hyphenate-with-the-patterns-of-tex.md) | Decided. Amends D15 |
+| D113 | [The ebooks follow calibre at the cover and at a Chinese indent](D113-the-ebooks-follow-calibre-at-the-cover-and-at-a-chinese-indent.md) | Decided. Amends D68 |
+| D114 | [The fonts hold DejaVu Sans, and a width comes from the drawn face](D114-the-fonts-hold-dejavu-sans-and-a-width-comes-from-the-drawn-face.md) | Decided. Amends D24. Amends D111 |
+| D115 | [The module fonts holds the IR fonts and Literata](D115-the-module-fonts-holds-the-ir-fonts-and-literata.md) | Decided |

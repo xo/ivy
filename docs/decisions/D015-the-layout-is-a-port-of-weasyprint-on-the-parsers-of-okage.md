@@ -1,6 +1,6 @@
 # D15. The layout is a port of WeasyPrint on the parsers of okage
 
-Status: Decided.
+Status: Decided. Amended by D112.
 
 The layout of D10, in `internal/layout`, is a port of
 [WeasyPrint](https://github.com/Kozea/WeasyPrint) (BSD-3-Clause), made by

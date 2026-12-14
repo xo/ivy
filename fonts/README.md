@@ -14,6 +14,15 @@ not draw (D74): Arabic, Armenian, Bengali, Devanagari, Ethiopic, Georgian,
 Gujarati, Gurmukhi, Kannada, Khmer, Lao, Malayalam, Myanmar, Oriya,
 Sinhala, Tamil, Telugu and Thai. Liberation already draws Hebrew.
 
+The module also holds fonts that Word documents name and that no font of
+Office replaces (D115): the Persian fonts IRLotus, IRMitra, IRNazanin,
+IRNazli and IRYakout, and Literata, a font for books. A format draws B
+Lotus, a commercial font, with IRLotus. They are in the folder `word/`.
+A format that does not find a character in the font of the text takes the
+first face that draws it, in the order of the paths. `word/` comes after
+`noto/`, so that a format takes the Noto font of a script for such a
+character.
+
 The module also holds Latin Modern and Latin Modern Math, the fonts of TeX
 (D62). `TeX` gives them apart from `FS`, so that the other formats do not
 take them for a font of Office. The package `latex` sets the text and the
@@ -39,6 +48,8 @@ cfg := ivy.Config{Fonts: fonts.FS()}
 | Caladea | Cambria | `caladea/` |
 | Droid Sans Fallback | a CJK font that a document does not embed | `droid/` |
 | Noto Naskh Arabic and 17 families of Noto Sans | a font of another script that a document does not embed | `noto/` |
+| IRLotus, IRMitra, IRNazanin, IRNazli and IRYakout | the same fonts, and B Lotus, which a document names and does not embed | `word/ir/` |
+| Literata | the same font, which a document names and does not embed | `word/literata/` |
 | Latin Modern Roman, Latin Modern Sans, Latin Modern Mono and Latin Modern Math | Computer Modern, the fonts of TeX | `lm/` |
 
 A format that lays out text uses a font of `Config.Fonts` when a document
@@ -63,8 +74,8 @@ glyphs of the font that the file names, and no other font can draw them.
 
 ## The license
 
-Liberation, Carlito, Caladea and Noto are under the SIL Open Font License
-1.1.
+Liberation, Carlito, Caladea, Noto, the IR fonts and Literata are under
+the SIL Open Font License 1.1.
 Droid Sans Fallback is under the Apache License 2.0. Latin Modern is under the
 GUST Font License, which is the LaTeX Project Public License 1.3c with a
 request: a font that is changed takes another name. ivy does not change
@@ -73,8 +84,8 @@ the fonts. `lm/GUST-FONT-LICENSE.txt` holds the license, and
 notices of the authors. The manifests of the two works are
 `lm/MANIFEST-Latin-Modern.txt` and `lm/MANIFEST-Latin-Modern-Math.txt`. Each folder keeps the
 license of its fonts, with the copyright notices: `liberation/LICENSE`,
-`carlito/OFL.txt`, `caladea/OFL.txt`, `droid/NOTICE`, `noto/OFL.txt` and
-`lm/GUST-FONT-LICENSE.txt`. `noto/OFL.txt` holds the copyright notice of
+`carlito/OFL.txt`, `caladea/OFL.txt`, `droid/NOTICE`, `noto/OFL.txt`,
+`word/ir/OFL-<family>.txt`, `word/literata/OFL.txt` and `lm/GUST-FONT-LICENSE.txt`. `noto/OFL.txt` holds the copyright notice of
 the repository of each script, such as `github.com/notofonts/arabic`, and
 the license, which is the same for each. `FS` gives the license files with the fonts of
 Office and Droid Sans Fallback, and `TeX` with Latin Modern. `FS` gives the
@@ -137,6 +148,17 @@ the bold styles.
    documents, not the files for interfaces, such as
    `NotoSansDevanagariUI`, which have shorter ascenders and descenders.
    `OFL.txt` comes from the repository of each script.
+9. The 14 files of the IR fonts 1.0 come from
+   `github.com/farsi-fonts/IRFonts`, at the commit
+   `18ddafe9572499818d6ff647f7b31b2872814f82`, from the folder `ttf/` (D115).
+   The Information Technology Organization of Iran released them under the
+   SIL Open Font License 1.1 in 2022. The license of each family comes from
+   the folder `licences/` of the same commit.
+10. The 4 files of Literata 3.103 come from the release 3.103 of
+    `github.com/googlefonts/literata`, in the archive
+    `https://github.com/googlefonts/literata/releases/download/3.103/3.103.zip`
+    of 17546949 bytes, from the folder `fonts/ttf/` (D115). `OFL.txt` comes
+    from the same archive.
 
 The URL of each file of Carlito is
 `https://raw.githubusercontent.com/googlefonts/carlito/a46ae30787d4a0c9817afd4056c0042fbcfbafd6/fonts/ttf/<file>`.
@@ -147,6 +169,8 @@ The URL of each file of Droid Sans Fallback is
 The server gives the file in Base64. Decode it with `base64 -d`. The git
 blob of `DroidSansFallback.ttf` is
 `1099b177c881c96bf298989dcdca5fda7841133d`.
+The URL of each file of the IR fonts is
+`https://raw.githubusercontent.com/farsi-fonts/IRFonts/18ddafe9572499818d6ff647f7b31b2872814f82/ttf/<file>`.
 The URL of each file of Noto is
 `https://raw.githubusercontent.com/notofonts/notofonts.github.io/d14cc173a70dc57962ed2d4ad278fc9df83bf9f3/fonts/<family>/unhinted/ttf/<file>`.
 
@@ -209,6 +233,24 @@ The URL of each file of Noto is
 | `noto/NotoSansTelugu-Bold.ttf` | Noto Sans Telugu | 2.005 | 165564 | `44393b05a863057cc2cbfe86623fc20b906b00cf19a2ae9304cdd0f3608889db` |
 | `noto/NotoSansThai-Regular.ttf` | Noto Sans Thai | 2.002 | 20960 | `d4303fe9c63ebb72759ca8b6d2040c8ae81689f7d08d7b91c656154382b49313` |
 | `noto/NotoSansThai-Bold.ttf` | Noto Sans Thai | 2.002 | 20600 | `5227602d7f9108252cfb7d75d6f7b2a26bdb2fc2fa89a702f9063758fb2f86c7` |
+| `word/ir/IRLotus.ttf` | IRLotus | 1.000 | 176624 | `bbed52f13441b27bfa4de344bbea1a13af2021d912f346f395bb7c95e3542769` |
+| `word/ir/IRLotus-Bold.ttf` | IRLotus | 1.000 | 166748 | `04849e779841d5f40fafa64c5633d5e98c0f3421b568f94cfe2c21ff6f06aa6f` |
+| `word/ir/IRLotus-Italic.ttf` | IRLotus | 1.000 | 159076 | `66ecea305a7cb2c90c368fe8536a9711efaf537fdebf206da993eb1ea472db56` |
+| `word/ir/IRMitra.ttf` | IRMitra | 1.000 | 138192 | `ce8b614fd324959594706c39e9aecd7fdae3361182a9021bce9418edd001a307` |
+| `word/ir/IRMitra-Bold.ttf` | IRMitra | 1.000 | 145108 | `4e08c82d2a21f65a2c4630643ef01a0c488b3ad73d001828b575f4e68a4c9981` |
+| `word/ir/IRMitra-Italic.ttf` | IRMitra | 1.000 | 132008 | `5171bf646804ec8097c982549dee58e81e0c716b29f92fb57cd3e9a5a06265c7` |
+| `word/ir/IRNazanin.ttf` | IRNazanin | 1.000 | 147472 | `05e84eec4ca0ff8a1bd9aa9588d6100ef5b7533b9eab279ea5e7433825a707e3` |
+| `word/ir/IRNazanin-Bold.ttf` | IRNazanin | 1.000 | 155992 | `69f47783289acac64bf777cddede7d6eefb82b58aed6d901399df8179868efe1` |
+| `word/ir/IRNazanin-Italic.ttf` | IRNazanin | 1.000 | 133424 | `ec89c23ecbc769b46a1d0e8c4449abd48b424c45cf3bfd8c1e81a3abfaa93e66` |
+| `word/ir/IRNazli.ttf` | IRNazli | 1.001 | 108904 | `b225bcbfe8fb4dfcbd474ad46ac25ffa0b9ab7a271d3dfe850293340f0215775` |
+| `word/ir/IRNazli-Bold.ttf` | IRNazli | 1.001 | 110880 | `3d4f5e2f217cfe1cf27487a1ed3384c5be9d805579ddce8772b3e5ea5c404642` |
+| `word/ir/IRYakout.ttf` | IRYakout | 1.000 | 162660 | `5f0803a903f307a9a2fbf0720a83a2e238f567e0b6c71d104ca6dd043af9a5b1` |
+| `word/ir/IRYakout-Bold.ttf` | IRYakout | 1.000 | 163596 | `909d026f30c78a54d26388a13d994de284a000f9cff3c02955d79ada98c8ab4d` |
+| `word/ir/IRYakout-Italic.ttf` | IRYakout | 1.000 | 138712 | `ceddd6b8edf699a5655415c3002df9e584d12f4ff47bf4c94d83e37ab7ca23ba` |
+| `word/literata/Literata-Regular.ttf` | Literata | 3.103 | 319964 | `0390890de9bb9d5862a6ba4125b82c61792ccc3d66b63e73eee75c1a16fcd208` |
+| `word/literata/Literata-Bold.ttf` | Literata | 3.103 | 331304 | `b6af95b3b443cdbce964aa06741596987f2f5c3ede46a2bc846e5addd99d061f` |
+| `word/literata/Literata-Italic.ttf` | Literata | 3.103 | 304104 | `198f70cc9a17bab578553fa274b81984d58c440efe26bc06f1d841c194b6691a` |
+| `word/literata/Literata-BoldItalic.ttf` | Literata | 3.103 | 318888 | `1dade59381ad02f4679d7e993a7a406472e587ac332af7a6168d3ad9214a99dc` |
 | `lm/latinmodern-math.otf` | Latin Modern Math | 1.959 | 733736 | `6075562b771f8b82f0c179e363389684f2dd09de30038269e2628e504bd7be0f` |
 | `lm/lmmono10-regular.otf` | Latin Modern Mono | 2.004 | 64684 | `22deb6d3be3ffcb40b33f0e010afb256c677d97c2a2bdee1f5740cdc97751558` |
 | `lm/lmmono12-regular.otf` | Latin Modern Mono | 2.004 | 63012 | `b826e490fa671f254840abe88afea0975b606f57fb4a8b93f53787c26d8ac319` |
@@ -256,8 +298,9 @@ The URL of each file of Noto is
 | `lm/lmromanslant8-regular.otf` | Latin Modern Roman | 2.004 | 118720 | `a88ecd1a6b4d5aa1c9d537b98d0de8e19d63b292918fabf0cc36158ed770ca63` |
 | `lm/lmromanslant9-regular.otf` | Latin Modern Roman | 2.004 | 119932 | `7441aee0c9dfbca16118fc7fe339c2e6c79ecc966a51ac1f76860351b6a8f02e` |
 
-The fonts hold 20120484 bytes in all, about 20.1 MB. Droid Sans Fallback
-holds 3.5 MB of them, Noto 3.7 MB, and Latin Modern 5.5 MB. `fonts_test.go`
+The fonts hold 23434140 bytes in all, about 23.4 MB. Droid Sans Fallback
+holds 3.5 MB of them, Noto 3.7 MB, the IR fonts 2.1 MB, Literata 1.3 MB,
+and Latin Modern 5.5 MB. `fonts_test.go`
 makes sure that each file has this SHA-256 and this family, that Droid Sans
 Fallback draws a character of each CJK collection, and that each face of
 Noto draws a letter of its script.

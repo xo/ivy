@@ -434,12 +434,6 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 58. Set the ebooks as calibre does in these cases:
-    - D68 keeps a line break before "\n　　", and calibre does not. It
-      gives most of the extra pages of `gutenberg/epub/pg24264-images-3.epub`
-      (444 where calibre gives 421).
-    - calibre reads XHTML as HTML, so `xml:lang` does not count for
-      `:lang()`. ivy counts it, so `html:lang(ja)` of jlreq applies only
-      in ivy.
     - calibre takes the language of the book for the font of CJK text,
       and gives a text file no language, so it takes MS Gothic for
       `gutenberg/txt/pg24264.txt` where ivy takes YaHei. It needs
@@ -668,6 +662,43 @@ found these faults. Each item names a file of the corpus.
       bolder than the font of ivy and MuPDF.
 
     Source: the review chains 52 to 59, 2026-12-09.
+
+## Decided on 2026-12-14
+
+The answers to the questions of rounds 12 and 13 of the review. Build them
+in this order of value:
+
+1. D113: remove point 2 of D68 from `internal/layout`, and add the blank
+   page after a tall cover to the ebooks, as calibre does
+   (`gutenberg/epub/pg24264-images-3.epub`, `accessible-epub-3.epub`).
+2. D114: add the four faces of DejaVu Sans to `fonts/dejavu` with their
+   license, map the family in `internal/fontdb`, and measure
+   `birt-min.odt`, `tdf116501.odt` and `abi11870-2.odt`. Make D111 compare
+   a missing font with the face that ivy draws, such as the bold face for
+   Franklin Gothic Demi Cond.
+   DejaVu Sans draws Arabic, Hebrew and other scripts. A format takes the
+   first face that draws a character that the font of the text does not
+   draw, in the order of the paths, so `fonts/dejavu` would come before
+   `fonts/noto` and replace Noto as the fallback. Put DejaVu Sans in
+   `fonts/word`, or make `TestCoveringNoto` pass another way (D115).
+3. D112: move `latex/internal/hyphenation` to `internal/hyphenation`, give
+   the layout `hyphens: auto`, and give it to the Word documents that set
+   `w:autoHyphenation`.
+4. `poi/docx/stress004.docx` and `stress011.docx`: ivy-win11 has their
+   fonts since 2026-12-14, except B Lotus (`test/cmd/review/vm/README.md`),
+   which ivy draws with IRLotus (D115),
+   and their references of Word are new. Word now gives 108 and 27 pages,
+   where ivy gave 98 and 33. The fonts module holds the IR fonts and
+   Literata since D115. With them, ivy gives 90 pages of
+   `stress004.docx`, and the worst score against Word went from 15.55 to
+   13.75. `stress011.docx` sets its text in Traditional Arabic, so it
+   still gives 33 pages, with a worst score of 13.70. Traditional Arabic
+   is a font of Windows, so `test/cmd/panose` must read the VM again to
+   give it the metrics of D111.
+5. `msppt`: make test files in PowerPoint on `ivy-win11` with turned
+   shapes and gradient fills, export their images, and find the rule of
+   the horizontal bars of `41246-2.ppt` (item 5 of "Left by round 13 of
+   the review").
 
 ## Left by round 13 of the review
 

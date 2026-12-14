@@ -79,6 +79,10 @@ func TestFind(t *testing.T) {
 		{"Carlito-Italic", 400, true, "Carlito-Italic"},
 		{"LiberationSerif", 400, false, "LiberationSerif"},
 		{"Droid Sans Fallback", 400, false, "DroidSansFallback"},
+		{"IRMitra", 400, false, "IRMitra"},
+		{"Literata", 700, false, "Literata-Bold"},
+		{"B Lotus", 400, false, "IRLotus"},
+		{"B Lotus", 700, false, "IRLotus-Bold"},
 	}
 	for _, test := range tests {
 		id, ok := Find(db, test.name, test.weight, test.italic)

@@ -80,7 +80,7 @@ A bare number, such as D3, names a decision of this repository, in
 `docs/decisions/`. A decision of another repository names that repository,
 such as dbmeta D110 or okage D16. An open question has a number, and it is at
 the end of `docs/PLAN.md` until the maintainers answer it. The numbers do not
-repeat. The next decision has the number 112, and the next question is
+repeat. The next decision has the number 116, and the next question is
 question 40.
 
 ## Hard rules
@@ -202,7 +202,7 @@ On 2026-11-25 the repository holds these files:
 | `internal/fontdb/` | the font database of a program, from `ivy.Config.Fonts`, the Go fonts and the fonts of the system, which the layout, the metafiles and the charts share (D23, D24) |
 | `internal/chart/` | the charts of DrawingML, of Office 2016 (cx:chartSpace) and of OpenDocument: ivy lays them out and draws them onto the display list as Office and LibreOffice do, with the scales of the axes of Excel and the fonts of fontdb (D27) |
 | `internal/offcrypto/`, `odf/internal/odfcrypt/` | the encryption of MS-OFFCRYPTO (Agile, Standard, RC4 CryptoAPI and RC4), and the encryption of OpenDocument (D12, D24) |
-| `fonts/` | the module `github.com/xo/ivy/fonts`: Liberation, Carlito and Caladea, with the metrics of the fonts of Office, under the SIL Open Font License (D24), Droid Sans Fallback for the characters of Chinese, Japanese and Korean in `fonts/droid`, under the Apache License 2.0, the Noto fonts of 18 other scripts in `fonts/noto`, under the SIL Open Font License (D74), and Latin Modern Roman, with its slanted, small capital and bold italic faces, and Latin Modern Sans for LaTeX in `fonts/lm`, which `fonts.TeX` gives apart from `fonts.FS`, under the GUST Font License (D62, D65, D72, D75) |
+| `fonts/` | the module `github.com/xo/ivy/fonts`: Liberation, Carlito and Caladea, with the metrics of the fonts of Office, under the SIL Open Font License (D24), Droid Sans Fallback for the characters of Chinese, Japanese and Korean in `fonts/droid`, under the Apache License 2.0, the Noto fonts of 18 other scripts in `fonts/noto`, under the SIL Open Font License (D74), the Persian IR fonts, with IRLotus for B Lotus, in `fonts/word/ir` and Literata in `fonts/word/literata`, under the SIL Open Font License (D115), and Latin Modern Roman, with its slanted, small capital and bold italic faces, and Latin Modern Sans for LaTeX in `fonts/lm`, which `fonts.TeX` gives apart from `fonts.FS`, under the GUST Font License (D62, D65, D72, D75) |
 | `artborders/` | the module `github.com/xo/ivy/artborders`: the pictures of the 165 art borders of Word from ECMA-376 Part 1, which `artborders.FS` gives for `ivy.Config.ArtBorders`, with the copyright notice of Ecma in `NOTICE`. Each picture is stored once, with a palette, and draws the same pixels as the file of ECMA-376. `go run ./internal/gen` in the folder writes them again from the ZIP of ECMA-376 (D79) |
 | `internal/ccitt/`, `internal/jbig2/`, `internal/jpeg2000/`, `internal/moxcms/` | the codecs and the color management of the port of hayro (D16, D17). `internal/moxcms/assets` holds the default CMYK profile, which `pdf`, `internal/jpeg2000` and `icc` share (D61) |
 | `icc/` | the public package of color management for iv: an image converted to sRGB with an ICC profile, with the default CMYK profile, or with CICP code points, over `internal/moxcms` (D61) |

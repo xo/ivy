@@ -15,7 +15,9 @@ above 10 against Word.
 The maintainers decided on 2026-12-09:
 
 1. A table that floats in `docx` or `msdoc` stays at the position that its
-   anchor gives. The layout does not move it up to make it fit.
+   anchor gives. The layout does not move it up to make it fit, except
+   when the whole table fits below its anchor, as step 2 of the build
+   says. The maintainers confirmed this step on 2026-12-14.
 2. When such a table passes the bottom of the page area, it breaks across
    pages, as D87 points 2 to 4 say.
 3. A frame of `odf` keeps the rules of D60 and D87.

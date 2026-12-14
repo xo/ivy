@@ -153,6 +153,21 @@ The references of the 24 files of the corpus that name Aptos were exported
 again. `test/cmd/panose` read the PANOSE numbers of the fonts of the VM
 into `internal/font/windowsfonts.go` (D91).
 
+On 2026-12-14 more fonts went into ivy-win11 in the same way, for
+`poi/docx/stress004.docx` and `stress011.docx`:
+
+- IRMitra, IRNazanin, IRNazli and IRYakout, 11 faces, from
+  github.com/farsi-fonts/IRFonts. The Information Technology Organization
+  of Iran released them under the SIL Open Font License in 2022.
+- Literata 3.103, 4 faces, from the release of
+  github.com/googlefonts/literata, under the SIL Open Font License.
+- Traditional Arabic, with the other Arabic supplemental fonts of Windows,
+  through `Add-WindowsCapability -Online -Name
+  'Language.Fonts.Arab~~~und-ARAB~0.0.1.0'`.
+
+B Lotus of Borna Rayaneh has no source with a clear license, so the VM
+does not have it. Word draws it with another font.
+
 The default remote of the incus client of the host can be another host.
 `ivy-vm.sh` sets `INCUS_REMOTE=local`, so its commands go to the local
 socket.

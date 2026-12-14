@@ -322,10 +322,12 @@ lines and pages break as they do in Office. The module also holds Droid
 Sans Fallback, under the Apache License 2.0, which draws the Chinese,
 Japanese and Korean characters that a document does not embed. It also
 holds the Noto fonts of 18 scripts, such as Arabic, Devanagari and Thai,
-for the characters that the other fonts do not draw (D74).
+for the characters that the other fonts do not draw (D74), and the
+Persian IR fonts and Literata, which some Word documents name (D115).
+It draws B Lotus, a commercial font, with IRLotus.
 `fonts.TeX()` gives Latin Modern, the fonts of TeX, under the GUST Font
 License, for `Config.TeX` and the package `latex`. The module adds about
-20.1 MB to a program. `Config.SystemFonts` also lets ivy use the fonts of
+23.4 MB to a program. `Config.SystemFonts` also lets ivy use the fonts of
 the system.
 
 ### The art borders

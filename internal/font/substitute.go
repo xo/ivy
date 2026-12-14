@@ -4,7 +4,11 @@ import "strings"
 
 // substitutes maps the family of a font of Microsoft Office, in lower case,
 // to the family of a font with the same metrics that the module
-// github.com/xo/ivy/fonts holds (D24).
+// github.com/xo/ivy/fonts holds (D24). It also maps B Lotus, a Persian font
+// of Borna Rayaneh that no file with a license gives, to IRLotus, another
+// font of the Lotus design, under the SIL Open Font License (D115). The
+// widths of B Lotus were not measured, so IRLotus can break lines in other
+// places.
 var substitutes = map[string]string{
 	"arial":           "Liberation Sans",
 	"helvetica":       "Liberation Sans",
@@ -14,6 +18,7 @@ var substitutes = map[string]string{
 	"courier":         "Liberation Mono",
 	"calibri":         "Carlito",
 	"cambria":         "Caladea",
+	"b lotus":         "IRLotus",
 }
 
 // Substitute returns the family of a font that has the same metrics as the
