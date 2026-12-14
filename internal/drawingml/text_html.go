@@ -258,7 +258,7 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	}
 	size := scaledSize(run.Size.Or(defaultSize), scale)
 	sb.WriteString(`<p style="`)
-	fmt.Fprintf(sb, "font-size:%spt;font-family:%s;", num(strutSize(p, size, scale)), fontFamily(run.Latin.Or(""), theme))
+	fmt.Fprintf(sb, "font-size:%spt;font-family:%s;", num(strutSize(p, size, scale)), fontFamily(run.Latin.Or(""), run.Generic.Or(""), theme))
 	if v := s.MarL.Or(0); v != 0 {
 		fmt.Fprintf(sb, "padding-left:%spt;", num(max(v, 0)))
 	}
@@ -527,13 +527,13 @@ func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Them
 	}
 	b := s.Bullet.V
 	var text string
-	font := first.Latin.Or("")
+	font, generic := first.Latin.Or(""), first.Generic.Or("")
 	switch b.Kind {
 	case BulletChar:
 		var mapped bool
 		text, mapped = bulletChar(b.Char, s.BulletFont.Or(""))
 		if !mapped && s.BulletFont.Or("") != "" {
-			font = s.BulletFont.V
+			font, generic = s.BulletFont.V, ""
 		}
 	case BulletNumber:
 		text = numberText(b.Scheme, p.Number)
@@ -578,7 +578,7 @@ func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Them
 		return
 	}
 	fmt.Fprintf(sb, `<span class="b" style="min-width:%spt;font-size:%spt;font-family:%s;color:%s">%s%s</span>`,
-		num(width), num(size), fontFamily(font, theme), color.CSS(), html.EscapeString(text), space)
+		num(width), num(size), fontFamily(font, generic, theme), color.CSS(), html.EscapeString(text), space)
 }
 
 // writeRunStyle writes the declarations of CSS of the style of a run.
@@ -602,7 +602,7 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 	if font == "" || strings.HasPrefix(font, "+") && theme == nil {
 		font = s.EastAsian.Or(font)
 	}
-	family := fontFamily(font, theme)
+	family := fontFamily(font, s.Generic.Or(""), theme)
 	if ea := s.EastAsian.Or(""); ea != "" {
 		// An East Asian font, such as MS Mincho, draws the East Asian
 		// characters that the Latin font does not draw.
@@ -754,13 +754,19 @@ func escapeText(text string, s *RunStyle) string {
 
 // fontFamily returns the value of font-family for a typeface, with the
 // typefaces of the theme resolved, such as "+mn-lt", and a generic family
-// after it.
-func fontFamily(face string, theme *Theme) string {
+// after it: generic when it is serif or monospace, and sans-serif
+// otherwise.
+func fontFamily(face, generic string, theme *Theme) string {
+	switch generic {
+	case "serif", "monospace":
+	default:
+		generic = "sans-serif"
+	}
 	face = ThemeFont(face, theme)
 	if face == "" {
 		return "sans-serif"
 	}
-	return cssString(face) + ", sans-serif"
+	return cssString(face) + ", " + generic
 }
 
 // ThemeFont returns the typeface that face names: the face itself, or for

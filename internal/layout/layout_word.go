@@ -332,12 +332,21 @@ func pageTopSpaceOf(style *Style) (discard bool, keep float64) {
 	case String:
 		return v == "discard", 0
 	case Tuple:
-		if len(v) == 2 {
+		if len(v) == 3 {
 			keep, _ := v[1].(Float)
 			return isStr(v[0], "discard"), float64(keep)
 		}
 	}
 	return false, 0
+}
+
+// pageTopModeOf returns the keyword of -ivy-page-top-space of a style
+// after 'discard': 'page-columns', 'always' or "".
+func pageTopModeOf(style *Style) string {
+	if v, ok := style.Get("page_top_space").(Tuple); ok && len(v) == 3 {
+		return str(v[2])
+	}
+	return ""
 }
 
 // strutTextHeight returns the height of the text of the strut of style,
@@ -384,9 +393,13 @@ func textExtent(box *Box, baselineY float64) (top, bottom float64, ok bool) {
 // In columns, the box loses the space before it when it starts a column at
 // its top, see layoutContext.columnTopBox and startColumn. Word leaves out
 // the space before a paragraph at the top of each column too.
+//
+// With 'always', the box loses the space before it at the top of each
+// page, also on the first page and after a forced break.
 func (lc *layoutContext) discardsSpaceBefore(box *Box, pageIsEmpty, inFlow bool) bool {
 	discard, _ := pageTopSpaceOf(box.Style)
-	return (lc.columnTopBox == box || inFlow && pageIsEmpty && lc.currentPage > 1 && lc.unforcedBreak) && discard
+	pageTop := lc.currentPage > 1 && lc.unforcedBreak || pageTopModeOf(box.Style) == "always"
+	return (lc.columnTopBox == box || inFlow && pageIsEmpty && pageTop) && discard
 }
 
 // spaceBeforeKept returns the top margin of box, whose space before
@@ -424,12 +437,23 @@ func (lc *layoutContext) splitCellTop(cell *Box, skip skipStack, pageIsEmpty boo
 // i of a row of columns after a column that a forced break did not end, or
 // the first column at the top of a page whose space before is discarded,
 // pageTop. Word keeps the space after a column break, as after a page
-// break. It also sets i as the index of the column for the floats of the
-// columns before it, see layout_column_float.go.
+// break. With 'page-columns', a column after the first one loses the space
+// only on such a page, as in LibreOffice: on the first page, and on a page
+// after a forced break, each column keeps it. With 'always', each column
+// after the first one loses it. It also sets i as the index of the column
+// for the floats of the columns before it, see layout_column_float.go.
 func (lc *layoutContext) startColumn(column *Box, i int, pageTop, forced bool) {
 	lc.columnTopBox, lc.cellTop = nil, false
 	lc.columnFloats.index = i
-	if discard, _ := pageTopSpaceOf(column.Style); (i > 0 && !forced || i == 0 && pageTop) && discard {
+	discard, _ := pageTopSpaceOf(column.Style)
+	next := i > 0 && !forced
+	switch pageTopModeOf(column.Style) {
+	case "page-columns":
+		next = next && pageTop
+	case "always":
+		next = i > 0
+	}
+	if (next || i == 0 && pageTop) && discard {
 		lc.columnTopBox = column
 	}
 }

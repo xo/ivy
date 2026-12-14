@@ -148,6 +148,12 @@ func (e *ExcelRows) Default() float64 {
 	return float64(e.print) * 72 / printDPI
 }
 
+// IsDefault reports whether a row of ht points on the screen has the
+// default height of the default font, S.
+func (e *ExcelRows) IsDefault(ht float64) bool {
+	return math.Abs(ht-float64(e.screen)*72/screenDPI) < 0.01
+}
+
 // Scale returns the ratio of the height that Excel prints to the height on
 // the screen, for the lines of text in a row (Sheet.RowScale).
 func (e *ExcelRows) Scale() float64 {
@@ -178,6 +184,22 @@ func (e *ExcelRows) Line(f Font) float64 {
 // one line of a merged cell of one row. styles are the styles of the
 // workbook.
 func (e *ExcelRows) Fit(sh *Sheet, styles []Style) {
+	e.fit(sh, styles, false)
+}
+
+// Grow is Fit for a sheet whose rows Excel keeps at the heights of the
+// file: it only makes a row higher, for a text that needs more lines than
+// the row holds. Excel prints the header of poi/xls/landscape-a4-japanese.xls
+// and the title of the sheet "MYRCT" of
+// poi/xls/angelo-edu-content-files-19555-nsse-2011-multiyear-benchmark.xls
+// higher than the file says, and keeps the higher rows of Calibri of 8
+// points of libreoffice/xls/pivottable-ext-source-fields.xls.
+func (e *ExcelRows) Grow(sh *Sheet, styles []Style) {
+	e.fit(sh, styles, true)
+}
+
+// fit is Fit, or Grow when grow is set.
+func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 	// merged holds the first cell of each merged cell, which holds its
 	// text, and whether the merged cell spans more than one row
 	var merged map[[2]int]bool
@@ -223,7 +245,8 @@ func (e *ExcelRows) Fit(sh *Sheet, styles []Style) {
 		// a height of the file close to the estimate is the height that
 		// Excel fitted with the fonts of Windows when it saved the file
 		if r.Height > 0 {
-			if file := r.Height / e.printed(1); math.Abs(file-px) <= max(fitSlack, px*fitSlackRatio) {
+			file := r.Height / e.printed(1)
+			if math.Abs(file-px) <= max(fitSlack, px*fitSlackRatio) || grow && px < file {
 				continue
 			}
 		}
@@ -280,19 +303,71 @@ const wrapPadding = 4
 
 // pixelWidthFunc returns the function that measures a text in the font
 // family family on the screen, in pixels at ppem pixels per em: the
-// advances of widthFunc, each rounded to a pixel, as GDI gives them.
+// advances of widthFunc, each rounded to a pixel, as GDI gives them. A kana
+// or a punctuation of East Asia in MS PGothic takes its advance of
+// pgothicWidth, rounded up to a pixel: Windows draws MS PGothic of 15
+// pixels with the bitmaps of the font. With it, the 60 rows of
+// poi/xls/landscape-a4-japanese.xls take as many lines as in Excel. With
+// the advances rounded to the nearest pixel, the header of the sheet takes
+// one line, and Excel gives it two.
 func pixelWidthFunc(family string) func(string, float64) float64 {
 	widths := &calibriWidths
 	if isArial(family) {
 		widths = &arialWidths
 	}
+	f, ok := fontdb.LookupEastAsian(family)
+	pgothic := ok && f.Family == "MS PGothic"
 	return func(s string, ppem float64) float64 {
 		px := 0.0
 		for _, r := range s {
+			if em := pgothicWidth(r); pgothic && em > 0 {
+				px += math.Ceil(em*ppem - 1e-9)
+				continue
+			}
 			px += math.Round(float64(runeUnits(widths, r)) * ppem / 2048)
 		}
 		return px
 	}
+}
+
+// pgothicWidth returns the advance of a kana or of a punctuation of East
+// Asia in MS PGothic, in ems, or 0 for another character, whose advance
+// MS PGothic shares with the other fonts (runeUnits). A kana that
+// pgothicWidths does not hold takes 0.872 em, the average of the kana that
+// it holds.
+func pgothicWidth(r rune) float64 {
+	if w, ok := pgothicWidths[r]; ok {
+		return float64(w) / 1000
+	}
+	if r >= 0x3041 && r <= 0x30FA || r >= 0x30FC && r <= 0x30FF {
+		// hiragana and katakana, without the middle dot
+		return 0.872
+	}
+	return 0
+}
+
+// pgothicWidths are the advances of the kana and of the punctuation of East
+// Asia of MS PGothic that are not 1 em, in units of 1/1000 em: the widths
+// of the font that Excel puts in the PDF files that it exports, in the 6
+// files of MS PGothic of the review, such as
+// poi/xls/landscape-a4-japanese.xls and
+// repo/xlsx/row-heights-ms-pgothic-11.xlsx.
+var pgothicWidths = map[rune]uint16{
+	0x3000: 664, 0x3001: 664, 0x3002: 664, 0x300C: 500, 0x300D: 500, 0x3042: 941,
+	0x3044: 945, 0x3046: 707, 0x304B: 1000, 0x304C: 1000, 0x304D: 844, 0x304F: 590,
+	0x3051: 945, 0x3053: 797, 0x3054: 895, 0x3055: 766, 0x3057: 766, 0x3058: 766,
+	0x3059: 961, 0x305A: 980, 0x305F: 922, 0x3064: 953, 0x3066: 902, 0x3067: 902,
+	0x3068: 766, 0x306A: 902, 0x306B: 941, 0x306E: 1000, 0x306F: 1000, 0x3078: 1000,
+	0x307F: 1000, 0x3082: 805, 0x3088: 863, 0x3089: 805, 0x308B: 863, 0x3092: 855,
+	0x30A2: 898, 0x30A4: 824, 0x30A6: 941, 0x30A9: 809, 0x30AF: 805, 0x30B0: 941,
+	0x30B2: 961, 0x30B3: 797, 0x30B5: 1000, 0x30B6: 1000, 0x30B7: 898, 0x30B8: 898,
+	0x30B9: 902, 0x30BA: 965, 0x30BB: 914, 0x30BD: 805, 0x30BF: 766, 0x30C0: 922,
+	0x30C3: 734, 0x30C4: 863, 0x30C6: 887, 0x30C7: 961, 0x30C8: 648, 0x30C9: 707,
+	0x30CA: 941, 0x30D0: 1000, 0x30D3: 863, 0x30D5: 805, 0x30D6: 883, 0x30D7: 883,
+	0x30DA: 945, 0x30DC: 953, 0x30DF: 668, 0x30E0: 977, 0x30E1: 719, 0x30E5: 813,
+	0x30E7: 629, 0x30E9: 809, 0x30EA: 746, 0x30EB: 1000, 0x30EC: 852, 0x30ED: 863,
+	0x30F3: 863, 0x30FC: 961, 0xFF08: 500, 0xFF09: 500, 0xFF11: 684, 0xFF12: 684,
+	0xFF1A: 500,
 }
 
 // longestLine returns the longest line of the text s.

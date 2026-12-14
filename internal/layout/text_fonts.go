@@ -106,6 +106,11 @@ type FontConfiguration struct {
 	// chains holds the faces of the families of a style, by the key of the
 	// font of the style.
 	chains map[string][]svg.FontID
+	// widthScales holds the scale of the width of each face of a chain
+	// that a family draws at a share of its width, such as Liberation Sans
+	// for Arial Narrow, by the key of chains (D110). A chain without such
+	// a face has no entry.
+	widthScales map[string]map[svg.FontID]float64
 	// fallbacks holds the fallback faces of a character, by the first face
 	// of a chain and the character. A missing face is -1.
 	fallbacks map[fallbackKey]int
@@ -397,6 +402,7 @@ func (fc *FontConfiguration) AddFontFace(ruleDescriptors map[string]Value, urlFe
 		fc.loaded = append(fc.loaded, fmt.Sprintf("%s:%d", configDigest, len(ids)))
 		// The new faces change the faces of the families.
 		clear(fc.chains)
+		clear(fc.widthScales)
 		clear(fc.fallbacks)
 		fc.clearShaped()
 		clear(fc.parents)
@@ -742,9 +748,21 @@ const maxFamilies = 64
 // does. The query looks for each family in the faces in the order of
 // FontConfiguration.query.
 func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
+	ids, _ := fc.scaledChain(style)
+	return ids
+}
+
+// scaledChain returns the chain of a style, and the scale of the width of
+// each face of the chain that draws its family at a share of its width,
+// or nil when the chain has none (D110). The face of a generic family that
+// follows a font of Windows that the program lacks, such as sans-serif
+// after Gill Sans MT, draws that font at its width, when the font is
+// narrower (fontdb.WidthScale, D111). A style with the fallback of a
+// browser keeps the width of the face.
+func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.FontID]float64) {
 	key := fontStyleCacheKey(style, false)
 	if ids, ok := fc.chains[key]; ok {
-		return ids
+		return ids, fc.widthScales[key]
 	}
 	weight := uint16(fontWeight(style.Get("font_weight")))
 	fstyle := fontStyle(str(style.Get("font_style")))
@@ -768,14 +786,47 @@ func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
 	// Use the default font as fallback.
 	families = append(families, svg.FontFamily{Kind: svg.FontFamilySerif})
 	var ids []svg.FontID
+	var scales map[svg.FontID]float64
+	// missing is the first family of the table of the fonts of Windows
+	// that the chain lacks. The face of the next generic family draws it,
+	// at its width (D111).
+	missing := ""
 	query := svg.FontQuery{Weight: weight, Stretch: stretch, Style: fstyle}
 	for _, family := range families {
 		id, ok := fc.query(family, query)
+		scale := 1.0
+		if !ok && family.Kind == svg.FontFamilyNamed {
+			if nid, s, found := fc.queryNarrow(family.Name, query); found {
+				id, scale, ok = nid, s, true
+			}
+		}
 		if !ok && family.Kind == svg.FontFamilyNamed {
 			id, ok = fc.eastAsianSubstitute(family.Name, styleLang(style), query, style)
 		}
-		if ok && !slices.Contains(ids, id) {
+		if !ok && family.Kind == svg.FontFamilyNamed && missing == "" {
+			if _, win := ivyfont.WindowsMetricsOf(family.Name); win {
+				missing = family.Name
+			}
+		}
+		if !ok {
+			continue
+		}
+		if missing != "" && family.Kind != svg.FontFamilyNamed && !browser && !slices.Contains(ids, id) {
+			// Port: Fontconfig gives the face its own width. A family
+			// that the document names and that the program has keeps
+			// its width, and so does the fallback of a browser, which
+			// Chromium does not scale (D90).
+			scale = fontdb.WidthScale(fc.db, id, missing)
+		}
+		missing = ""
+		if !slices.Contains(ids, id) {
 			ids = append(ids, id)
+			if scale != 1 {
+				if scales == nil {
+					scales = map[svg.FontID]float64{}
+				}
+				scales[id] = scale
+			}
 		}
 	}
 	if len(ids) == 0 {
@@ -786,7 +837,29 @@ func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
 		}
 	}
 	fc.chains[key] = ids
-	return ids
+	if scales != nil {
+		if fc.widthScales == nil {
+			fc.widthScales = map[string]map[svg.FontID]float64{}
+		}
+		fc.widthScales[key] = scales
+	}
+	return ids, scales
+}
+
+// queryNarrow returns the best face for q of the narrow substitute of the
+// family name among the first faces of the program, such as Liberation
+// Sans for Arial Narrow, and the scale of its width, such as 0.82
+// (ivy/internal/font.NarrowSubstitute). The chain takes it only when the
+// query finds neither the family nor its alias (D110).
+//
+// Port: Fontconfig has no such substitute.
+func (fc *FontConfiguration) queryNarrow(name string, q svg.FontQuery) (svg.FontID, float64, bool) {
+	sub, scale, ok := ivyfont.NarrowSubstitute(name)
+	if !ok {
+		return 0, 0, false
+	}
+	id, ok := fc.queryRange(0, fc.first, sub, q)
+	return id, scale, ok
 }
 
 // query returns the best face of a family for the weight, the stretch and
@@ -1234,6 +1307,9 @@ type fontmap struct {
 	style  *Style
 	chain  []svg.FontID
 	byFace map[*font.Face]svg.FontID
+	// scales holds the scale of the width of the faces of the chain that
+	// draw their family at a share of its width, or is nil (D110).
+	scales map[svg.FontID]float64
 	// kind and lang are the kind and the language of the East Asian text
 	// of the style (eastAsianStyle).
 	kind fontdb.Kind
@@ -1258,7 +1334,8 @@ type fontmapFace struct {
 
 // newFontmap returns the fontmap of a style.
 func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
-	m := &fontmap{fc: fc, style: style, chain: fc.chain(style), byFace: map[*font.Face]svg.FontID{}}
+	m := &fontmap{fc: fc, style: style, byFace: map[*font.Face]svg.FontID{}}
+	m.chain, m.scales = fc.scaledChain(style)
 	m.kind, m.lang = eastAsianStyle(style)
 	if isStr(style.Get("font_fallback"), "browser") {
 		// Port: Chromium asks Fontconfig for a font of the character
@@ -1269,6 +1346,17 @@ func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
 	m.variations = fontVariations(style)
 	m.variationsKey = variationsKey(m.variations)
 	return m
+}
+
+// widthScale returns the scale of the width of the face id in the text of
+// the fontmap: the share of its width that the face draws the family
+// with, such as 0.82 for Liberation Sans in place of Arial Narrow, and 1
+// for any other face (D110).
+func (m *fontmap) widthScale(id svg.FontID) float64 {
+	if s, ok := m.scales[id]; ok {
+		return s
+	}
+	return 1
 }
 
 // face returns the face of a font with the variations of the style of the

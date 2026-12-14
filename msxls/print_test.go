@@ -274,3 +274,42 @@ func TestPrintHeaders(t *testing.T) {
 		t.Error("expected no headings without the record PRINTHEADERS")
 	}
 }
+
+func TestXFExt(t *testing.T) {
+	// the record XFEXT gives the full color of the fill of an XF and its
+	// font scheme: the cells of Arial of a font scheme of the body print
+	// in Calibri, the font of the body of the theme of Office 2007, as in
+	// poi/xls/56563b.xls
+	var b biff
+	b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(0, 0))
+	b.record(recFont, u16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 0, 0}, []byte{5, 0}, []byte("Arial"))
+	// a solid fill of the palette color 8, black
+	b.record(recXF, u16(0, 0), make([]byte, 10), u32(1<<26), u16(8|9<<7))
+	b.record(recXF, u16(0, 0), make([]byte, 10), u32(1<<26), u16(8|9<<7))
+	ext := append(u16(0, 0, 0, 2), u16(0x04, 20, 2, 0)...)
+	ext = append(ext, 0x11, 0x22, 0x33, 0)
+	ext = append(ext, make([]byte, 8)...)
+	ext = append(ext, u16(0x0E, 5)...)
+	ext = append(ext, 2)
+	b.record(recXFExt, frtHeader(recXFExt), ext)
+	pos := b.record(recBoundSheet, u32(0), []byte{0, 0}, []byte{3, 0}, []byte("One"))
+	b.record(recEOF)
+	binary.LittleEndian.PutUint32(b.buf[pos+4:], uint32(len(b.buf)))
+	b.record(recBOF, u16(biff8, bofWorksheet, 0, 0), u32(0, 0))
+	b.record(recNumber, u16(0, 0, 0), float(1))
+	b.record(recEOF)
+	book := bookOf(t, fixture.CFB(fixture.CFBEntry{Name: "Workbook", Data: b.buf}))
+	if got, want := book.Styles[0].Fill, (color.NRGBA{0x11, 0x22, 0x33, 255}); got != want {
+		t.Errorf("expected the fill %v, got: %v", want, got)
+	}
+	if got := book.Styles[0].Font.Family; got != "Calibri" {
+		t.Errorf("expected the family Calibri, got: %q", got)
+	}
+	// the XF without XFEXT keeps the colors of the palette and its font
+	if got, want := book.Styles[1].Fill, (color.NRGBA{0, 0, 0, 255}); got != want {
+		t.Errorf("expected the fill %v, got: %v", want, got)
+	}
+	if got := book.Styles[1].Font.Family; got != "Arial" {
+		t.Errorf("expected the family Arial, got: %q", got)
+	}
+}

@@ -40,9 +40,11 @@ var odtGenerics = map[string]string{
 }
 
 // family returns the value of font-family of the properties, or "". The
-// East Asian font comes after the font of the Latin text, as in docx, so
-// that it draws the East Asian characters that the first font does not
-// hold.
+// East Asian font comes after the font of the Latin text and its generic
+// family, so that it draws only the East Asian characters that these fonts
+// do not hold. LibreOffice draws the Latin text of a font that it does not
+// have with another Latin font, and never with the East Asian font
+// (libreoffice/odt/tdf116501.odt names DejaVu Sans and Times New Roman).
 func (c *odtConverter) family(p odtProps) string {
 	family, generic := c.st.font(p)
 	asian := c.st.asianFont(p)
@@ -53,16 +55,20 @@ func (c *odtConverter) family(p odtProps) string {
 		return odtQuote(asian) + ", serif"
 	}
 	if asian != "" && !strings.EqualFold(asian, family) {
-		return odtQuote(family) + ", " + odtQuote(asian) + ", " + odtGeneric(family, generic)
+		return odtQuote(family) + ", " + odtGeneric(family, generic) + ", " + odtQuote(asian)
 	}
 	return odtQuote(family) + ", " + odtGeneric(family, generic)
 }
 
 // odtGeneric returns the generic family of CSS of the font family, from its
-// generic family of OpenDocument or from its name.
+// generic family of OpenDocument or from its name. A family whose name
+// holds "sans", such as DejaVu Sans, is a sans-serif font also when its
+// generic family is roman. LibreOffice draws the font itself, so a
+// program without the font must draw a sans-serif font in its place
+// (libreoffice/odt/tdf116501.odt).
 func odtGeneric(family, generic string) string {
 	g := odtGenerics[generic]
-	if g == "" {
+	if g == "" || g == "serif" && strings.Contains(strings.ToLower(family), "sans") {
 		g = "serif"
 		lower := strings.ToLower(family)
 		for _, k := range [...]string{"sans", "arial", "calibri", "carlito", "helvetica", "verdana"} {
@@ -456,7 +462,7 @@ func (c *odtConverter) paragraphStyle(p odtProps, left, indent, cellTop float64)
 		// LibreOffice keeps the spacing above the first paragraph of the
 		// part of a cell after a page break, without the spacing below
 		// the paragraph before it
-		s.set("-ivy-page-top-space", "discard "+odtPt(cellTop))
+		s.set("-ivy-page-top-space", "discard "+odtPt(cellTop)+" "+c.topSpace)
 	}
 	if bottom > 0 {
 		s.set("margin-bottom", odtPt(bottom))
@@ -587,6 +593,11 @@ func odtTabStopsCSS(stops string, left float64) string {
 func (c *odtConverter) paragraph(n roxmltree.Node) {
 	name := c.styleName(n)
 	p := c.st.props("paragraph", name)
+	if p["display"] == "none" && !c.showsContent(n, p, 0) {
+		// LibreOffice hides a paragraph whose text is all hidden, with
+		// text:display none (libreoffice/odt/tdf152106.odt).
+		return
+	}
 	if v := odtColor(p["background-color"]); v != "" {
 		defer func(back string) { c.back = back }(c.back)
 		c.back = v
@@ -695,6 +706,42 @@ func (c *odtConverter) paragraph(n roxmltree.Node) {
 	if v := p["break-after"]; v == "page" || v == "column" {
 		c.lastBottom, c.forced = 0, true
 	}
+}
+
+// showsContent reports whether the paragraph n, whose text has the
+// properties p, shows any content: text that a span shows, a frame, a
+// shape or a note. It looks at most 64 levels deep.
+func (c *odtConverter) showsContent(n roxmltree.Node, p odtProps, depth int) bool {
+	if depth > 64 {
+		return true
+	}
+	for e := range n.Children() {
+		if e.IsText() {
+			if s, _ := e.Text(); p["display"] != "none" && s != "" {
+				return true
+			}
+			continue
+		}
+		if !e.IsElement() {
+			continue
+		}
+		switch name := e.TagName().Name(); {
+		case name == "span" || name == "a":
+			sp := p
+			if name == "span" {
+				sp = c.st.textOver(p, c.styleName(e))
+			}
+			if c.showsContent(e, sp, depth+1) {
+				return true
+			}
+		case name == "s" || name == "tab" || name == "line-break" || name == "soft-page-break" ||
+			strings.HasSuffix(name, "mark") || strings.HasSuffix(name, "mark-start") || strings.HasSuffix(name, "mark-end"):
+			// spaces, breaks and marks of hidden text show nothing
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // topFrames appends to frames the frames of the paragraph n that go at
@@ -1051,6 +1098,10 @@ func (c *odtConverter) inlines(n roxmltree.Node, p, parent odtProps) {
 	defer c.leave()
 	for e := range n.Children() {
 		if e.IsText() {
+			if p["display"] == "none" {
+				// text:display none hides the text of the style
+				continue
+			}
 			s, _ := e.Text()
 			if style := c.textStyle(p, parent); style != "" && strings.TrimSpace(s) != "" {
 				c.w.WriteString(`<span style="` + odtAttrText(style) + `">`)
@@ -1523,8 +1574,11 @@ func (c *odtConverter) tableParts(n roxmltree.Node, columns *[]odtColumn, rows *
 func (c *odtConverter) row(n roxmltree.Node, columns int) {
 	p := c.st.props("table-row", c.styleName(n))
 	var s odtCSS
+	defer func(h float64) { c.rowHeight = h }(c.rowHeight)
+	c.rowHeight = 0
 	if v, ok := odtLength(p["row-height"]); ok && v > 0 {
 		s.set("height", odtPt(v))
+		c.rowHeight = v
 	} else if v, ok := odtLength(p["min-row-height"]); ok && v > 0 {
 		s.set("height", odtPt(v))
 	}
@@ -1583,10 +1637,10 @@ func (c *odtConverter) row(n roxmltree.Node, columns int) {
 }
 
 // odtCellArea is the area of a table cell that the converter writes: its
-// width in points, and the depths of the cells and of the
-// frames of the converter in it.
+// width in points, the width inside its padding and its borders, and the
+// depths of the cells and of the frames of the converter in it.
 type odtCellArea struct {
-	width         float64
+	width, inner  float64
 	cells, nested int
 }
 
@@ -1629,6 +1683,17 @@ func (c *odtConverter) cell(n roxmltree.Node, width float64) {
 		}
 	}
 	c.w.WriteString(` style="` + odtAttrText(s.String()) + `">`)
+	// LibreOffice cuts the content of a cell at the bottom of a row of a
+	// fixed height, style:row-height, which holds the padding and the
+	// borders of the cell (libreoffice/odt/tdf152106.odt).
+	clip := c.rowHeight > 0 && odtAttr(n, "number-rows-spanned") == ""
+	if clip {
+		h := c.rowHeight
+		for _, side := range [...]string{"top", "bottom"} {
+			h -= odtPadding(p, side) + odtBorderWidth(p, side)
+		}
+		c.w.WriteString(`<div style="max-height: ` + odtPt(max(h, 0)) + `; overflow: hidden">`)
+	}
 	mark := c.w.Len()
 	c.lastBottom = 0
 	c.cells++
@@ -1637,14 +1702,46 @@ func (c *odtConverter) cell(n roxmltree.Node, width float64) {
 		c.back = v
 	}
 	area := c.area
-	c.area = odtCellArea{width: width, cells: c.cells, nested: c.nested}
+	inner := width
+	for _, side := range [...]string{"left", "right"} {
+		inner -= odtPadding(p, side) + odtBorderWidth(p, side)
+	}
+	c.area = odtCellArea{width: width, inner: max(inner, 0), cells: c.cells, nested: c.nested}
 	c.blocks(n)
 	c.area = area
 	c.cells--
 	if c.w.Len() == mark {
 		c.w.WriteString("<p><br/></p>")
 	}
+	if clip {
+		c.w.WriteString("</div>")
+	}
 	c.w.WriteString("</td>")
+}
+
+// odtPadding returns the padding in points of the side of a box with the
+// properties p.
+func odtPadding(p odtProps, side string) float64 {
+	v, ok := odtLength(p["padding-"+side])
+	if !ok {
+		v, _ = odtLength(p["padding"])
+	}
+	return max(v, 0)
+}
+
+// odtBorderWidth returns the width in points of the border of the side of
+// a box with the properties p, the first length of its value.
+func odtBorderWidth(p odtProps, side string) float64 {
+	v, ok := p["border-"+side]
+	if !ok {
+		v = p["border"]
+	}
+	for f := range strings.FieldsSeq(v) {
+		if w, ok := odtLength(f); ok {
+			return max(w, 0)
+		}
+	}
+	return 0
 }
 
 // frame converts a draw:frame: an image, a text box or an object, inline
@@ -2112,7 +2209,18 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		}
 		if anchor != "page" && anchor != "frame" && g["wrap"] != "run-through" {
 			// A frame that leaves its cell is at svg:x from its
-			// paragraph, where the box would be.
+			// paragraph, where the box would be. LibreOffice centers it
+			// or puts it at the right in the paragraph area
+			// (libreoffice/odt/tdf116501.odt).
+			if rel := g["horizontal-rel"]; c.area.holds(c) && (rel == "paragraph" || rel == "paragraph-content") {
+				room := c.area.inner - c.paraLeft - c.paraRight
+				switch g["horizontal-pos"] {
+				case "center":
+					x = (room - w) / 2
+				case "right":
+					x = room - w
+				}
+			}
 			s.set("margin-left", odtPt(x))
 		} else {
 			s.set("left", odtPt(x))

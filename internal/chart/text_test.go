@@ -3,12 +3,16 @@ package chart
 import (
 	"context"
 	"image/color"
+	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/xo/okage"
 
+	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/fontdb"
@@ -53,6 +57,51 @@ func TestTextRuns(t *testing.T) {
 	}
 	if rec.runs[1].Text != "Total" {
 		t.Errorf("expected the text of the second line, got %q", rec.runs[1].Text)
+	}
+}
+
+// TestTextNarrow checks that a label in Arial Narrow, without the font and
+// its alias, takes Liberation Sans at 0.82 of its width: its advances, and
+// the scale of its run for the outlines (D110).
+func TestTextNarrow(t *testing.T) {
+	dir := filepath.Join("..", "..", "fonts")
+	if _, err := os.Stat(filepath.Join(dir, "liberation")); err != nil {
+		t.Skip("the fonts of github.com/xo/ivy/fonts are missing:", err)
+	}
+	db := fontdb.Of(ivy.Config{Fonts: os.DirFS(dir)})
+	st := textStyle{size: 10, color: color.NRGBA{A: 255}}
+	narrow, arial := newTexter(db, "Arial Narrow"), newTexter(db, "Arial")
+	if f := narrow.family; f.name != "Liberation Sans" || f.scale != 0.82 {
+		t.Fatalf("expected Liberation Sans at 0.82, got %+v", f)
+	}
+	nw, aw := narrow.width("Revenue 2024", st), arial.width("Revenue 2024", st)
+	if math.Abs(nw-0.82*aw) > 1e-3 {
+		t.Errorf("expected a width of %g, got %g", 0.82*aw, nw)
+	}
+	rec := &runRecorder{}
+	narrow.draw(rec, block{lines: []string{"Revenue"}, st: st}, 0, 0, alignStart, alignStart, 0)
+	if len(rec.runs) != 1 || rec.runs[0].Transform != okage.TransformFromScale(0.82, 1) {
+		t.Errorf("expected a run scaled to 0.82 across, got %+v", rec.runs)
+	}
+}
+
+// TestTextWindowsWidth checks that a label in a narrower font of Windows
+// that the program lacks takes the sans serif family at the width of that
+// font, and that a wider font keeps the width of the family (D111).
+func TestTextWindowsWidth(t *testing.T) {
+	dir := filepath.Join("..", "..", "fonts")
+	if _, err := os.Stat(filepath.Join(dir, "liberation")); err != nil {
+		t.Skip("the fonts of github.com/xo/ivy/fonts are missing:", err)
+	}
+	db := fontdb.Of(ivy.Config{Fonts: os.DirFS(dir)})
+	// 834 / 904 of the width of Liberation Sans
+	if f := newTexter(db, "Gill Sans MT").family; f.name != "Liberation Sans" || math.Abs(f.scale-0.922) > 0.001 {
+		t.Errorf("expected Liberation Sans at 0.922, got %+v", f)
+	}
+	for _, name := range []string{"Verdana", "Calibri", "Unknown Face"} {
+		if f := newTexter(db, name).family; f.scale != 1 {
+			t.Errorf("%s: expected a scale of 1, got %+v", name, f)
+		}
 	}
 }
 

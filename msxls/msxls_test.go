@@ -435,3 +435,41 @@ func FuzzOpen(f *testing.F) {
 		}
 	})
 }
+
+func TestRowHeightsKept(t *testing.T) {
+	// a sheet whose record DEFAULTROWHEIGHT has the default height of the
+	// default font, 17 pixels of Arial of 10 points, without fUnsynced,
+	// keeps its rows higher than their cells, as Excel keeps the rows of
+	// libreoffice/xls/pivottable-ext-source-fields.xls
+	for _, test := range []struct {
+		name  string
+		flags int
+		want  string
+	}{
+		{"kept", 0, `<tr style="height:29.04pt"><td class="n c">1</td>`},
+		{"fitted", 1, `<tbody><tr><td class="n c">1</td>`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var b biff
+			b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(0, 0))
+			b.record(recFont, u16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 0, 0}, []byte{5, 0}, []byte("Arial"))
+			b.record(recXF, u16(0, 0), make([]byte, 16))
+			pos := b.record(recBoundSheet, u32(0), []byte{0, 0}, []byte{5, 0}, []byte("Heights"))
+			b.record(recEOF)
+			binary.LittleEndian.PutUint32(b.buf[pos+4:], uint32(len(b.buf)))
+			b.record(recBOF, u16(biff8, bofWorksheet, 0, 0), u32(0, 0))
+			b.record(recDefaultRowHeight, u16(test.flags, 255))
+			// a row of 40 pixels without fUnsynced
+			b.record(recRow, u16(0, 0, 1, 600, 0, 0, 0, 15))
+			b.record(recNumber, u16(0, 0, 0), float(1))
+			b.record(recEOF)
+			d, err := Open(t.Context(), bytes.NewReader(fixture.CFB(fixture.CFBEntry{Name: "Workbook", Data: b.buf})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc := sheets(t, d)[0]; !strings.Contains(doc, test.want) {
+				t.Errorf("expected %q in the sheet:\n%s", test.want, doc)
+			}
+		})
+	}
+}

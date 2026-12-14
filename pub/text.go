@@ -24,6 +24,8 @@ const (
 	charSmallCaps = 0x13
 	charAllCaps   = 0x14
 	charUnderline = 0x1E
+	charSpacing   = 0x1B
+	charTracking  = 0x1F
 	charFont      = 0x24
 	charColor     = 0x44
 	charBareColor = 0x2E
@@ -95,6 +97,11 @@ const (
 	chParagraph = 0x0D
 	chLine      = 0x0B
 	chTab       = 0x09
+	// chNewLine breaks the line too. Publisher draws an empty line for it
+	// before the end of a paragraph, as after "mind map." of
+	// poi/pub/sample-newsletter.pub and "exhibition of portraits." of
+	// poi/pub/sample-brochure.pub.
+	chNewLine = 0x0A
 	// chField holds the place of a field in the text, such as the
 	// number of the page.
 	chField = '#'
@@ -404,13 +411,65 @@ func (ts *textStyle) font(i int) (fontFace, bool) {
 	return ts.faces.face(i, ts.q.fonts[i]), true
 }
 
-// lineFactor returns the height of a line of single spacing of the font
-// family of a run, for a size of 1, or 0 when the font does not give it.
-func (ts *textStyle) lineFactor(family string) float64 {
+// defaultFace returns the face of a run without a font.
+func (ts *textStyle) defaultFace() fontFace {
 	if ts.faces == nil {
-		return 0
+		return fontFace{}
 	}
-	return ts.faces.line(family)
+	return ts.faces.defaultFace()
+}
+
+// runFace returns the face of the font of the blocks props, and false when
+// props give no font that the part FONT names.
+func (ts *textStyle) runFace(props []byte) (fontFace, bool) {
+	b, ok := contents.ReadProps(props)[charFont]
+	if !ok {
+		return fontFace{}, false
+	}
+	i, ok := fontIndex(b)
+	if !ok {
+		return fontFace{}, false
+	}
+	return ts.font(i)
+}
+
+// The limits of the tracking of a run, as a fraction of the normal spacing
+// of its characters. Publisher gives 0 to 600 percent.
+const (
+	minTracking = 0
+	maxTracking = 6
+)
+
+// trackingOf returns the tracking of the blocks props, as a fraction of the
+// normal spacing of the characters, and false when props do not give it.
+// The block holds tenths of a percent: 1250 is the Very Loose tracking of
+// 125 percent.
+func trackingOf(props []byte) (float64, bool) {
+	v, ok := contents.ReadProps(props).Value(charTracking)
+	if !ok {
+		return 0, false
+	}
+	t := float64(v&0xFFFF) / 1000
+	if t < minTracking || t > maxTracking {
+		return 0, false
+	}
+	return t, true
+}
+
+// track adds the tracking t of a run in the face fc to the spacing of its
+// characters. Publisher adds t - 1 times the average width of the
+// characters of the font to each character: 0.68 points to "PAGE 2" in
+// Franklin Gothic Demi Cond of 8 points, with the tracking of 125 percent,
+// in poi/pub/sample-newsletter.pub, and 0.58 points to "May 23" in Arial
+// Narrow of 13.56 points and 0.84 points to "Portraits" in Georgia Bold
+// of 13.56 points, with 112.5 percent, in poi/pub/sample-brochure.pub. ivy
+// takes the average width of the face that it draws.
+func track(s *drawingml.RunStyle, fc fontFace, t float64) {
+	size := s.Size.Or(0)
+	if t == 1 || fc.avg <= 0 || size <= 0 {
+		return
+	}
+	s.Spacing.Set(s.Spacing.Or(0) + (t-1)*fc.avg*size)
 }
 
 // The bits of the type of a block of a flag of a run, such as bold. A
@@ -470,7 +529,17 @@ func (ts *textStyle) runStyle(s *drawingml.RunStyle, props []byte) {
 			if i, ok := fontIndex(b); ok {
 				if fc, ok := ts.font(i); ok && fc.family != "" {
 					s.Latin.Set(fc.family)
+					s.Generic.Set(fc.generic)
+					if fc.bold {
+						s.Bold.Set(true)
+					}
 				}
+			}
+		case charSpacing:
+			// the spacing in EMUs, such as 2.5 points in "Striving to
+			// Achieve" of poi/pub/sample-newsletter.pub
+			if v := float64(int32(b.Value)) / 12700; v > -100 && v < 100 {
+				s.Spacing.Set(v)
 			}
 		case charColor:
 			for c := range b.Children() {
@@ -648,9 +717,20 @@ func (ts *textStyle) paragraphs(start, end int) []drawingml.Paragraph {
 	var runStyle drawingml.RunStyle
 	var runProps []byte
 	var base drawingml.RunStyle
+	// baseFace and baseTrack are the face and the tracking of the style of
+	// the paragraph, and face and tracking those of the run. lines holds
+	// the line of each paragraph, from the face of its first run with
+	// text, or else of its end.
+	var baseFace, face fontFace
+	var baseTrack, tracking float64
+	var lines []float64
+	lineSet := false
 	flush := func() {
 		if cur != nil && len(text) > 0 {
 			cur.Runs = append(cur.Runs, drawingml.Run{Text: string(utf16.Decode(text)), Style: runStyle})
+			if !lineSet {
+				lines[len(lines)-1], lineSet = face.line, true
+			}
 		}
 		text = text[:0]
 	}
@@ -666,12 +746,21 @@ func (ts *textStyle) paragraphs(start, end int) []drawingml.Paragraph {
 			}
 			paraStyleOf(&cur.Style, pp)
 			base = drawingml.RunStyle{}
-			if len(q.charStyle) > 0 {
-				ts.runStyle(&base, q.charStyle[0])
+			baseFace, baseTrack = ts.defaultFace(), 1
+			for j, props := range q.charStyle {
+				if j > 0 && j != k {
+					continue
+				}
+				ts.runStyle(&base, props)
+				if fc, ok := ts.runFace(props); ok {
+					baseFace = fc
+				}
+				if t, ok := trackingOf(props); ok {
+					baseTrack = t
+				}
 			}
-			if k > 0 && k < len(q.charStyle) {
-				ts.runStyle(&base, q.charStyle[k])
-			}
+			lines = append(lines, 0)
+			lineSet = false
 			runProps = nil
 			runStyle = base
 		}
@@ -681,13 +770,24 @@ func (ts *textStyle) paragraphs(start, end int) []drawingml.Paragraph {
 			runProps = cp
 			runStyle = base
 			ts.runStyle(&runStyle, cp)
+			face, tracking = baseFace, baseTrack
+			if fc, ok := ts.runFace(cp); ok {
+				face = fc
+			}
+			if t, ok := trackingOf(cp); ok {
+				tracking = t
+			}
+			track(&runStyle, face, tracking)
 		}
 		switch c := q.units[i]; c {
 		case chParagraph:
 			flush()
 			cur.End = runStyle
+			if !lineSet {
+				lines[len(lines)-1] = face.line
+			}
 			cur = nil
-		case chLine:
+		case chLine, chNewLine:
 			flush()
 			cur.Runs = append(cur.Runs, drawingml.Run{Break: true, Style: runStyle})
 		case chField:
@@ -702,9 +802,12 @@ func (ts *textStyle) paragraphs(start, end int) []drawingml.Paragraph {
 	flush()
 	if cur != nil {
 		cur.End = runStyle
+		if !lineSet {
+			lines[len(lines)-1] = face.line
+		}
 	}
 	for i := range paras {
-		ts.setLineFactor(&paras[i])
+		setLineFactor(&paras[i], lines[i])
 	}
 	return paras
 }
@@ -727,18 +830,12 @@ func (ts *textStyle) field(text []uint16, props []byte) []uint16 {
 }
 
 // setLineFactor sets the height of a line of single spacing of the
-// paragraph p from the font of its first run with text, as drawingml takes
-// the size of the paragraph from that run.
-func (ts *textStyle) setLineFactor(p *drawingml.Paragraph) {
-	run := p.End
-	for _, r := range p.Runs {
-		if r.Text != "" {
-			run = r.Style
-			break
-		}
-	}
-	if f := ts.lineFactor(run.Latin.Or("")); f > 0 {
-		p.Style.LineFactor.Set(f)
+// paragraph p to the line of the font of its first run with text, as
+// drawingml takes the size of the paragraph from that run. A line of 0
+// leaves the line of drawingml.
+func setLineFactor(p *drawingml.Paragraph, line float64) {
+	if line > 0 {
+		p.Style.LineFactor.Set(line)
 	}
 }
 

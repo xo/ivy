@@ -128,8 +128,23 @@ func DigitOf(f Font, def float64) Digit {
 		size = 11
 	}
 	px := math.Max(1, math.Round(size*screenDPI/72*ratio))
+	if v, ok := screenDigits[rowFont{family: strings.ToLower(f.Family), size: size}]; ok {
+		px = v
+	}
 	dots := math.Max(1, math.Round(math.Round(size*printDPI/72)*ratio))
 	return Digit{Pixels: px, Print: dots * 72 / printDPI}
+}
+
+// screenDigits holds the digits on the screen, in pixels, that the advance
+// of the font does not give. Windows draws MS PGothic of 11 points with its
+// bitmaps of 15 pixels, whose digits are 8 pixels wide, and not the 7.33
+// pixels of the advance. A column of 8.38 characters is 72 pixels in Excel
+// in Japanese, and the 13 columns of poi/xls/landscape-a4-japanese.xls
+// print 0.03 points from Excel on average with digits of 8 pixels, and 0.26
+// points with 7.
+var screenDigits = map[rowFont]float64{
+	{family: "ms pgothic", size: 11}: 8,
+	{family: "ｍｓ ｐゴシック", size: 11}:   8,
 }
 
 // Column returns the width that Excel prints for a column of chars

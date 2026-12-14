@@ -80,6 +80,10 @@ type Gradient struct {
 	// Focus is the rectangle of a path gradient where the first stop is,
 	// as insets of the box (a:fillToRect).
 	Focus Insets
+	// Tile is the rectangle of a path gradient whose corners the last stop
+	// of the path "circle" reaches, as insets of the box (a:tileRect). A
+	// negative inset makes it larger than the box.
+	Tile Insets
 }
 
 // Stop is a stop of a gradient.
@@ -229,6 +233,8 @@ func (c *Colors) gradient(n roxmltree.Node) Paint {
 			if r, ok := child(e, "fillToRect"); ok {
 				g.Focus = ParseInsets(r)
 			}
+		case "tileRect":
+			g.Tile = ParseInsets(e)
 		}
 	}
 	slices.SortStableFunc(g.Stops, func(a, b Stop) int { return cmp.Compare(a.Pos, b.Pos) })
@@ -435,23 +441,22 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 		}
 		sh, ok = okage.NewLinearGradient(p0, p1, stops, okage.SpreadModePad, t)
 	case "circle":
-		// the first stop is at the center of the focus, and the last one
-		// on a circle through the farthest corner of the box, as
-		// PowerPoint draws it. The circle does not stretch with the box.
-		f := g.Focus
-		cx := (unit(f.L) + 1 - unit(f.R)) / 2
-		cy := (unit(f.T) + 1 - unit(f.B)) / 2
-		if focusArea(f) {
-			// PowerPoint centers a circle whose focus is a rectangle and
-			// not a point, such as the background of the theme Flow of
-			// Office 2007 (l 65%, b 98%), on the box: the PDF file that
-			// it exports puts the circle on the middle of the slide
-			// (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx)
-			cx, cy = 0.5, 0.5
-		}
-		r := math.Hypot(max(cx, 1-cx)*w, max(cy, 1-cy)*h)
-		c := okage.PointFromXY(float32(x+cx*w), float32(y+cy*h))
-		sh, ok = okage.NewRadialGradient(c, 0, c, float32(r), stops, okage.SpreadModePad, okage.IdentityTransform())
+		// PowerPoint draws circles that grow from the focus, with no
+		// radius, to the circle through the corners of the tile rectangle,
+		// and their center moves from the focus to the center of that
+		// rectangle. The circles do not stretch with the box. The images
+		// of PowerPoint of the background of the theme Flow of Office 2007
+		// on pages 2 and 3 of
+		// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx show it
+		// within one level of gray.
+		fx, fy := focusPoint(g.Focus.L, g.Focus.R), focusPoint(g.Focus.T, g.Focus.B)
+		t := g.Tile
+		x0, y0 := x+t.L*w, y+t.T*h
+		x1, y1 := x+(1-t.R)*w, y+(1-t.B)*h
+		r := math.Hypot(x1-x0, y1-y0) / 2
+		f := okage.PointFromXY(float32(x+fx*w), float32(y+fy*h))
+		c := okage.PointFromXY(float32((x0+x1)/2), float32((y0+y1)/2))
+		sh, ok = okage.NewRadialGradient(f, 0, c, float32(r), stops, okage.SpreadModePad, okage.IdentityTransform())
 	case "radial", "ellipsoid", "square", "rectangular":
 		sh, ok = g.odfShader(x, y, w, h, stops)
 	default:
@@ -465,12 +470,21 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 	return sh, true
 }
 
-// focusArea reports whether the focus f of a path gradient is a rectangle
-// that has an area, and not a point or a line: its insets leave a width
-// and a height of the box.
-func focusArea(f Insets) bool {
-	const eps = 1e-6
-	return 1-unit(f.L)-unit(f.R) > eps && 1-unit(f.T)-unit(f.B) > eps
+// focusPoint returns the place of the focus of a gradient of the path
+// "circle" on one axis, from 0 to 1 across the box, for the insets lo and
+// hi of a:fillToRect on that axis. A focus that is a point is at that
+// point. A focus with a size takes its end that is farther from the
+// middle of the box: the background of the theme Flow of Office 2007 has
+// the focus l 65% b 98%, and PowerPoint puts it at the top right corner.
+func focusPoint(lo, hi float64) float64 {
+	a, b := lo, 1-hi
+	if math.IsNaN(a) || math.IsNaN(b) {
+		return 0.5
+	}
+	if math.Abs(b-0.5) > math.Abs(a-0.5) {
+		return b
+	}
+	return a
 }
 
 // linearEnds returns the ends of a linear gradient at the angle, in degrees,

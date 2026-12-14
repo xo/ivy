@@ -833,9 +833,15 @@ style sheet names each one with the prefix `-ivy-`, such as
    split table cell takes that length as its top margin, as LibreOffice
    keeps the space above a paragraph there. The length can be larger than
    the margin, because LibreOffice keeps that space also when contextual
-   spacing leaves it out. The property is
-   inherited. `docx`, `msdoc`, `odf` and `rtf` turn it on, and `odf` gives
-   the length.
+   spacing leaves it out. The keyword `page-columns` or `always` can
+   follow `discard` too, before or after the length. With `page-columns`,
+   the first block of a column loses its space only when the page of the
+   column starts after a break that is not forced, as in LibreOffice. With
+   `always`, the first block of each page and of each column loses its
+   space, also on the first page and after a forced break. LibreOffice
+   does that when the setting `AddParaTableSpacingAtStart` of a document
+   is false. The property is inherited. `docx`, `msdoc`, `odf` and `rtf`
+   turn it on, and `odf` gives the length and the keyword.
 9. `-ivy-float-position` is `auto`, the initial value, or `page` or
    `margin` and a length, `top`, `center` or `bottom`, in any order, such
    as `margin 1in`. It places a float of the flow of the page at a vertical

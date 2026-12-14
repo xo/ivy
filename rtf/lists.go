@@ -59,14 +59,29 @@ type rtfList struct {
 
 // listOverride is an override of the list override table, which the
 // paragraphs name with \ls. starts holds the first numbers of the levels
-// that it starts again, from \listoverridestartat, and used is set once a
-// paragraph used it.
+// that it starts again, from \listoverridestartat, formats the levels
+// whose format it changes, from \listoverrideformat, and used is set once
+// a paragraph used it.
 type listOverride struct {
-	list   int
-	starts map[int]int
-	used   bool
-	// level is the level of the current \lfolevel, or -1.
-	level int
+	list    int
+	starts  map[int]int
+	formats map[int]*listLevel
+	used    bool
+	// level is the level of the current \lfolevel, or -1. startAt and
+	// format are set by \listoverridestartat and \listoverrideformat in
+	// it.
+	level   int
+	startAt bool
+	format  bool
+}
+
+// levelAt returns the level k of the list l, with the format of the
+// override o, if o changes it.
+func (o *listOverride) levelAt(l *rtfList, k int) *listLevel {
+	if f := o.formats[k]; f != nil {
+		return f
+	}
+	return l.levels[k]
 }
 
 // listTable holds the lists of a document, the overrides by \ls, and the
@@ -106,8 +121,19 @@ func (c *converter) listDestination(s *state, w string) bool {
 		}
 	case "listlevel":
 		lt.level = nil
-		if lt.override != nil || lt.list == nil || len(lt.list.levels) >= maxLevels {
-			// the format of a level that an override changes is left out
+		if o := lt.override; o != nil {
+			// The level of an override is a new format of the level with
+			// \listoverrideformat. Else only its \levelstartat counts.
+			if o.format && o.level >= 0 && o.level < maxLevels {
+				lt.level = &listLevel{start: 1, font: -1}
+				if o.formats == nil {
+					o.formats = map[int]*listLevel{}
+				}
+				o.formats[o.level] = lt.level
+			}
+			return true
+		}
+		if lt.list == nil || len(lt.list.levels) >= maxLevels {
 			s.dest = destSkip
 			return true
 		}
@@ -127,8 +153,10 @@ func (c *converter) listDestination(s *state, w string) bool {
 			lt.override = &listOverride{level: -1}
 		}
 	case "lfolevel":
-		if lt.override != nil {
-			lt.override.level++
+		lt.level = nil
+		if o := lt.override; o != nil {
+			o.level++
+			o.startAt, o.format = false, false
 		}
 	case "levelnumbers", "listname", "liststylename", "listpicture":
 		s.dest = destSkip
@@ -150,15 +178,23 @@ func (c *converter) listWord(t token) {
 				lt.overrideID = t.param
 				lt.overrides[t.param] = o
 			}
+		case "listoverridestartat":
+			o.startAt = true
+		case "listoverrideformat":
+			o.format = true
 		case "levelstartat":
-			if o.level >= 0 && o.level < maxLevels {
+			// the first number of the level of an \lfolevel, or of the
+			// level of its new format with \listoverridestartat
+			if o.level >= 0 && o.level < maxLevels && (lt.level == nil || o.startAt) {
 				if o.starts == nil {
 					o.starts = map[int]int{}
 				}
 				o.starts[o.level] = t.param
 			}
 		}
-		return
+		if lt.level == nil || t.word == "listid" || t.word == "ls" {
+			return
+		}
 	}
 	if t.word == "listid" && lt.list != nil {
 		lt.list.id = t.param
@@ -345,14 +381,14 @@ func (c *converter) listNumber(p paraProps) (string, *listLevel, bool) {
 		}
 	}
 	ilvl := min(p.level, len(l.levels)-1)
-	lvl := l.levels[ilvl]
+	lvl := o.levelAt(l, ilvl)
 	if started[ilvl] {
 		counts[ilvl]++
 	} else {
 		counts[ilvl], started[ilvl] = lvl.start, true
 	}
 	for k := ilvl + 1; k < len(l.levels); k++ {
-		if !l.levels[k].noRestart {
+		if !o.levelAt(l, k).noRestart {
 			started[k] = false
 		}
 	}
@@ -368,9 +404,9 @@ func (c *converter) listNumber(p paraProps) (string, *listLevel, bool) {
 		}
 		n := counts[k]
 		if !started[k] {
-			n = l.levels[k].start
+			n = o.levelAt(l, k).start
 		}
-		nfc := l.levels[k].nfc
+		nfc := o.levelAt(l, k).nfc
 		if lvl.legal {
 			nfc = wordnum.Decimal
 		}

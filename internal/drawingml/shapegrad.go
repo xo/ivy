@@ -36,12 +36,12 @@ func (a vec) lerp(b vec, s float64) vec {
 // The color of a point is its place on the ray from the focus to the
 // outline: the first stop at the focus, and the last one on the outline. So
 // the lines of one color are copies of the outline, scaled about the focus.
-// A focus out of the shape, such as a corner of the box of a triangle, puts
-// the first stop where the ray enters the shape, and the last one where it
-// leaves it. This is closer to PowerPoint than the gradient of the path
-// "circle" about the focus. A shape whose box has its center out of the
-// shape or on its outline, such as a moon, takes the gradient of the path
-// "circle" about the center of the box, as PowerPoint draws it.
+// A focus out of the shape, such as a corner of the box of a triangle,
+// moves to the point where the segment from it to the center of the box
+// enters the shape, as PowerPoint draws it (see entry). A shape whose box
+// has its center out of the shape or on its outline, such as a moon, takes
+// the gradient of the path "circle" about the center of the box, as
+// PowerPoint draws it.
 //
 // The mesh has a sector of triangles for each part of the outline between
 // two corners, as the focus sees them. In a sector, the place on the ray is
@@ -68,6 +68,9 @@ func (g *Gradient) shapeShader(p *okage.Path, box okage.Rect, scale float64) (ok
 	}
 	f := g.Focus
 	focus := vec{x + (unit(f.L)+1-unit(f.R))/2*w, y + (unit(f.T)+1-unit(f.B))/2*h}
+	if !inside(polys, focus) {
+		focus = entry(polys, focus, center)
+	}
 	stops := g.Stops
 	if stops[0].Pos > 0 {
 		stops = append([]Stop{{Pos: 0, Color: stops[0].Color}}, stops...)
@@ -286,6 +289,44 @@ func crossings(polys [][]vec, p vec, a float64) (near, far [2]vec, ok bool) {
 		}
 	}
 	return near, far, tf > 0
+}
+
+// entry returns the point where the segment from the focus out of the
+// shape to the center of its box, which is in the shape, enters the shape,
+// moved into the shape by a little. PowerPoint draws a gradient of the path
+// "shape" whose focus is out of the shape as one whose focus is there:
+// the lines of one color are copies of the outline, scaled about that
+// point (the triangle and the circle of slide 4 of
+// pptx/testdata/path-gradients.pptx). It returns focus when the segment
+// crosses no edge.
+func entry(polys [][]vec, focus, center vec) vec {
+	d := center.sub(focus)
+	best := math.Inf(1)
+	for _, poly := range polys {
+		for i := range poly {
+			a, b := poly[i], poly[(i+1)%len(poly)]
+			e := b.sub(a)
+			den := d.cross(e)
+			if math.Abs(den) < 1e-12 {
+				continue
+			}
+			w := a.sub(focus)
+			t, u := w.cross(e)/den, w.cross(d)/den
+			if t >= 0 && t <= 1 && u >= 0 && u <= 1 {
+				best = min(best, t)
+			}
+		}
+	}
+	if math.IsInf(best, 1) {
+		return focus
+	}
+	for _, step := range []float64{1e-3, 1e-2, 1e-1} {
+		p := focus.add(d.scale(min(best+step*(1-best), 1)))
+		if inside(polys, p) {
+			return p
+		}
+	}
+	return focus
 }
 
 // rayLine returns the distance from p along the unit vector dir to the line

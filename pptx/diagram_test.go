@@ -86,8 +86,19 @@ func TestSmartArt(t *testing.T) {
 
 // TestOLEPreview checks that an OLE object of PowerPoint 2007, whose frame
 // holds no picture, draws the picture of the shape with its spid in the
-// legacy VML drawing of the slide.
+// legacy VML drawing of the slide, as the ID or as o:spid of the shape.
 func TestOLEPreview(t *testing.T) {
+	for _, shape := range []string{
+		`<v:shape id="_x0000_s5" style="position:absolute"><v:imagedata o:relid="rId1" o:title=""/></v:shape>`,
+		`<v:shape id="Content_x0020_Placeholder_x0020_3" o:spid="_x0000_s5" style="position:absolute"><v:imagedata o:relid="rId1" o:title=""/></v:shape>`,
+	} {
+		testOLEPreview(t, shape)
+	}
+}
+
+// testOLEPreview checks the OLE object whose picture is in the VML shape.
+func testOLEPreview(t *testing.T, shape string) {
+	t.Helper()
 	frame := `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="5" name="Object 5"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
 		`<p:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="1270000" cy="1270000"/></p:xfrm>` +
 		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">` +
@@ -96,7 +107,7 @@ func TestOLEPreview(t *testing.T) {
 	buf := (&fixture.PPTX{Slides: []fixture.PPTXSlide{{Shapes: frame}}}).Bytes()
 	vml := `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">` +
 		`<v:shape id="_x0000_s4" style="position:absolute"><v:imagedata o:relid="rId2"/></v:shape>` +
-		`<v:shape id="_x0000_s5" style="position:absolute"><v:imagedata o:relid="rId1" o:title=""/></v:shape></xml>`
+		shape + `</xml>`
 	vmlRels := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
 		`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
 		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/red.png"/>` +

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -388,15 +389,85 @@ func TestFontFaces(t *testing.T) {
 	if fc.family != "Go" || fc.line < 1 || fc.line > 1.5 {
 		t.Errorf("expected the line of the font Go, got: %+v", fc)
 	}
-	if got := ff.line("Go"); got != fc.line {
-		t.Errorf("expected the line %g of the family Go, got: %g", fc.line, got)
+	missing := ff.face(1, quillFont{name: "No Such Font Demi Cond"})
+	if missing.family == "" || missing.line < 1 || !missing.bold {
+		t.Errorf("expected a bold generic face with a line, got: %+v", missing)
 	}
-	ts := &textStyle{q: &quillDoc{}, faces: ff}
-	p := drawingml.Paragraph{Runs: []drawingml.Run{{Text: "text"}}}
-	p.Runs[0].Style.Latin.Set("Go")
-	ts.setLineFactor(&p)
-	if f := p.Style.LineFactor.Or(0); f != fc.line {
-		t.Errorf("expected the line factor %g of the font, got: %g", fc.line, f)
+	if fc := ff.face(2, quillFont{name: "No Such Font Book"}); fc.bold {
+		t.Errorf("expected a regular face, got: %+v", fc)
+	}
+	// a font of Windows that ivy lacks takes the line and the average width
+	// of the table of D111, and the layout draws it with its generic family
+	for _, tt := range []struct {
+		f             quillFont
+		generic       string
+		line, avg     float64
+		avgOfFallback bool
+	}{
+		{quillFont{name: "Gill Sans MT", family: familySwiss}, "sans-serif", (1903 + 472) / 2048.0, 834 / 2048.0, false},
+		{quillFont{name: "Garamond"}, "serif", (1765 + 539) / 2048.0, 793 / 2048.0, false},
+		// the table OS/2 of Georgia has the version 3, so its line has the
+		// typographic metrics and its average width is not in the table
+		{quillFont{name: "Georgia", family: familyRoman}, "serif", (1549 + 444 + 198) / 2048.0, 0, true},
+	} {
+		fc := ff.resolve(tt.f)
+		if fc.family != tt.f.name || fc.generic != tt.generic || math.Abs(fc.line-tt.line) > 1e-9 {
+			t.Errorf("%s: expected %s with a line of %g, got: %+v", tt.f.name, tt.generic, tt.line, fc)
+		}
+		if tt.avgOfFallback && fc.avg <= 0 || !tt.avgOfFallback && math.Abs(fc.avg-tt.avg) > 1e-9 {
+			t.Errorf("%s: expected an average width of %g, got: %+v", tt.f.name, tt.avg, fc)
+		}
+	}
+	gill := &textStyle{q: &quillDoc{fonts: []quillFont{{name: "Gill Sans MT"}}}, faces: &fontFaces{db: ff.db}}
+	var gs drawingml.RunStyle
+	gill.runStyle(&gs, []byte{charFont, 0x8A, 14, 0, 0, 0, 0x02, 0x88, 8, 0, 0, 0, 0x00, 0x18, 0, 0})
+	if gs.Latin.Or("") != "Gill Sans MT" || gs.Generic.Or("") != "sans-serif" {
+		t.Errorf("expected Gill Sans MT and sans-serif, got: %+v", gs)
+	}
+	// a paragraph takes the line of the font of its first run with text
+	font := []byte{charFont, 0x8A, 14, 0, 0, 0, 0x02, 0x88, 8, 0, 0, 0, 0x00, 0x18, 0, 0}
+	q := &quillDoc{
+		units:    utf16.Encode([]rune("text\r")),
+		fonts:    []quillFont{{name: "Go"}},
+		charRuns: []fmtRun{{end: 5, props: font}},
+	}
+	ts := &textStyle{q: q, faces: ff}
+	paras := ts.paragraphs(0, 5)
+	if len(paras) != 1 || paras[0].Style.LineFactor.Or(0) != fc.line {
+		t.Errorf("expected the line factor %g of the font, got: %+v", fc.line, paras)
+	}
+}
+
+// TestSpacing checks the spacing of the characters of a run: the block of
+// the spacing in EMUs, and the tracking, which adds a part of the average
+// width of the characters of the font.
+func TestSpacing(t *testing.T) {
+	d := &Document{}
+	ff := &fontFaces{db: d.fonts()}
+	fc := ff.face(0, quillFont{name: "Go"})
+	if fc.avg <= 0 {
+		t.Fatalf("expected the average width of the font Go, got: %+v", fc)
+	}
+	var props []byte
+	props = append(props, charSize, 0x22)
+	props = le.AppendUint32(props, 10*12700)
+	props = append(props, charSpacing, 0x22)
+	props = le.AppendUint32(props, 31750)
+	props = append(props, charTracking, 0x1A, 0xE2, 0x04)
+	props = append(props, charFont, 0x8A, 14, 0, 0, 0, 0x02, 0x88, 8, 0, 0, 0, 0x00, 0x18, 0, 0)
+	q := &quillDoc{
+		units:    utf16.Encode([]rune("a\nb\r")),
+		fonts:    []quillFont{{name: "Go"}},
+		charRuns: []fmtRun{{end: 4, props: props}},
+	}
+	ts := &textStyle{q: q, faces: ff}
+	paras := ts.paragraphs(0, 4)
+	if len(paras) != 1 || len(paras[0].Runs) != 3 || !paras[0].Runs[1].Break {
+		t.Fatalf("expected a run, a break and a run, got: %+v", paras)
+	}
+	want := 2.5 + 0.25*fc.avg*10
+	if got := paras[0].Runs[0].Style.Spacing.Or(0); math.Abs(got-want) > 1e-9 {
+		t.Errorf("expected the spacing %g, got: %g", want, got)
 	}
 }
 

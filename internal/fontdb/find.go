@@ -25,7 +25,10 @@ import (
 //     Sans for Arial (font.Substitute), then the family of its alias among
 //     the fonts of the system, such as URW Gothic for Century Gothic
 //     (Alias).
-//  4. For an East Asian font, such as MS Mincho or ＭＳ 明朝, an East Asian
+//  4. The family of the narrow substitute of such a family, such as
+//     Liberation Sans for Arial Narrow (font.NarrowSubstitute). FindScaled
+//     gives the scale of its width, which the face must be drawn with.
+//  5. For an East Asian font, such as MS Mincho or ＭＳ 明朝, an East Asian
 //     face of db of the same kind and language (ClassifyName and
 //     EastAsian.Families) that draws the Probe of the language.
 //
@@ -35,14 +38,24 @@ import (
 //
 // It returns false if db holds none of them.
 func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.FontID, bool) {
+	id, _, ok := FindScaled(db, name, weight, italic)
+	return id, ok
+}
+
+// FindScaled is Find, and also returns the scale of the width of the face:
+// the share of its width that the face draws the font with, such as 0.82
+// for Liberation Sans in place of Arial Narrow, and 1 for any other face
+// (D110). The scale applies to the advances and to the outlines of the
+// glyphs, and not to their height.
+func FindScaled(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.FontID, float64, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return 0, false
+		return 0, 0, false
 	}
 	families := map[string]string{}
 	for face := range db.Faces() {
 		if strings.EqualFold(face.PostScriptName, name) {
-			return face.ID, true
+			return face.ID, 1, true
 		}
 		for _, f := range face.Families {
 			k := familyKey(f.Name)
@@ -66,7 +79,7 @@ func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.Fo
 	for _, c := range candidates {
 		if family, ok := families[familyKey(c)]; ok {
 			if id, ok := query(family); ok {
-				return id, true
+				return id, 1, true
 			}
 		}
 	}
@@ -78,8 +91,19 @@ func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.Fo
 			}
 			if family, ok := families[familyKey(sub)]; ok {
 				if id, ok := query(family); ok {
-					return id, true
+					return id, 1, true
 				}
+			}
+		}
+	}
+	for _, c := range candidates {
+		sub, scale, ok := font.NarrowSubstitute(c)
+		if !ok {
+			continue
+		}
+		if family, ok := families[familyKey(sub)]; ok {
+			if id, ok := query(family); ok {
+				return id, scale, true
 			}
 		}
 	}
@@ -87,19 +111,19 @@ func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.Fo
 		if weight == 400 {
 			weight = w
 		}
-		return Find(db, base, weight, italic)
+		return FindScaled(db, base, weight, italic)
 	}
 	kind, lang, ok := ClassifyName(name)
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	probe := Probe(lang)
 	for _, family := range NewEastAsian(db, 0, db.Len()).Families(kind, lang) {
 		if id, ok := query(family); ok && Draws(db, id, probe) {
-			return id, true
+			return id, 1, true
 		}
 	}
-	return 0, false
+	return 0, 0, false
 }
 
 // aliases maps the family of a font of Microsoft Office, in lower case, to

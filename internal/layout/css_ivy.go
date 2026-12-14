@@ -24,7 +24,8 @@
 //     a page, of a column or of the part of a split table cell after a
 //     break that is not forced, see layoutContext.discardsSpaceBefore. A
 //     length gives the space at the top of the part of a cell, see
-//     layoutContext.spaceBeforeKept (D56).
+//     layoutContext.spaceBeforeKept. The keywords 'page-columns' and
+//     'always' give the rules of LibreOffice, see pageTopModeOf (D56).
 //   - -ivy-float-position places a float of the flow of the page at a
 //     vertical position from the top of the page, of the page area, of the
 //     line of its anchor or of its block, see layout_page_float.go (D60).
@@ -304,27 +305,48 @@ var validateFontFallback = singleKeyword(func(keyword string) bool {
 // not forced. A length that is not negative can follow 'discard': a block
 // at the top of the part of a split table cell takes that length as its
 // space before it, as a paragraph of LibreOffice keeps its own space above
-// it there. The value is the keyword, or a tuple of 'discard' and the
-// length. The property is inherited.
+// it there. The keyword 'page-columns' or 'always' can follow 'discard'
+// too, before or after the length. With 'page-columns', a block at the top
+// of a column loses the space before it only when the page of the column
+// starts after a break that is not forced, as in LibreOffice. With
+// 'always', the first block of each page and of each column loses it, also
+// on the first page and after a forced break, as in LibreOffice when the
+// setting AddParaTableSpacingAtStart of a document is false. The value is
+// the keyword, or a tuple of 'discard', the length (0 when there is none)
+// and 'page-columns', 'always' or an empty string. The property is
+// inherited.
 func validatePageTopSpace(tokens []tinycss2.Node, _ string) (Value, error) {
 	switch keyword := getSingleKeyword(tokens); keyword {
 	case "keep", "discard":
 		return String(keyword), nil
 	}
-	if len(tokens) != 2 || getKeyword(tokens[0]) != "discard" {
+	if len(tokens) < 2 || len(tokens) > 3 || getKeyword(tokens[0]) != "discard" {
 		return nil, nil
 	}
-	if d, ok := getLength(tokens[1], false, false).(Dimension); ok {
-		return Tuple{String("discard"), d}, nil
+	var length Value
+	var columns String
+	for _, token := range tokens[1:] {
+		if keyword := getKeyword(token); (keyword == "page-columns" || keyword == "always") && columns == "" {
+			columns = String(keyword)
+			continue
+		}
+		d, ok := getLength(token, false, false).(Dimension)
+		if !ok || length != nil {
+			return nil, nil
+		}
+		length = d
 	}
-	return nil, nil
+	if length == nil {
+		length = Dimension{Value: 0, Unit: "px"}
+	}
+	return Tuple{String("discard"), length, columns}, nil
 }
 
 // computePageTopSpace computes -ivy-page-top-space: the length in pixels.
 func computePageTopSpace(style *Style, name string, value Value) Value {
-	if t, ok := value.(Tuple); ok && len(t) == 2 {
+	if t, ok := value.(Tuple); ok && len(t) == 3 {
 		if d, ok := t[1].(Dimension); ok {
-			return Tuple{t[0], Float(toPixels(d, style, name, -1))}
+			return Tuple{t[0], Float(toPixels(d, style, name, -1)), t[2]}
 		}
 	}
 	return value

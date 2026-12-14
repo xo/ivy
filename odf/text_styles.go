@@ -402,11 +402,11 @@ func (ts *odtStyles) read(root roxmltree.Node, part bool) {
 		case "font-face-decls":
 			for f := range n.Children() {
 				if f.IsElement() && f.TagName().Name() == "font-face" {
-					family := strings.Trim(odtAttr(f, "font-family"), `'" `)
+					family, generic := odtFontFace(odtAttr(f, "font-family"), odtAttr(f, "font-family-generic"))
 					if family == "" {
 						family = odtAttr(f, "name")
 					}
-					ts.fonts[odtAttr(f, "name")] = family + "\x00" + odtAttr(f, "font-family-generic")
+					ts.fonts[odtAttr(f, "name")] = family + "\x00" + generic
 				}
 			}
 		case "styles", "automatic-styles":
@@ -767,6 +767,29 @@ func (ts *odtStyles) inherited(family, name string, get func(*odtStyle) string) 
 		n = st.parent
 	}
 	return ""
+}
+
+// odtCSSGenerics maps the generic families of CSS to those of
+// OpenDocument.
+var odtCSSGenerics = map[string]string{
+	"serif": "roman", "sans-serif": "swiss", "monospace": "modern",
+	"fantasy": "decorative", "cursive": "script",
+}
+
+// odtFontFace returns the family and the generic family of OpenDocument of
+// the svg:font-family family and the style:font-family-generic generic of
+// a font face. svg:font-family is a list of families of CSS, such as
+// "'DejaVu Sans', sans-serif". The first family is the font, and a generic
+// family of CSS in the list gives the generic family when generic is "".
+func odtFontFace(family, generic string) (string, string) {
+	names := strings.Split(family, ",")
+	first := strings.Trim(names[0], `'" `)
+	for _, name := range names[1:] {
+		if g, ok := odtCSSGenerics[strings.ToLower(strings.Trim(name, `'" `))]; ok && generic == "" {
+			generic = g
+		}
+	}
+	return first, generic
 }
 
 // font returns the family and the generic family of a font face of the

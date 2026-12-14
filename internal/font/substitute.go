@@ -29,6 +29,35 @@ func Substitute(family string) (string, bool) {
 	return s, ok
 }
 
+// narrowSubstitutes maps the family of a font of Microsoft Office, in lower
+// case, to the family of a font of the module github.com/xo/ivy/fonts that
+// draws it at a share of its width, and that share (D110).
+var narrowSubstitutes = map[string]struct {
+	family string
+	scale  float64
+}{
+	// Each glyph of Arial Narrow, Arial Narrow Bold, Arial Narrow Italic
+	// and Arial Narrow Bold Italic is 0.820 of the width of the glyph of
+	// Arial of the same style, in the widths of the fonts that Word puts in
+	// the PDF file of poi/doc/53379.doc and poi/doc/saved-by-table.doc.
+	"arial narrow": {"Liberation Sans", 0.82},
+}
+
+// NarrowSubstitute returns the family of a font that draws the font of the
+// family when it is scaled to a share of its width, such as Liberation Sans
+// for Arial Narrow, that share, such as 0.82, and true. The scale applies
+// to the advances and to the outlines of the glyphs, and not to their
+// height. It returns false when it knows no such font. The case of family
+// does not matter.
+//
+// A format uses such a substitute only when the program has neither the
+// font nor its alias among the fonts of the system, and only when
+// Config.Fonts holds the substitute (D110).
+func NarrowSubstitute(family string) (string, float64, bool) {
+	s, ok := narrowSubstitutes[strings.ToLower(strings.TrimSpace(family))]
+	return s.family, s.scale, ok
+}
+
 // windowsBases are the fonts that Windows gives the names of its character
 // sets to, in lower case, with their names.
 var windowsBases = map[string]string{

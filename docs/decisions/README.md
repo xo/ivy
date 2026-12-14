@@ -43,7 +43,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D21 | [Phase 4 builds its parsers in okage and its decoders in magic](D021-phase-4-builds-its-parsers-in-okage-and-its-decoders-in-magic.md) | Decided |
 | D22 | [A program can give the folder of a Markdown or HTML file](D022-a-program-can-give-the-folder-of-a-markdown-or-html-file.md) | Decided |
 | D23 | [A program can ask for the fonts of the system](D023-a-program-can-ask-for-the-fonts-of-the-system.md) | Decided |
-| D24 | [Phase 5 copies gowemf and draws charts with zuzu](D024-phase-5-copies-gowemf-and-draws-charts-with-zuzu.md) | Decided. Amended by D27 |
+| D24 | [Phase 5 copies gowemf and draws charts with zuzu](D024-phase-5-copies-gowemf-and-draws-charts-with-zuzu.md) | Decided. Amended by D27. Amended by D110 |
 | D25 | [ivy derives the keys of OpenDocument with Argon2id](D025-ivy-derives-the-keys-of-opendocument-with-argon2id.md) | Decided |
 | D26 | [ivy reads DjVu with a copy of the decoders of dejapdf](D026-ivy-reads-djvu-with-a-copy-of-the-decoders-of-dejapdf.md) | Decided. Amended by D38 |
 | D27 | [ivy draws the charts of Office itself](D027-ivy-draws-the-charts-of-office-itself.md) | Decided. Amends D24 |
@@ -110,7 +110,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D88 | [A page frame of OpenDocument goes with its anchor](D088-a-page-frame-of-opendocument-goes-with-its-anchor.md) | Decided. Amends D60 |
 | D89 | [SmartArt follows PowerPoint on a stale drawing](D089-smartart-follows-powerpoint-on-a-stale-drawing.md) | Decided. Amends D76. Amended by D100 |
 | D90 | [Ebooks lay out lines and fallback fonts as Chromium does](D090-ebooks-lay-out-lines-and-fallback-fonts-as-chromium-does.md) | Decided |
-| D91 | [Word replaces a missing font by its PANOSE number](D091-word-replaces-a-missing-font-by-its-panose-number.md) | Decided. Amended by D97. Amended by D104 |
+| D91 | [Word replaces a missing font by its PANOSE number](D091-word-replaces-a-missing-font-by-its-panose-number.md) | Decided. Amended by D97. Amended by D104. Amended by D111 |
 | D92 | [A book shrinks a file wider than its page](D092-a-book-shrinks-a-file-wider-than-its-page.md) | Decided. Amended by D95 |
 | D93 | [A page of moved elements is reflow](D093-a-page-of-moved-elements-is-reflow.md) | Decided. Amends D86 |
 | D94 | [Phase 10 ports POI and reads libvisio and libmspub](D094-phase-10-ports-poi-and-reads-libvisio-and-libmspub.md) | Decided. Amends D83 |
@@ -129,3 +129,5 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D107 | [The count of a book keeps more of its work](D107-the-count-of-a-book-keeps-more-of-its-work.md) | Decided. Amends D48. Amends D55. Amends D57 |
 | D108 | [The worst score falls back to Chrome when MuPDF is wrong](D108-the-worst-score-falls-back-to-chrome-when-mupdf-is-wrong.md) | Decided. Amends D103 |
 | D109 | [PowerPoint, Visio and Publisher give their own images of pages](D109-powerpoint-visio-and-publisher-give-their-own-images-of-pages.md) | Decided. Amends D69 |
+| D110 | [Arial Narrow is Liberation Sans at 82 percent of its width](D110-arial-narrow-is-liberation-sans-at-82-percent-of-its-width.md) | Decided. Amends D24. Amended by D111 |
+| D111 | [The table of Windows fonts keeps their widths and lines](D111-the-table-of-windows-fonts-keeps-their-widths-and-lines.md) | Decided. Amends D91. Amends D110 |

@@ -4,25 +4,33 @@
 //
 // Usage:
 //
-//	panose [-tsv] [DIR ...]
+//	panose [-tsv] [-metrics] [DIR ...]
 //
 // panose runs on the Windows VM of the review. It reads the font files of
 // each folder DIR, by default C:\Windows\Fonts and the folder of the fonts
 // of the user, %LOCALAPPDATA%\Microsoft\Windows\Fonts. From each font, it
 // reads only the family name of the name table and the PANOSE number, the
 // weight, the style, the Unicode ranges (ulUnicodeRange1 to 4) and the
-// code pages (ulCodePageRange1 and 2) of the OS/2 table. It keeps one face
+// code pages (ulCodePageRange1 and 2) of the OS/2 table, and the metrics
+// of D111: unitsPerEm of the table head, the version, the line metrics and
+// USE_TYPO_METRICS of the OS/2 table, and the weighted average width of the
+// lowercase letters from the tables cmap and hmtx. It keeps one face
 // for each family: the regular face, else the upright face of the weight
 // nearest to 400. It leaves out a family that lacks the code page Latin 1,
 // and a family of the code pages of East Asia. It also leaves out a family
 // whose PANOSE number holds a 0 (any) past its family kind, because such a
 // number matches any font, unless its signature gives a script past Latin,
-// Greek and Cyrillic, as Sylfaen has (D97).
+// Greek and Cyrillic, as Sylfaen has (D97). The table of the metrics keeps
+// every family that it reads (D111).
 //
 // -tsv writes each face that panose reads as one line of TSV instead: the
 // file, the index of the face, the family, the subfamily, the typographic
 // family and subfamily, the weight, fsSelection, the four words of the
 // Unicode ranges, the two words of the code pages and the PANOSE number.
+//
+// -metrics writes only the entries of the table of the metrics of D111, one
+// line each, to add the fonts of another VM, such as the fonts that Office
+// 2010 installs on the Publisher VM, to the table of the first VM.
 //
 // To make the table, build panose for Windows, copy it into the VM and run
 // it there:
@@ -34,13 +42,20 @@
 // Run it as the user user with run-as-user.ps1 of the VM to include the
 // fonts of the user, such as the fonts that Office downloads.
 //
-// On 2026-12-09 the agent of the VM did not answer, so the table holds only
-// the fonts that the PDF files of Office in the cache of the review embed.
-// Their subsets keep the tables OS/2 and name. mutool extract wrote them
-// into one folder, and panose read that folder. Make the table again on the
-// VM when its agent answers. The table of 2026-12-09 has no signatures,
-// because panose did not read them then. Its Signature{} values are zero,
-// and a zero signature matches by the PANOSE number alone.
+// On 2026-12-09 the agent of the VM did not answer, so the table of the
+// PANOSE numbers holds only the fonts that the PDF files of Office in the
+// cache of the review embed. Their subsets keep the tables OS/2 and name.
+// mutool extract wrote them into one folder, and panose read that folder.
+// That table has no signatures, because panose did not read them then. Its
+// Signature{} values are zero, and a zero signature matches by the PANOSE
+// number alone.
+//
+// On 2026-12-14 panose read the fonts of the VM ivy-win11, and panose
+// -metrics read the fonts of the VM ivy-win11-pub, but only the table of
+// the metrics was kept (D111). The full table of the VM picks Bahnschrift
+// for Noto Sans, where Word draws Calibri, as in
+// libreoffice/doc/tdf95576.doc. docs/BACKLOG.md holds this work. The folder
+// of the fonts of the user did not exist on either VM.
 package main
 
 import (
@@ -48,6 +63,7 @@ import (
 	"encoding/binary"
 	"flag"
 	"fmt"
+	"go/format"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +75,7 @@ import (
 
 func main() {
 	tsv := flag.Bool("tsv", false, "write each face as TSV")
+	metrics := flag.Bool("metrics", false, "write only the entries of the metrics")
 	flag.Parse()
 	dirs := flag.Args()
 	if len(dirs) == 0 {
@@ -95,7 +112,21 @@ func main() {
 		}
 		return
 	}
-	writeTable(faces)
+	var w printer
+	writeTable(&w, faces, *metrics)
+	out := w.b
+	if !*metrics {
+		src, err := format.Source(out)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		out = src
+	}
+	if _, err := os.Stdout.Write(out); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
 
 // face is what panose reads from a face of a font file.
@@ -109,6 +140,8 @@ type face struct {
 	// table. A table of version 0 has no code pages.
 	sig    font.Signature
 	panose [10]byte
+	// metrics are the metrics of D111.
+	metrics font.WindowsMetrics
 }
 
 // hexWords returns the words w in hexadecimal, joined by sep.
@@ -189,8 +222,24 @@ func abs(n int) int {
 	return n
 }
 
-// writeTable writes the Go source of the table, one line for each family.
-func writeTable(faces []face) {
+// printer collects the text of the table.
+type printer struct {
+	b []byte
+}
+
+// printf adds the text of format and a.
+func (p *printer) printf(format string, a ...any) {
+	p.b = fmt.Appendf(p.b, format, a...)
+}
+
+// println adds a, separated by spaces, and a new line.
+func (p *printer) println(a ...any) {
+	p.b = fmt.Appendln(p.b, a...)
+}
+
+// writeTable writes the Go source of the table, one line for each family,
+// or only the entries of the metrics when metricsOnly is set.
+func writeTable(w *printer, faces []face, metricsOnly bool) {
 	best := map[string]face{}
 	for _, f := range faces {
 		key := strings.ToLower(f.family)
@@ -214,26 +263,52 @@ func writeTable(faces []face) {
 	}
 	slices.SortFunc(rows, byName)
 	slices.SortFunc(others, byName)
-	fmt.Println("// Code generated by test/cmd/panose. DO NOT EDIT.")
-	fmt.Println()
-	fmt.Println("package font")
-	fmt.Println()
-	fmt.Println("// windowsFonts are the families of the fonts of the Windows VM of the")
-	fmt.Println("// review that Word picks by their PANOSE number and their signature, with")
-	fmt.Println("// the number and the signature of their regular face (D91, D97).")
-	fmt.Println("var windowsFonts = [...]windowsFont{")
+	all := slices.Concat(rows, others)
+	slices.SortFunc(all, byName)
+	if metricsOnly {
+		writeMetrics(w, all)
+		return
+	}
+	w.println("// Code generated by test/cmd/panose. DO NOT EDIT.")
+	w.println()
+	w.println("package font")
+	w.println()
+	w.println("// windowsFonts are the families of the fonts of the Windows VM of the")
+	w.println("// review that Word picks by their PANOSE number and their signature, with")
+	w.println("// the number and the signature of their regular face (D91, D97).")
+	w.println("var windowsFonts = [...]windowsFont{")
 	for _, f := range rows {
-		fmt.Printf("\t{%q, Panose{%s}, %s},\n", f.family, strings.ReplaceAll(f.panoseString(), " ", ", "), f.sigSource())
+		w.printf("\t{%q, Panose{%s}, %s},\n", f.family, strings.ReplaceAll(f.panoseString(), " ", ", "), f.sigSource())
 	}
-	fmt.Println("}")
-	fmt.Println()
-	fmt.Println("// windowsOthers are the other families of the fonts of the Windows VM of")
-	fmt.Println("// the review.")
-	fmt.Println("var windowsOthers = [...]string{")
+	w.println("}")
+	w.println()
+	w.println("// windowsOthers are the other families of the fonts of the Windows VM of")
+	w.println("// the review.")
+	w.println("var windowsOthers = [...]string{")
 	for _, f := range others {
-		fmt.Printf("\t%q,\n", f.family)
+		w.printf("\t%q,\n", f.family)
 	}
-	fmt.Println("}")
+	w.println("}")
+	w.println()
+	w.println("// windowsMetrics are the metrics of the regular face of each family of")
+	w.println("// the fonts of the Windows VM of the review, by the family in lower case")
+	w.println("// (D111).")
+	w.println("var windowsMetrics = map[string]WindowsMetrics{")
+	writeMetrics(w, all)
+	w.println("}")
+}
+
+// writeMetrics writes the entries of the table of the metrics of the faces.
+func writeMetrics(w *printer, all []face) {
+	for _, f := range all {
+		m := f.metrics
+		if m.UnitsPerEm == 0 {
+			continue
+		}
+		w.printf("\t%q: {%d, %d, %t, %d, %d, %d, %d, %d, %d},\n", strings.ToLower(f.family),
+			m.UnitsPerEm, m.Version, m.UseTypo, m.TypoAscender, m.TypoDescender, m.TypoLineGap,
+			m.WinAscent, m.WinDescent, m.Width)
+	}
 }
 
 // readFaces reads the faces of a font file or a font collection.
@@ -296,7 +371,165 @@ func readFace(buf []byte, off uint32) (face, bool) {
 		f.sig.CodePages[0] = be.Uint32(os2[78:])
 		f.sig.CodePages[1] = be.Uint32(os2[82:])
 	}
+	f.metrics = readMetrics(tables, os2)
 	return f, true
+}
+
+// The bit USE_TYPO_METRICS of fsSelection of the OS/2 table.
+const selUseTypo = 1 << 7
+
+// readMetrics reads the metrics of D111 of a face from its tables, or zero
+// metrics when the face has no head table or its OS/2 table is too short
+// for the line metrics.
+func readMetrics(tables map[string][]byte, os2 []byte) font.WindowsMetrics {
+	head := tables["head"]
+	if len(head) < 20 || len(os2) < 78 {
+		return font.WindowsMetrics{}
+	}
+	m := font.WindowsMetrics{
+		UnitsPerEm:    be.Uint16(head[18:]),
+		Version:       be.Uint16(os2),
+		UseTypo:       be.Uint16(os2[62:])&selUseTypo != 0,
+		TypoAscender:  int16(be.Uint16(os2[68:])),
+		TypoDescender: int16(be.Uint16(os2[70:])),
+		TypoLineGap:   int16(be.Uint16(os2[72:])),
+		WinAscent:     be.Uint16(os2[74:]),
+		WinDescent:    be.Uint16(os2[76:]),
+	}
+	advance := advances(tables)
+	if w, ok := font.AverageWidth(advance); ok && w > 0 && w < 65536 {
+		m.Width = uint16(w + 0.5)
+	}
+	return m
+}
+
+// advances returns a function that gives the advance of the glyph of a
+// rune from the tables cmap, hhea and hmtx, and false when the face has no
+// glyph for the rune.
+func advances(tables map[string][]byte) func(rune) (float64, bool) {
+	hhea, hmtx := tables["hhea"], tables["hmtx"]
+	glyph := readCmap(tables["cmap"])
+	return func(r rune) (float64, bool) {
+		if len(hhea) < 36 || glyph == nil {
+			return 0, false
+		}
+		gid, ok := glyph(r)
+		if !ok {
+			return 0, false
+		}
+		n := int(be.Uint16(hhea[34:]))
+		if n == 0 {
+			return 0, false
+		}
+		i := min(int(gid), n-1)
+		if 4*i+2 > len(hmtx) {
+			return 0, false
+		}
+		return float64(be.Uint16(hmtx[4*i:])), true
+	}
+}
+
+// readCmap returns a function that maps a rune to its glyph by the subtable
+// of Unicode of a cmap table, of format 4 or 12, or nil when the table has
+// no such subtable.
+func readCmap(t []byte) func(rune) (uint32, bool) {
+	if len(t) < 4 {
+		return nil
+	}
+	var best []byte
+	rank := 0
+	for i := range int(be.Uint16(t[2:])) {
+		r := 4 + 8*i
+		if r+8 > len(t) {
+			break
+		}
+		platform, encoding, off := be.Uint16(t[r:]), be.Uint16(t[r+2:]), int(be.Uint32(t[r+4:]))
+		if off+4 > len(t) {
+			continue
+		}
+		sub := t[off:]
+		format := be.Uint16(sub)
+		var k int
+		switch {
+		case platform == 3 && encoding == 10 && format == 12:
+			k = 3
+		case platform == 3 && encoding == 1 && format == 4:
+			k = 2
+		case platform == 0 && (format == 4 || format == 12):
+			k = 1
+		}
+		if k > rank {
+			best, rank = sub, k
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	if be.Uint16(best) == 12 {
+		return cmap12(best)
+	}
+	return cmap4(best)
+}
+
+// cmap4 maps a rune by a subtable of format 4.
+func cmap4(t []byte) func(rune) (uint32, bool) {
+	return func(r rune) (uint32, bool) {
+		if len(t) < 14 || r > 0xFFFF {
+			return 0, false
+		}
+		segs := int(be.Uint16(t[6:])) / 2
+		ends, starts := 14, 16+2*segs
+		deltas, ranges := starts+2*segs, starts+4*segs
+		if ranges+2*segs > len(t) {
+			return 0, false
+		}
+		c := uint16(r)
+		for i := range segs {
+			if be.Uint16(t[ends+2*i:]) < c {
+				continue
+			}
+			start := be.Uint16(t[starts+2*i:])
+			if c < start {
+				return 0, false
+			}
+			delta := be.Uint16(t[deltas+2*i:])
+			ro := int(be.Uint16(t[ranges+2*i:]))
+			if ro == 0 {
+				return uint32(c + delta), c+delta != 0
+			}
+			at := ranges + 2*i + ro + 2*int(c-start)
+			if at+2 > len(t) {
+				return 0, false
+			}
+			g := be.Uint16(t[at:])
+			if g == 0 {
+				return 0, false
+			}
+			return uint32(g + delta), true
+		}
+		return 0, false
+	}
+}
+
+// cmap12 maps a rune by a subtable of format 12.
+func cmap12(t []byte) func(rune) (uint32, bool) {
+	return func(r rune) (uint32, bool) {
+		if len(t) < 16 || r < 0 {
+			return 0, false
+		}
+		n := int(be.Uint32(t[12:]))
+		for i := range n {
+			g := 16 + 12*i
+			if g+12 > len(t) {
+				break
+			}
+			start, end := be.Uint32(t[g:]), be.Uint32(t[g+4:])
+			if uint32(r) >= start && uint32(r) <= end {
+				return be.Uint32(t[g+8:]) + uint32(r) - start, true
+			}
+		}
+		return 0, false
+	}
 }
 
 // readNames returns the names 1, 2, 16 and 17 of a name table, in English

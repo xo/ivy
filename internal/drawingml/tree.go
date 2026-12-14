@@ -626,11 +626,6 @@ func (t *Tree) shape(n roxmltree.Node, gs space, groupFill Paint, pics Pictures,
 		Theme:         t.Colors.Theme,
 	}
 	f.SetEffects(t.effects(sp, pics))
-	if f.Fill.Kind == PaintGradient && f.Fill.Gradient.Path == "shape" && t.preset(sp, pics) == "ellipse" {
-		// PowerPoint fills an ellipse with a radial gradient that fits its
-		// box, whatever the focus
-		f.Fill.Gradient.Focus = Insets{L: 0.5, T: 0.5, R: 0.5, B: 0.5}
-	}
 	if b, ok := boolAttr(n, "useBgFill"); ok && b {
 		if v, ok := t.Colors.scheme("bg1"); ok {
 			f.Fill = Solid(v)

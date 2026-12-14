@@ -93,10 +93,10 @@ func (c *converter) word(s *state, t token) {
 		// A style that is not based on the style Normal does not take its
 		// widow and orphan control, as in LibreOffice.
 		s.par.widow = c.widowCtl
-		c.applyStyle(s, 'p', t.param, 0)
+		c.applyStyle(s, 'p', t.param)
 		return
 	case "cs":
-		c.applyStyle(s, 'c', t.param, 0)
+		c.applyStyle(s, 'c', t.param)
 		return
 	}
 	if c.charWord(s, t) || c.paraWord(s, t) || c.tableWord(t) || c.sectionWord(t) {
@@ -109,6 +109,12 @@ func (c *converter) word(s *state, t token) {
 // returns false for another control word.
 func (c *converter) destination(s *state, t token, starred bool) bool {
 	w := t.word
+	if s.dest == destSkip {
+		// A group in a destination that is left out is left out with
+		// it, whatever its control words say, such as a shape in the
+		// style sheet.
+		return true
+	}
 	switch {
 	case w == "stylesheet":
 		s.dest = destStyleSheet
@@ -131,6 +137,12 @@ func (c *converter) destination(s *state, t token, starred bool) bool {
 	case s.dest == destInfo:
 		s.dest = destSkip
 	case w == "shpinst":
+		if s.dest != destText && s.dest != destShape {
+			// A shape is text of the document. In another destination,
+			// such as the style sheet, RTF 1.9.1 has no place for it.
+			s.dest = destSkip
+			return true
+		}
 		s.dest = destShape
 		c.shape = shapeData{bx: originColumn, by: originColumn}
 	case w == "shpgrp":
@@ -188,7 +200,9 @@ func (c *converter) destination(s *state, t token, starred bool) bool {
 	case w == "fldinst":
 		s.dest = destFieldInst
 	case w == "fldrslt":
-		c.fieldResult(s)
+		if s.dest == destText {
+			c.fieldResult(s)
+		}
 	case w == "header" || w == "headerl" || w == "headerr" || w == "headerf" ||
 		w == "footer" || w == "footerl" || w == "footerr" || w == "footerf":
 		if s.dest != destText {
@@ -269,32 +283,56 @@ func (c *converter) styleWord(s *state, t token) {
 }
 
 // applyStyle applies the formatting of the style num of the kind, 'p' or
-// 'c', to s: the formatting of the style that it is based on, then its
-// own. A paragraph style sets the properties of the paragraph and of its
-// characters, and a character style the properties of the characters.
+// 'c', to s. A paragraph style sets the properties of the paragraph and of
+// its characters, and a character style the properties of the characters.
 // The control words after \s or \cs override the style.
-func (c *converter) applyStyle(s *state, kind byte, num, depth int) {
-	if depth > maxStyleDepth {
-		return
-	}
-	var e *styleEntry
-	for _, st := range c.styles {
-		if st.kind == kind && st.num == num {
-			e = st
-			break
-		}
-	}
+//
+// Word writes the whole formatting of each style, and a property that a
+// style leaves out has its default value, whatever the style that it is
+// based on (\sbasedon) says: the style footer of the footer of
+// libreoffice/rtf/tdf153195.rtf has no space after it, where the style
+// Normal has 8 points. Only the widow and orphan control of the style
+// Normal goes to the styles that are based on it, as in LibreOffice.
+func (c *converter) applyStyle(s *state, kind byte, num int) {
+	e := c.style(kind, num)
 	if e == nil {
 		return
 	}
-	if e.base >= 0 && e.base != num {
-		c.applyStyle(s, kind, e.base, depth+1)
+	if kind == 'p' && c.basedOnNormal(e) {
+		s.par.widow = s.par.widow || c.normalWidow
 	}
 	for _, w := range e.words {
 		if !c.charWord(s, w) && kind == 'p' {
 			c.paraWord(s, w)
 		}
 	}
+}
+
+// style returns the style num of the kind, or nil.
+func (c *converter) style(kind byte, num int) *styleEntry {
+	for _, st := range c.styles {
+		if st.kind == kind && st.num == num {
+			return st
+		}
+	}
+	return nil
+}
+
+// basedOnNormal reports whether the paragraph style e is based on the
+// style Normal, the style 0, through at most maxStyleDepth styles.
+func (c *converter) basedOnNormal(e *styleEntry) bool {
+	for range maxStyleDepth {
+		if e.num == 0 || e.base < 0 || e.base == e.num {
+			return false
+		}
+		if e.base == 0 {
+			return true
+		}
+		if e = c.style('p', e.base); e == nil {
+			return false
+		}
+	}
+	return false
 }
 
 // inNote reports whether the current group is in a footnote.
@@ -654,6 +692,8 @@ func (c *converter) tableWord(t token) bool {
 		r.align = 'r'
 	case "trhdr":
 		r.header = true
+	case "tsrowd":
+		r.noStyle = true
 	case "cellx":
 		cell().right = t.param
 		r.side = 0

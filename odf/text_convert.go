@@ -90,6 +90,9 @@ type odtConverter struct {
 	// sections counts the sections.
 	master   string
 	sections int
+	// sectionDivs are the elements of the text:section elements of the
+	// flow of the page that hold the current block. See block.
+	sectionDivs []string
 	// running maps a part of a master page to the name of its running
 	// element.
 	running map[string]string
@@ -109,6 +112,14 @@ type odtConverter struct {
 	// extra space of a multiple line spacing. See readSettings.
 	tight     bool
 	cellSpace bool
+	// topSpace is "always" when no block keeps its spacing above at the
+	// top of a page or a column, and "page-columns" otherwise. See
+	// readSettings.
+	topSpace string
+	// rowHeight is the height in points of the row of a table that c
+	// writes when style:row-height gives it a fixed height, or 0. See
+	// row.
+	rowHeight float64
 	// lastBottom is the spacing below the last paragraph, in points,
 	// which the margin above the next paragraph holds, and forced is set
 	// when a page break comes before the next paragraph or table. See
@@ -245,7 +256,7 @@ func convertText(ctx context.Context, d *Document) (layout.Source, error) {
 	return layout.Source{
 		FS:          &c.fs,
 		Documents:   []string{odtDocumentName},
-		StyleSheets: []string{odtStyleSheet, c.sheet.String()},
+		StyleSheets: []string{odtStyleSheet + "html { -ivy-page-top-space: discard " + c.topSpace + " }\n", c.sheet.String()},
 		Objects:     c.charts,
 	}, nil
 }
@@ -273,8 +284,15 @@ func odtFind(n roxmltree.Node, names ...string) (roxmltree.Node, bool) {
 // false. When the settings of the document do not give it, it is false,
 // as in the files of older versions. A file without these settings takes
 // the default of a new document, true.
+//
+// LibreOffice leaves out the spacing above the first paragraph or table
+// of each page and of each column when AddParaTableSpacingAtStart is
+// false, also on the first page and after a page break
+// (libreoffice/odt/tdf152307.odt). When it is true, the default, it keeps
+// that spacing on the first page and after a page break.
 func (c *odtConverter) readSettings() {
 	c.cellSpace = true
+	c.topSpace = "page-columns"
 	if c.d.archive.Find("settings.xml") == nil {
 		return
 	}
@@ -291,6 +309,9 @@ func (c *odtConverter) readSettings() {
 		case "config-item-set":
 			if odtAttr(n, "name") == "ooo:configuration-settings" {
 				c.cellSpace = c.cellSpace && odtSetting(n, "AddParaLineSpacingToTableCells") == "true"
+				if odtSetting(n, "AddParaTableSpacingAtStart") == "false" {
+					c.topSpace = "always"
+				}
 			}
 			continue
 		case "config-item":
@@ -448,8 +469,15 @@ func (c *odtConverter) blocks(n roxmltree.Node) {
 func (c *odtConverter) block(n roxmltree.Node) {
 	name := n.TagName().Name()
 	if m := c.blockMaster(n); m != "" && c.started && c.nested == 0 {
-		c.w.WriteString("</div>")
+		// The element of the pages of a master page holds the elements
+		// of the text:section elements around the block. They close
+		// before it, and open again in the element of the new master
+		// page (libreoffice/odt/tdf152307.odt).
+		c.w.WriteString(strings.Repeat("</div>", len(c.sectionDivs)) + "</div>")
 		c.startSection(m)
+		for _, div := range c.sectionDivs {
+			c.w.WriteString(div)
+		}
 	}
 	switch name {
 	case "p", "h":
@@ -465,7 +493,9 @@ func (c *odtConverter) block(n roxmltree.Node) {
 		if hiddenSection(n) {
 			return
 		}
-		c.started = true
+		// The first block of the section starts the text, so that its
+		// master page is the master page of the first page, as
+		// firstMaster finds it (libreoffice/odt/tdf152307.odt).
 		c.section(n)
 	case "table-of-content", "alphabetical-index", "illustration-index", "bibliography",
 		"user-index", "object-index", "table-index", "index-body", "index-title", "deletion":
@@ -511,7 +541,12 @@ func (c *odtConverter) section(n roxmltree.Node) {
 	if v := odtColor(p["background-color"]); v != "" {
 		s.set("background-color", v)
 	}
-	c.w.WriteString(`<div style="` + odtAttrText(s.String()) + `">`)
+	div := `<div style="` + odtAttrText(s.String()) + `">`
+	c.w.WriteString(div)
+	if c.nested == 0 && c.cells == 0 {
+		c.sectionDivs = append(c.sectionDivs, div)
+		defer func() { c.sectionDivs = c.sectionDivs[:len(c.sectionDivs)-1] }()
+	}
 	if cols, err := strconv.Atoi(p["column-count"]); err == nil && cols > 1 {
 		// The margins of the blocks of columns do not collapse with the
 		// margins around them.

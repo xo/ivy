@@ -497,24 +497,44 @@ func TestCircleGradient(t *testing.T) {
 }
 
 // TestCircleGradientFocusArea checks that a gradient of the path "circle"
-// whose focus is a rectangle with an area is centered on the box, as the
-// background of the theme Flow of
-// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx is in the PDF
-// file of PowerPoint, and that a focus in a corner stays there.
+// whose focus is a rectangle with an area starts at the corner of the focus
+// that is farthest from the middle, and ends on the circle through the
+// corners of the box, as PowerPoint draws the background of the theme Flow
+// of poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx in its images.
 func TestCircleGradientFocusArea(t *testing.T) {
 	stops := []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}
 	g := Gradient{Path: "circle", Focus: Insets{L: 0.65, B: 0.98}, Stops: stops}
 	pix := renderPaint(t, Paint{Kind: PaintGradient, Gradient: g}, 200, 100)
-	if r := red(pix, 100, 50); r < 245 {
-		t.Errorf("expected white at the center, got %d", r)
-	}
-	if l, r := red(pix, 0, 0), red(pix, 199, 0); l > 10 || r > 10 {
-		t.Errorf("expected black at both top corners, got %d and %d", l, r)
-	}
-	g.Focus = Insets{L: 1, B: 1}
-	pix = renderPaint(t, Paint{Kind: PaintGradient, Gradient: g}, 200, 100)
 	if r := red(pix, 199, 0); r < 245 {
 		t.Errorf("expected white at the top right corner, got %d", r)
+	}
+	if l, b := red(pix, 0, 0), red(pix, 0, 99); l > 10 || b > 10 {
+		t.Errorf("expected black at both left corners, got %d and %d", l, b)
+	}
+	// halfway along the top edge, the circle of t = 0.5 goes through
+	// (100, 0): its center is at (150, 25) and its radius is 55.9 points
+	if r := red(pix, 100, 0); r < 120 || r > 136 {
+		t.Errorf("expected the color of 0.5 at the middle of the top edge, got %d", r)
+	}
+}
+
+// TestCircleGradientTile checks that a gradient of the path "circle" ends on
+// the circle through the corners of its tile rectangle. PowerPoint writes a
+// gradient from the top left corner as a focus there and a tile rectangle
+// that is twice as large, centered on the focus.
+func TestCircleGradientTile(t *testing.T) {
+	stops := []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}
+	g := Gradient{Path: "circle", Focus: Insets{R: 1, B: 1}, Tile: Insets{L: -1, T: -1}, Stops: stops}
+	pix := renderPaint(t, Paint{Kind: PaintGradient, Gradient: g}, 200, 100)
+	if r := red(pix, 0, 0); r < 245 {
+		t.Errorf("expected white at the top left corner, got %d", r)
+	}
+	// the radius is 223.6 points, and (100, 0) is at 0.45 of it
+	if r := red(pix, 100, 0); r < 133 || r > 149 {
+		t.Errorf("expected the color of 0.45 at the middle of the top edge, got %d", r)
+	}
+	if r := red(pix, 199, 99); r > 10 {
+		t.Errorf("expected black at the bottom right corner, got %d", r)
 	}
 }
 
@@ -591,6 +611,45 @@ func TestShapeGradient(t *testing.T) {
 			t.Fatal(err)
 		}
 		if r := red(pix, uint32(tt.x), uint32(tt.y)); r < tt.red-10 || r > tt.red+10 {
+			t.Errorf("%s: expected about %d at (%d, %d), got %d", tt.prst, tt.red, tt.x, tt.y, r)
+		}
+	}
+}
+
+// TestShapeGradientFocusOut checks that a gradient of the path "shape"
+// whose focus is out of the shape scales the outline about the point where
+// the segment from the focus to the center of the box enters the shape, as
+// PowerPoint draws the triangle and the circle of slide 4 of
+// pptx/testdata/path-gradients.pptx.
+func TestShapeGradientFocusOut(t *testing.T) {
+	g := Gradient{Path: "shape", Focus: Insets{R: 1, B: 1}, Stops: []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}}
+	for _, tt := range []struct {
+		prst      string
+		x, y, red int
+	}{
+		// the segment from (0, 0) to (100, 100) enters the triangle at
+		// (66.7, 66.7). Below it, the color changes only with y
+		{"triangle", 68, 70, 245},
+		{"triangle", 100, 133, 128},
+		{"triangle", 60, 133, 128},
+		{"triangle", 100, 197, 5},
+		// it enters the circle at (29.3, 29.3)
+		{"ellipse", 32, 32, 245},
+		{"ellipse", 100, 100, 128},
+	} {
+		geom, _ := Preset(tt.prst)
+		paths, _ := Evaluated(geom, nil, 200, 200, nil)
+		s := NewScene(ivy.Config{})
+		s.AddFigure(&Figure{
+			Transform: okage.IdentityTransform(), W: 200, H: 200, Paths: paths,
+			Fill: Paint{Kind: PaintGradient, Gradient: g}, Line: Line{Paint: Paint{Kind: PaintNone}},
+		})
+		pix, _ := okage.NewPixmap(200, 200)
+		pix.Fill(okage.ColorWhite)
+		if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+			t.Fatal(err)
+		}
+		if r := red(pix, uint32(tt.x), uint32(tt.y)); r < tt.red-12 || r > tt.red+12 {
 			t.Errorf("%s: expected about %d at (%d, %d), got %d", tt.prst, tt.red, tt.x, tt.y, r)
 		}
 	}

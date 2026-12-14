@@ -88,3 +88,32 @@ func TestDefaultTab(t *testing.T) {
 		t.Errorf("expected the default stops of 24 points:\n%s", html)
 	}
 }
+
+// TestListOverrideFormat checks that a level of an override with
+// \listoverrideformat takes the format of its \listlevel, and with
+// \listoverridestartat its first number, and that the other levels and
+// the other overrides of the list keep the format of the list table.
+func TestListOverrideFormat(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi\deff0{\fonttbl{\f0 Calibri;}}
+{\*\listtable{\list\listtemplateid1
+{\listlevel\levelnfc0\levelfollow1\levelstartat1{\leveltext\'02\'00.;}{\levelnumbers\'01;}}
+{\listlevel\levelnfc4\levelfollow1\levelstartat1{\leveltext\'02\'01);}{\levelnumbers\'01;}}
+\listid10}}
+{\*\listoverridetable{\listoverride\listid10\listoverridecount0\ls1}
+{\listoverride\listid10\listoverridecount1{\lfolevel\listoverridestartat\listoverrideformat
+{\listlevel\levelnfc1\levelfollow1\levelstartat4{\leveltext\'03(\'00);}{\levelnumbers\'02;}}}\ls2}}
+\pard\ls1 a\par
+\pard\ls2 b\par
+\pard\ls2 c\par
+\pard\ls2\ilvl1 d\par}`))
+	for _, want := range []string{
+		`">1.</span> <span`,
+		`">(IV)</span> <span`,
+		`">(V)</span> <span`,
+		`">a)</span> <span`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+}

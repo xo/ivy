@@ -129,7 +129,7 @@ func (r *reader) text(raw []byte) {
 	if !ok {
 		name = macFonts[st.txFont]
 	}
-	face := r.face(name, st.txFace&faceBold != 0, st.txFace&faceItalic != 0)
+	face, scale := r.face(name, st.txFace&faceBold != 0, st.txFace&faceItalic != 0)
 	if face == nil {
 		return
 	}
@@ -137,7 +137,8 @@ func (r *reader) text(raw []byte) {
 	if size <= 0 {
 		size = 12
 	}
-	sx, sy := st.ratio[0], st.ratio[1]
+	// the scale of the width of the face narrows the glyphs too (D110)
+	sx, sy := st.ratio[0]*scale, st.ratio[1]
 	var extra float32
 	switch {
 	case st.txFace&faceCondense != 0:
@@ -183,13 +184,21 @@ func (r *reader) text(raw []byte) {
 	})
 }
 
+// scaledFace is a face and the scale of its width: the share of its width
+// that it draws the font with, such as 0.82 for Liberation Sans in place of
+// Arial Narrow, and 1 for any other face (D110).
+type scaledFace struct {
+	face  *font.Face
+	scale float32
+}
+
 // face returns the face of the font name in the style, or the face of its
-// generic family, or nil when the database of the fonts has none. It loads
-// the database once.
-func (r *reader) face(name string, bold, italic bool) *font.Face {
+// generic family, or nil when the database of the fonts has none, and the
+// scale of its width. It loads the database once.
+func (r *reader) face(name string, bold, italic bool) (*font.Face, float32) {
 	key := faceKey{name, bold, italic}
 	if f, ok := r.faces[key]; ok {
-		return f
+		return f.face, f.scale
 	}
 	if r.db == nil {
 		r.db = fontdb.Of(r.cfg)
@@ -198,26 +207,32 @@ func (r *reader) face(name string, bold, italic bool) *font.Face {
 	if bold {
 		weight = 700
 	}
-	id, ok := fontdb.Find(r.db, name, weight, italic)
+	id, scale, ok := fontdb.FindScaled(r.db, name, weight, italic)
 	if !ok {
+		scale = 1
 		q := svg.FontQuery{Weight: weight, Stretch: svg.FontStretchNormal, Style: svg.FontStyleNormal}
 		if italic {
 			q.Style = svg.FontStyleItalic
 		}
 		q.Families = []svg.FontFamily{{Kind: generic(name)}, {Kind: svg.FontFamilySansSerif}}
 		id, ok = r.db.Query(q)
+		if ok {
+			// the face of the generic family draws a narrower font of
+			// Windows at the width of that font (D111)
+			scale = fontdb.WidthScale(r.db, id, name)
+		}
 	}
 	var f *font.Face
 	if ok {
 		f = fontdb.NewFace(r.db, id, nil)
 	}
 	if r.faces == nil {
-		r.faces = make(map[faceKey]*font.Face)
+		r.faces = make(map[faceKey]scaledFace)
 	}
 	if len(r.faces) < maxFaces {
-		r.faces[key] = f
+		r.faces[key] = scaledFace{f, float32(scale)}
 	}
-	return f
+	return f, float32(scale)
 }
 
 // generic returns the generic family of a font of the Macintosh by its

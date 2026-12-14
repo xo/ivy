@@ -123,6 +123,35 @@ func TestFindAlias(t *testing.T) {
 	}
 }
 
+// TestFindNarrow checks that FindScaled draws Arial Narrow with Liberation
+// Sans at 0.82 of its width when the database holds neither Arial Narrow
+// nor its alias, and that the alias and the font itself come first (D110).
+func TestFindNarrow(t *testing.T) {
+	db := fakeDB(
+		[]svg.FontFamilyName{{Name: "Liberation Sans", Language: lcidEnglish}},
+	)
+	for _, name := range []string{"Arial Narrow", "ArialNarrow", "ArialNarrow-Bold"} {
+		id, scale, ok := FindScaled(db, name, 400, false)
+		if !ok || id != 0 || scale != 0.82 {
+			t.Errorf("%s: expected Liberation Sans at 0.82, got: %d %g %t", name, id, scale, ok)
+		}
+	}
+	if id, scale, ok := FindScaled(db, "Arial", 400, false); !ok || id != 0 || scale != 1 {
+		t.Errorf("Arial: expected Liberation Sans at 1, got: %d %g %t", id, scale, ok)
+	}
+	if id, ok := Find(db, "Arial Narrow", 400, false); !ok || id != 0 {
+		t.Errorf("Find: expected Liberation Sans for Arial Narrow, got: %d %t", id, ok)
+	}
+	db.PushFaceInfo(fakeFace(svg.FontFamilyName{Name: "Nimbus Sans Narrow", Language: lcidEnglish}))
+	if id, scale, ok := FindScaled(db, "Arial Narrow", 400, false); !ok || id != 1 || scale != 1 {
+		t.Errorf("expected Nimbus Sans Narrow at 1, got: %d %g %t", id, scale, ok)
+	}
+	db.PushFaceInfo(fakeFace(svg.FontFamilyName{Name: "Arial Narrow", Language: lcidEnglish}))
+	if id, scale, ok := FindScaled(db, "ArialNarrow", 400, false); !ok || id != 2 || scale != 1 {
+		t.Errorf("expected Arial Narrow at 1, got: %d %g %t", id, scale, ok)
+	}
+}
+
 // TestCovering checks that Covering finds Droid Sans Fallback of the module
 // github.com/xo/ivy/fonts for a character of each CJK collection, and
 // nothing in the Go fonts.

@@ -69,6 +69,10 @@ type RunStyle struct {
 	// Latin, EastAsian, ComplexScript and Symbol are the typefaces. A
 	// typeface of the theme starts with "+", such as "+mn-lt".
 	Latin, EastAsian, ComplexScript, Symbol Opt[string]
+	// Generic is the generic family of CSS that draws the Latin typeface
+	// when the program does not have it, such as serif. It is sans-serif
+	// when it is not set. Publisher sets it from the family of its fonts.
+	Generic Opt[string]
 	// Paint is the fill of the text.
 	Paint Opt[Paint]
 	// Outline is the outline of the glyphs, from a:ln. The text of a
@@ -100,6 +104,7 @@ func (s *RunStyle) Over(o *RunStyle) {
 	s.Spacing.over(o.Spacing)
 	s.Kern.over(o.Kern)
 	s.Latin.over(o.Latin)
+	s.Generic.over(o.Generic)
 	s.EastAsian.over(o.EastAsian)
 	s.ComplexScript.over(o.ComplexScript)
 	s.Symbol.over(o.Symbol)

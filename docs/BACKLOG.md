@@ -299,8 +299,6 @@ found these faults. Each item names a file of the corpus.
       from the errors of the fitted heights of its rows.
     - The width of the column of row numbers is measured from one file
       only. The footer code &F (the name of the file) prints nothing.
-    - The rows in MS PGothic of `poi/xls/landscape-a4-japanese.xls` (22.43)
-      are higher than in Excel.
     - ivy extends the print range for a text that overflows the last
       column, as `poi/xls/28772.xls` and
       `poi/xls/basic-expense-template-2011.xls` show. Find the rule of
@@ -368,9 +366,7 @@ found these faults. Each item names a file of the corpus.
       Word, and 13.8 in ivy.
     - The linked pictures of `poi/doc/bug51890.doc` (12.97) wrap the text
       in another way than Word.
-    - Word gives the cells of the footer table of
-      `libreoffice/rtf/tdf153195.rtf` 8 points of space after them, and
-      not those of the body. Two floats of
+    - Two floats of
       `tdf153613-anchored-after-pg-break5.rtf` placed from their paragraph
       cannot sit side by side within their distances of wrap.
     - Word puts the floating table of `repo/doc/float-t-bottom.doc` 7
@@ -495,18 +491,14 @@ found these faults. Each item names a file of the corpus.
     - LibreOffice wraps the text of both columns of a section around a
       page frame (`libreoffice/odt/tdf152106.odt`).
     - Put the footnotes of a page with columns in their columns
-      (`libreoffice/odt/tdf145826.odt`, 10.86). Column 2 also drops the
-      space before its first heading, where LibreOffice keeps it.
+      (`libreoffice/odt/tdf145826.odt`, 5.52).
     - Measure the threshold of the automatic color of the text with a file
       of grays between the lumas 114 and 153 (ivy takes 127.5), and take
       the backgrounds of frames and pages into account.
     - LibreOffice draws small pictures that it enlarges without smoothing,
       and ivy blurs them (`tdf148897.odt`).
 
-    The MuPDF reference of `libreoffice/odt/tdf122800.odt` is wrong (the
-    Chrome reference scores 2.6), and the cache holds failed references of
-    LibreOffice for some odt documents, such as `tdf152307.odt`. Source:
-    the review, 2026-11-29 to 2026-12-09.
+    Source: the review, 2026-11-29 to 2026-12-09.
 61. Lay out Word documents as Word does in these cases:
     - A floating table whose only row holds a nested table cannot split
       as a float (`libreoffice/docx/tdf170630.docx`, `tdf170620.docx`).
@@ -580,22 +572,20 @@ found these faults. Each item names a file of the corpus.
       small pictures that PowerPoint scales by the nearest neighbor
       (`libreoffice/pptx/tdf93830.pptx`).
     - A built-in layout without its part is still left out (D76 point 2).
-    - The model points of pages 5 and 27 of `poi/pptx/stress022.pptx`, not
-      its presentation points, hold `dgm:spPr` fills (57B7FF and 005392)
-      with white text. ivy takes only the `spPr` of the presentation point,
-      so it draws white text on pale boxes, and LibreOffice takes the
-      fills. A reference of PowerPoint must show which one PowerPoint
-      takes.
-
-    Source: the review, 2026-11-29 to 2026-12-09.
-
-66. Finish the decisions of 2026-12-09:
     - D97: run `test/cmd/panose` on the Windows VM, so that the table of
       D91 holds the signatures of the fonts. Then make sure that
       `tdf134063.docx`, `floattable-table-row-keep.docx` and
       `floattable-deleted-anchor.docx` take Sylfaen, as Word does. The rule
       that takes the font with the fewest ranges for the first script is a
-      guess. Check it against the table of the VM.
+      guess. Check it against the table of the VM. On 2026-12-14 panose
+      read all the fonts of `ivy-win11`, with their signatures. With that
+      table, Noto
+      Sans takes Bahnschrift, where Word draws Calibri, and
+      `libreoffice/doc/tdf95576.doc` goes from 0.26 to 1.88 and
+      `libreoffice/doc/landscape-letter-form.doc` from 4.76 to 5.97. So the
+      table of the PANOSE numbers stays as it was, and only the metrics of
+      D111 come from the VM. Find the rule of Word for Noto Sans before
+      the table of the VM replaces it.
     - D98 and D99 are on only for `odf`. A section of `docx` with columns
       (`w:cols` of `w:sectPr`) can turn on `-ivy-float-scope` and
       `-ivy-column-footnotes` too. Page columns of `odf` (`style:columns`
@@ -626,20 +616,20 @@ found these faults. Each item names a file of the corpus.
       ivy draws another sans font.
     - `docx` can take the number formats of `internal/wordnum` for Chinese,
       Japanese and Korean, and the tab after the number of `rtf`.
-    - `rtf`: read `\listoverrideformat`. Word gives the Korean lines of
-      `cjklist24.rtf` and `cjklist25.rtf` two pitches of the grid, because
-      its fallback font is taller. Word does not open the files
-      `forcepoint102.rtf`, `forcepoint75-1.rtf`, `forcepoint76-1.rtf`,
-      `forcepoint-swfootnoteframe-1.rtf` and `uxtsorel.rtf`, and
-      `forcepoint92.doc`, so they have no reference of Word.
+    - `rtf`: Word draws the Korean numbers of `cjklist24.rtf` and
+      `cjklist25.rtf` in Malgun Gothic, which the font PMingLiU of `\dbch`
+      does not cover, and gives the line 36 points at 12 points, two
+      pitches of the grid. `cjklist16.rtf` uses Microsoft JhengHei and gets
+      one pitch. Measure the line height of Malgun Gothic in Word before a
+      run of a fallback font changes a line of the grid. Word does not open
+      `forcepoint75-1.rtf`, `forcepoint76-1.rtf`,
+      `forcepoint-swfootnoteframe-1.rtf` and `forcepoint92.doc`, so they
+      have no reference of Word.
     - `msdoc`: a rectangle covers the text box "Leima" of `tdf96277.doc`,
       because the order of the two shapes is wrong. `bug51890.doc` misses
       a picture.
-    - `odf`: LibreOffice keeps the space before the first paragraph at the
-      top of column 2 of a section (`tdf145826.odt`). It fits an image as
-      a character into a cell of a frame (`tdf152106.odt`, page 3). A
-      frame in a cell of `tdf116501.odt` is too low, and a text box of its
-      page 2 is missing.
+    - `odf`: LibreOffice fits an image as a character into a cell of a
+      frame (`tdf152106.odt`, page 3).
     - `msxls`: a DEFAULTROWHEIGHT with fUnsynced can take the default
       height of the font, as `customHeight` of `xlsx` does.
     - `internal/chart`: a series without a name is "Series 1" in ivy and
@@ -649,13 +639,9 @@ found these faults. Each item names a file of the corpus.
       scores 7.86 against them. Compare its gradients and its turned fills
       with them (items 56 and 64).
     - The images of PowerPoint of D109 differ from its PDF file in the
-      gradients of some backgrounds. On pages 2 and 3 of
-      `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`, the light
-      center of the background is on the right in the image and on the left
-      in the PDF file, and ivy follows the PDF file (30.19). `npe.ppt`,
-      `effects.pptx`, `path-gradients.pptx`, `44296.ppt` and
-      `bug58718-349008.ppt` also score worse against the images than against
-      the PDF file. Find what PowerPoint draws on the screen.
+      gradients of some backgrounds. `npe.ppt`, `effects.pptx`,
+      `44296.ppt` and `bug58718-349008.ppt` score worse against the images
+      than against the PDF file. Find what PowerPoint draws on the screen.
     - The images of D109: Visio draws `poi/vsd/v5-connection-types.vsd` 16
       pixels wider than its page, because a shape goes past the page.
       Publisher rounds the size of a page down, so an A4 page is 793 by 1122
@@ -682,6 +668,106 @@ found these faults. Each item names a file of the corpus.
       bolder than the font of ivy and MuPDF.
 
     Source: the review chains 52 to 59, 2026-12-09.
+
+## Left by round 13 of the review
+
+Round 13 of the review, on 2026-12-14, worked on the sheets, OpenDocument
+text, RTF, Publisher and PowerPoint, and built D110 and D111.
+
+1. `msxls` and `internal/sheet`:
+   - Find the rule of Excel that turns the height of a row in points into
+     dots. In `poi/xls/42464-exp-ptg-ok.xls` (Arial of 10 points), rows of
+     16, 32 and 60 pixels print 97, 194 and 363 dots, where trunc(px ×
+     103 / 17) gives 96, 193 and 363. Rows of 402 twips in
+     `poi/xls/56563b.xls` print 161 dots. ivy fits one row too many on
+     page 1 of 42464.
+   - Find when Excel refits the rows of an xlsx file. `msxls` follows
+     DEFAULTROWHEIGHT, and xlsx has no evidence yet. The MS PGothic rows of
+     `poi/xlsx/50299.xlsx` print lower than in Excel.
+   - Excel does not print the sheet "Example YTP 2" of
+     `poi/xls/external-name.xls`. Its records match those of "CG YTP
+     Template", which Excel prints.
+   - Excel draws three more empty pivot rows, with borders, under the
+     pivot tables of `libreoffice/xls/pivottable-ext-source-fields.xls`.
+     Excel draws a pivot table again from its records, and ivy shows only
+     the cells.
+   - `digitWidths` of `internal/sheet/excel.go` has no Arial Narrow. By
+     D110 its digit is 0.4561 em. No workbook of the corpus has it as its
+     default font.
+   - `printHeight` can take the Windows metrics of the table of D111 for
+     a font that ivy does not have.
+2. `odf`:
+   - LibreOffice shrinks the spaces of the last line of a justified
+     paragraph, with loext:word-spacing-minimum. Its limit gets smaller as
+     a line has more spaces: 25 percent with 6 spaces, about 14 percent
+     with 17, and about 6 percent with 66. Find the rule before the layout
+     follows it (`tdf173389-smart-hyphenation-nl.odt`).
+   - A frame with the wrap none in a table cell pushes the text of the
+     cell below it in LibreOffice. The row splits, and the frame stays on
+     the page up to its edge (`tdf116501.odt`, pages 1 and 2).
+   - The text beside a frame takes the margin of its own side (fo:margin-right
+     0), where `-ivy-wrap-flow` takes the larger margin (`tdf152106.odt`,
+     page 3).
+   - The dots of the tab leader of a table of contents start right after
+     the text in LibreOffice (`abi11870-2.odt`).
+   - The review gives LibreOffice DejaVu Sans and Linux Libertine G, and
+     gives ivy only the Liberation fonts. This is the main cause left in
+     `birt-min.odt`, `tdf116501.odt` and `abi11870-2.odt`.
+3. `rtf`: `\sectd` and the page words inside a footnote that does not
+   close change the section in ivy (`forcepoint75-1.rtf`). LibreOffice
+   keeps the size of the first section for every page. Find what Word
+   does.
+4. `pub`:
+   - Publisher sets each line beside a picture by itself. ivy cuts the
+     column into bands, so up to one line of space is lost at each edge of
+     a band, as under "A question and answer" on page 4 of
+     `sample-newsletter.pub`. This also covers item 5 of "Left by phase
+     10". A fix needs a flow of two passes or exclusions in
+     `internal/layout`.
+   - The space after a paragraph of a frame of DrawingML is padding-bottom,
+     so it counts at the bottom of a frame. Publisher does not count it. The
+     second paragraph of "Our Excursion" (story 8) of `sample-newsletter.pub`
+     needs 63 points in a frame of 62.3 points and moves to the next
+     column. A margin, which the layout drops at a break, would follow
+     Publisher.
+   - The "best fit" of Publisher sets one size for all the text of a frame:
+     72 to 69.36 points in `51318.pub`, and 9 to 12 points for "Contoso Art
+     Gallery" in `sample-brochure.pub`. Find the block that marks it.
+   - In `51318.pub`, the lines of "I pick things up" are 1.378 em apart.
+     Neither metric of the font explains it.
+5. `pptx`, `msppt` and `internal/gowemf`:
+   - The EMF of the OLE chart on page 10 of
+     `poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx` holds a
+     second EMF+ header at byte 648, and ivy rejects the file. PowerPoint
+     draws the chart.
+   - The horizontal bars of the master of `41246-2.ppt` (rot -90, flipV,
+     fillAngle -90, fillType 7) are a gradient along the bar in
+     PowerPoint, and ivy draws them flat. Two rules fit: the angle fixed to
+     the page (90 + fillAngle), or 90 - fillAngle + 2 × rot. A test file
+     made in PowerPoint can decide.
+   - On page 20 of `npe.ppt`, PowerPoint does not break a line after "/"
+     between two characters that are not spaces, and ivy does.
+   - The star on slide 4 of `repo/pptx/path-gradients.pptx` still differs
+     from PowerPoint.
+   - PowerPoint gives no image and no PDF file of `stress022.pptx`. Its
+     SmartArt fills follow the drawing that PowerPoint wrote for slide 4 of
+     `poi/pptx/60810.pptx`.
+6. The fonts of D110 and D111:
+   - `docx`, `msdoc` and `rtf`: take the line of a missing font of the
+     table of D111 as Word does. Word gives a line the height of the
+     TEXTMETRIC of Windows: usWinAscent plus usWinDescent, plus the line
+     gap of the table hhea that these do not cover. Corbel gives 1.2207 in
+     `poi/docx/stress023.docx`, where ivy gives 1.15. The table of D111
+     holds no values of hhea yet, and `test/cmd/panose` must read them.
+     `stress023.docx` went from 19.80 to 22.30 with D111, because its text
+     now has the width of Word and its lines do not.
+   - WordArt of `internal/drawingml` and `internal/odraw`, and the fonts
+     that a PDF or PostScript file names and does not embed
+     (`pdf/fonts.go`, `ps/pages.go`), do not take the scales of D110 and
+     D111. The resolver of a PDF font returns only the data of the font.
+   - The metafiles and the charts do not map Calibri Light to Carlito at
+     the weight 300. They now draw it with Liberation Sans at 0.913 of its
+     width.
 
 ## Left by the package icc
 
@@ -943,18 +1029,15 @@ only reference. Three pub files stay above 10: `sample98.pub` (Publisher
    the left side, then the right side.
 6. `pub`: Publisher hyphenates the text. The layout has no hyphenation
    (D15).
-7. `pub`: a condensed font, such as Rockwell Condensed or Franklin Gothic
-   Condensed, falls back to a wide sans-serif font. The PANOSE table of
-   D91 has no Gill Sans, Rockwell or Elephant.
-8. `pub`: no block of the stream Contents marks the pages that Publisher
+7. `pub`: no block of the stream Contents marks the pages that Publisher
    keeps for itself. A page of the publication has the blocks 0x01 and
    0x02, and the pages that Publisher keeps have neither, so ivy shows the
    pages with shapes. The list of the pages ends with four such entries.
-9. `pub`: [MS-DOC] describes the STSH, BTEC, BTEP and FKP of Word, not
+8. `pub`: [MS-DOC] describes the STSH, BTEC, BTEP and FKP of Word, not
    their layout in Quill. ivy learned the layout from the corpus.
-10. The plan names `link-at10.pub`, `link-at20.pub` and
-    `link-at0-and10.pub` as tests of linked frames. They test hyperlinks.
-    `sample-newsletter.pub` holds the linked frames of the corpus.
+9. The plan names `link-at10.pub`, `link-at20.pub` and
+   `link-at0-and10.pub` as tests of linked frames. They test hyperlinks.
+   `sample-newsletter.pub` holds the linked frames of the corpus.
 
 ## Left by phase 7c
 

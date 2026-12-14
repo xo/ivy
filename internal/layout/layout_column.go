@@ -304,7 +304,7 @@ func columnsLayout(lc *layoutContext, box *Box, bottomSpace float64, skip skipSt
 
 					// Get the minimum size needed to render the next box
 					if len(columnSkipStack) > 0 {
-						lc.startColumn(columnBox, i+1, false, forced)
+						lc.startColumn(columnBox, i+1, originalPageIsEmpty && pageTop, forced)
 						lc.setFootnoteColumn(box, i+1, width, gap)
 						nextBox := blockBoxLayout(lc, columnBox, math.Inf(1), columnSkipStack,
 							containingBlock, true, new([]*Box), new([]*Box), []float64{},

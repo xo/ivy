@@ -420,9 +420,10 @@ func TestNestedTable(t *testing.T) {
 	}
 }
 
-// TestStyleSheet checks that a paragraph takes the formatting of its style
-// and of the style that it is based on, and a run the formatting of its
-// character style, before the control words after them.
+// TestStyleSheet checks that a paragraph takes the formatting of its style,
+// and not that of the style that it is based on, as Word writes the whole
+// formatting of each style, and a run the formatting of its character
+// style, before the control words after them.
 func TestStyleSheet(t *testing.T) {
 	doc := `{\rtf1\ansi\deff0{\fonttbl{\f0\froman Times New Roman;}}` +
 		`{\stylesheet{\ql\fs24 Normal;}{\s1\sbasedon2\b\fs32 Heading;}{\s2\qc\i Base;}{\*\cs10\additive\ul Emphasis;}}` +
@@ -431,13 +432,16 @@ func TestStyleSheet(t *testing.T) {
 		`\pard\plain Plain {\cs10 under}\par}`
 	html, _ := convertHTML(t, []byte(doc))
 	for _, want := range []string{
-		`text-align: center"><span style="font-family: &quot;Times New Roman&quot;, serif; font-size: 16pt; font-weight: bold; font-style: italic">Title</span>`,
-		`text-align: right"><span style="font-family: &quot;Times New Roman&quot;, serif; font-size: 16pt; font-style: italic">Right</span>`,
+		`-ivy-line-multiple: 1"><span style="font-family: &quot;Times New Roman&quot;, serif; font-size: 16pt; font-weight: bold">Title</span>`,
+		`text-align: right"><span style="font-family: &quot;Times New Roman&quot;, serif; font-size: 16pt">Right</span>`,
 		`font-size: 12pt; text-decoration-line: underline">under</span>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)
 		}
+	}
+	if strings.Contains(html, "italic") || strings.Contains(html, "center") {
+		t.Errorf("expected none of the formatting of the style Base:\n%s", html)
 	}
 	if strings.Contains(html, "Heading") || strings.Contains(html, "Normal") {
 		t.Errorf("expected the names of the styles left out:\n%s", html)

@@ -67,6 +67,7 @@ const (
 	recBlank                = 0x0201
 	recDefaultRowHeight     = 0x0225
 	recHeaderFooter         = 0x089C
+	recXFExt                = 0x087D
 	recName                 = 0x0018
 )
 

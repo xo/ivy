@@ -248,3 +248,54 @@ func TestBorderLines(t *testing.T) {
 		}
 	}
 }
+
+// TestRowWithoutTableStyle checks that the paragraphs of the cells of a row
+// whose definition holds \tsrowd take the spacing of the style Normal, also
+// in an empty cell, as Word draws the footer table of
+// libreoffice/rtf/tdf153195.rtf, and those of a row with a table style do
+// not.
+func TestRowWithoutTableStyle(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi{\fonttbl{\f0 Calibri;}}
+{\stylesheet{\ql\sa160\sl259\slmult1 Normal;}{\*\ts15\tsrowd\ql Table Grid;}}
+\trowd\ts15\tsrowd\cellx2000\cellx4000\pard\plain\intbl\yts15 a\cell \cell\row
+\trowd\ts15\cellx2000\pard\plain\intbl\yts15 b\cell\row
+\pard c\par}`))
+	cells := strings.Split(html, "<td")[1:]
+	if len(cells) != 3 {
+		t.Fatalf("got %d cells, want 3:\n%s", len(cells), html)
+	}
+	for i, want := range []bool{true, true, false} {
+		if got := strings.Contains(cells[i], "margin-bottom: 8pt"); got != want {
+			t.Errorf("cell %d: got the spacing of Normal %t, want %t:\n%s", i, got, want, cells[i])
+		}
+	}
+}
+
+// TestEndOfFile checks that the text after the group of the file is left
+// out, as Word and LibreOffice leave out the copies of the end of
+// libreoffice/rtf/forcepoint102.rtf after its last brace.
+func TestEndOfFile(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi{\fonttbl{\f0 Arial;}}\pard a\par}b\par}{c\par}`))
+	if !strings.Contains(html, ">a</span>") || strings.Contains(html, ">b") || strings.Contains(html, ">c") {
+		t.Errorf("expected only the text of the group of the file:\n%s", html)
+	}
+}
+
+// TestStyleSheetText checks that the style sheet shows none of its groups,
+// also a shape, a field or a group that an unknown destination leaves out,
+// as RTF 1.9.1 has no text in the style sheet. The style sheet of
+// libreoffice/rtf/uxtsorel.rtf holds the shapes of the whole document.
+func TestStyleSheetText(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi{\fonttbl{\f0 Arial;}}
+{\stylesheet{\s0 Normal;}{\shp{\*\shpinst\shpleft0\shptop0\shpright3000\shpbottom1000{\sp{\sn shapeType}{\sv 202}}{\shptxt box\par}}}
+{\field{\*\fldinst PAGE}{\fldrslt 1}}{\*\unknown{\shp{\*\shpinst{\shptxt skipped\par}}}}}
+\pard body\par}`))
+	for _, bad := range []string{"box", "skipped", `class="pg"`} {
+		if strings.Contains(html, bad) {
+			t.Errorf("expected no %q in the xhtml:\n%s", bad, html)
+		}
+	}
+	if !strings.Contains(html, ">body</span>") {
+		t.Errorf("expected the body:\n%s", html)
+	}
+}

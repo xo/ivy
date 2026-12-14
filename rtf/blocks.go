@@ -579,6 +579,9 @@ func (c *converter) endParagraph(s *state) {
 	s.par.grid = t == c.body
 	c.listMarker(s)
 	lvl := paraLevel(s.par)
+	if lvl > 0 && c.row.noStyle {
+		c.normalSpacing(&s.par)
+	}
 	c.closeTables(t, lvl)
 	out := &t.out
 	if lvl > 0 {
@@ -831,6 +834,25 @@ func cellLevel(p paraProps, nested bool) int {
 	return max(paraLevel(p), 2)
 }
 
+// normalSpacing gives p the spacing of the style Normal where p has
+// none of its own: the spacing before and after it and the spacing of
+// its lines. Word does so for a paragraph in a cell of a row without a
+// table style.
+func (c *converter) normalSpacing(p *paraProps) {
+	normal := &state{chr: c.defaultChar(), par: c.defaultPara()}
+	c.applyStyle(normal, 'p', 0)
+	n := normal.par
+	if p.before == 0 {
+		p.before = n.before
+	}
+	if p.after == 0 {
+		p.after = n.after
+	}
+	if p.line == 0 {
+		p.line, p.lineMultiple = n.line, n.lineMultiple
+	}
+}
+
 // endCell ends the current cell of a row of a table at the level of
 // cellLevel.
 func (c *converter) endCell(s *state, nested bool) {
@@ -838,7 +860,7 @@ func (c *converter) endCell(s *state, nested bool) {
 	t := s.target
 	c.flushRun(t)
 	lvl := cellLevel(s.par, nested)
-	if t.para.Len() > 0 {
+	if t.para.Len() > 0 || c.row.noStyle {
 		s.par.inTable = true
 		s.par.itap = max(s.par.itap, lvl)
 		c.endParagraph(s)

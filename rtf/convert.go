@@ -272,6 +272,11 @@ type rowDef struct {
 	height             int
 	align              byte
 	header             bool
+	// noStyle is set by \tsrowd in the definition of a row of the text.
+	// Word then gives the row no table style, and a paragraph of its
+	// cells takes the spacing of the style Normal, as the footer table of
+	// libreoffice/rtf/tdf153195.rtf shows.
+	noStyle bool
 	// side is the side of the border of a cell that the next border word
 	// sets, or 0.
 	side byte
@@ -457,6 +462,10 @@ type converter struct {
 	infoDates  map[string]*[5]int
 	err        error
 	deep       bool
+	// done is set when the group of the file, {\rtf1 ...}, ends. The
+	// bytes after it are not part of the file, and Word and LibreOffice
+	// do not read them.
+	done bool
 }
 
 // newConverter returns a converter of the file of d.
@@ -512,7 +521,7 @@ func (c *converter) top() *state {
 func (c *converter) convert() (layout.Source, error) {
 	c.stack = []*state{{dest: destText, chr: c.defaultChar(), par: c.defaultPara(), uc: 1, target: c.body}}
 	work := 0
-	for {
+	for !c.done {
 		t := c.lex.next()
 		if t.kind == tokenEOF {
 			break
@@ -614,6 +623,7 @@ func (c *converter) token(t token) {
 		}
 		if len(c.stack) > 1 {
 			c.closeGroup()
+			c.done = len(c.stack) == 1
 		}
 		return
 	}
@@ -932,7 +942,7 @@ func (c *converter) closeGroup() {
 		// A paragraph without \s has the widow and orphan control of the
 		// style Normal.
 		normal := &state{chr: c.defaultChar(), par: c.defaultPara()}
-		c.applyStyle(normal, 'p', 0, 0)
+		c.applyStyle(normal, 'p', 0)
 		c.normalWidow = normal.par.widow
 		parent.par.widow = parent.par.widow || c.normalWidow
 	}

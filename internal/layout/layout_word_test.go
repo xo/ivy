@@ -356,6 +356,16 @@ func TestPageTopSpaceColumns(t *testing.T) {
 		{"forced", "discard", `<p>a</p><p style="break-before: column; margin-top: 10px">b</p>`, 0, 120, 10},
 		// The first column of the first page keeps the space.
 		{"first", "discard", `<p style="margin-top: 10px">b</p>`, 0, 40, 10},
+		// With 'page-columns', a column keeps the space on the first
+		// page, and loses it on a page after a break that is not forced.
+		{"page-columns first", "discard page-columns", five + `<p style="margin-top: 10px">b</p>`, 0, 120, 10},
+		{"page-columns", "discard page-columns", five + five + five + `<p style="margin-top: 10px">b</p>`, 1, 120, 0},
+		{"page-columns forced", "discard page-columns", `<p>a</p><p style="break-before: column; margin-top: 10px">b</p>`, 0, 120, 10},
+		// With 'always', each column loses the space, also on the first
+		// page and after a forced break.
+		{"always first", "discard always", `<p style="margin-top: 10px">b</p>`, 0, 40, 0},
+		{"always", "discard always", five + `<p style="margin-top: 10px">b</p>`, 0, 120, 0},
+		{"always forced", "discard 0 always", `<p>a</p><p style="break-before: column; margin-top: 10px">b</p>`, 0, 120, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			body := `<div style="-ivy-page-top-space: ` + tt.space + `; columns: 2; column-gap: 0; column-fill: auto">` + tt.body + `</div>`

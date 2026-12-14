@@ -257,9 +257,13 @@ func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis V
 			Glyphs:    glyphs,
 			Transform: okage.IdentityTransform(),
 		}
+		if scale := run.WidthScale; scale > 0 && scale != 1 {
+			// Port: upstream has no scale of the width of a face (D110).
+			glyphRun.Transform = okage.TransformFromScale(float32(scale), 1)
+		}
 		if fc.syntheticItalic(run.Font, style) {
 			// Port: upstream has no synthetic italic, see syntheticItalic.
-			glyphRun.Transform = okage.TransformFromSkew(-syntheticSlant, 0)
+			glyphRun.Transform = glyphRun.Transform.PostConcat(okage.TransformFromSkew(-syntheticSlant, 0))
 		}
 		// Port: upstream gives Cairo the text and the clusters of the run of
 		// Pango, and Cairo writes them into the PDF file. The run takes the

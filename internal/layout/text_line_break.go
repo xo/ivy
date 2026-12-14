@@ -115,6 +115,10 @@ type shapedRun struct {
 	id     svg.FontID
 	hasID  bool
 	glyphs []shapedGlyph
+	// widthScale is the scale of the width of the face, such as 0.82 for
+	// Liberation Sans in place of Arial Narrow, or 0 for 1 (D110). The
+	// advances and the offsets of the glyphs include it.
+	widthScale float64
 	// ascent and descent are the metrics of the face, in em, and gap is
 	// its line gap, for -ivy-line-normal.
 	ascent, descent, gap float64
@@ -346,7 +350,10 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 				fc.shapeGlyphs = out.Glyphs[:0]
 			}
 			ascent, descent := faceExtents(item.Face)
-			run := shapedRun{id: id, hasID: true, ascent: ascent, descent: descent, gap: faceLineGap(item.Face)}
+			// scale is the scale of the width of the face, which the
+			// advances and the offsets take (D110).
+			scale := m.widthScale(id)
+			run := shapedRun{id: id, hasID: true, widthScale: scale, ascent: ascent, descent: descent, gap: faceLineGap(item.Face)}
 			if cap(glyphs)-len(glyphs) < len(out.Glyphs) {
 				glyphs = make([]shapedGlyph, 0, max(len(out.Glyphs), len(runes)-input.RunStart))
 			}
@@ -366,14 +373,14 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 					}
 					found[ci] = true
 				}
-				advance := float64(g.Advance) / 64 / upem
+				advance := float64(g.Advance) / 64 / upem * scale
 				c.advance += advance
 				c.inkTop = max(c.inkTop, float64(g.YBearing+g.YOffset)/64/upem)
 				glyphs = append(glyphs, shapedGlyph{
 					id:      uint32(g.GlyphID),
 					cluster: int32(ci), // the first rune until the clusters are sorted
 					advance: advance,
-					xOffset: float64(g.XOffset) / 64 / upem,
+					xOffset: float64(g.XOffset) / 64 / upem * scale,
 					yOffset: float64(g.YOffset) / 64 / upem,
 				})
 			}
@@ -1009,6 +1016,11 @@ type GlyphRun struct {
 	HasFont bool
 	// Size is the font size, in pixels.
 	Size float64
+	// WidthScale is the scale of the width of the glyphs of the face, such
+	// as 0.82 for Liberation Sans in place of Arial Narrow, or 0 for 1
+	// (D110). The advances and the positions of the glyphs include it, and
+	// the drawing scales the outlines across with it.
+	WidthScale float64
 	// Glyphs are the glyphs, from left to right.
 	Glyphs []Glyph
 }
@@ -1047,7 +1059,7 @@ func (line *TextLine) GlyphRuns() []GlyphRun {
 	x := 0.0
 	for _, i := range order {
 		run := s.runs[i]
-		gr := GlyphRun{Font: run.id, HasFont: run.hasID, Size: l.fontSize}
+		gr := GlyphRun{Font: run.id, HasFont: run.hasID, Size: l.fontSize, WidthScale: run.widthScale}
 		lastCluster := -1
 		for j := range run.glyphs {
 			g := &run.glyphs[j]

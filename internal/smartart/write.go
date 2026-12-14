@@ -180,7 +180,7 @@ func (w *writer) shape(o shapeOut) {
 		}
 		w.xfrm(x, y, cw, ch, rot)
 		w.geometry(n)
-		w.props(o.pres)
+		w.props(o.pres, textPoint(n))
 		w.sb.WriteString(`</dsp:spPr>`)
 		w.style(o.st)
 		if o.text && !textApart {
@@ -289,20 +289,49 @@ func adjustments(n *node) []guide {
 }
 
 // props writes the fill, the line and the effects that the presentation
-// point pres gives the shape, such as a fill that the user chose.
-func (w *writer) props(pres *point) {
-	if pres == nil || !valid(pres.spPr) {
-		return
-	}
-	for e := range pres.spPr.Children() {
-		if !e.IsElement() {
+// point pres gives the shape, such as a fill that the user chose. The model
+// point whose text the shape shows gives the ones that pres does not give:
+// PowerPoint draws such a fill of a model point in the drawing that it
+// writes (the diagram of slide 4 of poi/pptx/60810.pptx).
+func (w *writer) props(pres, model *point) {
+	var fill, ln, effect bool
+	for _, p := range []*point{pres, model} {
+		if p == nil || !valid(p.spPr) {
 			continue
 		}
-		switch e.TagName().Name() {
-		case "noFill", "solidFill", "gradFill", "blipFill", "pattFill", "ln", "effectLst":
+		for e := range p.spPr.Children() {
+			if !e.IsElement() {
+				continue
+			}
+			var done *bool
+			switch e.TagName().Name() {
+			case "noFill", "solidFill", "gradFill", "blipFill", "pattFill":
+				done = &fill
+			case "ln":
+				done = &ln
+			case "effectLst":
+				done = &effect
+			default:
+				continue
+			}
+			if *done {
+				continue
+			}
+			*done = true
 			w.copyNode(e, nil, 0)
 		}
 	}
+}
+
+// textPoint returns the first model point whose text the node n shows and
+// that has shape properties, or nil.
+func textPoint(n *node) *point {
+	for _, p := range n.presOf {
+		if isNode(p) && valid(p.spPr) {
+			return p
+		}
+	}
+	return nil
 }
 
 // style writes dsp:style of st.

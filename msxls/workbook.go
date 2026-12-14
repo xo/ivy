@@ -47,8 +47,12 @@ type workbook struct {
 	fonts    []sheet.Font
 	formats  map[int]string
 	xfs      [][]byte
-	sst      []richString
-	sheets   []boundSheet
+	// xfExts holds the record XFEXT of each XF that has one, without its
+	// FrtHeader: the colors of Excel 2007 that replace the colors of the
+	// palette.
+	xfExts map[int][]byte
+	sst    []richString
+	sheets []boundSheet
 	// prints are the print areas and the print titles of the sheets, by
 	// the index of the sheet from 0.
 	prints map[int]*printNames
@@ -136,6 +140,15 @@ func readWorkbook(ctx context.Context, wb []byte, cfg ivy.Config) (*workbook, er
 			}
 		case recXF:
 			w.xfs = append(w.xfs, rec.data)
+		case recXFExt:
+			// an XFExt (MS-XLS 2.4.355): the FrtHeader, then the ixfe at
+			// offset 2 of an XFExtNoFRT
+			if len(rec.data) >= 20 {
+				if w.xfExts == nil {
+					w.xfExts = make(map[int][]byte)
+				}
+				w.xfExts[int(le.Uint16(rec.data[14:]))] = rec.data[12:]
+			}
 		case recBoundSheet:
 			bs := boundSheet{pos: int(r.u32())}
 			state := r.u8()
@@ -325,7 +338,7 @@ type rowInfo struct {
 	height float64
 	hidden bool
 	// fit is set when a person did not set the height (fUnsynced), so that
-	// Excel fits the row to its cells when it opens the file.
+	// Excel can fit the row to its cells when it opens the file.
 	fit bool
 	xf  int
 }
@@ -347,6 +360,9 @@ type rawSheet struct {
 	defWidth  float64 // characters, from DEFCOLWIDTH
 	stdWidth  float64 // characters, from STANDARDWIDTH
 	defHeight float64 // points
+	// defSet is set when the record DEFAULTROWHEIGHT has fUnsynced: a
+	// person set the default height of the rows.
+	defSet    bool
 	merges    []sheet.Range
 	page      sheet.Page
 	setup     []byte
@@ -561,7 +577,7 @@ func (w *workbook) sheetRecord(sh *rawSheet, rec record, add func(cell), pending
 			sh.stdWidth = v
 		}
 	case recDefaultRowHeight:
-		r.u16()
+		sh.defSet = r.u16()&0x0001 != 0
 		if v := float64(int16(r.u16())) / 20; v > 0 && v < 410 {
 			sh.defHeight = v
 		}
@@ -575,8 +591,8 @@ func (w *workbook) sheetRecord(sh *rawSheet, rec record, add func(cell), pending
 		if r.bad || row > maxRow {
 			return
 		}
-		// Excel fits a row without fUnsynced to its cells when it opens
-		// the file
+		// Excel can fit a row without fUnsynced to its cells when it
+		// opens the file (toSheet)
 		ri := rowInfo{hidden: flags&0x0020 != 0, fit: flags&0x0040 == 0}
 		// miyRw is the height of the row that Excel shows, whether a person
 		// set it (fUnsynced) or Excel fitted it to the cells

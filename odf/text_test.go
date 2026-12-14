@@ -528,8 +528,8 @@ func TestTextEastAsian(t *testing.T) {
 		fixture.Entry{Name: "styles.xml", Data: []byte(stylesXML)},
 	))
 	for _, want := range []string{
-		`font-family: &quot;Liberation Sans&quot;, &quot;MS Mincho&quot;, sans-serif`,
-		`><span lang="ja-JP">Latin 日本語</span><span style="font-family: &quot;Liberation Sans&quot;, &quot;SimSun&quot;, sans-serif"><span lang="zh-CN">中文</span></span>`,
+		`font-family: &quot;Liberation Sans&quot;, sans-serif, &quot;MS Mincho&quot;`,
+		`><span lang="ja-JP">Latin 日本語</span><span style="font-family: &quot;Liberation Sans&quot;, sans-serif, &quot;SimSun&quot;"><span lang="zh-CN">中文</span></span>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected the xhtml to hold %q", want)

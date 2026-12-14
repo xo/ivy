@@ -85,10 +85,19 @@ type texter struct {
 	db *svg.FontDatabase
 	// family is the family of the chart, which a text without a font of
 	// its own takes.
-	family string
+	family scaledFamily
 	// families maps the name of a font to the family of db that draws it.
-	families map[string]string
+	families map[string]scaledFamily
 	faces    map[faceKey]*font.Face
+}
+
+// scaledFamily is a family of a database and the scale of its width: the
+// share of its width that it draws a font with, such as 0.82 for
+// Liberation Sans in place of Arial Narrow, and 1 for any other family
+// (D110).
+type scaledFamily struct {
+	name  string
+	scale float64
 }
 
 // faceKey names a face of a texter.
@@ -100,7 +109,7 @@ type faceKey struct {
 // newTexter returns a texter of the fonts of db, for a chart whose font is
 // the family name.
 func newTexter(db *svg.FontDatabase, name string) *texter {
-	t := &texter{db: db, families: map[string]string{}, faces: map[faceKey]*font.Face{}}
+	t := &texter{db: db, families: map[string]scaledFamily{}, faces: map[faceKey]*font.Face{}}
 	t.family = t.resolve(name)
 	return t
 }
@@ -108,11 +117,11 @@ func newTexter(db *svg.FontDatabase, name string) *texter {
 // resolve returns the family of the database that draws the font name: the
 // font, else the font with the same metrics, else the sans serif family,
 // else the first family.
-func (t *texter) resolve(name string) string {
+func (t *texter) resolve(name string) scaledFamily {
 	if f, ok := t.families[name]; ok {
 		return f
 	}
-	f := familyOf(t.db, name)
+	f := scaledFamilyOf(t.db, name)
 	if len(t.families) < 64 {
 		t.families[name] = f
 	}
@@ -121,6 +130,12 @@ func (t *texter) resolve(name string) string {
 
 // familyOf returns the family of db that draws the font name.
 func familyOf(db *svg.FontDatabase, name string) string {
+	return scaledFamilyOf(db, name).name
+}
+
+// scaledFamilyOf returns the family of db that draws the font name, and the
+// scale of its width.
+func scaledFamilyOf(db *svg.FontDatabase, name string) scaledFamily {
 	has := func(name string) (string, bool) {
 		if name == "" {
 			return "", false
@@ -135,31 +150,52 @@ func familyOf(db *svg.FontDatabase, name string) string {
 		return "", false
 	}
 	if f, ok := has(name); ok {
-		return f
+		return scaledFamily{f, 1}
 	}
 	if sub, ok := font.Substitute(name); ok {
 		if f, ok := has(sub); ok {
-			return f
+			return scaledFamily{f, 1}
 		}
 	}
-	if f, ok := has(db.FamilyName(svg.FontFamily{Kind: svg.FontFamilySansSerif})); ok {
-		return f
+	if sub, scale, ok := font.NarrowSubstitute(name); ok {
+		// a font such as Arial Narrow takes its alias among the fonts of
+		// the system, else a font that draws it at a share of its width
+		// (D110)
+		if alias, ok := fontdb.Alias(name); ok {
+			if f, ok := has(alias); ok {
+				return scaledFamily{f, 1}
+			}
+		}
+		if f, ok := has(sub); ok {
+			return scaledFamily{f, scale}
+		}
+	}
+	sans := svg.FontFamily{Kind: svg.FontFamilySansSerif}
+	if f, ok := has(db.FamilyName(sans)); ok {
+		// the sans serif family draws a narrower font of Windows that db
+		// lacks at the width of that font (D111)
+		scale := 1.0
+		if id, ok := db.Query(svg.FontQuery{Families: []svg.FontFamily{sans}, Weight: 400, Stretch: svg.FontStretchNormal}); ok {
+			scale = fontdb.WidthScale(db, id, name)
+		}
+		return scaledFamily{f, scale}
 	}
 	for face := range db.Faces() {
 		if len(face.Families) > 0 {
-			return face.Families[0].Name
+			return scaledFamily{face.Families[0].Name, 1}
 		}
 	}
-	return ""
+	return scaledFamily{scale: 1}
 }
 
-// face returns the face of a style, or nil when the database has none.
-func (t *texter) face(st textStyle) *font.Face {
+// face returns the face of a style and the scale of its width, or nil when
+// the database has none.
+func (t *texter) face(st textStyle) (*font.Face, float64) {
 	family := t.family
 	if st.font != "" {
 		family = t.resolve(st.font)
 	}
-	return t.faceOf(family, st.bold)
+	return t.faceOf(family.name, st.bold), family.scale
 }
 
 // faceOf returns the face of a family, bold or regular.
@@ -196,7 +232,9 @@ func (t *texter) fallback(bold bool) *font.Face {
 // a range of the bytes of the line, and start and end are the bytes of the
 // line that the run covers.
 type run struct {
-	face       *font.Face
+	face *font.Face
+	// scale is the scale of the width of the face (D110).
+	scale      float32
 	glyphs     []display.Glyph
 	start, end int
 }
@@ -204,7 +242,7 @@ type run struct {
 // shape returns the runs of a line of text at the size of st, from x = 0
 // on the baseline, and the width of the line.
 func (t *texter) shape(s string, st textStyle) ([]run, float64) {
-	f := t.face(st)
+	f, scale := t.face(st)
 	size := float32(st.size)
 	if f == nil {
 		return nil, float64(utf8.RuneCountInString(s)) * st.size * 0.5
@@ -217,22 +255,22 @@ func (t *texter) shape(s string, st textStyle) ([]run, float64) {
 		if r == '\t' {
 			r = ' '
 		}
-		face := f
+		face, sx := f, float32(scale)
 		gid, ok := f.Glyph(r)
 		if !ok && r > ' ' {
 			if fb := t.fallback(st.bold); fb != nil {
 				if g, ok := fb.Glyph(r); ok {
-					face, gid = fb, g
+					face, gid, sx = fb, g, 1
 				}
 			}
 		}
-		if len(runs) == 0 || runs[len(runs)-1].face != face {
-			runs = append(runs, run{face: face, start: i})
+		if len(runs) == 0 || runs[len(runs)-1].face != face || runs[len(runs)-1].scale != sx {
+			runs = append(runs, run{face: face, scale: sx, start: i})
 		}
 		last := &runs[len(runs)-1]
 		last.glyphs = append(last.glyphs, display.Glyph{ID: gid, X: x, Start: i, End: next})
 		last.end = next
-		x += face.Advance(gid) * size
+		x += face.Advance(gid) * size * sx
 	}
 	return runs, float64(x)
 }
@@ -400,7 +438,7 @@ func (t *texter) drawRuns(dev display.Device, runs []run, sp span, x, y float64)
 		}
 		// the run gives its text to a writer of PDF (D58)
 		dev.FillGlyphs(display.GlyphRun{Face: r.face, Size: float32(sp.st.size), Glyphs: glyphs,
-			Transform: okage.IdentityTransform(), Text: sp.text[r.start:r.end]}, shader)
+			Transform: okage.TransformFromScale(r.scale, 1), Text: sp.text[r.start:r.end]}, shader)
 	}
 }
 

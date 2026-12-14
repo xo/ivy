@@ -478,6 +478,36 @@ func TestDrawing(t *testing.T) {
 	}
 }
 
+// TestModelFill checks that the shape that shows the text of a model point
+// takes the fill of the shape properties of that point, and that the
+// presentation point of the shape wins, as PowerPoint writes the drawing of
+// slide 4 of poi/pptx/60810.pptx.
+func TestModelFill(t *testing.T) {
+	layout := `<dgm:layoutDef ` + dgmNS + `><dgm:layoutNode name="diagram"><dgm:alg type="lin"/>` +
+		`<dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="h"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:alg type="tx"/><dgm:shape type="rect"/>` +
+		`<dgm:presOf axis="desOrSelf" ptType="node"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>`
+	data := dataXML(dataItem{"a", -1}, dataItem{"b", -1})
+	data = strings.Replace(data, `<dgm:pt modelId="n0"><dgm:prSet/>`,
+		`<dgm:pt modelId="n0"><dgm:prSet/><dgm:spPr><a:solidFill><a:srgbClr val="57B7FF"/></a:solidFill></dgm:spPr>`, 1)
+	data = strings.Replace(data, `<dgm:pt modelId="n1"><dgm:prSet/>`,
+		`<dgm:pt modelId="n1"><dgm:prSet/><dgm:spPr><a:solidFill><a:srgbClr val="005392"/></a:solidFill></dgm:spPr>`, 1)
+	data = strings.Replace(data, `</dgm:ptLst>`,
+		`<dgm:pt modelId="pn1" type="pres"><dgm:prSet presAssocID="n1" presName="node"/><dgm:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dgm:spPr></dgm:pt></dgm:ptLst>`, 1)
+	out, ok := Drawing(Parts{Data: root(t, data), Layout: root(t, layout)}, Options{Width: 200, Height: 100})
+	if !ok {
+		t.Fatal("no drawing")
+	}
+	for _, c := range []struct {
+		color string
+		want  bool
+	}{{"57B7FF", true}, {"FF0000", true}, {"005392", false}} {
+		if got := strings.Contains(out, `<a:srgbClr val="`+c.color+`"/>`); got != c.want {
+			t.Errorf("fill %s in the drawing: %t, want %t", c.color, got, c.want)
+		}
+	}
+}
+
 // TestCompositeCrossAxis checks that the child of a composite whose place
 // refers to the other axis takes the scale of that axis: lin shrinks two
 // boxes along y, and the left of each picture stays a tenth of the height

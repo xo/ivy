@@ -236,6 +236,26 @@ func TestBackground(t *testing.T) {
 	expect(t, img, 700, 500, color.NRGBA{0x70, 0xad, 0x47, 255})
 }
 
+// TestShadeToTitle checks that a path gradient of the background that
+// shades to the title has its focus on the box of the title, and that the
+// color below the title changes only with the distance to it, as PowerPoint
+// draws slide 5 of libreoffice/pptx/tdf114848.pptx.
+func TestShadeToTitle(t *testing.T) {
+	bg := `<p:bg><p:bgPr shadeToTitle="1"><a:gradFill rotWithShape="1"><a:gsLst>` +
+		`<a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="000000"/></a:gs></a:gsLst>` +
+		`<a:path path="shape"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path><a:tileRect/></a:gradFill><a:effectLst/></p:bgPr></p:bg>`
+	img := render(t, (&fixture.PPTX{Slides: []fixture.PPTXSlide{{Background: bg}}}).Bytes(), 0)
+	// the title of the master is at 36, 21.6 to 684, 111.6 points
+	expect(t, img, 360, 60, color.NRGBA{255, 255, 255, 255})
+	expect(t, img, 360, 539, color.NRGBA{0, 0, 0, 255})
+	got := color.NRGBAModel.Convert(img.At(360, 300)).(color.NRGBA)
+	if got.R < 185 || got.R > 220 {
+		t.Errorf("pixel (360, 300): expected about 202, got %v", got)
+	}
+	expect(t, img, 100, 300, got)
+	expect(t, img, 20, 300, got)
+}
+
 func TestThemeColors(t *testing.T) {
 	// accent1 darker by 50 percent, which PowerPoint shows as 203864
 	sp := shape(2, xfrm(100, 100, 100, 100, "")+`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`+

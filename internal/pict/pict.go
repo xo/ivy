@@ -25,7 +25,6 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
-	"github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/raster"
 )
 
@@ -148,7 +147,7 @@ type reader struct {
 	// db is the database of the fonts, which the first text loads, faces
 	// the faces that the text took, and tiles the shaders of the patterns.
 	db    *svg.FontDatabase
-	faces map[faceKey]*font.Face
+	faces map[faceKey]scaledFace
 	tiles map[tileKey]okage.Shader
 }
 

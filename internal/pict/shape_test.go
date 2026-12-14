@@ -3,6 +3,9 @@ package pict
 import (
 	"image"
 	"image/color"
+	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -274,6 +277,34 @@ func TestText(t *testing.T) {
 	}
 	if bold <= plain {
 		t.Errorf("bold text has %d dark pixels, want more than the %d of plain text", bold, plain)
+	}
+}
+
+// TestTextWindowsWidth checks that the face of the generic family that
+// draws a narrower font of Windows takes the width of that font, and that
+// a wider font and a font that the program has keep the width of their
+// face (D111).
+func TestTextWindowsWidth(t *testing.T) {
+	dir := filepath.Join("..", "..", "fonts")
+	if _, err := os.Stat(filepath.Join(dir, "liberation")); err != nil {
+		t.Skip("the fonts of github.com/xo/ivy/fonts are missing:", err)
+	}
+	r := &reader{cfg: ivy.Config{Fonts: os.DirFS(dir)}}
+	for _, c := range []struct {
+		name  string
+		scale float64
+	}{
+		// 834 / 904 of the width of Liberation Sans
+		{"Gill Sans MT", 0.922},
+		// 793 / 822 of the width of Liberation Serif
+		{"Garamond", 0.965},
+		{"Verdana", 1},
+		{"Helvetica", 1},
+	} {
+		f, scale := r.face(c.name, false, false)
+		if f == nil || math.Abs(float64(scale)-c.scale) > 0.001 {
+			t.Errorf("%s: expected a scale of %g, got %g", c.name, c.scale, scale)
+		}
 	}
 }
 

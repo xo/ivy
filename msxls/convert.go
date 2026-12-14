@@ -134,6 +134,89 @@ func (w *workbook) style(xf []byte) sheet.Style {
 	return st
 }
 
+// styleExt sets the full colors of the XFExtNoFRT ext of the XF xf on st
+// (MS-XLS 2.5.283): the colors of the fill, of the borders and of the
+// text, which Excel 2007 and later take in place of the colors of the
+// palette, and the font scheme. The pivot tables of
+// libreoffice/xls/pivottable-ext-source-fields.xls have fills of the theme
+// in light blue and gray, whose colors of the palette are violet and gray.
+func (w *workbook) styleExt(st *sheet.Style, xf, ext []byte) {
+	if w.version < biff8 || len(xf) < 20 || len(ext) < 8 {
+		return
+	}
+	fls := int(le.Uint32(xf[14:]) >> 26)
+	var fore, back color.NRGBA
+	hasFore, hasBack := false, false
+	n := int(le.Uint16(ext[6:]))
+	at := 8
+	for range min(n, 32) {
+		if at+4 > len(ext) {
+			break
+		}
+		typ, cb := le.Uint16(ext[at:]), int(le.Uint16(ext[at+2:]))
+		if cb < 4 || at+cb > len(ext) {
+			break
+		}
+		data := ext[at+4 : at+cb]
+		at += cb
+		if typ == 0x0E {
+			// the font scheme: the font of the theme for the headings or
+			// for the body replaces the font of the XF, as Excel prints
+			// Calibri, the font of the body of the theme, for the cells in
+			// Arial of poi/xls/56563b.xls
+			if len(data) > 0 && (data[0] == 1 || data[0] == 2) {
+				fonts := w.chartTheme().Minor
+				if data[0] == 1 {
+					fonts = w.chartTheme().Major
+				}
+				if fonts.Latin != "" {
+					st.Font.Family = fonts.Latin
+				}
+			}
+			continue
+		}
+		c, ok := w.fullColor(data)
+		if !ok {
+			continue
+		}
+		switch typ {
+		case 0x04:
+			fore, hasFore = c, true
+		case 0x05:
+			back, hasBack = c, true
+		case 0x07, 0x08, 0x09, 0x0A:
+			// the top, the bottom, the left and the right border; the
+			// borders of a style are the top, the right, the bottom and
+			// the left
+			i := [...]int{0, 2, 3, 1}[typ-0x07]
+			if st.Borders[i].Width > 0 {
+				st.Borders[i].Color = c
+			}
+		case 0x0D:
+			st.Font.Color = c
+		}
+	}
+	switch {
+	case fls == 0 || !hasFore && !hasBack:
+	case fls == 1 || fls >= len(patternCover):
+		if hasFore {
+			st.Fill = fore
+		}
+	default:
+		icv := le.Uint16(xf[18:])
+		if !hasFore {
+			fore = w.color(int(icv & 0x7F))
+		}
+		if !hasBack {
+			back = color.NRGBA{255, 255, 255, 255}
+			if b := int(icv >> 7 & 0x7F); b < 64 {
+				back = w.color(b)
+			}
+		}
+		st.Fill = sheet.Blend(fore, back, patternCover[fls])
+	}
+}
+
 // patternCover is the share of the color in front of each pattern of a
 // fill, by its number (MS-XLS 2.5.12). 0 is no fill, and 1 is solid.
 var patternCover = [...]float64{
@@ -185,11 +268,18 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 		book.Styles = make([]sheet.Style, len(w.xfs))
 		for i, xf := range w.xfs {
 			book.Styles[i] = w.style(xf)
+			if ext, ok := w.xfExts[i]; ok {
+				w.styleExt(&book.Styles[i], xf, ext)
+			}
 		}
 	} else if len(w.fonts) > 0 {
 		book.Styles = []sheet.Style{{Font: w.fonts[0]}}
 	}
 	def := w.font(0)
+	if _, ok := w.xfExts[0]; ok && len(book.Styles) > 0 {
+		// the font of the theme of the style Normal
+		def.Family = book.Styles[0].Font.Family
+	}
 	digit := sheet.DigitOf(def, 10)
 	if !(def.Size > 0) {
 		def.Size = 10
@@ -244,8 +334,18 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 // toSheet converts a worksheet into a sheet of internal/sheet. The widths
 // of the columns and the heights of the rows are those that Excel prints:
 // the widths in the digits of the default font, and the heights with the
-// scale of the default font (sheet.ExcelRows). Excel fits each row without
-// fUnsynced to its cells.
+// scale of the default font (sheet.ExcelRows).
+//
+// Excel fits each row without fUnsynced to its cells when it opens the
+// file, unless the sheet has the default height of the default font in the
+// record DEFAULTROWHEIGHT, without fUnsynced. Such a sheet comes from an
+// Excel with the same font, and Excel only makes a row higher for a text
+// that needs more lines (sheet.ExcelRows.Grow). Excel keeps the rows of
+// the sheet "Overview" of libreoffice/xls/pivottable-ext-source-fields.xls
+// and of the sheet "Example 2" of poi/xls/rank.xls higher than their cells.
+// It fits the rows of poi/xls/42726.xls, whose default height is 15.85
+// points, and of the sheet "Pilot Loans" of poi/xls/42464-exp-ptg-ok.xls,
+// whose default height is 20 pixels and not the 17 of Arial of 10 points.
 func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Digit, bookStyles []sheet.Style) *sheet.Sheet {
 	styles := len(bookStyles)
 	sh := &sheet.Sheet{
@@ -326,7 +426,11 @@ func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Dig
 		}
 		sh.Rows = append(sh.Rows, row)
 	}
-	rows.Fit(sh, bookStyles)
+	if raw.defHeight > 0 && !raw.defSet && rows.IsDefault(raw.defHeight) {
+		rows.Grow(sh, bookStyles)
+	} else {
+		rows.Fit(sh, bookStyles)
+	}
 	w.setup(sh, raw)
 	w.condFormats(sh, raw)
 	if raw.truncated {

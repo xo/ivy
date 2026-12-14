@@ -135,6 +135,62 @@ func TestFit(t *testing.T) {
 	}
 }
 
+func TestGrow(t *testing.T) {
+	// Grow keeps a row that is higher than its cells, and makes a row
+	// higher for a text that needs more lines
+	e := NewExcelRows(nil, Font{Family: "Calibri", Size: 11})
+	if !e.IsDefault(15) || e.IsDefault(15.75) {
+		t.Errorf("expected 15 points and not 15.75 to be the default height")
+	}
+	styles := []Style{
+		DefaultStyle,
+		{Font: Font{Family: "Calibri", Size: 11}, Wrap: true},
+	}
+	sh := &Sheet{
+		DefaultColWidth: 48,
+		Rows: []Row{
+			{Index: 0, Height: e.printed(40), Fit: true, Cells: []Cell{{Col: 0, Text: "a"}}},
+			{Index: 1, Height: e.printed(20), Fit: true, Cells: []Cell{{Col: 0, Text: "one\ntwo\nthree", Style: 1}}},
+		},
+	}
+	e.Grow(sh, styles)
+	for i, want := range []float64{e.printed(40), e.printed(60)} {
+		if got := sh.Rows[i].Height; got != want {
+			t.Errorf("row %d: expected %v, got: %v", i, want, got)
+		}
+	}
+}
+
+func TestPGothicWidths(t *testing.T) {
+	// Windows draws MS PGothic of 15 pixels per em with its bitmaps, and a
+	// kana takes its advance rounded up to a pixel
+	width := pixelWidthFunc("ＭＳ Ｐゴシック")
+	for _, test := range []struct {
+		text string
+		want float64
+	}{
+		// 0.941 em
+		{"あ", 15},
+		// 0.734 em
+		{"ッ", 12},
+		// 0.872 em, the average of the kana
+		{"ぁ", 14},
+		// the ideographic full stop, 0.664 em
+		{"。", 10},
+	} {
+		if got := width(test.text, 15); got != test.want {
+			t.Errorf("%q: expected %v pixels, got: %v", test.text, test.want, got)
+		}
+	}
+	// the other fonts keep the advances of runeUnits
+	if got, want := pixelWidthFunc("Calibri")("あ", 15), math.Round(float64(runeUnits(&calibriWidths, 'あ'))*15/2048); got != want {
+		t.Errorf("expected %v pixels in Calibri, got: %v", want, got)
+	}
+	if got := DigitOf(Font{Family: "MS PGothic", Size: 11}, 11).Pixels; got != 8 {
+		t.Errorf("expected a digit of 8 pixels in MS PGothic, got: %v", got)
+	}
+}
+
 func TestWrappedLines(t *testing.T) {
 	for _, test := range []struct {
 		text  string

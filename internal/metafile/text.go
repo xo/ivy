@@ -3,6 +3,7 @@ package metafile
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -100,9 +101,13 @@ func genericFamily(req gowemf.FontRequest) svg.FontFamilyKind {
 	return svg.FontFamilySansSerif
 }
 
-// face returns the face for a font request, or nil if the database has no
-// font.
-func (fs *fontSet) face(req gowemf.FontRequest) *realFace {
+// face returns the face for a font request, and the scale of its width, or
+// nil if the database has no font. The scale is the share of its width
+// that the face draws the font with, such as 0.82 for Liberation Sans in
+// place of Arial Narrow (D110), or the share of fontdb.WidthScale for the
+// face of a generic family that draws a font of Windows (D111), and 1 for
+// any other face.
+func (fs *fontSet) face(req gowemf.FontRequest) (*realFace, float32) {
 	q := svg.FontQuery{Weight: 400, Stretch: svg.FontStretchNormal, Style: svg.FontStyleNormal}
 	if req.Weight > 0 {
 		q.Weight = uint16(min(max(req.Weight, 100), 900))
@@ -118,13 +123,38 @@ func (fs *fontSet) face(req gowemf.FontRequest) *realFace {
 		if sub, ok := font.Substitute(name); ok {
 			q.Families = append(q.Families, svg.FontFamily{Kind: svg.FontFamilyNamed, Name: sub})
 		}
+		if sub, scale, ok := font.NarrowSubstitute(name); ok {
+			// a font without such a font, such as Arial Narrow, takes the
+			// font of ivy.Config.Fonts that draws it at a share of its
+			// width, when the program has neither the font nor its alias
+			// (D110)
+			nq := q
+			if alias, ok := fontdb.Alias(name); ok {
+				nq.Families = append(slices.Clone(q.Families), svg.FontFamily{Kind: svg.FontFamilyNamed, Name: alias})
+			}
+			if id, ok := fs.db.Query(nq); ok {
+				return realize(fs.db, id), 1
+			}
+			q.Families = []svg.FontFamily{{Kind: svg.FontFamilyNamed, Name: sub}}
+			if id, ok := fs.db.Query(q); ok {
+				return realize(fs.db, id), float32(scale)
+			}
+			q.Families = nil
+		}
 	}
-	q.Families = append(q.Families, svg.FontFamily{Kind: genericFamily(req)}, svg.FontFamily{Kind: svg.FontFamilySansSerif})
+	if len(q.Families) > 0 {
+		if id, ok := fs.db.Query(q); ok {
+			return realize(fs.db, id), 1
+		}
+	}
+	q.Families = []svg.FontFamily{{Kind: genericFamily(req)}, {Kind: svg.FontFamilySansSerif}}
 	id, ok := fs.db.Query(q)
 	if !ok {
-		return nil
+		return nil, 1
 	}
-	return realize(fs.db, id)
+	// the face of the generic family draws a narrower font of Windows that
+	// the program lacks at the width of that font (D111)
+	return realize(fs.db, id), float32(fontdb.WidthScale(fs.db, id, strings.TrimSpace(req.FaceName)))
 }
 
 // realize returns the realized face id of db, from the cache.
@@ -210,11 +240,11 @@ type textFont struct {
 
 // font realizes the font of a run. It returns false if no font is there.
 func (b *backend) font(req gowemf.FontRequest) (textFont, bool) {
-	f := b.pic.fonts.face(req)
+	f, scale := b.pic.fonts.face(req)
 	if f == nil {
 		return textFont{}, false
 	}
-	tf := textFont{realFace: f, scaleX: 1}
+	tf := textFont{realFace: f, scaleX: scale}
 	switch h := float32(math.Abs(req.Height)); {
 	case req.Height < 0:
 		tf.em = h
@@ -225,6 +255,7 @@ func (b *backend) font(req gowemf.FontRequest) (textFont, bool) {
 		tf.em = 12
 	}
 	if w := float32(math.Abs(req.Width)); w > 0 && tf.em > 0 {
+		// the width of the request gives the scale for any face
 		tf.scaleX = w / (f.avg * tf.em)
 	}
 	if !(tf.em > 0) || math.IsInf(float64(tf.em), 0) || !(tf.scaleX > 0) || math.IsInf(float64(tf.scaleX), 0) {

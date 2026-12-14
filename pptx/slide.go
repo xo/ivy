@@ -241,7 +241,18 @@ func (s *slide) background() {
 // the theme that its p:bgRef names.
 func (s *slide) backgroundPaint(bg roxmltree.Node, pics drawingml.Pictures) (drawingml.Paint, bool) {
 	if pr, ok := child(bg, "bgPr"); ok {
-		return s.colors.PaintIn(pr, pics)
+		pt, ok := s.colors.PaintIn(pr, pics)
+		if ok && pt.Kind == drawingml.PaintGradient && pt.Gradient.Path != "" && attrBool(pr, "shadeToTitle", false) {
+			// a path gradient that shades to the title is the path "rect"
+			// with its focus on the box of the title, as PowerPoint draws
+			// it: the color below the title changes only with the
+			// distance to the title (libreoffice/pptx/tdf114848.pptx)
+			if f, ok := s.titleFocus(); ok {
+				pt.Gradient.Path = "rect"
+				pt.Gradient.Focus = f
+			}
+		}
+		return pt, ok
 	}
 	ref, ok := child(bg, "bgRef")
 	if !ok {
@@ -262,6 +273,42 @@ func (s *slide) backgroundPaint(bg roxmltree.Node, pics drawingml.Pictures) (dra
 		return drawingml.Solid(v), true
 	}
 	return drawingml.Paint{}, false
+}
+
+// titleFocus returns the box of the title placeholder of the slide, of its
+// layout or of its master, the first that gives one, as insets of the
+// slide.
+func (s *slide) titleFocus() (drawingml.Insets, bool) {
+	w, h := s.p.width, s.p.height
+	if !(w > 0 && h > 0) {
+		return drawingml.Insets{}, false
+	}
+	for _, root := range []roxmltree.Node{s.root, s.layout, s.master} {
+		tree, ok := shapeTree(root)
+		if !ok {
+			continue
+		}
+		for e := range tree.Children() {
+			ph, ok := placeholderOf(e)
+			if !ok || (ph.Type != "title" && ph.Type != "ctrTitle") {
+				continue
+			}
+			sp, ok := child(e, "spPr")
+			if !ok {
+				break
+			}
+			xf, ok := child(sp, "xfrm")
+			if !ok {
+				break
+			}
+			x := drawingml.ParseXfrm(xf)
+			if x.W <= 0 || x.H <= 0 {
+				break
+			}
+			return drawingml.Insets{L: x.X / w, T: x.Y / h, R: 1 - (x.X+x.W)/w, B: 1 - (x.Y+x.H)/h}, true
+		}
+	}
+	return drawingml.Insets{}, false
 }
 
 // styleKind returns the kind of the list style of the text of a
@@ -582,7 +629,10 @@ func (p *page) draw(ctx context.Context, dev display.Device, t okage.Transform) 
 
 // object returns the picture of the embedded object obj, such as p:oleObj:
 // the v:imagedata of the shape of the legacy VML drawing of the part whose
-// ID is the spid of obj. It returns nil when the part has no such picture.
+// ID or o:spid is the spid of obj. PowerPoint 2007 can give the shape a
+// name as its ID and the spid as o:spid
+// (poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx). It returns
+// nil when the part has no such picture.
 func (s *slide) object(obj roxmltree.Node, pics *partPictures) *drawingml.Picture {
 	spid := ooxml.Attr(obj, "spid")
 	if spid == "" {
@@ -598,7 +648,7 @@ func (s *slide) object(obj roxmltree.Node, pics *partPictures) *drawingml.Pictur
 			continue
 		}
 		for e := range doc.RootElement().Descendants() {
-			if !e.IsElement() || e.TagName().Name() != "shape" || ooxml.Attr(e, "id") != spid {
+			if !e.IsElement() || e.TagName().Name() != "shape" || (ooxml.Attr(e, "id") != spid && ooxml.Attr(e, "spid") != spid) {
 				continue
 			}
 			for d := range e.Children() {
