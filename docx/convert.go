@@ -125,6 +125,12 @@ type converter struct {
 	// of complex script of the theme: the w:bidi of w:themeFontLang, or
 	// else of the w:lang of the default run properties.
 	themeBidi string
+	// hyphenation holds the settings of the automatic hyphenation.
+	hyphenation hyphenation
+	// paraLang is the language of the text of the current paragraph, the
+	// w:val of its w:lang or en-US, which its element has when the
+	// document is hyphenated.
+	paraLang string
 
 	// part is the part that the conversion reads, for its relationships.
 	part string
@@ -400,7 +406,7 @@ func (c *converter) readParts(main string) {
 // settings reads the settings that the conversion uses.
 func (c *converter) settings(root roxmltree.Node) {
 	for n := range root.Children() {
-		if !n.IsElement() {
+		if !n.IsElement() || c.hyphenationSetting(n) {
 			continue
 		}
 		switch n.TagName().Name() {
@@ -495,6 +501,7 @@ func (c *converter) fontTable(root roxmltree.Node) {
 		var panose ivyfont.Panose
 		var sig ivyfont.Signature
 		noSubstitute := false
+		alt := ""
 		for e := range n.Children() {
 			if !e.IsElement() {
 				continue
@@ -524,9 +531,18 @@ func (c *converter) fontTable(root roxmltree.Node) {
 				if b, err := hex.DecodeString(ooxml.Attr(e, "val")); err == nil && len(b) == len(panose) {
 					copy(panose[:], b)
 				}
+			case "altName":
+				alt = strings.TrimSpace(ooxml.Attr(e, "val"))
 			}
 		}
-		if sub := wordSubstitute(name, panose, sig); sub != "" && !noSubstitute {
+		sub := wordSubstitute(name, panose, sig)
+		if alt != "" && !ivyfont.WindowsHas(name) && ivyfont.WindowsHas(alt) {
+			// Word draws the alternative name of the font table when
+			// Windows has it: Corbel for Franklin Gothic Book in
+			// poi/docx/stress023.docx.
+			sub = alt
+		}
+		if sub != "" && !noSubstitute {
 			c.substitutes[strings.ToLower(name)] = sub
 		}
 	}

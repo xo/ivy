@@ -75,6 +75,11 @@ const (
 	ShadowUseShdw  = 0x00020000
 	GroupHidden    = 0x00000002
 	GroupUseHidden = 0x00020000
+	// FillShapeAnchor turns the fill with the shape (fUseShapeAnchor of
+	// MS-ODRAW 2.3.7.43). Without it, a shaded fill keeps its angle on the
+	// page.
+	FillShapeAnchor    = 0x00000020
+	FillUseShapeAnchor = 0x00200000
 	// PictureBiLevel and PictureGray are the black and white and the
 	// grayscale of a picture. Word writes both bits for black and white.
 	PictureBiLevel    = 0x00000002

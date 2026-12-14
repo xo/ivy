@@ -40,3 +40,18 @@ The maintainers decided on 2026-12-14:
    does not have.
 4. Arial Narrow keeps the scale of D110, which comes from the widths of
    each glyph.
+
+Round 14 of the review built more of the decision, and the maintainers
+added on 2026-12-14:
+
+5. The table also keeps the ascender, the descender and the line gap of
+   the table hhea of each family. Word gives a line of a font of the table
+   the height usWinAscent plus usWinDescent, plus the part of the line gap
+   of hhea that they do not cover. `docx`, `msdoc` and `rtf` take this
+   height for every font of the table, also when ivy has the font, because
+   the table holds the values that Word uses. Fonts without Latin
+   characters, the fonts of Chinese, Japanese and Korean, and Cambria Math
+   keep their own rules.
+6. The fonts that the maintainers installed on the Windows VM on
+   2026-12-14, such as Traditional Arabic, the IR fonts and Literata, are
+   fonts of the table, as the fonts of Windows and Office are.

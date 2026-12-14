@@ -192,12 +192,14 @@ func (d *device) text(run display.GlyphRun, shader okage.Shader) bool {
 		d.s.SetStroke(nil)
 		d.s.SetFill(&fill)
 	}
-	for _, w := range textWords(glyphs, run.Text) {
+	words := textWords(glyphs, run.Text)
+	text := ligatureText(glyphs, run.Text)
+	for _, w := range words {
 		start := path.PointFromXY(pts[w[0]].X, pts[w[0]].Y)
 		if shader == nil {
-			d.s.DrawInvisibleGlyphs(start, glyphs[w[0]:w[1]], emb.font, run.Text, size)
+			d.s.DrawInvisibleGlyphs(start, glyphs[w[0]:w[1]], emb.font, text, size)
 		} else {
-			d.s.DrawGlyphs(start, glyphs[w[0]:w[1]], emb.font, run.Text, size, false)
+			d.s.DrawGlyphs(start, glyphs[w[0]:w[1]], emb.font, text, size, false)
 		}
 	}
 	if shader != nil {
@@ -359,6 +361,54 @@ func splitCluster(cluster []pdf.Glyph, base, start int) {
 			cluster[k].TextRange = pdf.TextRange{Start: start, End: start}
 		}
 	}
+}
+
+// ligatureText gives each glyph that draws two letters or more of Arabic
+// or Hebrew, such as the lam-alef of DejaVu Sans, its text in the order of
+// the page, from left to right, and returns the text that the glyphs then
+// refer to: text with the turned text of each such glyph after its end.
+//
+// A reader that places the characters by their glyphs, such as pdftotext
+// or MuPDF, spreads the characters of one glyph over its width from left to
+// right. It then reads a line of Arabic from right to left, and turns the
+// characters of the glyph around: it reads "الأغذية" as "األغذية". A letter
+// keeps the marks that follow it, such as a fatha. Call it after
+// textWords, which orders the words by the ranges of the original text.
+func ligatureText(glyphs []pdf.Glyph, text string) string {
+	out := text
+	for i, g := range glyphs {
+		r := g.TextRange
+		if r.Start >= r.End || r.End > len(text) {
+			continue
+		}
+		turned, ok := turnLetters(text[r.Start:r.End])
+		if !ok {
+			continue
+		}
+		start := len(out)
+		out += turned
+		glyphs[i].TextRange = pdf.TextRange{Start: start, End: len(out)}
+	}
+	return out
+}
+
+// turnLetters returns s with its letters, each with the marks that follow
+// it, in the other order, and reports whether s holds two letters or more
+// of Arabic or Hebrew.
+func turnLetters(s string) (string, bool) {
+	var units []string
+	for _, r := range s {
+		if len(units) > 0 && unicode.Is(unicode.Mn, r) {
+			units[len(units)-1] += string(r)
+			continue
+		}
+		units = append(units, string(r))
+	}
+	if len(units) < 2 || !rightToLeftText(s) {
+		return s, false
+	}
+	slices.Reverse(units)
+	return strings.Join(units, ""), true
 }
 
 // rightToLeft reports whether the clusters of a run go from right to left:

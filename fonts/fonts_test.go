@@ -66,6 +66,16 @@ var want = map[string]struct {
 	"word/literata/Literata-Italic.ttf":     {"Literata", "198f70cc9a17bab578553fa274b81984d58c440efe26bc06f1d841c194b6691a"},
 	"word/literata/Literata-BoldItalic.ttf": {"Literata", "1dade59381ad02f4679d7e993a7a406472e587ac332af7a6168d3ad9214a99dc"},
 
+	"word/dejavu/DejaVuSans.ttf":             {"DejaVu Sans", "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954"},
+	"word/dejavu/DejaVuSans-Bold.ttf":        {"DejaVu Sans", "e6476c1b80502924294eed40894c5b18e06c181444ca953e5334262df9c27724"},
+	"word/dejavu/DejaVuSans-Oblique.ttf":     {"DejaVu Sans", "4af75fa16ee6d3ad43e1ecec41862c24954af26a55c6bb1ebb27bd486a50f5f4"},
+	"word/dejavu/DejaVuSans-BoldOblique.ttf": {"DejaVu Sans", "eb436dca0c2594b73d8b603b892e374fdfd8d885d25ffb4f18df4c4c0b49e50f"},
+
+	"word/dejavu/DejaVuSansCondensed.ttf":             {"DejaVu Sans Condensed", "8550cd5ca1acb65a8fc7877c46939cd0b4d909f8e7bc1e24716873d918c5e549"},
+	"word/dejavu/DejaVuSansCondensed-Bold.ttf":        {"DejaVu Sans Condensed", "38098d0b8edd8430a0f53fb2831b5d36037563a998a620d3c87a4d7591766d20"},
+	"word/dejavu/DejaVuSansCondensed-Oblique.ttf":     {"DejaVu Sans Condensed", "dc3526fa25fae4278c4e34b47d4c049b6923421c70921032a0db11bfe9c1b0cf"},
+	"word/dejavu/DejaVuSansCondensed-BoldOblique.ttf": {"DejaVu Sans Condensed", "43f9fd6b77edf174553cf94857c77c63de7ddb0c6751fd1390e73223518e128f"},
+
 	"noto/NotoNaskhArabic-Regular.ttf":    {"Noto Naskh Arabic", "c34fdbd98af4dbc45ca192a23d2eeb77032add83086f5fe32957d23b3f36b221"},
 	"noto/NotoNaskhArabic-Bold.ttf":       {"Noto Naskh Arabic", "380ac34b249d336e1a43c21053df440594e1e3db8f75fabd4d85b649ca1ea4c6"},
 	"noto/NotoSansArmenian-Regular.ttf":   {"Noto Sans Armenian", "73bde9f3c63aa5ed39236e8a2837224605210a98b54d65724676c0119fcaa24c"},
@@ -108,6 +118,7 @@ var want = map[string]struct {
 const (
 	ofl    = "SIL OPEN FONT LICENSE Version 1.1"
 	apache = "Apache License\n                           Version 2.0"
+	dejavu = "Fonts are (c) Bitstream (see below). DejaVu changes are in public domain."
 )
 
 // licenses holds the license file of each folder, with a text of its
@@ -124,6 +135,7 @@ var licenses = map[string]string{
 	"word/ir/OFL-IRNazli.txt":   ofl,
 	"word/ir/OFL-IRYakout.txt":  ofl,
 	"word/literata/OFL.txt":     ofl,
+	"word/dejavu/LICENSE":       dejavu,
 }
 
 // TestFonts makes sure that each file of FS is a TrueType font of its
@@ -170,7 +182,9 @@ func TestFonts(t *testing.T) {
 }
 
 // TestLicenses makes sure that each folder holds its license: the SIL Open
-// Font License 1.1, or the Apache License 2.0 for Droid Sans Fallback.
+// Font License 1.1, the Apache License 2.0 for Droid Sans Fallback, or the
+// license of Bitstream Vera, with the changes of DejaVu in the public
+// domain, for DejaVu Sans.
 func TestLicenses(t *testing.T) {
 	t.Parallel()
 	for name, text := range licenses {

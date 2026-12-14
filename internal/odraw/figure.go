@@ -143,16 +143,27 @@ func (s *Style) Fill(c Chain) drawingml.Paint {
 
 // gradient returns the gradient of a shaded fill. The angle of the fill
 // turns counterclockwise from a vector that points up, from the back color
-// to the fill color. The focus moves the fill color from the end of the
+// to the fill color. PowerPoint takes the angle modulo 180 degrees: -90
+// points the same way as 90, and -60 as 120. The focus moves the fill color from the end of the
 // vector: 0 leaves it at the end, 100 puts it at the start, and 50 in the
 // middle with the back color at both ends. A negative focus swaps the two
 // colors.
 func (s *Style) gradient(c Chain, col, back drawingml.RGBA, alpha float64) drawingml.Paint {
 	col = col.WithAlpha(col.A * alpha)
-	g := drawingml.Gradient{Angle: math.Mod(90-Fixed(c.Value(PropFillAngle, 0))+720, 360)}
+	// slides of PowerPoint 16 with the fill angles 90, 60, 0, -90, -60 and
+	// -180 show the rule, and the bars of the master of
+	// poi/ppt/41246-2.ppt, with -90, point right
+	a := math.Mod(Fixed(c.Value(PropFillAngle, 0)), 180)
+	if a < 0 {
+		a += 180
+	}
+	g := drawingml.Gradient{Angle: math.Mod(450-a, 360)}
 	// the angle of msofillShadeScale is in the unit square, which the box
 	// of the shape stretches
 	g.Scaled = c.Value(PropFillType, 0) == FillShadeScale
+	// the fill turns and flips with the shape only with fUseShapeAnchor,
+	// as the slides of PowerPoint 16 with and without the bit show
+	g.Fixed = !c.Flag(PropFillBools, FillShapeAnchor, FillUseShapeAnchor, false)
 	stops := s.shadeColors(c)
 	colors := len(stops) >= 2
 	if colors {

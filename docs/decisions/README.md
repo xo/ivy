@@ -96,7 +96,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D74 | [The module fonts holds Noto fonts for the other scripts](D074-the-module-fonts-holds-noto-fonts-for-the-other-scripts.md) | Decided |
 | D75 | [The module fonts holds the slanted and the small capital faces of Latin Modern](D075-the-module-fonts-holds-the-slanted-and-the-small-capital-faces-of-latin-modern.md) | Decided |
 | D76 | [SmartArt without a drawing is a phase of its own](D076-smartart-without-a-drawing-is-a-phase-of-its-own.md) | Decided. Amended by D89 |
-| D77 | [The layout takes four rules of Word](D077-the-layout-takes-four-rules-of-word.md) | Decided |
+| D77 | [The layout takes four rules of Word](D077-the-layout-takes-four-rules-of-word.md) | Decided. Amended by D116 |
 | D78 | [A fix that PDFium and pdf.js agree on can differ from hayro](D078-a-fix-that-pdfium-and-pdfjs-agree-on-can-differ-from-hayro.md) | Decided. Amends D14 |
 | D79 | [The art borders of Word are a module of their own](D079-the-art-borders-of-word-are-a-module-of-their-own.md) | Decided |
 | D80 | [The review compares pages by their content and the agreement of the references](D080-the-review-compares-pages-by-their-content-and-the-agreement-of-the-references.md) | Decided. Amends D69. Amended by D81. Amended by D96. Amended by D103. Amended by D106 |
@@ -135,3 +135,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D113 | [The ebooks follow calibre at the cover and at a Chinese indent](D113-the-ebooks-follow-calibre-at-the-cover-and-at-a-chinese-indent.md) | Decided. Amends D68 |
 | D114 | [The fonts hold DejaVu Sans, and a width comes from the drawn face](D114-the-fonts-hold-dejavu-sans-and-a-width-comes-from-the-drawn-face.md) | Decided. Amends D24. Amends D111 |
 | D115 | [The module fonts holds the IR fonts and Literata](D115-the-module-fonts-holds-the-ir-fonts-and-literata.md) | Decided |
+| D116 | [The text of PowerPoint breaks its lines as Word 97](D116-the-text-of-powerpoint-breaks-its-lines-as-word-97.md) | Decided. Amends D77 |

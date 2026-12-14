@@ -9,6 +9,7 @@ import (
 
 	"github.com/xo/ivy/internal/drawingml"
 	"github.com/xo/ivy/internal/ebook"
+	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/fontdb"
 )
 
@@ -182,11 +183,14 @@ func (c *converter) family(p props) string {
 	// Asian font.
 	missing := latin != "" && !c.hasFont(latin)
 	if latin != "" {
+		// The font that Word draws for a font that the program does not
+		// have comes first, so that the generic family draws the text at
+		// the width of that font (D111).
+		if sub := c.substitutes[strings.ToLower(latin)]; missing && sub != "" {
+			parts = append(parts, quoteFamily(sub))
+		}
 		parts = append(parts, quoteFamily(latin))
 		if missing {
-			if sub := c.substitutes[strings.ToLower(latin)]; sub != "" {
-				parts = append(parts, quoteFamily(sub))
-			}
 			parts = append(parts, generic)
 		}
 	}
@@ -203,10 +207,11 @@ func (c *converter) family(p props) string {
 }
 
 // lineRatio returns the height of a single line of the font of the
-// properties. A Latin font that the program does not have draws with the
-// font that Word draws for it (wordSubstitute), else with the generic
-// family, which is Liberation Serif, Liberation Sans or Liberation Mono
-// (D28), so its line has the height of a line of that font. Without a
+// properties. A Latin font of the Windows VM of the review takes the line
+// that Word gives it (ivyfont.WindowsLine). A Latin font that neither the
+// program nor that VM has takes the line of the font that Word draws for
+// it (wordSubstitute), else the line of the generic family, which is
+// Liberation Serif, Liberation Sans or Liberation Mono (D28). Without a
 // Latin font, the East Asian font gives the height.
 func (c *converter) lineRatio(p props) float64 {
 	latin := c.font(p["font"])
@@ -221,6 +226,9 @@ func (c *converter) lineRatio(p props) float64 {
 		if r, ok := lineRatios[strings.ToLower(name)]; ok {
 			return r
 		}
+		if r, ok := ivyfont.WindowsLine(name); ok && name == latin {
+			return r
+		}
 		if c.hasFont(name) {
 			return defaultLineRatio
 		}
@@ -228,7 +236,11 @@ func (c *converter) lineRatio(p props) float64 {
 	if latin == "" {
 		return defaultLineRatio
 	}
-	if r, ok := lineRatios[strings.ToLower(c.substitutes[strings.ToLower(latin)])]; ok {
+	sub := c.substitutes[strings.ToLower(latin)]
+	if r, ok := lineRatios[strings.ToLower(sub)]; ok {
+		return r
+	}
+	if r, ok := ivyfont.WindowsLine(sub); ok {
 		return r
 	}
 	if c.genericFamily(latin) == "monospace" {

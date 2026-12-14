@@ -115,6 +115,20 @@ func (p *parser) emf() error {
 		if err := p.emit(EMF, typ, 0, off, -1, r, r[8:]); err != nil {
 			return err
 		}
+		// ivy: a group of EMR_COMMENT_BEGINGROUP and EMR_COMMENT_ENDGROUP
+		// (MS-EMF 2.3.3.4.1) can hold an EMF+ metafile with its own header
+		// and end of file.
+		if len(comment) >= 8 && u32(comment) == 0x43494447 {
+			switch u32(comment[4:]) {
+			case 2:
+				p.groups++
+			case 3:
+				if p.groups > 0 {
+					p.groups--
+				}
+				p.nested = min(p.nested, p.groups)
+			}
+		}
 		if len(comment) >= 4 && u32(comment) == 0x2b464d45 {
 			if p.header.EMFPlus == nil && records != 2 {
 				return malformed(off, "EMF+ header must follow EMF header")

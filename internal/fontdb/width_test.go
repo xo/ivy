@@ -9,7 +9,7 @@ import (
 
 // TestWidthScale checks that WidthScale narrows the face that draws a
 // narrow font of Windows that the database lacks, and leaves the face of a
-// wide font, of a substitute and of an alias as it is (D111).
+// wide font, of a substitute and of an alias as it is (D111, D114).
 func TestWidthScale(t *testing.T) {
 	db, _ := repoFonts(t)
 	sans, ok := db.Query(svg.FontQuery{
@@ -38,6 +38,11 @@ func TestWidthScale(t *testing.T) {
 		{"Rockwell Condensed", sans, 0.759},
 		// the bold face takes the scale of its regular face
 		{"Rockwell Condensed", bold, 0.759},
+		// a font whose name gives a bold weight takes the scale of the
+		// face that ivy draws for it: 768 / 904 of the regular face, and
+		// 768 / 980 of the bold face, which Publisher files draw (D114)
+		{"Franklin Gothic Demi Cond", sans, 0.850},
+		{"Franklin Gothic Demi Cond", bold, 0.784},
 		// 834 / 904
 		{"Gill Sans MT", sans, 0.923},
 		{" gill sans mt ", sans, 0.923},

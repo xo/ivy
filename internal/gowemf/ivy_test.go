@@ -485,3 +485,59 @@ func TestWMFDIBWithoutColorTable(t *testing.T) {
 		t.Errorf("without a palette: %v", err)
 	}
 }
+
+// gdiComment returns an EMR_COMMENT_BEGINGROUP (typ 2) or an
+// EMR_COMMENT_ENDGROUP (typ 3) record.
+func gdiComment(typ uint32) []byte {
+	body := make([]byte, 12)
+	put32(body, 4, 0x43494447)
+	put32(body, 8, typ)
+	if typ == 2 {
+		body = append(body, make([]byte, 20)...)
+	}
+	put32(body, 0, uint32(len(body)-4))
+	return emfRecord(70, body)
+}
+
+// TestNestedEMFPlus checks that Walk reads an EMF+ metafile with its own
+// header and end of file inside a group of EMR_COMMENT_BEGINGROUP, as the
+// chart of poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx
+// holds it, and still refuses a second header outside a group.
+func TestNestedEMFPlus(t *testing.T) {
+	draw := plusRecord(0x4004, nil)
+	good := emfFixture(
+		plusComment(plusHeader(), draw),
+		gdiComment(2),
+		plusComment(plusHeader(), draw, plusRecord(0x4002, nil)),
+		gdiComment(3),
+		plusComment(draw, plusRecord(0x4002, nil)),
+	)
+	h, err := Walk(good, Limits{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.EMFPlus == nil || h.EMFPlus.LogicalDpiX != 96 {
+		t.Fatalf("header %+v", h.EMFPlus)
+	}
+	for name, b := range map[string][]byte{
+		"header after the group": emfFixture(
+			plusComment(plusHeader()), gdiComment(2), gdiComment(3),
+			plusComment(plusHeader(), plusRecord(0x4002, nil), plusRecord(0x4002, nil)),
+		),
+		"two headers in one group": emfFixture(
+			plusComment(plusHeader()), gdiComment(2),
+			plusComment(plusHeader(), plusHeader(), plusRecord(0x4002, nil)),
+			gdiComment(3), plusComment(plusRecord(0x4002, nil)),
+		),
+		"outer end of file missing": emfFixture(
+			plusComment(plusHeader()), gdiComment(2),
+			plusComment(plusHeader(), plusRecord(0x4002, nil)), gdiComment(3),
+		),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Walk(b, Limits{}, nil); !errors.Is(err, ErrMalformed) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}

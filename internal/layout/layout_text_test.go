@@ -498,15 +498,15 @@ func TestTextIndentMultipage(t *testing.T) {
 	}
 }
 
-// inlineNoAutoHyphenation is the reason to skip the tests of hyphens:
-// auto.
-const inlineNoAutoHyphenation = "the port has no hyphenation for hyphens: auto (no Pyphen, D15)"
+// inlineNoFrenchHyphenation is the reason to skip the tests of hyphens:
+// auto in French.
+const inlineNoFrenchHyphenation = "the port has no patterns of hyphenation for French (D112)"
 
-func TestHyphenateCharacter1(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
-func TestHyphenateCharacter2(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
-func TestHyphenateCharacter3(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
-func TestHyphenateCharacter4(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
-func TestHyphenateCharacter5(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
+func TestHyphenateCharacter1(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
+func TestHyphenateCharacter2(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
+func TestHyphenateCharacter3(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
+func TestHyphenateCharacter4(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
+func TestHyphenateCharacter5(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
 
 // inlineLineTexts returns the texts of the children of the lines.
 func inlineLineTexts(lines []*Box) string {
@@ -611,19 +611,45 @@ func TestHyphenateManualKeepHyphen(t *testing.T) {
 	inlineText(t, inlineAt(t, body, 0, 0), "super\u00ad‐")
 }
 
-func TestHyphenateLimitZone1(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
-func TestHyphenateLimitZone2(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
-func TestHyphenateLimitZone3(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
-func TestHyphenateLimitZone4(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
+func TestHyphenateLimitZone1(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
+func TestHyphenateLimitZone2(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
+func TestHyphenateLimitZone3(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
+func TestHyphenateLimitZone4(t *testing.T) { t.Skip(inlineNoFrenchHyphenation) }
 
-func TestHyphenNbsp(t *testing.T) { t.Skip(inlineNoAutoHyphenation) }
+func TestHyphenNbsp(t *testing.T) {
+	// Regression test for #1817.
+	body := inlineBody(t, `
+      <style>
+        body {width: 20px; font: 2px weasyprint}
+      </style>
+      <body style="hyphens: auto;" lang="en">
+        <span>this&nbsp;hyphenation
+    `)
+	lines := unpack(t, body, 2)
+	inlineText(t, inlineAt(t, lines[0], 0, 0), "this\u00a0hy‐")
+	inlineText(t, inlineAt(t, lines[1], 0, 0), "phenation")
+}
 
 func TestHyphenateLimitChars(t *testing.T) {
-	for _, css := range []string{
-		"auto", "auto auto 0", "0 0 0", "4 4 auto", "6 2 4", "auto 1 auto",
-		"7 auto auto", "6 auto auto", "5 2", "3", "2 4 6", "auto 4", "auto 2",
+	for _, c := range []struct {
+		css    string
+		result int
+	}{
+		{"auto", 2}, {"auto auto 0", 2}, {"0 0 0", 2}, {"4 4 auto", 1},
+		{"6 2 4", 2}, {"auto 1 auto", 2}, {"7 auto auto", 1},
+		{"6 auto auto", 2}, {"5 2", 2}, {"3", 2}, {"2 4 6", 1}, {"auto 4", 1},
+		{"auto 2", 2},
 	} {
-		t.Run(css, func(t *testing.T) { t.Skip(inlineNoAutoHyphenation) })
+		t.Run(c.css, func(t *testing.T) {
+			body := inlineBody(t,
+				`<html style="width: 1em; font-family: weasyprint">`+
+					`<body style="hyphens: auto;`+
+					fmt.Sprintf(`hyphenate-limit-chars: %s" lang=en>`, c.css)+
+					`hyphen`)
+			if len(body.Children) != c.result {
+				t.Errorf("%d lines, want %d", len(body.Children), c.result)
+			}
+		})
 	}
 }
 
@@ -659,9 +685,9 @@ func TestLayoutOverflowWrap(t *testing.T) {
 		{"break-word", "aaaaaaaa", func(a int) bool { return a > 1 }, "aaaaaaaa", ""},
 		{"normal", "aaaaaaaa", func(a int) bool { return a == 1 }, "aaaaaaaa", ""},
 		{"break-word", "hyphenations", func(a int) bool { return a > 3 },
-			"hy‐phen‐ations", inlineNoAutoHyphenation},
+			"hy‐phen‐ations", ""},
 		{"break-word", "A splitted word.  An hyphenated word.", func(a int) bool { return a > 8 },
-			"Asplittedword.Anhy‐phen‐atedword.", inlineNoAutoHyphenation},
+			"Asplittedword.Anhy‐phen‐atedword.", ""},
 	} {
 		t.Run(c.wrap+" "+c.text, func(t *testing.T) {
 			if c.skip != "" {
@@ -846,55 +872,34 @@ func inlineCheckWhiteSpace(t *testing.T, width int, space string, texts ...strin
 }
 
 // TestIdeographicBreak checks that a line feed that ideographic spaces
-// follow starts a new line with white-space normal, and that other line
-// feeds of Chinese text collapse (D68).
+// follow collapses as the other line feeds of Chinese text do, as in
+// calibre (D113).
 func TestIdeographicBreak(t *testing.T) {
 	body := inlineBody(t, `
       <style>body { font-size: 10px; width: 1000px }</style>
       <body><span>`+"\n"+`　　此開卷第一回也，作者
 自云。 `+"\n"+`  　　此回中凡用“夢”</span>`)
-	if len(body.Children) != 2 {
-		t.Fatalf("%d lines, want 2", len(body.Children))
+	if len(body.Children) != 1 {
+		t.Fatalf("%d lines, want 1", len(body.Children))
 	}
-	inlineText(t, only(t, only(t, body.Children[0])), "　　此開卷第一回也，作者自云。")
-	inlineText(t, only(t, only(t, body.Children[1])), "　　此回中凡用“夢”")
-}
-
-func TestCollapseKeepingIdeographicBreaks(t *testing.T) {
-	for _, tt := range []struct {
-		text, want string
-	}{
-		{"a\n b", "a b"},
-		{"a \n　b", "a\n　b"},
-		{"a\n\t\n 　b\nc", "a\n　b c"},
-		{"\n　a\n　b", " 　a\n　b"},
-		{"a　b\nc", "a　b c"},
-		{"", ""},
-	} {
-		if got := collapseKeepingIdeographicBreaks(tt.text); got != tt.want {
-			t.Errorf("%q: expected %q, got %q", tt.text, tt.want, got)
-		}
-	}
+	inlineText(t, only(t, only(t, body.Children[0])), "　　此開卷第一回也，作者自云。　　此回中凡用“夢”")
 }
 
 func TestRemoveWideSegmentBreaks(t *testing.T) {
 	for _, tt := range []struct {
-		text string
-		keep bool
-		want string
+		text, want string
 	}{
-		{"作者\n自云", false, "作者自云"},
-		{"作者 \t\n  自云", false, "作者自云"},
-		{"作者\nCat", false, "作者\nCat"},
-		{"A\n自云", false, "A\n自云"},
-		{"가나\n다라", false, "가나\n다라"},
-		{"事務\n　　可巧", true, "事務\n　　可巧"},
-		{"事務\n　　可巧", false, "事務　　可巧"},
-		{"甲\n乙\n丙", false, "甲乙丙"},
-		{"甲\n\n乙", false, "甲\n\n乙"},
+		{"作者\n自云", "作者自云"},
+		{"作者 \t\n  自云", "作者自云"},
+		{"作者\nCat", "作者\nCat"},
+		{"A\n自云", "A\n自云"},
+		{"가나\n다라", "가나\n다라"},
+		{"事務\n　　可巧", "事務　　可巧"},
+		{"甲\n乙\n丙", "甲乙丙"},
+		{"甲\n\n乙", "甲\n\n乙"},
 	} {
-		if got := removeWideSegmentBreaks(tt.text, tt.keep); got != tt.want {
-			t.Errorf("%q, %t: expected %q, got %q", tt.text, tt.keep, tt.want, got)
+		if got := removeWideSegmentBreaks(tt.text); got != tt.want {
+			t.Errorf("%q: expected %q, got %q", tt.text, tt.want, got)
 		}
 	}
 }

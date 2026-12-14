@@ -663,42 +663,45 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review chains 52 to 59, 2026-12-09.
 
-## Decided on 2026-12-14
+## Left by round 14 of the review
 
-The answers to the questions of rounds 12 and 13 of the review. Build them
-in this order of value:
+Round 14 of the review, on 2026-12-14, built D112 to D114 and D116, and
+fixed the turned gradients of `msppt`.
 
-1. D113: remove point 2 of D68 from `internal/layout`, and add the blank
-   page after a tall cover to the ebooks, as calibre does
-   (`gutenberg/epub/pg24264-images-3.epub`, `accessible-epub-3.epub`).
-2. D114: add the four faces of DejaVu Sans to `fonts/dejavu` with their
-   license, map the family in `internal/fontdb`, and measure
-   `birt-min.odt`, `tdf116501.odt` and `abi11870-2.odt`. Make D111 compare
-   a missing font with the face that ivy draws, such as the bold face for
-   Franklin Gothic Demi Cond.
-   DejaVu Sans draws Arabic, Hebrew and other scripts. A format takes the
-   first face that draws a character that the font of the text does not
-   draw, in the order of the paths, so `fonts/dejavu` would come before
-   `fonts/noto` and replace Noto as the fallback. Put DejaVu Sans in
-   `fonts/word`, or make `TestCoveringNoto` pass another way (D115).
-3. D112: move `latex/internal/hyphenation` to `internal/hyphenation`, give
-   the layout `hyphens: auto`, and give it to the Word documents that set
-   `w:autoHyphenation`.
-4. `poi/docx/stress004.docx` and `stress011.docx`: ivy-win11 has their
-   fonts since 2026-12-14, except B Lotus (`test/cmd/review/vm/README.md`),
-   which ivy draws with IRLotus (D115),
-   and their references of Word are new. Word now gives 108 and 27 pages,
-   where ivy gave 98 and 33. The fonts module holds the IR fonts and
-   Literata since D115. With them, ivy gives 90 pages of
-   `stress004.docx`, and the worst score against Word went from 15.55 to
-   13.75. `stress011.docx` sets its text in Traditional Arabic, so it
-   still gives 33 pages, with a worst score of 13.70. Traditional Arabic
-   is a font of Windows, so `test/cmd/panose` must read the VM again to
-   give it the metrics of D111.
-5. `msppt`: make test files in PowerPoint on `ivy-win11` with turned
-   shapes and gradient fills, export their images, and find the rule of
-   the horizontal bars of `41246-2.ppt` (item 5 of "Left by round 13 of
-   the review").
+1. Hyphenation (D112):
+   - Hungarian has no patterns. `hyph-hu.tex` of hyph-utf8 offers only MPL
+     1.1, GPL 2.0 or LGPL 2.1 (hard rule 6). It needs patterns under
+     another license.
+   - `w:consecutiveHyphenLimit` and `w:doNotHyphenateCaps` have no
+     property in the layout.
+2. Ebooks (D113): the Chinese text of
+   `gutenberg/epub/pg24264-images-3.epub` has lines of 20 px in ivy and
+   21 px in calibre. With point 1 of D113, the book gives 386 pages on A4,
+   where calibre gives 421, and its worst score went from 23.95 to 33.64.
+   Point 3 of D68 also removes the spaces of about 5 pages.
+3. Fonts (D111, D114):
+   - `poi/docx/stress011.docx`: ivy draws its Arabic with a fallback face
+     that is much wider than Traditional Arabic. The scale of D111 does not
+     apply to the face of a script fallback, and most lines have exact
+     heights. It gives 33 pages, where Word gives 42.
+   - Word likely gives a run of complex script the line of its `w:cs`
+     font. No cached page showed a gain yet.
+   - Word's line height for the fonts of Chinese, Japanese and Korean is
+     not known. MS Gothic is 1.4 em in `tdf133647-unicode.docx`.
+   - `boldName` of `pub/fonts.go` repeats `font.NameStyle`, and `pub` can
+     call it.
+4. PowerPoint:
+   - Path gradients with `path="shape"` and the focus outside the shape.
+     PowerPoint keeps the focus at the corner of the box and draws a fan of
+     triangles from it through the vertices. ivy moves the focus into the
+     shape (`repo/pptx/path-gradients.pptx`, slide 4).
+   - PowerPoint broke "www.example.com" after the first "." in a test
+     file of round 14. It can be a forced break, and no rule follows it
+     yet.
+   - The rule of round 14 for turned gradients (fUseShapeAnchor, the
+     metroBlob, and fillAngle modulo 180) also reaches the turned shaded
+     fills of `msxls`, `msdoc` and `pub`. No document of theirs changed,
+     and no test file of Word, Excel or Publisher shows it yet.
 
 ## Left by round 13 of the review
 
@@ -741,9 +744,8 @@ text, RTF, Publisher and PowerPoint, and built D110 and D111.
      page 3).
    - The dots of the tab leader of a table of contents start right after
      the text in LibreOffice (`abi11870-2.odt`).
-   - The review gives LibreOffice DejaVu Sans and Linux Libertine G, and
-     gives ivy only the Liberation fonts. This is the main cause left in
-     `birt-min.odt`, `tdf116501.odt` and `abi11870-2.odt`.
+   - The review gives LibreOffice Linux Libertine G, which ivy does not
+     have. DejaVu Sans is in the fonts module since D114.
 3. `rtf`: `\sectd` and the page words inside a footnote that does not
    close change the section in ivy (`forcepoint75-1.rtf`). LibreOffice
    keeps the size of the first section for every page. Find what Word
@@ -767,31 +769,10 @@ text, RTF, Publisher and PowerPoint, and built D110 and D111.
    - In `51318.pub`, the lines of "I pick things up" are 1.378 em apart.
      Neither metric of the font explains it.
 5. `pptx`, `msppt` and `internal/gowemf`:
-   - The EMF of the OLE chart on page 10 of
-     `poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx` holds a
-     second EMF+ header at byte 648, and ivy rejects the file. PowerPoint
-     draws the chart.
-   - The horizontal bars of the master of `41246-2.ppt` (rot -90, flipV,
-     fillAngle -90, fillType 7) are a gradient along the bar in
-     PowerPoint, and ivy draws them flat. Two rules fit: the angle fixed to
-     the page (90 + fillAngle), or 90 - fillAngle + 2 × rot. A test file
-     made in PowerPoint can decide.
-   - On page 20 of `npe.ppt`, PowerPoint does not break a line after "/"
-     between two characters that are not spaces, and ivy does.
-   - The star on slide 4 of `repo/pptx/path-gradients.pptx` still differs
-     from PowerPoint.
    - PowerPoint gives no image and no PDF file of `stress022.pptx`. Its
      SmartArt fills follow the drawing that PowerPoint wrote for slide 4 of
      `poi/pptx/60810.pptx`.
 6. The fonts of D110 and D111:
-   - `docx`, `msdoc` and `rtf`: take the line of a missing font of the
-     table of D111 as Word does. Word gives a line the height of the
-     TEXTMETRIC of Windows: usWinAscent plus usWinDescent, plus the line
-     gap of the table hhea that these do not cover. Corbel gives 1.2207 in
-     `poi/docx/stress023.docx`, where ivy gives 1.15. The table of D111
-     holds no values of hhea yet, and `test/cmd/panose` must read them.
-     `stress023.docx` went from 19.80 to 22.30 with D111, because its text
-     now has the width of Word and its lines do not.
    - WordArt of `internal/drawingml` and `internal/odraw`, and the fonts
      that a PDF or PostScript file names and does not embed
      (`pdf/fonts.go`, `ps/pages.go`), do not take the scales of D110 and

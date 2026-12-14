@@ -23,6 +23,14 @@ first face that draws it, in the order of the paths. `word/` comes after
 `noto/`, so that a format takes the Noto font of a script for such a
 character.
 
+The module also holds DejaVu Sans and DejaVu Sans Condensed, the default
+fonts of LibreOffice (D114). An OpenDocument file can name them, and
+LibreOffice and calibre draw text in DejaVu Sans. The typographic family of
+the condensed faces is DejaVu Sans, with a semi-condensed width, so a
+format finds DejaVu Sans Condensed as DejaVu Sans at that width. DejaVu Sans draws Arabic and Hebrew too, so it is in the folder
+`word/dejavu/`, after `noto/`. A format still takes the Noto font of a
+script for a character that the font of the text does not draw.
+
 The module also holds Latin Modern and Latin Modern Math, the fonts of TeX
 (D62). `TeX` gives them apart from `FS`, so that the other formats do not
 take them for a font of Office. The package `latex` sets the text and the
@@ -50,6 +58,7 @@ cfg := ivy.Config{Fonts: fonts.FS()}
 | Noto Naskh Arabic and 17 families of Noto Sans | a font of another script that a document does not embed | `noto/` |
 | IRLotus, IRMitra, IRNazanin, IRNazli and IRYakout | the same fonts, and B Lotus, which a document names and does not embed | `word/ir/` |
 | Literata | the same font, which a document names and does not embed | `word/literata/` |
+| DejaVu Sans, DejaVu Sans Condensed | the same fonts, which a document names and does not embed | `word/dejavu/` |
 | Latin Modern Roman, Latin Modern Sans, Latin Modern Mono and Latin Modern Math | Computer Modern, the fonts of TeX | `lm/` |
 
 A format that lays out text uses a font of `Config.Fonts` when a document
@@ -76,6 +85,11 @@ glyphs of the font that the file names, and no other font can draw them.
 
 Liberation, Carlito, Caladea, Noto, the IR fonts and Literata are under
 the SIL Open Font License 1.1.
+DejaVu Sans and DejaVu Sans Condensed are under the license of Bitstream
+Vera, and the changes of DejaVu are in the public domain. The glyphs that
+DejaVu took from the Arev fonts are under the license of Arev, which has
+the same terms. The license reserves the names Bitstream and Vera, and ivy
+does not change the fonts.
 Droid Sans Fallback is under the Apache License 2.0. Latin Modern is under the
 GUST Font License, which is the LaTeX Project Public License 1.3c with a
 request: a font that is changed takes another name. ivy does not change
@@ -85,7 +99,7 @@ notices of the authors. The manifests of the two works are
 `lm/MANIFEST-Latin-Modern.txt` and `lm/MANIFEST-Latin-Modern-Math.txt`. Each folder keeps the
 license of its fonts, with the copyright notices: `liberation/LICENSE`,
 `carlito/OFL.txt`, `caladea/OFL.txt`, `droid/NOTICE`, `noto/OFL.txt`,
-`word/ir/OFL-<family>.txt`, `word/literata/OFL.txt` and `lm/GUST-FONT-LICENSE.txt`. `noto/OFL.txt` holds the copyright notice of
+`word/ir/OFL-<family>.txt`, `word/literata/OFL.txt`, `word/dejavu/LICENSE` and `lm/GUST-FONT-LICENSE.txt`. `noto/OFL.txt` holds the copyright notice of
 the repository of each script, such as `github.com/notofonts/arabic`, and
 the license, which is the same for each. `FS` gives the license files with the fonts of
 Office and Droid Sans Fallback, and `TeX` with Latin Modern. `FS` gives the
@@ -159,6 +173,14 @@ the bold styles.
     `https://github.com/googlefonts/literata/releases/download/3.103/3.103.zip`
     of 17546949 bytes, from the folder `fonts/ttf/` (D115). `OFL.txt` comes
     from the same archive.
+11. The 8 files of DejaVu Sans and DejaVu Sans Condensed 2.37 come from the release 2.37 of
+    `github.com/dejavu-fonts/dejavu-fonts`, the latest release, in the
+    archive
+    `https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2`
+    of 5429777 bytes, from the folder `dejavu-fonts-ttf-2.37/ttf/` (D114).
+    The SHA-256 of the archive is
+    `fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7`.
+    `LICENSE` comes from the same archive.
 
 The URL of each file of Carlito is
 `https://raw.githubusercontent.com/googlefonts/carlito/a46ae30787d4a0c9817afd4056c0042fbcfbafd6/fonts/ttf/<file>`.
@@ -251,6 +273,14 @@ The URL of each file of Noto is
 | `word/literata/Literata-Bold.ttf` | Literata | 3.103 | 331304 | `b6af95b3b443cdbce964aa06741596987f2f5c3ede46a2bc846e5addd99d061f` |
 | `word/literata/Literata-Italic.ttf` | Literata | 3.103 | 304104 | `198f70cc9a17bab578553fa274b81984d58c440efe26bc06f1d841c194b6691a` |
 | `word/literata/Literata-BoldItalic.ttf` | Literata | 3.103 | 318888 | `1dade59381ad02f4679d7e993a7a406472e587ac332af7a6168d3ad9214a99dc` |
+| `word/dejavu/DejaVuSans.ttf` | DejaVu Sans | 2.37 | 757076 | `7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954` |
+| `word/dejavu/DejaVuSans-Bold.ttf` | DejaVu Sans | 2.37 | 705684 | `e6476c1b80502924294eed40894c5b18e06c181444ca953e5334262df9c27724` |
+| `word/dejavu/DejaVuSans-Oblique.ttf` | DejaVu Sans | 2.37 | 635416 | `4af75fa16ee6d3ad43e1ecec41862c24954af26a55c6bb1ebb27bd486a50f5f4` |
+| `word/dejavu/DejaVuSans-BoldOblique.ttf` | DejaVu Sans | 2.37 | 643292 | `eb436dca0c2594b73d8b603b892e374fdfd8d885d25ffb4f18df4c4c0b49e50f` |
+| `word/dejavu/DejaVuSansCondensed.ttf` | DejaVu Sans Condensed | 2.37 | 680264 | `8550cd5ca1acb65a8fc7877c46939cd0b4d909f8e7bc1e24716873d918c5e549` |
+| `word/dejavu/DejaVuSansCondensed-Bold.ttf` | DejaVu Sans Condensed | 2.37 | 665028 | `38098d0b8edd8430a0f53fb2831b5d36037563a998a620d3c87a4d7591766d20` |
+| `word/dejavu/DejaVuSansCondensed-Oblique.ttf` | DejaVu Sans Condensed | 2.37 | 599292 | `dc3526fa25fae4278c4e34b47d4c049b6923421c70921032a0db11bfe9c1b0cf` |
+| `word/dejavu/DejaVuSansCondensed-BoldOblique.ttf` | DejaVu Sans Condensed | 2.37 | 611836 | `43f9fd6b77edf174553cf94857c77c63de7ddb0c6751fd1390e73223518e128f` |
 | `lm/latinmodern-math.otf` | Latin Modern Math | 1.959 | 733736 | `6075562b771f8b82f0c179e363389684f2dd09de30038269e2628e504bd7be0f` |
 | `lm/lmmono10-regular.otf` | Latin Modern Mono | 2.004 | 64684 | `22deb6d3be3ffcb40b33f0e010afb256c677d97c2a2bdee1f5740cdc97751558` |
 | `lm/lmmono12-regular.otf` | Latin Modern Mono | 2.004 | 63012 | `b826e490fa671f254840abe88afea0975b606f57fb4a8b93f53787c26d8ac319` |
@@ -298,9 +328,9 @@ The URL of each file of Noto is
 | `lm/lmromanslant8-regular.otf` | Latin Modern Roman | 2.004 | 118720 | `a88ecd1a6b4d5aa1c9d537b98d0de8e19d63b292918fabf0cc36158ed770ca63` |
 | `lm/lmromanslant9-regular.otf` | Latin Modern Roman | 2.004 | 119932 | `7441aee0c9dfbca16118fc7fe339c2e6c79ecc966a51ac1f76860351b6a8f02e` |
 
-The fonts hold 23434140 bytes in all, about 23.4 MB. Droid Sans Fallback
+The fonts hold 28732028 bytes in all, about 28.7 MB. Droid Sans Fallback
 holds 3.5 MB of them, Noto 3.7 MB, the IR fonts 2.1 MB, Literata 1.3 MB,
-and Latin Modern 5.5 MB. `fonts_test.go`
+DejaVu 5.3 MB and Latin Modern 5.5 MB. `fonts_test.go`
 makes sure that each file has this SHA-256 and this family, that Droid Sans
 Fallback draws a character of each CJK collection, and that each face of
 Noto draws a letter of its script.

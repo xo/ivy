@@ -1551,15 +1551,8 @@ func (b *Box) processTextWhitespace(followingCollapsibleSpace bool) bool {
 		// pass of its own. collapseSpaces does the three in one pass.
 		//
 		// Port: a line feed between two characters of Chinese or
-		// Japanese goes, as CSS Text 3 says. With white-space normal, a
-		// line feed that ideographic spaces follow stays, so that a
-		// paragraph of Chinese or Japanese text that starts with them
-		// starts a new line (D68).
-		if isStr(whiteSpace, "normal") {
-			text = collapseKeepingIdeographicBreaks(removeWideSegmentBreaks(text, true))
-		} else {
-			text = collapseSpaces(removeWideSegmentBreaks(text, false), true)
-		}
+		// Japanese goes, as CSS Text 3 says (D68, D113).
+		text = collapseSpaces(removeWideSegmentBreaks(text), true)
 	case spaceCollapse:
 		// \r characters were removed/converted earlier.
 		text = collapseSpaces(trimLineFeedBlanks(text), false)

@@ -8,9 +8,10 @@ package engine
 import (
 	"bufio"
 	"bytes"
-	_ "embed"
 	"strings"
 	"unicode"
+
+	"github.com/xo/ivy/internal/hyphenation"
 )
 
 // The Liang algorithm itself now lives in github.com/go-typeset/hyphenation (see
@@ -23,8 +24,9 @@ import (
 // (hyph-en-us / ushyphmax.tex), one per line, with a preserved licence header.
 // It is embedded so hyphenation needs no runtime file access.
 //
-//go:embed hyph_en_us_patterns.txt
-var enUSPatterns []byte
+// ivy: the file is in internal/hyphenation, which the layout of ivy shares
+// (D112).
+var enUSPatterns = hyphenation.EnglishUS
 
 // extraPatternsMarker is the line ushyphmax.tex puts between the two halves of
 // this file. Everything before it is hyphen.tex — Knuth's patterns, which

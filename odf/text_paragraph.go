@@ -727,11 +727,7 @@ func (c *odtConverter) showsContent(n roxmltree.Node, p odtProps, depth int) boo
 		}
 		switch name := e.TagName().Name(); {
 		case name == "span" || name == "a":
-			sp := p
-			if name == "span" {
-				sp = c.st.textOver(p, c.styleName(e))
-			}
-			if c.showsContent(e, sp, depth+1) {
+			if c.showsContent(e, c.st.textOver(p, c.styleName(e)), depth+1) {
 				return true
 			}
 		case name == "s" || name == "tab" || name == "line-break" || name == "soft-page-break" ||
@@ -1143,12 +1139,26 @@ func (c *odtConverter) inlines(n roxmltree.Node, p, parent odtProps) {
 			c.w.WriteString("<br/>")
 			c.space = true
 		case "a":
-			if href := odtAttr(e, "href"); odtSafeLink(href) {
+			// The text of a link takes the text properties of the style of
+			// the link, text:style-name, as the text of a span does, such
+			// as Index Link in a table of contents. LibreOffice draws a
+			// link that the reader did not visit, so ivy does not read
+			// text:visited-style-name.
+			href := odtAttr(e, "href")
+			safe := odtSafeLink(href)
+			if safe {
 				c.w.WriteString(`<a href="` + odtAttrText(href) + `">`)
-				c.inlines(e, p, parent)
-				c.w.WriteString("</a>")
+			}
+			ap := c.st.textOver(p, c.styleName(e))
+			if style := c.spanStyle(ap, parent); style != "" {
+				c.w.WriteString(`<span style="` + odtAttrText(style) + `">`)
+				c.inlines(e, ap, ap)
+				c.w.WriteString("</span>")
 			} else {
-				c.inlines(e, p, parent)
+				c.inlines(e, ap, parent)
+			}
+			if safe {
+				c.w.WriteString("</a>")
 			}
 		case "note":
 			c.note(e)

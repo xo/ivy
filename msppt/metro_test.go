@@ -59,3 +59,31 @@ func TestMetroMargins(t *testing.T) {
 		t.Error("expected nothing of a broken metroBlob")
 	}
 }
+
+// TestMetroGradient checks that rotWithShape of the gradient of a metroBlob
+// decides whether the gradient turns with the shape, as PowerPoint draws
+// the shapes that it makes with a metroBlob, and that a metroBlob without a
+// gradient decides nothing.
+func TestMetroGradient(t *testing.T) {
+	shape := func(fill string) []byte {
+		return metroBlob(t, `<p:sp xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" `+
+			`xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:spPr>`+fill+`</p:spPr></p:sp>`)
+	}
+	for _, tt := range []struct {
+		fill      string
+		fixed, ok bool
+	}{
+		{`<a:gradFill rotWithShape="0"><a:lin ang="0" scaled="1"/></a:gradFill>`, true, true},
+		{`<a:gradFill rotWithShape="1"><a:lin ang="0" scaled="1"/></a:gradFill>`, false, true},
+		{`<a:gradFill><a:lin ang="0" scaled="1"/></a:gradFill>`, false, true},
+		{`<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>`, false, false},
+	} {
+		fixed, ok := metroGradientFixed(shape(tt.fill), ivy.Limits{})
+		if fixed != tt.fixed || ok != tt.ok {
+			t.Errorf("%s: expected %t and %t, got %t and %t", tt.fill, tt.fixed, tt.ok, fixed, ok)
+		}
+	}
+	if _, ok := metroGradientFixed([]byte("PK not a zip"), ivy.Limits{}); ok {
+		t.Error("expected nothing of a broken metroBlob")
+	}
+}

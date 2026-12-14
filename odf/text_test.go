@@ -158,6 +158,37 @@ func TestTextConvert(t *testing.T) {
 	}
 }
 
+// TestTextLinkStyle checks that the text of a link takes the text
+// properties of the style of the link, as LibreOffice draws the links of a
+// table of contents in the font of Index Link (tdf152307.odt).
+func TestTextLinkStyle(t *testing.T) {
+	html, _ := odtHTML(t, odtFile(`<text:p text:style-name="Body"><text:a xlink:href="https://example.com/" text:style-name="T1" text:visited-style-name="T2">styled</text:a> <text:a xlink:href="javascript:x" text:style-name="T1">unsafe</text:a></text:p>`))
+	for _, want := range []string{
+		`<a href="https://example.com/"><span style="font-weight: bold; color: #ff0000">styled</span></a>`,
+		// a link that ivy does not keep still gives its style to its text
+		`<span style="font-weight: bold; color: #ff0000">unsafe</span>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q, got:\n%s", want, html)
+		}
+	}
+	if strings.Contains(html, "javascript") {
+		t.Errorf("expected no unsafe link, got:\n%s", html)
+	}
+}
+
+// TestLineRatioCondensed checks that a line of DejaVu Sans Condensed is as
+// high as a line of DejaVu Sans, as their fonts have the same ascent and
+// descent, so that the links of a table of contents in DejaVu Sans
+// Condensed do not make its lines higher (tdf152307.odt).
+func TestLineRatioCondensed(t *testing.T) {
+	for _, size := range []float64{9, 10, 12} {
+		if got, exp := odtLineRatio("DejaVu Sans Condensed", size, false), odtLineRatio("DejaVu Sans", size, false); got != exp {
+			t.Errorf("%gpt: expected %g, got %g", size, exp, got)
+		}
+	}
+}
+
 // odtInk returns the box of the pixels of img that are darker than mid
 // grey, in the rectangle r.
 func odtInk(img image.Image, r image.Rectangle) image.Rectangle {

@@ -1,6 +1,6 @@
 # D77. The layout takes four rules of Word
 
-Status: Decided.
+Status: Decided. Amended by D116.
 
 The review of 2026-11-29 found four ways in which Word lays out text that
 the layout of ivy cannot express. Each one moves the lines and the pages of

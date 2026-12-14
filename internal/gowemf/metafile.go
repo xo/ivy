@@ -160,6 +160,9 @@ type parser struct {
 	header    Header
 	count     uint64
 	plusEnded bool
+	// ivy: groups counts the open groups of EMR_COMMENT_BEGINGROUP, and
+	// nested the EMF+ metafiles that started inside them.
+	groups, nested int
 }
 
 func failure(off int, field string, err error) error { return &ParseError{off, field, err} }

@@ -117,3 +117,40 @@ func setMetroMargins(tb *drawingml.TextBody, paras []metroPara) {
 		}
 	}
 }
+
+// metroGradientFixed reports whether the fill of the shape in the
+// metroBlob b is a gradient that does not turn with the shape:
+// rotWithShape="0" on the a:gradFill of its p:spPr. PowerPoint draws the
+// fill of a shape with a metroBlob as the metroBlob gives it, whatever
+// fUseShapeAnchor says. It returns false for ok when b holds no such
+// gradient.
+func metroGradientFixed(b []byte, lim ivy.Limits) (fixed, ok bool) {
+	if len(b) == 0 {
+		return false, false
+	}
+	a, err := zipdoc.Open(bytes.NewReader(b), lim)
+	if err != nil {
+		return false, false
+	}
+	f := a.Find(metroShapeXML)
+	if f == nil {
+		return false, false
+	}
+	doc, err := a.ParseXML(f)
+	if err != nil {
+		return false, false
+	}
+	for n := range doc.RootElement().Descendants() {
+		if !n.IsElement() || n.TagName().Name() != "spPr" {
+			continue
+		}
+		for c := range n.Children() {
+			if c.IsElement() && c.TagName().Name() == "gradFill" {
+				v, _ := c.Attribute(roxmltree.ExpandedNameFromStr("rotWithShape"))
+				return v == "0" || v == "false", true
+			}
+		}
+		return false, false
+	}
+	return false, false
+}

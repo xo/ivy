@@ -509,6 +509,8 @@ func (c *converter) charWord(s *state, t token) bool {
 		}
 	case "langfe":
 		ch.langEA = t.param
+	case "lang":
+		ch.lang = t.param
 	case "uc":
 		s.uc = min(max(t.param, 0), 16)
 	case "u":
@@ -531,6 +533,8 @@ func (c *converter) paraWord(s *state, t token) bool {
 	switch t.word {
 	case "pard":
 		*p = c.defaultPara()
+	case "hyphpar":
+		p.noHyphen = t.hasParam && t.param == 0
 	case "ql":
 		p.align = 'l'
 	case "qc":
@@ -874,6 +878,14 @@ func (c *converter) sectionWord(t token) bool {
 		c.expandBreaks = true
 	case "lnbrkrule":
 		c.word97Breaks = true
+	case "deflang":
+		c.defLang = t.param
+	case "hyphauto":
+		c.hyphenation.auto = !t.hasParam || t.param != 0
+	case "hyphhotz":
+		if t.param >= 0 {
+			c.hyphenation.zone, c.hyphenation.hasZone = t.param, true
+		}
 	default:
 		return false
 	}

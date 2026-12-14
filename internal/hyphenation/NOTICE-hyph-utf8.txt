@@ -1,0 +1,56 @@
+The files hyph-*.tex of this folder are copies of the patterns of
+hyphenation of the hyph-utf8 package, without a change:
+
+  repository: https://github.com/hyphenation/tex-hyphen
+  commit:     5684c0f51c0b81133db2efbe60a408b4155a3ff5
+  folder:     hyph-utf8/tex/generic/hyph-utf8/patterns/tex
+
+Each file holds its copyright notice and its license in the comments at
+its top.
+
+hyph-de-1996.tex
+  German, reformed spelling.
+  Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde,
+  Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf,
+  Keno Wehr.
+  License: MIT, below.
+
+hyph-nl.tex
+  Dutch.
+  Copyright (C) 1996 Piet Tutelaers.
+  License: MIT, below.
+
+hyph-sk.tex
+  Slovak.
+  Copyright (C) 1992 Jana Chlebíková.
+  License: MIT, below.
+
+hyph-ru.tex
+  Russian.
+  Copyright (C) 1999-2003 Alexander I. Lebedev.
+  License: the LaTeX Project Public License, version 1.2 or later. ivy
+  takes version 1.3c, whose text is in LPPL-1.3c.txt.
+
+The hyph-utf8 package also holds the patterns of Hungarian, hyph-hu.tex.
+Its license is MPL 1.1, GPL 2.0 or LGPL 2.1, so ivy does not copy it.
+
+The MIT license:
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the
+  "Software"), to deal in the Software without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to
+  the following conditions:
+
+  The above copyright notice and this permission notice shall be included
+  in all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+  OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+  IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+  CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+  SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

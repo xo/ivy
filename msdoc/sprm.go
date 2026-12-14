@@ -46,6 +46,7 @@ const (
 	sprmPFWidowCtl    = 0x2431
 	sprmPFPageBreak   = 0x2407
 	sprmPFNoLineNumb  = 0x240C
+	sprmPFNoAutoHyph  = 0x242A
 	sprmPFInTable     = 0x2416
 	sprmPFTtp         = 0x2417
 	sprmPFInnerCell   = 0x244B
@@ -284,6 +285,9 @@ type pap struct {
 	// control of the widows and the orphans off, so that one line of it
 	// can stay alone at the top or at the bottom of a page.
 	noWidow bool
+	// noAutoHyph is set for a paragraph that the automatic hyphenation
+	// leaves out, by sprmPFNoAutoHyph.
+	noAutoHyph bool
 	// shading is the shading of the paragraph, and borders its borders,
 	// at the indexes of the sides.
 	shading            shd
@@ -552,6 +556,8 @@ func applyPap(p *pap, s sprm) {
 		p.keep = v != 0
 	case sprmPFKeepFollow:
 		p.keepNext = v != 0
+	case sprmPFNoAutoHyph:
+		p.noAutoHyph = v != 0
 	case sprmPFWidowCtl:
 		p.noWidow = v == 0
 	case sprmPShd80:

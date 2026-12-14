@@ -9,9 +9,9 @@ in `LICENSE` (D7, D62). The rules for a copy are in
 ## The files
 
 The copy holds each file of source of the root of upstream, with its name,
-except the files below. It also holds `hyph_en_us_patterns.txt`, the
-patterns of hyphenation of American English of the hyph-utf8 package. Its
-notice allows a copy and a change of the file, with the notice.
+except the files below. Upstream also holds `hyph_en_us_patterns.txt`,
+the patterns of hyphenation of American English of the hyph-utf8 package.
+The file is in `internal/hyphenation`, which the layout shares (D112).
 
 The copy leaves out these files of upstream:
 
@@ -54,8 +54,10 @@ commit.
    the fonts of okage, in place of go-opentype.
 2. `math.go` imports `latex/internal/mathsvg`, the API of go-tex/math on
    texmath of okage (okage D78), in place of go-tex/math.
-3. `libs.go` imports the copies of go-typeset/linebreak and
-   go-typeset/hyphenation in `latex/internal`.
+3. `libs.go` imports the copies of go-typeset/linebreak in
+   `latex/internal` and of go-typeset/hyphenation in `internal`.
+   `hyphenation.go` takes the patterns of American English from
+   `internal/hyphenation` (D112).
 4. `engine.go`, `io.go`, `packages.go`, `readpolicy.go`, `readaudit.go`,
    `floatplace.go` and `fltrace.go` import `latex/internal/nofs` in place
    of the package os. A document reads no file of the disk and no variable

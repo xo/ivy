@@ -5,9 +5,9 @@ Status: Decided. Amends D15.
 D15 gives the layout no hyphenation, because a review does not need it
 (D5). Word hyphenates a document that sets `w:autoHyphenation` in its
 settings. ivy then breaks the lines of such a document in other places
-than Word, and its pages drift from those of Word. On 2026-12-09 the review
-found this in `poi/docx/stress004.docx`, `stress011.docx` and other Word
-documents.
+than Word, and its pages drift from those of Word. In the review,
+`libreoffice/docx/tdf160518-allow-hyphenation-at-track-bottom.docx` gives 3
+pages where Word gives 2, because Word hyphenates its lines.
 
 ivy already holds the hyphenation patterns of TeX, in
 `latex/internal/hyphenation`, a copy of go-typeset under BSD-3-Clause
@@ -31,3 +31,17 @@ The maintainers decided on 2026-12-14:
 
 Word has its own rules of hyphenation, so the lines of ivy come closer to
 those of Word but do not match them.
+
+Round 14 of the review built the decision, and the maintainers added on
+2026-12-14:
+
+4. Every variety of English, such as en-GB and en-CA, takes the American
+   patterns.
+5. In a document that turns hyphenation on, text with no language takes
+   en-US, as Word on the Windows VM does.
+6. The patterns of German, Hungarian, Dutch, Russian and Slovak come from
+   hyph-utf8. Hard rule 6 holds: a file whose only license is GPL, LGPL or
+   AGPL is not copied. The files of German, Dutch and Slovak are under
+   MIT, and the file of Russian is under the LPPL. The file of Hungarian
+   offers only MPL 1.1, GPL 2.0 or LGPL 2.1, so ivy does not hyphenate
+   Hungarian.

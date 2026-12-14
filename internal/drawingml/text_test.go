@@ -377,3 +377,46 @@ func TestTextStroke(t *testing.T) {
 		})
 	}
 }
+
+// TestWord97Breaks checks that a text body and a table with Word97Breaks
+// break the lines as PowerPoint does, with -ivy-line-break 'word97', and
+// that a text body without it keeps the breaks of the layout. As in
+// PowerPoint, "abcd-55555555" breaks after the hyphen.
+func TestWord97Breaks(t *testing.T) {
+	const decl = "-ivy-line-break: word97"
+	tb := &TextBody{Paragraphs: []Paragraph{{Runs: []Run{{Text: "abcd/efgh"}}}}, Word97Breaks: true}
+	if box, _ := tb.Box(testTheme, 300, 200); !strings.Contains(box.HTML, decl) {
+		t.Errorf("expected %q:\n%s", decl, box.HTML)
+	}
+	if doc, _ := tb.FlowHTML(testTheme, []FlowBox{{W: 300, H: 200}}); !strings.Contains(doc, decl) {
+		t.Errorf("expected %q in the flow:\n%s", decl, doc)
+	}
+	tab := &Table{Cols: []float64{100}, Rows: []TableRow{{Height: 20, Cells: []TableCell{{Text: tb}}}}}
+	if doc, _, _ := tab.html(100, 20, testTheme); !strings.Contains(doc, decl) {
+		t.Errorf("expected %q in the table:\n%s", decl, doc)
+	}
+	tb.Word97Breaks = false
+	if box, _ := tb.Box(testTheme, 300, 200); strings.Contains(box.HTML, "-ivy-line-break") {
+		t.Errorf("expected no -ivy-line-break:\n%s", box.HTML)
+	}
+	// the text of 130 points or so does not fit in the box of 110 points,
+	// and the digits do. It draws as the text with a break after the
+	// hyphen only with Word97Breaks.
+	render := func(word97 bool, runs ...Run) []uint8 {
+		body := &TextBody{Paragraphs: []Paragraph{{Runs: runs}}, Word97Breaks: word97}
+		box, ok := body.Box(testTheme, 110, 100)
+		if !ok {
+			t.Fatal("expected a box")
+		}
+		s := NewScene(ivy.Config{})
+		s.AddHTML(box.HTML, box.Width, box.Height, box.Transform)
+		return renderScene(t, s, 110, 100)
+	}
+	broken := render(true, Run{Text: "abcd-"}, Run{Break: true}, Run{Text: "55555555"})
+	if !slices.Equal(render(true, Run{Text: "abcd-55555555"}), broken) {
+		t.Error("expected a break after the hyphen with Word97Breaks")
+	}
+	if slices.Equal(render(false, Run{Text: "abcd-55555555"}), broken) {
+		t.Error("expected no break after the hyphen without Word97Breaks")
+	}
+}

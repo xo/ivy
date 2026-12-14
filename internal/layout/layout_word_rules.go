@@ -1,5 +1,6 @@
 // This file is not a port. It holds the four rules of the layout of Word
-// that D77 adds, which CSS cannot give. Only the formats of Word set them:
+// that D77 adds, which CSS cannot give. Only the formats of Word set them,
+// but the text of PowerPoint also sets -ivy-line-break 'word97':
 //
 //   - -ivy-space-shrink lets the spaces of a justified line shrink, so that
 //     the line takes more text before it breaks, see shrinkSplit.

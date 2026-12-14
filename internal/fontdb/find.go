@@ -28,7 +28,11 @@ import (
 //  4. The family of the narrow substitute of such a family, such as
 //     Liberation Sans for Arial Narrow (font.NarrowSubstitute). FindScaled
 //     gives the scale of its width, which the face must be drawn with.
-//  5. For an East Asian font, such as MS Mincho or ＭＳ 明朝, an East Asian
+//  5. The family without the name of its weight, at that weight, such as
+//     Calibri at 300 for Calibri Light (WeightFamily), or without the name
+//     of its width, at that width, such as the condensed faces of DejaVu
+//     Sans for DejaVu Sans Condensed (StretchFamily).
+//  6. For an East Asian font, such as MS Mincho or ＭＳ 明朝, an East Asian
 //     face of db of the same kind and language (ClassifyName and
 //     EastAsian.Families) that draws the Probe of the language.
 //
@@ -113,6 +117,23 @@ func FindScaled(db *svg.FontDatabase, name string, weight uint16, italic bool) (
 		}
 		return FindScaled(db, base, weight, italic)
 	}
+	if base, stretch, ok := StretchFamily(name); ok {
+		if id, _, ok := FindScaled(db, base, weight, italic); ok {
+			if face, ok := db.Face(id); ok && len(face.Families) != 0 {
+				q := svg.FontQuery{
+					Families: []svg.FontFamily{{Kind: svg.FontFamilyNamed, Name: face.Families[0].Name}},
+					Weight:   weight,
+					Stretch:  stretch,
+				}
+				if italic {
+					q.Style = svg.FontStyleItalic
+				}
+				if id, ok := db.Query(q); ok && HasStretch(db, id, stretch) {
+					return id, 1, true
+				}
+			}
+		}
+	}
 	kind, lang, ok := ClassifyName(name)
 	if !ok {
 		return 0, 0, false
@@ -184,6 +205,65 @@ func WeightFamily(name string) (string, uint16, bool) {
 		return "", 0, false
 	}
 	return strings.TrimSpace(name[:i]), w, true
+}
+
+// stretchNames maps the names of the widths that a family name of the
+// table name of a font can end in, in lower case and without spaces and
+// hyphens, to their stretches.
+var stretchNames = map[string]svg.FontStretch{
+	"ultracondensed": svg.FontStretchUltraCondensed,
+	"extracondensed": svg.FontStretchExtraCondensed,
+	"condensed":      svg.FontStretchCondensed,
+	"semicondensed":  svg.FontStretchSemiCondensed,
+	"semiexpanded":   svg.FontStretchSemiExpanded,
+	"expanded":       svg.FontStretchExpanded,
+	"extraexpanded":  svg.FontStretchExtraExpanded,
+	"ultraexpanded":  svg.FontStretchUltraExpanded,
+}
+
+// StretchFamily returns the family and the stretch of a family name that
+// ends in the name of a width, such as DejaVu Sans and condensed for DejaVu
+// Sans Condensed, and true. A face of DejaVu Sans Condensed has two
+// families in the table name of the font: the family of its style, DejaVu
+// Sans Condensed (name ID 1), and its typographic family, DejaVu Sans (name
+// ID 16). The font database of okage knows the face by its typographic
+// family only, with the width of the face, so a document that names DejaVu
+// Sans Condensed finds it with the family DejaVu Sans and the stretch
+// condensed. The width can be one or two words, such as Semi Condensed or
+// Semi-Condensed. It returns false for a name without such an end.
+func StretchFamily(name string) (string, svg.FontStretch, bool) {
+	name = strings.TrimSpace(name)
+	words := strings.Fields(name)
+	for n := 2; n >= 1; n-- {
+		if len(words) <= n {
+			continue
+		}
+		key := strings.ToLower(strings.ReplaceAll(strings.Join(words[len(words)-n:], ""), "-", ""))
+		if stretch, ok := stretchNames[key]; ok {
+			return strings.Join(words[:len(words)-n], " "), stretch, true
+		}
+	}
+	return "", 0, false
+}
+
+// HasStretch reports whether the face id of db is narrower than normal for
+// a stretch narrower than normal, and wider than normal for a stretch wider
+// than normal. The query of okage gives the face of the nearest width, which
+// is a face of the normal width when the family has no other, so a program
+// that asks for DejaVu Sans Condensed takes the face only when HasStretch
+// is true.
+func HasStretch(db *svg.FontDatabase, id svg.FontID, stretch svg.FontStretch) bool {
+	face, ok := db.Face(id)
+	if !ok {
+		return false
+	}
+	switch {
+	case stretch < svg.FontStretchNormal:
+		return face.Stretch < svg.FontStretchNormal
+	case stretch > svg.FontStretchNormal:
+		return face.Stretch > svg.FontStretchNormal
+	}
+	return face.Stretch == svg.FontStretchNormal
 }
 
 // familyKey returns the key of a family name: its letters and digits in

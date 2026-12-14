@@ -1,6 +1,9 @@
 package font
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // WindowsMetrics are the metrics of the regular face of a font family of
 // the Windows VM of the review, in the units of its em (D111).
@@ -22,6 +25,39 @@ type WindowsMetrics struct {
 	// weighted as AverageWidth weighs them, or 0 when the face lacks one
 	// of them.
 	Width uint16
+	// Ascender, Descender and LineGap are the ascender, the descender and
+	// the line gap of the table hhea. Descender is below 0 for a descent
+	// below the baseline. They are 0 for the fonts that only the Publisher
+	// VM has, which panose read before it read the table hhea.
+	Ascender, Descender, LineGap int16
+	// CodePages is ulCodePageRange1 of the OS/2 table. It is 0 for the
+	// fonts that only the Publisher VM has.
+	CodePages uint32
+}
+
+// The bits of ulCodePageRange1 of the OS/2 table: Latin 1, and the code
+// pages of East Asia.
+const (
+	codePageLatin1   = 1 << 0
+	codePageEastAsia = 0x1F << 17
+)
+
+// WordLine returns the height of a single line of the font in Word, for a
+// size of 1, and true. Word gives the line the height of the TEXTMETRIC of
+// Windows: usWinAscent plus usWinDescent, and the part of the line gap of
+// the table hhea that they do not cover. The table hhea covers the
+// ascender, the descender and the line gap. WordLine returns false when
+// m has no units of the em or no height.
+func (m WindowsMetrics) WordLine() (float64, bool) {
+	if m.UnitsPerEm == 0 {
+		return 0, false
+	}
+	win := int(m.WinAscent) + int(m.WinDescent)
+	if win <= 0 {
+		return 0, false
+	}
+	hhea := int(m.Ascender) - int(m.Descender) + max(int(m.LineGap), 0)
+	return float64(max(win, hhea)) / float64(m.UnitsPerEm), true
 }
 
 // WindowsMetricsOf returns the metrics of the font family of the Windows
@@ -30,6 +66,50 @@ type WindowsMetrics struct {
 func WindowsMetricsOf(family string) (WindowsMetrics, bool) {
 	m, ok := windowsMetrics[strings.ToLower(strings.TrimSpace(family))]
 	return m, ok
+}
+
+// WindowsLine returns the height of a single line of the font family in
+// Word on the Windows VM of the review, for a size of 1, and true
+// (WindowsMetrics.WordLine). It returns false when the VM does not have the
+// family (WindowsHas), or when the table of D111 does not hold it. The case
+// of family does not matter.
+//
+// WindowsLine returns false for a font without the code page Latin 1, such
+// as Symbol, and for a font of East Asia, whose lines Word sets by other
+// rules: a line of MS Gothic of 11 points is 15.4 points high in
+// libreoffice/docx/tdf133647-unicode.docx, where its TEXTMETRIC gives 11
+// points. It returns false for Cambria Math too. A document draws it in
+// equations, which Word sets with the table MATH of the font, and its
+// usWinAscent and usWinDescent give 5.58 em (aspose/docx/office-math.docx).
+func WindowsLine(family string) (float64, bool) {
+	if !WindowsHas(family) || strings.EqualFold(strings.TrimSpace(family), "Cambria Math") {
+		return 0, false
+	}
+	m, ok := WindowsMetricsOf(family)
+	if !ok || m.CodePages&codePageLatin1 == 0 || m.CodePages&codePageEastAsia != 0 {
+		return 0, false
+	}
+	return m.WordLine()
+}
+
+// boldWords are the words of a family name that give a weight of 600 or
+// more, in lower case.
+var boldWords = []string{"demi", "demibold", "semibold", "bold", "extrabold", "ultrabold", "heavy", "black"}
+
+// NameStyle reports whether a word of the family name gives a bold weight,
+// such as Demi in Franklin Gothic Demi Cond, and whether a word gives the
+// italic style, such as Italic in Harlow Solid Italic. The case of family
+// does not matter.
+func NameStyle(family string) (bold, italic bool) {
+	for w := range strings.FieldsSeq(strings.ToLower(family)) {
+		if slices.Contains(boldWords, w) {
+			bold = true
+		}
+		if w == "italic" || w == "oblique" {
+			italic = true
+		}
+	}
+	return bold, italic
 }
 
 // averageWeights are the weights of the lowercase letters and the space in

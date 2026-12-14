@@ -126,7 +126,7 @@ var odtLineRatios = map[string]float64{
 	"arial": 1.1499, "liberation sans": 1.1499, "helvetica": 1.1499,
 	"times new roman": 1.1499, "liberation serif": 1.1499, "times": 1.1499,
 	"courier new": 1.1328, "liberation mono": 1.1328,
-	"dejavu sans": 1.1641, "dejavu serif": 1.1641,
+	"dejavu sans": 1.1641, "dejavu sans condensed": 1.1641, "dejavu serif": 1.1641,
 }
 
 // odtTightRatios are the heights of a single line of the fonts of
@@ -144,7 +144,7 @@ var odtFontMetrics = map[string][3]float64{
 	"times new roman": {1825, 443, 87}, "liberation serif": {1825, 443, 87}, "times": {1825, 443, 87},
 	"courier new": {1705, 615, 0}, "liberation mono": {1705, 615, 0},
 	"calibri": {1950, 550, 0}, "carlito": {1950, 550, 0},
-	"dejavu sans": {1901, 483, 0}, "dejavu serif": {1901, 483, 0},
+	"dejavu sans": {1901, 483, 0}, "dejavu sans condensed": {1901, 483, 0}, "dejavu serif": {1901, 483, 0},
 }
 
 // odtLineRatio returns the height of a single line of a font of size

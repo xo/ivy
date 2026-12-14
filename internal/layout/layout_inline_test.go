@@ -645,7 +645,7 @@ func TestLineCount(t *testing.T) {
 		{"<body>hyphénation", 1, ""},                       // Default: no hyphenation
 		{"<body lang=fr>hyphénation", 1, ""},               // lang only: no hyphenation
 		{`<body style="hyphens: auto">hyphénation`, 1, ""}, // hyphens only: no hyph.
-		{`<body style="hyphens: auto" lang=fr>hyphénation`, 4, "the port has no hyphenation for hyphens: auto"}, // both: hyph.
+		{`<body style="hyphens: auto" lang=fr>hyphénation`, 4, "the port has no patterns of hyphenation for French (D112)"}, // both: hyph.
 		{"<body>hyp&shy;hénation", 2, ""},                       // Hyphenation with soft hyphens
 		{`<body style="hyphens: none">hyp&shy;hénation`, 1, ""}, // … unless disabled
 	} {

@@ -462,6 +462,60 @@ func red(pix *okage.Pixmap, x, y uint32) int {
 	return int(p.Red())
 }
 
+// TestFixedGradient checks that a linear gradient with rotWithShape="0"
+// keeps its angle on the page when the shape turns and flips, and lies over
+// the box of the turned shape, as PowerPoint draws the slides of
+// pptx/testdata/turned-gradients.pptx.
+func TestFixedGradient(t *testing.T) {
+	stops := []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}
+	for _, tt := range []struct {
+		name         string
+		fixed        bool
+		flipH, flipV bool
+	}{
+		{"turns", false, false, false},
+		{"fixed", true, false, false},
+		{"fixed and flipped", true, true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// a box of 100 by 40 points that turns by 90 degrees, 40 by 100
+			// points on the page at (30, 0), with a vertical gradient
+			// from white at the top to black at the bottom of the box
+			g := Gradient{Angle: 90, Stops: stops, Fixed: tt.fixed}
+			s := NewScene(ivy.Config{})
+			box, _ := okage.RectFromXYWH(0, 0, 100, 40)
+			s.AddFigure(&Figure{
+				Transform: ShapeTransform(0, 30, 100, 40, 90, tt.flipH, tt.flipV), W: 100, H: 40,
+				Paths: []Path{{Path: okage.PathFromRect(box)}},
+				Fill:  Paint{Kind: PaintGradient, Gradient: g}, Line: Line{Paint: Paint{Kind: PaintNone}},
+			})
+			pix, _ := okage.NewPixmap(100, 100)
+			pix.Fill(okage.ColorWhite)
+			if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+				t.Fatal(err)
+			}
+			// fixed, the gradient goes down the page: white at the top
+			// and black at the bottom, the same color across
+			if tt.fixed {
+				for _, p := range [][3]uint32{{32, 1, 255}, {68, 1, 255}, {32, 98, 0}, {68, 98, 0}} {
+					if r := red(pix, p[0], p[1]); r < int(p[2])-12 || r > int(p[2])+12 {
+						t.Errorf("at %d, %d: red %d, expected about %d", p[0], p[1], r, p[2])
+					}
+				}
+				return
+			}
+			// turned with the shape, the gradient goes from the right of
+			// the page to the left
+			if r := red(pix, 32, 50); r > 20 {
+				t.Errorf("left: red %d, expected black", r)
+			}
+			if r := red(pix, 68, 50); r < 235 {
+				t.Errorf("right: red %d, expected white", r)
+			}
+		})
+	}
+}
+
 // TestRectGradient checks that a gradient of the path "rect" from the top
 // left corner has the same color along each side of a rectangle, as page 4
 // of backgrounds.ppt shows in PowerPoint, and not along an ellipse.

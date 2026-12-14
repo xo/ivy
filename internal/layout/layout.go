@@ -1000,6 +1000,12 @@ type layoutContext struct {
 	footnoteColumn  *footnoteColumn
 	footnoteColumns map[*Box]footnoteColumn
 	pageBottom      float64
+	// pageTop is the top of the page area of the current page, and
+	// pageStartPushed the number of the last page whose first line or
+	// image went to the next page by -ivy-page-top-space: browser, or 0.
+	// Upstream has no such property. See pushPageStart.
+	pageTop         float64
+	pageStartPushed int
 	// stringSet and runningElements map the name of a named string or of
 	// a running element to its values on each page, by page number.
 	stringSet       map[string]map[int][]string
@@ -1152,6 +1158,27 @@ func (lc *layoutContext) getImageFromURI(url string, orientation Value) Image {
 // overflowsPage is overflows_page.
 func (lc *layoutContext) overflowsPage(bottomSpace, positionY float64) bool {
 	return overflows(lc.pageBottom-bottomSpace, positionY)
+}
+
+// pushPageStart reports whether the first line or block image of the
+// current page, whose border box starts at top, goes to the next page by
+// -ivy-page-top-space: browser of box. The caller found that the line or
+// the image does not fit on the page. Chromium moves it when a margin, a
+// border or a padding is above it, and the page keeps only that space. On
+// the next page the line or the image is at the top, because the parts of
+// its blocks there have no top margin, border or padding, and it stays
+// there even when it does not fit. Two pages in a row never push, so that
+// the layout always goes on. Upstream keeps the line or the image on the
+// page, and removes the top margin of its block.
+func (lc *layoutContext) pushPageStart(box *Box, top float64) bool {
+	if !isStr(box.Style.Get("page_top_space"), "browser") || top-lc.pageTop < 1e-3 {
+		return false
+	}
+	if lc.pageStartPushed > 0 && lc.currentPage == lc.pageStartPushed+1 {
+		return false
+	}
+	lc.pageStartPushed = lc.currentPage
+	return true
 }
 
 // overflows is LayoutContext.overflows.

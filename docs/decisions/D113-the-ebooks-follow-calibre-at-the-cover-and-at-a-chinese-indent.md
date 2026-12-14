@@ -25,9 +25,18 @@ The maintainers decided on 2026-12-14:
 
 1. Point 2 of D68 is removed. A line feed that ideographic spaces follow is
    a line feed like any other, as CSS and calibre say. Points 1 and 3 of
-   D68 stay.
-2. An ebook adds one blank page after its cover in the case that calibre
-   does, as fact 2 says.
+   D68 stay. The maintainers kept this point on 2026-12-14, after round
+   14 of the review found that it makes the pages of
+   `pg24264-images-3.epub` worse until the line height of its Chinese text
+   matches calibre.
+2. An ebook breaks its pages before an image as calibre does. Round 14 of
+   the review found that the blank page of fact 2 does not come from the
+   cover. calibre draws through Chromium, and Chromium moves the first line
+   or block image of a page to the next page when a top margin, border or
+   padding is above it and the line does not fit below that space. The
+   page before keeps only that space. The layout does the same for an
+   ebook, with the value `browser` of `-ivy-page-top-space`. The
+   maintainers confirmed this rule on 2026-12-14.
 3. `:lang()` keeps matching `xml:lang`, as the specifications of XHTML and
    of CSS say. The review records the difference of calibre in
    `jlreq-in-japanese.epub` as a fault of calibre (D103).

@@ -101,6 +101,9 @@ func parseRPr(n roxmltree.Node) props {
 		case name == "rFonts":
 			fonts(p, c)
 		case name == "lang":
+			if v := ooxml.Attr(c, "val"); v != "" {
+				p["lang"] = v
+			}
 			if v := ooxml.Attr(c, "eastAsia"); v != "" {
 				p["lang.ea"] = v
 			}

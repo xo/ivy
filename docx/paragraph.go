@@ -496,10 +496,20 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 		}
 		style += "clear: " + v
 	}
-	start := `<p style="` + attrText(style) + `">`
+	if v := c.hyphenationStyle(ppr); v != "" {
+		if style != "" {
+			style += "; "
+		}
+		style += v
+	}
+	lang := c.hyphenationLang(rpr["lang"], "")
+	paraLang := c.paraLang
+	c.paraLang = c.textLang(rpr["lang"])
+	defer func() { c.paraLang = paraLang }()
+	start := `<p` + lang + ` style="` + attrText(style) + `">`
 	pictures := pictureOnly(p)
 	if pictures {
-		start = `<p class="pictures" style="` + attrText(style) + `">`
+		start = `<p class="pictures"` + lang + ` style="` + attrText(style) + `">`
 	}
 	para, open, breakAt, paraLeft, paraBefore, endBreak := c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak
 	c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak = start, nil, -1, ppr.num("ind.left", 0)/20, before, nil
@@ -1356,7 +1366,7 @@ func (c *converter) text(s string, p, base props) {
 	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
 	style := c.runStyle(p, base)
 	// The East Asian language selects the font of the East Asian text.
-	lang := ""
+	lang := c.hyphenationLang(p["lang"], c.paraLang)
 	if v := p["lang.ea"]; v != "" && strings.ContainsFunc(s, fontdb.IsCJK) {
 		lang = ` lang="` + attrText(v) + `"`
 	}

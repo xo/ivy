@@ -13,8 +13,10 @@
 // weight, the style, the Unicode ranges (ulUnicodeRange1 to 4) and the
 // code pages (ulCodePageRange1 and 2) of the OS/2 table, and the metrics
 // of D111: unitsPerEm of the table head, the version, the line metrics and
-// USE_TYPO_METRICS of the OS/2 table, and the weighted average width of the
-// lowercase letters from the tables cmap and hmtx. It keeps one face
+// USE_TYPO_METRICS of the OS/2 table, the ascender, the descender and the
+// line gap of the table hhea, ulCodePageRange1 of the OS/2 table, and the
+// weighted average width of the lowercase letters from the tables cmap and
+// hmtx. It keeps one face
 // for each family: the regular face, else the upright face of the weight
 // nearest to 400. It leaves out a family that lacks the code page Latin 1,
 // and a family of the code pages of East Asia. It also leaves out a family
@@ -56,6 +58,15 @@
 // for Noto Sans, where Word draws Calibri, as in
 // libreoffice/doc/tdf95576.doc. docs/BACKLOG.md holds this work. The folder
 // of the fonts of the user did not exist on either VM.
+//
+// Later on 2026-12-14 panose -metrics read the fonts of the VM ivy-win11
+// again, with the values of the table hhea, which give the line of a font
+// in Word. The VM then also had Traditional Arabic and the other Arabic
+// fonts of Windows, the IR fonts and Literata. Their families went into
+// windowsOthers and not into windowsFonts, so that the table of the PANOSE
+// numbers did not change. The entries of the fonts of the Publisher VM were
+// kept, with 0 for the values of hhea and the code pages. The code pages of
+// the table come from panose -tsv of the same run.
 package main
 
 import (
@@ -305,9 +316,9 @@ func writeMetrics(w *printer, all []face) {
 		if m.UnitsPerEm == 0 {
 			continue
 		}
-		w.printf("\t%q: {%d, %d, %t, %d, %d, %d, %d, %d, %d},\n", strings.ToLower(f.family),
+		w.printf("\t%q: {%d, %d, %t, %d, %d, %d, %d, %d, %d, %d, %d, %d, 0x%08X},\n", strings.ToLower(f.family),
 			m.UnitsPerEm, m.Version, m.UseTypo, m.TypoAscender, m.TypoDescender, m.TypoLineGap,
-			m.WinAscent, m.WinDescent, m.Width)
+			m.WinAscent, m.WinDescent, m.Width, m.Ascender, m.Descender, m.LineGap, m.CodePages)
 	}
 }
 
@@ -372,6 +383,7 @@ func readFace(buf []byte, off uint32) (face, bool) {
 		f.sig.CodePages[1] = be.Uint32(os2[82:])
 	}
 	f.metrics = readMetrics(tables, os2)
+	f.metrics.CodePages = f.sig.CodePages[0]
 	return f, true
 }
 
@@ -395,6 +407,11 @@ func readMetrics(tables map[string][]byte, os2 []byte) font.WindowsMetrics {
 		TypoLineGap:   int16(be.Uint16(os2[72:])),
 		WinAscent:     be.Uint16(os2[74:]),
 		WinDescent:    be.Uint16(os2[76:]),
+	}
+	if hhea := tables["hhea"]; len(hhea) >= 10 {
+		m.Ascender = int16(be.Uint16(hhea[4:]))
+		m.Descender = int16(be.Uint16(hhea[6:]))
+		m.LineGap = int16(be.Uint16(hhea[8:]))
 	}
 	advance := advances(tables)
 	if w, ok := font.AverageWidth(advance); ok && w > 0 && w < 65536 {

@@ -83,6 +83,16 @@ func TestFind(t *testing.T) {
 		{"Literata", 700, false, "Literata-Bold"},
 		{"B Lotus", 400, false, "IRLotus"},
 		{"B Lotus", 700, false, "IRLotus-Bold"},
+		{"DejaVu Sans", 400, false, "DejaVuSans"},
+		{"DejaVu Sans", 700, false, "DejaVuSans-Bold"},
+		{"DejaVu Sans", 400, true, "DejaVuSans-Oblique"},
+		{"DejaVu Sans", 700, true, "DejaVuSans-BoldOblique"},
+		{"DejaVuSans-Bold", 700, false, "DejaVuSans-Bold"},
+		{"DejaVu Sans Condensed", 400, false, "DejaVuSansCondensed"},
+		{"DejaVu Sans Condensed", 700, false, "DejaVuSansCondensed-Bold"},
+		{"DejaVu Sans Condensed", 400, true, "DejaVuSansCondensed-Oblique"},
+		{"DejaVu Sans Condensed", 700, true, "DejaVuSansCondensed-BoldOblique"},
+		{"DejaVu Sans Semi-Condensed", 400, false, "DejaVuSansCondensed"},
 	}
 	for _, test := range tests {
 		id, ok := Find(db, test.name, test.weight, test.italic)
@@ -94,9 +104,35 @@ func TestFind(t *testing.T) {
 			t.Errorf("%s: expected %s, got: %s", test.name, test.exp, got)
 		}
 	}
-	for _, name := range []string{"", "SegoeUI", "MS-Mincho", "KozMinPr6N-Regular"} {
+	for _, name := range []string{"", "SegoeUI", "MS-Mincho", "KozMinPr6N-Regular", "Liberation Sans Condensed", "DejaVu Sans Expanded"} {
 		if id, ok := Find(db, name, 400, false); ok {
 			t.Errorf("%q: expected nothing, got: %s", name, postScriptName(t, db, id))
+		}
+	}
+}
+
+// TestStretchFamily checks the family and the stretch of a family name
+// that ends in the name of a width.
+func TestStretchFamily(t *testing.T) {
+	tests := []struct {
+		name    string
+		family  string
+		stretch svg.FontStretch
+		ok      bool
+	}{
+		{"DejaVu Sans Condensed", "DejaVu Sans", svg.FontStretchCondensed, true},
+		{"Roboto Semi Condensed", "Roboto", svg.FontStretchSemiCondensed, true},
+		{"Roboto Semi-Condensed", "Roboto", svg.FontStretchSemiCondensed, true},
+		{"Fira Sans Extra Condensed", "Fira Sans", svg.FontStretchExtraCondensed, true},
+		{"Univers Expanded", "Univers", svg.FontStretchExpanded, true},
+		{"Condensed", "", 0, false},
+		{"DejaVu Sans", "", 0, false},
+		{"Arial Narrow", "", 0, false},
+	}
+	for _, test := range tests {
+		family, stretch, ok := StretchFamily(test.name)
+		if family != test.family || stretch != test.stretch || ok != test.ok {
+			t.Errorf("%s: expected %q, %v, %v, got: %q, %v, %v", test.name, test.family, test.stretch, test.ok, family, stretch, ok)
 		}
 	}
 }
@@ -211,6 +247,11 @@ func TestCoveringNoto(t *testing.T) {
 		if got := postScriptName(t, db, bold); got != want+"-Bold" {
 			t.Errorf("%q: expected %s-Bold, got: %s", r, want, got)
 		}
+	}
+	// Liberation draws Hebrew, so a face of DejaVu Sans, which also draws
+	// it, does not take its place (D114).
+	if id, ok := Covering(db, first, 'א'); !ok || !strings.HasPrefix(postScriptName(t, db, id), "Liberation") {
+		t.Errorf("'א': expected a face of Liberation, got: %d, %v", id, ok)
 	}
 	carlito, ok := Find(db, "Calibri", 400, false)
 	if !ok {

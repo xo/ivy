@@ -295,6 +295,26 @@ line is the sum of the advances of its clusters, with the letter spacing
 and the word spacing. A line does not shape its text again: a long text
 is shaped once, and its lines are measured from its clusters.
 
+### The hyphenation
+
+The text whose `hyphens` is `auto` is hyphenated with the patterns of TeX
+of its language, which `internal/hyphenation` holds (D112). The patterns
+take the place of Pyphen and its dictionaries. The language is the `lang`
+of the element. Text without a language, or in a language that has no
+patterns, is hyphenated only at its soft hyphens. On 2026-12-14 ivy has
+the patterns of English (hyph-en-us of hyph-utf8, with the patterns of
+ushyphmax.tex), German (de-1996), Dutch, Russian and Slovak. The primary
+language of the tag selects them, so `en-GB` takes the patterns of
+American English and `de-CH` the patterns of German. The exceptions of a
+language give their own points.
+
+`SplitFirstLine` tries the points of the patterns as upstream tries the
+points of Pyphen: from the longest first part of the word to the
+shortest. It follows `hyphenate-character`, `hyphenate-limit-chars` and
+`hyphenate-limit-zone` as upstream does. A word of more than 64 characters
+is not hyphenated, because the time of the patterns grows with the square
+of the length of a word.
+
 ## The fonts
 
 `FontConfiguration` is `FontConfiguration` of `fonts.py`. The program
@@ -841,7 +861,16 @@ style sheet names each one with the prefix `-ivy-`, such as
    space, also on the first page and after a forced break. LibreOffice
    does that when the setting `AddParaTableSpacingAtStart` of a document
    is false. The property is inherited. `docx`, `msdoc`, `odf` and `rtf`
-   turn it on, and `odf` gives the length and the keyword.
+   turn it on, and `odf` gives the length and the keyword. The value
+   `browser` keeps the space, as `keep` does. When the first line or the
+   first block image of a page does not fit below the space, the line or
+   the image goes to the next page, and the page keeps only the space, as
+   in Chromium. The space is a top margin, border or padding above the
+   line or the image. On the next page the line or the image is at the
+   top, and it stays there even when it does not fit. Two pages in a row
+   never push in this way. The ebooks of calibre and Chrome turn it on
+   with `ebook.BrowserStyle`. Upstream keeps the line or the image, and
+   removes the top margin of its block.
 9. `-ivy-float-position` is `auto`, the initial value, or `page` or
    `margin` and a length, `top`, `center` or `bottom`, in any order, such
    as `margin 1in`. It places a float of the flow of the page at a vertical
@@ -1022,7 +1051,8 @@ Each guard is marked with `Port:` in the code.
     `Limits.MaxMemory` bytes in all. A style reads at most 64 families of
     `font-family`.
 15. A layout shapes at most 2<sup>18</sup> characters of a text, and a line
-    tries at most 256 soft hyphens. A configuration keeps at most 4096
+    tries at most 256 soft hyphens. `hyphens: auto` hyphenates a word of
+    at most 64 characters. A configuration keeps at most 4096
     shaped texts, of 4 MiB in all.
 16. An image has at most `Limits.MaxPixels` pixels, and a document loads at
     most `Limits.MaxObjects` images. A repeating gradient has at most
@@ -1121,8 +1151,9 @@ Each guard is marked with `Port:` in the code.
    orders the runs with the levels of the bidirectional algorithm.
 10. The language does not change the opportunities to break the lines.
     Pango tailors the rules for some languages.
-11. The hyphenation of `hyphens: auto` is off, because Pyphen and its
-    dictionaries are not ported (D15). A soft hyphen still hyphenates.
+11. The hyphenation of `hyphens: auto` takes the patterns of TeX in
+    `internal/hyphenation`, not Pyphen and its dictionaries (D112). See
+    "The hyphenation". A word can break in other places than in upstream.
 12. The orientation of the EXIF data is read from a JPEG image only. Pillow
     also reads it from PNG, WebP and TIFF images.
 13. An inline `<svg>` element always makes a replaced box. Upstream parses
@@ -1217,10 +1248,8 @@ Each guard is marked with `Port:` in the code.
     element with `display="block"` is a centered line of its own. Upstream
     draws the text of its children.
 42. A line feed between two characters of Chinese or Japanese goes, with
-    the spaces and the tabs around it, as CSS Text 3 says. With
-    `white-space: normal`, a line feed that one or more ideographic spaces
-    follow stays, so that the line breaks there (D68). Upstream turns each
-    line feed into a space.
+    the spaces and the tabs around it, as CSS Text 3 says (D68, D113).
+    Upstream turns each line feed into a space.
 43. A replaced box with a fixed width and a `max-width` in percent has a
     min-content width of 0, as CSS Sizing 3 and the browsers say, so that
     a table of images fits its page. Upstream does this only for a width
@@ -1306,11 +1335,10 @@ skipped. The skipped tests of stage C are:
 2. Two cases of `test_math_functions_percentage_and_font_unit`: `font-size`,
    where upstream recurses until `RecursionError`, and `transform-origin`,
    which upstream reads only on an element with a transform.
-3. The tests of `hyphens: auto`, because the port has no hyphenation
-   dictionaries (D15): `test_hyphenate_character_1` to `_5`,
-   `test_hyphenate_limit_zone_1` to `_4`, `test_hyphen_nbsp`, the 15 cases
-   of `test_hyphenate_limit_chars`, one case of `test_line_count` and two
-   cases of `test_overflow_wrap`.
+3. The tests of `hyphens: auto` in French, because the port has no
+   patterns of French (D112): `test_hyphenate_character_1` to `_5`,
+   `test_hyphenate_limit_zone_1` to `_4` and one case of
+   `test_line_count`.
 4. `test_font_stretch`: the fonts of the tests have no condensed face.
 
 The skipped tests of stage D are:

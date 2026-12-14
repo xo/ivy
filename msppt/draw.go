@@ -352,6 +352,17 @@ func (b *builder) addShape(sh *shape, t *odraw.Transform) {
 	if f == nil {
 		return
 	}
+	// fUseShapeAnchor of the shape decides whether a gradient turns with
+	// it. Without the bit, PowerPoint takes rotWithShape of the metroBlob:
+	// the slides that PowerPoint 16 makes keep a gradient still with
+	// rotWithShape="0" and turn it otherwise, and only fUseShapeAnchor
+	// that the shape sets changes that. The call of Flag reports whether
+	// the shape sets the bit.
+	if f.Fill.Kind == drawingml.PaintGradient && !c.Flag(odraw.PropFillBools, odraw.FillUseShapeAnchor, odraw.FillUseShapeAnchor, false) {
+		if fixed, ok := metroGradientFixed(sh.metro, b.d.cfg.Limits); ok {
+			f.Fill.Gradient.Fixed = fixed
+		}
+	}
 	if tx := b.textOf(sh); tx != nil {
 		f.Text = b.textBody(tx, c, sh.props9)
 		if sh.metro != nil {

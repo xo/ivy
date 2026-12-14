@@ -297,7 +297,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	if cur >= 0 {
 		body += "</div>\n"
 	}
-	html := msole.HTML(d.summary.Info.Title, d.lang, "", body)
+	html := msole.HTML(d.summary.Info.Title, d.parser.textLang(d.lang), "", body)
 	if int64(len(html)) > d.cfg.Limits.MaxMemory {
 		return layout.Source{}, fmt.Errorf("html of more than %d bytes: %w", d.cfg.Limits.MaxMemory, ivy.ErrLimit)
 	}

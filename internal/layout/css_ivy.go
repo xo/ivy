@@ -26,6 +26,9 @@
 //     length gives the space at the top of the part of a cell, see
 //     layoutContext.spaceBeforeKept. The keywords 'page-columns' and
 //     'always' give the rules of LibreOffice, see pageTopModeOf (D56).
+//     The keyword 'browser' keeps the space, and moves the first line or
+//     block image of a page that does not fit below it to the next page,
+//     as Chromium does, see layoutContext.pushPageStart.
 //   - -ivy-float-position places a float of the flow of the page at a
 //     vertical position from the top of the page, of the page area, of the
 //     line of its anchor or of its block, see layout_page_float.go (D60).
@@ -298,7 +301,10 @@ var validateFontFallback = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "browser"
 })
 
-// validatePageTopSpace validates -ivy-page-top-space: 'keep' or 'discard'.
+// validatePageTopSpace validates -ivy-page-top-space: 'keep', 'browser'
+// or 'discard'. With 'browser', the space stays, as with 'keep', and the
+// first line or block image of a page goes to the next page when it does
+// not fit below the space, as in Chromium.
 // With 'discard', a block of the flow of the page that starts a page after
 // a break that is not forced has no space before it, as a paragraph of
 // Word (D56). So does a block at the top of a column after a break that is
@@ -317,7 +323,7 @@ var validateFontFallback = singleKeyword(func(keyword string) bool {
 // inherited.
 func validatePageTopSpace(tokens []tinycss2.Node, _ string) (Value, error) {
 	switch keyword := getSingleKeyword(tokens); keyword {
-	case "keep", "discard":
+	case "keep", "browser", "discard":
 		return String(keyword), nil
 	}
 	if len(tokens) < 2 || len(tokens) > 3 || getKeyword(tokens[0]) != "discard" {

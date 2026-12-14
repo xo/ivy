@@ -31,7 +31,11 @@ func (p *parser) plus(b []byte, base, parent int) error {
 		}
 		switch typ {
 		case 0x4001:
-			if p.header.EMFPlus != nil {
+			// ivy: a header inside a group that no EMF+ metafile holds yet
+			// starts the EMF+ metafile of the group, as Windows plays it
+			// (poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx)
+			nested := p.header.EMFPlus != nil && p.groups > p.nested
+			if p.header.EMFPlus != nil && !nested {
 				return malformed(off, "duplicate EMF+ header")
 			}
 			if n != 28 || dataSize != 16 {
@@ -40,12 +44,22 @@ func (p *parser) plus(b []byte, base, parent int) error {
 			if u32(r[12:])>>12 != 0xdbc01 {
 				return malformed(off+12, "EMF+ graphics signature")
 			}
-			p.header.EMFPlus = &EMFPlusHeader{flags&1 != 0, u32(r[12:]), u32(r[16:]), u32(r[20:]), u32(r[24:])}
+			if nested {
+				p.nested++
+			} else {
+				p.header.EMFPlus = &EMFPlusHeader{flags&1 != 0, u32(r[12:]), u32(r[16:]), u32(r[20:]), u32(r[24:])}
+			}
 		case 0x4002:
 			if n != 12 || dataSize != 0 {
 				return malformed(off, "EMF+ EOF size")
 			}
-			p.plusEnded = true
+			// ivy: the end of the EMF+ metafile of a group ends only that
+			// metafile
+			if p.nested > 0 {
+				p.nested--
+			} else {
+				p.plusEnded = true
+			}
 		}
 		if err := p.emit(EMFPlus, uint32(typ), flags, off, parent, r[:int(n)], r[12:12+int(dataSize)]); err != nil {
 			return err

@@ -177,6 +177,7 @@ func (s *slide) tree(pics *partPictures, master bool) *drawingml.Tree {
 		TextStyle:        s.textStyle,
 		TableStyles:      s.p.tableStyle,
 		SkipPlaceholders: master,
+		Word97Breaks:     true,
 		Fields:           drawingml.Fields{SlideNumber: s.ref.number},
 		Chart: func(frame roxmltree.Node, m okage.Transform, w, h float64) bool {
 			return s.drawChart(frame, pics, m, w, h)

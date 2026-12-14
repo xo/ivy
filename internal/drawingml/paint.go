@@ -77,6 +77,14 @@ type Gradient struct {
 	Angle float64
 	// Scaled scales the angle with the box of the shape.
 	Scaled bool
+	// Fixed keeps a linear gradient still when the shape turns or flips:
+	// the gradient lies over the box of the turned shape on the page, at
+	// its angle on the page, as PowerPoint draws a:gradFill with
+	// rotWithShape="0".
+	Fixed bool
+	// frame is the box on the page of a Fixed gradient, which AddFigure
+	// sets.
+	frame *gradientFrame
 	// Focus is the rectangle of a path gradient where the first stop is,
 	// as insets of the box (a:fillToRect).
 	Focus Insets
@@ -84,6 +92,35 @@ type Gradient struct {
 	// of the path "circle" reaches, as insets of the box (a:tileRect). A
 	// negative inset makes it larger than the box.
 	Tile Insets
+}
+
+// gradientFrame is the box on the page of a gradient that does not turn
+// with its shape: t maps the box, from (0, 0) to (w, h), onto the space of
+// the shape.
+type gradientFrame struct {
+	t    okage.Transform
+	w, h float64
+}
+
+// fixedFrame returns the frame of a gradient that does not turn with the
+// shape of the size w by h, whose transform m maps its box onto the page:
+// the box on the page that holds the turned box, with the axes of the
+// page. It returns nil when m has no inverse.
+func fixedFrame(m okage.Transform, w, h float64) *gradientFrame {
+	inv, ok := m.Invert()
+	if !ok {
+		return nil
+	}
+	pts := []okage.Point{
+		okage.PointFromXY(0, 0), okage.PointFromXY(float32(w), 0),
+		okage.PointFromXY(0, float32(h)), okage.PointFromXY(float32(w), float32(h)),
+	}
+	m.MapPoints(pts)
+	x0, y0, x1, y1 := pts[0].X, pts[0].Y, pts[0].X, pts[0].Y
+	for _, p := range pts[1:] {
+		x0, y0, x1, y1 = min(x0, p.X), min(y0, p.Y), max(x1, p.X), max(y1, p.Y)
+	}
+	return &gradientFrame{t: inv.PreTranslate(x0, y0), w: float64(x1 - x0), h: float64(y1 - y0)}
 }
 
 // Stop is a stop of a gradient.
@@ -228,6 +265,7 @@ func (c *Colors) gradient(n roxmltree.Node) Paint {
 			g.Path = ""
 			g.Angle = numberAttr(e, "ang", 0) / 60000
 			g.Scaled = boolean(e, "scaled", false)
+			g.Fixed = !boolean(n, "rotWithShape", true)
 		case "path":
 			g.Path = attr(e, "path", "circle")
 			if r, ok := child(e, "fillToRect"); ok {
@@ -431,6 +469,9 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 	case "":
 		var p0, p1 okage.Point
 		var t okage.Transform
+		if f := g.frame; f != nil && g.Fixed {
+			x, y, w, h = 0, 0, max(f.w, 1e-3), max(f.h, 1e-3)
+		}
 		if g.Scaled {
 			// the angle is in the unit square, which the box stretches
 			p0, p1 = linearEnds(g.Angle, 1, 1)
@@ -438,6 +479,9 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 		} else {
 			p0, p1 = linearEnds(g.Angle, w, h)
 			t = okage.TransformFromTranslate(float32(x), float32(y))
+		}
+		if f := g.frame; f != nil && g.Fixed {
+			t = f.t.PreConcat(t)
 		}
 		sh, ok = okage.NewLinearGradient(p0, p1, stops, okage.SpreadModePad, t)
 	case "circle":

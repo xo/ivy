@@ -159,6 +159,10 @@ func (s *Scene) AddFigure(f *Figure) {
 			return nil
 		})
 	}
+	fill := f.Fill
+	if g := &fill.Gradient; fill.Kind == PaintGradient && g.Fixed && g.Path == "" {
+		g.frame = fixedFrame(f.Transform, float64(box.Width()), float64(box.Height()))
+	}
 	var ops []sceneOp
 	if visible {
 		ops = append(ops, drawOp(f.Transform, func(ctx context.Context, dev display.Device, scale float64) error {
@@ -183,7 +187,7 @@ func (s *Scene) AddFigure(f *Figure) {
 					// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx).
 					dev.BeginGroup(display.Group{Opacity: 1, Isolated: true})
 				}
-				pt := shadeFill(f.Fill, p.Fill)
+				pt := shadeFill(fill, p.Fill)
 				if err := pt.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, box, scale); err != nil {
 					errs = append(errs, err)
 				}

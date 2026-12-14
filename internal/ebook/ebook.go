@@ -182,14 +182,19 @@ const BodyStyle = `body {
 // of a line is the ascent, the descent and the line gap of its font, each
 // rounded to a whole pixel (-ivy-line-normal: browser), and a character
 // that no font of the text draws takes a font of the generic family
-// sans-serif (-ivy-font-fallback: browser). A heading can end a page, and
-// it can break over two pages: the default style sheet of Chromium does not
-// keep it with the next block, as the one of WeasyPrint does. BookStyle
+// sans-serif (-ivy-font-fallback: browser). The first line or image of a
+// page that does not fit below the top margin of its block goes to the
+// next page, and leaves that page blank (-ivy-page-top-space: browser), as
+// Chromium does with an image of the height of the page in a figure. A
+// heading can end a page, and it can break over two pages: the default
+// style sheet of Chromium does not keep it with the next block, as the one
+// of WeasyPrint does. BookStyle
 // holds it. A format that calibre or Chrome converts with the page of
 // PaperStyle, such as CHM, Markdown or text, adds it after PaperStyle.
 const BrowserStyle = `html {
   -ivy-line-normal: browser;
   -ivy-font-fallback: browser;
+  -ivy-page-top-space: browser;
 }
 h1, h2, h3, h4, h5, h6 {
   break-after: auto;

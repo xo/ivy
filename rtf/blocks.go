@@ -310,6 +310,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 	if brk != "" {
 		s.set("break-before", brk)
 	}
+	c.hyphenationStyle(&s, p)
 	// The paragraph has the font and the size of its mark, which give the
 	// least height of its lines, as in Word, and its runs state theirs.
 	family, name := c.family(ch.font)
@@ -393,7 +394,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 	if v := c.color(p.shading); v != "" {
 		s.set("background-color", v)
 	}
-	ratio, ok := lineRatios[strings.ToLower(name)]
+	ratio, ok := c.fontLine(name)
 	if !ok {
 		ratio = 1.15
 	}
@@ -464,18 +465,30 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 const lineMarkSep = "\x01"
 
 // lineRatio returns the height of a single line of the font f, as a
-// multiple of its size, and false for a font that lineRatios does not
-// hold.
+// multiple of its size, and false for a font that fontLine does not know.
 func (c *converter) lineRatio(f int) (float64, bool) {
 	e, ok := c.fonts[f]
 	if !ok {
 		return 0, false
 	}
-	ratio, ok := lineRatios[strings.ToLower(strings.TrimSpace(e.name))]
+	ratio, ok := c.fontLine(e.name)
 	if !ok {
-		ratio, ok = lineRatios[strings.ToLower(c.substitute(e))]
+		ratio, ok = c.fontLine(c.substitute(e))
 	}
 	return ratio, ok
+}
+
+// fontLine returns the height of a single line of the font name, as a
+// multiple of its size, and true: the height of lineRatios, else the line
+// that Word gives a font of the Windows VM of the review
+// (ivyfont.WindowsLine), such as 1.2207 for Corbel. It returns false for
+// another font.
+func (c *converter) fontLine(name string) (float64, bool) {
+	name = strings.TrimSpace(name)
+	if r, ok := lineRatios[strings.ToLower(name)]; ok {
+		return r, true
+	}
+	return ivyfont.WindowsLine(name)
 }
 
 // lineMark returns the mark of the height of a single line of the font f

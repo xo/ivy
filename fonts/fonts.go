@@ -17,6 +17,11 @@
 // fonts IRLotus, IRMitra, IRNazanin, IRNazli and IRYakout, and Literata. A
 // format draws B Lotus, a commercial font, with IRLotus.
 //
+// The package also holds DejaVu Sans and DejaVu Sans Condensed, the
+// default fonts of LibreOffice (D114). Its license is the license of Bitstream Vera, and the changes of
+// DejaVu are in the public domain. An OpenDocument file can name them, and
+// LibreOffice draws them.
+//
 // The package also holds Latin Modern and Latin Modern Math, the fonts of
 // TeX, under the GUST Font License (D62). TeX gives them apart from FS, so
 // that the other formats do not take them for a font of Office. The package
@@ -45,7 +50,7 @@
 // for a character of its script that the font of the text does not draw.
 //
 // The fonts are in their own module, so that a program that does not import
-// it does not hold them. They make a program larger by about 23.4 MB.
+// it does not hold them. They make a program larger by about 28.7 MB.
 package fonts
 
 import (
@@ -81,12 +86,18 @@ var tex embed.FS
 //     OFL-<family>.txt.
 //   - The folder word/literata holds Literata in the four styles, and the
 //     license in OFL.txt.
+//   - The folder word/dejavu holds DejaVu Sans and DejaVu Sans Condensed in
+//     the regular, the bold, the oblique and the bold oblique styles, and
+//     the license in LICENSE. The family of the condensed faces is DejaVu
+//     Sans, with a semi-condensed width, so a format finds DejaVu Sans
+//     Condensed as DejaVu Sans at that width.
 //
 // A format that does not find a character in the font of the text takes
 // the first face that draws it, in the order of the paths. The folder word
 // comes after the folder noto, so that a format takes the Noto font of a
 // script, and not a font of the folder word, for a character that the font
-// of the text does not draw (D115).
+// of the text does not draw (D115). DejaVu Sans draws Arabic and Hebrew
+// too, so it is in the folder word, after the folder noto (D114).
 //
 // Each call returns the same value, so a format can keep the fonts that it
 // read from it.

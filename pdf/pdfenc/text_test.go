@@ -111,6 +111,39 @@ func TestBaseText(t *testing.T) {
 	}
 }
 
+// TestLigatureText checks that a glyph that draws two letters of Arabic,
+// such as a lam-alef, gets its letters in the order of the page, and that a
+// letter keeps its mark.
+func TestLigatureText(t *testing.T) {
+	// "الأ": the alef, and the lam-alef with a hamza as one glyph
+	text := "الأ"
+	glyphs := []pdf.Glyph{
+		{TextRange: pdf.TextRange{Start: 2, End: 6}, XAdvance: 0.5},
+		{TextRange: pdf.TextRange{Start: 0, End: 2}, XAdvance: 0.3},
+	}
+	out := ligatureText(glyphs, text)
+	if got := out[glyphs[0].TextRange.Start:glyphs[0].TextRange.End]; got != "أل" {
+		t.Errorf("lam-alef: expected %q, got %q", "أل", got)
+	}
+	if got := out[glyphs[1].TextRange.Start:glyphs[1].TextRange.End]; got != "ا" {
+		t.Errorf("alef: expected %q, got %q", "ا", got)
+	}
+	for _, c := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"لَا", "الَ", true},
+		{"اً", "اً", false},
+		{"fi", "fi", false},
+		{"שׁל", "לשׁ", true},
+	} {
+		got, ok := turnLetters(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("turnLetters(%q): expected %q, %t, got %q, %t", c.in, c.want, c.ok, got, ok)
+		}
+	}
+}
+
 // TestBaseTextMixed checks that a cluster of Arabic gives its text to its
 // base in a run that also holds a number, which is not a run from right to
 // left.

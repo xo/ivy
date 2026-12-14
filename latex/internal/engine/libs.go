@@ -7,7 +7,7 @@ package engine
 
 import (
 	// ivy: the copies of go-typeset in latex/internal, in place of the modules (D7).
-	"github.com/xo/ivy/latex/internal/hyphenation"
+	"github.com/xo/ivy/internal/hyphenation"
 	"github.com/xo/ivy/latex/internal/linebreak"
 )
 

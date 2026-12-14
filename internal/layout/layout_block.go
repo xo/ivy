@@ -566,6 +566,14 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 		// advance in the context.
 		overflow := (len(*newChildren) > 0 || !pageIsEmpty) &&
 			overflowsPage(newPositionY+offsetY)
+		// Port: upstream has no -ivy-page-top-space: browser. The first
+		// line of the page goes to the next page when space is above it,
+		// as in Chromium, see pushPageStart. breakLine then keeps no line
+		// of the box on this page.
+		if !overflow && pageIsEmpty && len(*newChildren) == 0 && pageOverflow &&
+			overflowsPage(newPositionY+offsetY) && lc.pushPageStart(box, line.PositionY) {
+			overflow = true
+		}
 		if overflow {
 			// If we couldn’t break the line before but can break now, first
 			// try to report footnotes and see if we don’t overflow.
@@ -880,6 +888,7 @@ func blockInFlowLayout(lc *layoutContext, box *Box, index int, child *Box, newCh
 	if pageOverflow {
 		lc.pageOverflowBox = child
 	}
+	pushed := false
 	layout := blockLevelLayoutShared(lc, child, bottomSpace, skip, box,
 		pageIsEmptyWithNoChildren, absoluteBoxes, fixedBoxes, adjoiningMargins,
 		firstLetterStyle, firstLineStyle, discard, maxLines)
@@ -908,7 +917,15 @@ func blockInFlowLayout(lc *layoutContext, box *Box, index int, child *Box, newCh
 			borderPageOverflow := lc.overflowsPage(bottomSpace, newPositionY-childOverflow)
 
 			canBreak := !pageIsEmptyWithNoChildren && !box.IsMonolithic()
+			// Port: upstream has no -ivy-page-top-space: browser. A block
+			// image that starts the page goes to the next page when space
+			// is above it, as in Chromium, see pushPageStart.
+			pushed = pageIsEmptyWithNoChildren && pageOverflow && contentPageOverflow &&
+				newChild.Kind == KindBlockReplaced && lc.pushPageStart(child, newChild.BorderBoxY())
 			switch {
+			case pushed:
+				removePlaceholders(lc, []*Box{newChild}, absoluteBoxes, fixedBoxes)
+				newChild = nil
 			case canBreak && contentPageOverflow:
 				// Child content overflows the page area, display it on the
 				// next page.
@@ -990,9 +1007,13 @@ func blockInFlowLayout(lc *layoutContext, box *Box, index int, child *Box, newCh
 			*newChildren = nil
 		}
 
-		if len(*newChildren) > 0 {
+		if len(*newChildren) > 0 || pushed {
 			// We already have children, keep them and stop the box
 			// rendering.
+			//
+			// Port: upstream has no -ivy-page-top-space: browser. The box
+			// stops before a pushed block image, with no child on this
+			// page.
 			return result(false, true, skipStack{index: nil})
 		}
 		// This was the first child of this box, cancel the box completly.

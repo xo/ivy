@@ -24,7 +24,9 @@ widths of fonts:
 The maintainers decided on 2026-12-14:
 
 1. The module `github.com/xo/ivy/fonts` holds the four faces of DejaVu
-   Sans in `fonts/dejavu`, with their license. The fonts of DejaVu are
+   Sans and the four faces of DejaVu Sans Condensed in `fonts/word/dejavu`,
+   with their license. They are in `fonts/word` for the reason of point 3
+   of D115. The fonts of DejaVu are
    under the license of Bitstream Vera, and the changes of DejaVu are in
    the public domain. Both are permissive. `internal/fontdb` finds the
    family DejaVu Sans in them. The source is the latest release of

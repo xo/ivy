@@ -100,6 +100,9 @@ type charProps struct {
 	// sets, or -1, and langEA the language of the East Asian text, an LCID
 	// from \langfe, or 0.
 	fontEA, langEA int
+	// lang is the language of the text, an LCID from \lang, or 0 for the
+	// language of \deflang.
+	lang int
 }
 
 // paraProps are the properties of a paragraph.
@@ -126,6 +129,9 @@ type paraProps struct {
 	side    byte
 	// noLine is set for a paragraph whose lines have no numbers.
 	noLine bool
+	// noHyphen is set by \hyphpar0 for a paragraph that the automatic
+	// hyphenation leaves out.
+	noHyphen bool
 	// list is the number of the list override of the paragraph, from \ls,
 	// or 0, and level its level in the list, from \ilvl.
 	list, level int
@@ -421,6 +427,10 @@ type converter struct {
 	// ends in \line. word97Breaks is set by \lnbrkrule, the line breaks of
 	// Word 97.
 	expandBreaks, word97Breaks bool
+	// hyphenation holds the settings of the automatic hyphenation, and
+	// defLang is the language of the text, an LCID from \deflang, or 0.
+	hyphenation hyphenation
+	defLang     int
 
 	stack []*state
 	// skipped counts the groups past the limit of depth, which the
@@ -555,7 +565,7 @@ func (c *converter) convert() (layout.Source, error) {
 	}
 	var out strings.Builder
 	out.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
-	out.WriteString(`<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="UTF-8"/><title></title></head>` + "\n<body>")
+	out.WriteString(`<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="UTF-8"/><title></title></head>` + "\n<body" + c.bodyLang() + ">")
 	out.WriteString(c.body.out.String())
 	out.WriteString("</body></html>\n")
 	c.fs.Add(documentName, []byte(out.String()))
@@ -887,9 +897,9 @@ func (c *converter) flushRun(t *target) {
 		return
 	}
 	style := c.runStyle(t.runProps)
+	lang := c.hyphenationLang(t.runProps)
 	// the East Asian language selects the font of the East Asian text,
 	// as in the package docx
-	lang := ""
 	if strings.ContainsFunc(t.run.String(), fontdb.IsCJK) {
 		if v := c.eastAsianLang(t.runProps); v != "" {
 			lang = ` lang="` + attrText(v) + `"`

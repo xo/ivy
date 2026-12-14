@@ -15,8 +15,10 @@
 // and the functions around it follow the Python code line by line, with the
 // calls to Pango replaced by the methods of TextLayout.
 //
-// The hyphenation of hyphens: auto is off, because Pyphen and its
-// dictionaries are not ported (D15). A soft hyphen still breaks a word.
+// The hyphenation of hyphens: auto takes the patterns of TeX of the
+// language of the text from internal/hyphenation, in the place of the
+// dictionaries of Pyphen (D112). Text in a language without patterns is
+// hyphenated only at its soft hyphens.
 
 package layout
 
@@ -28,6 +30,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/xo/ivy/internal/hyphenation"
 	"github.com/xo/okage/svg"
 	"github.com/xo/okage/typesetting/di"
 	"github.com/xo/okage/typesetting/font"
@@ -47,6 +50,13 @@ const maxShapedRunes = 1 << 18
 
 // maxHyphenTries bounds the soft hyphens that split_first_line tries.
 const maxHyphenTries = 256
+
+// maxHyphenatedWord bounds the runes of a word that hyphens: auto
+// hyphenates, because the patterns take a time that grows with the square
+// of the length of the word.
+//
+// Port: Pyphen has no bound.
+const maxHyphenatedWord = 64
 
 // maxShapedTexts and maxShapedBytes bound the cache of the shaped texts of a
 // configuration: the number of texts and the bytes of their texts.
@@ -1334,7 +1344,8 @@ func runeSlice(s string, start, end int) string {
 // maxWidth is nil for None, an unconstrained width.
 //
 // Port: upstream takes the context of the layout for the dictionaries of
-// the hyphenation, which the port does not have.
+// the hyphenation. The port takes the patterns of internal/hyphenation,
+// which are shared.
 func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) FirstLineMetrics {
 	// See https://www.w3.org/TR/css-text-3/#white-space-property
 	whiteSpace := style.Get("white_space")
@@ -1502,11 +1513,54 @@ func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 	const softHyphen = "\u00ad"
 	hyphenateCharacter := str(style.Get("hyphenate_character"))
 
-	// Port: the automatic hyphenation needs Pyphen, which is not ported
-	// (D15). So lang is None, and only the soft hyphens hyphenate.
-	manualHyphenation := false
+	// Port: the patterns of TeX of internal/hyphenation take the place of
+	// pyphen.language_fallback and the dictionaries of Pyphen (D112).
+	lang := str(style.Get("lang"))
+	dictionary := hyphenation.ForLanguage(lang)
+	total, left, right := hyphenateLimitChars(style)
+
+	autoHyphenation, manualHyphenation := false, false
 	if !isStr(hyphens, "none") {
 		manualHyphenation = strings.Contains(firstLineText+secondLineText, softHyphen)
+	}
+
+	// Port: the indexes of the words are in runes, as the indexes of the
+	// strings of Python are. The loop sets nextWord, the variable of step
+	// #3, as upstream sets next_word.
+	nextTextIndex := 0
+	if isStr(hyphens, "auto") && dictionary != nil {
+		// Get text until next line break opportunity.
+		nextText := secondLineText
+		if nextBreakPoint, ok := getNextBreakPointFromText(secondLineText, lang); ok && nextBreakPoint != 0 {
+			nextText = runeSlice(nextText, 0, nextBreakPoint)
+		}
+
+		// Try all words included in this text.
+		for nextText != "" {
+			startWord, stopWord, ok := GetNextWordBoundaries(nextText, lang)
+			if !ok {
+				break
+			}
+			// We have a word to hyphenate.
+			nextWord = runeSlice(nextText, startWord, stopWord)
+			if stopWord-startWord >= total {
+				// This word is long enough.
+				firstLineWidth, _ := lineSize(firstLine, style)
+				space := *maxWidth - firstLineWidth
+				limitZone := usedPercentage(style.Get("hyphenate_limit_zone"), style, *maxWidth)
+				if space > limitZone || space < 0 {
+					// Available space is worth the try, or the line is
+					// even too long to fit: try to hyphenate.
+					autoHyphenation = true
+					nextTextIndex += startWord
+					break
+				}
+			}
+
+			// This word doesn’t work, try next one.
+			nextText = runeSlice(nextText, stopWord, -1)
+			nextTextIndex += stopWord
+		}
 	}
 
 	// Automatic hyphenation opportunities within a word must be ignored if
@@ -1531,6 +1585,11 @@ func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 			}
 			dictionaryIterations = append(dictionaryIterations, secondLineText[:j+len(softHyphen)])
 			i = j
+		}
+	} else if autoHyphenation {
+		previousWords := runeSlice(secondLineText, 0, nextTextIndex)
+		for _, start := range hyphenatedStarts(dictionary, nextWord, left, right) {
+			dictionaryIterations = append(dictionaryIterations, previousWords+start)
 		}
 	}
 
@@ -1611,6 +1670,43 @@ func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 	}
 
 	return firstLineMetrics(firstLine, text, layout, resumeIndex, hasResume, spaceCollapse, style, hyphenated, hyphenateCharacter)
+}
+
+// hyphenateLimitChars returns the minimum number of runes of a word that
+// hyphens: auto hyphenates, and of its parts before and after the hyphen,
+// from hyphenate-limit-chars.
+func hyphenateLimitChars(style *Style) (total, left, right int) {
+	total, left, right = 5, 2, 2
+	if t, ok := style.Get("hyphenate_limit_chars").(Tuple); ok && len(t) == 3 {
+		total, left, right = int(num(t[0])), int(num(t[1])), int(num(t[2]))
+	}
+	return total, left, right
+}
+
+// hyphenatedStarts returns the starts of the word before each point where
+// the dictionary hyphenates it, with at least left runes before the point
+// and right runes after it, from the longest start to the shortest, as
+// Pyphen.iterate gives them.
+//
+// Port: Pyphen.iterate gives the parts before and after each point, and
+// the parts of the points of a dictionary that change the word. The
+// patterns of TeX have no such point.
+func hyphenatedStarts(dictionary *hyphenation.Dictionary, word string, left, right int) []string {
+	length := runeLen(word)
+	if length > maxHyphenatedWord {
+		return nil
+	}
+	// Port: Pyphen lowers the case of the word. strings.ToLower can
+	// change the number of runes of a word, and unicode.ToLower does not,
+	// so that the points are the runes of the word.
+	points := dictionary.Points(strings.Map(unicode.ToLower, word))
+	var starts []string
+	for _, point := range slices.Backward(points) {
+		if point >= left && point <= length-right {
+			starts = append(starts, runeSlice(word, 0, point))
+		}
+	}
+	return starts
 }
 
 // The advances, in em, that shortWideText expects at least of the

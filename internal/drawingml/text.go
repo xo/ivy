@@ -354,6 +354,11 @@ type TextBody struct {
 	// from the Windows ascent and descent of its font, and not where CSS
 	// puts it (D71).
 	WinBaseline bool
+	// Word97Breaks breaks the lines as PowerPoint does, with
+	// -ivy-line-break 'word97' of the layout: a line does not break after
+	// "/" before a character that is not a space (page 20 of
+	// poi/ppt/npe.ppt), and it can break after "-" before a digit.
+	Word97Breaks bool
 	// TightBullets puts the text of a paragraph without a hanging indent
 	// right after its bullet, as PowerPoint draws the slides of a .ppt
 	// file. Else a space keeps the text from the bullet.

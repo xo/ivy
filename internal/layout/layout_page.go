@@ -1088,6 +1088,7 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 		sizes.Area = &[2]float64{page.Width, page.Height}
 	}
 	lc.pageBottom = page.ContentBoxY() + page.Height
+	lc.pageTop = page.ContentBoxY()
 	// Port: the page takes the boxes that the page before broke from its
 	// page maker, see pageMaker.outOfFlow.
 	previousPageOutOfFlow := pageData.outOfFlow

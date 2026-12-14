@@ -876,6 +876,9 @@ func (fc *FontConfiguration) queryNarrow(name string, q svg.FontQuery) (svg.Font
 //     fontdb.Alias gives, such as URW Gothic for Century Gothic.
 //  6. The family without the name of its weight, at that weight, such as
 //     Calibri at 300 for Calibri Light (fontdb.WeightFamily).
+//  7. The family without the name of its width, at that width, such as
+//     the condensed faces of DejaVu Sans for DejaVu Sans Condensed
+//     (fontdb.StretchFamily), when the family has a face of that width.
 //
 // A family of the faces of a step hides the same family in the faces of the
 // later steps, as the fonts of @font-face rules do in CSS.
@@ -911,6 +914,14 @@ func (fc *FontConfiguration) query(family svg.FontFamily, q svg.FontQuery) (svg.
 			q.Weight = w
 		}
 		return fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: base}, q)
+	}
+	if base, stretch, ok := fontdb.StretchFamily(name); ok && family.Kind == svg.FontFamilyNamed {
+		// Port: as for the weight, okage knows DejaVu Sans Condensed by
+		// its typographic family, DejaVu Sans, with the width of the face.
+		q.Stretch = stretch
+		if id, ok := fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: base}, q); ok && fontdb.HasStretch(fc.db, id, stretch) {
+			return id, true
+		}
 	}
 	return 0, false
 }

@@ -234,6 +234,50 @@ func TestShadeType(t *testing.T) {
 	}
 }
 
+// TestShapeAnchor checks that a shaded fill keeps its angle on the page
+// unless fUseShapeAnchor turns it with the shape, as PowerPoint draws the
+// bars of the master of poi/ppt/41246-2.ppt.
+func TestShapeAnchor(t *testing.T) {
+	var s Style
+	for _, tt := range []struct {
+		bools uint32
+		set   bool
+		fixed bool
+	}{
+		{set: false, fixed: true},
+		{bools: FillFilled | FillUseFilled, set: true, fixed: true},
+		{bools: FillUseShapeAnchor, set: true, fixed: true},
+		{bools: FillShapeAnchor | FillUseShapeAnchor, set: true, fixed: false},
+	} {
+		var p Props
+		p.Set(PropFillType, FillShadeScale)
+		if tt.set {
+			p.Set(PropFillBools, tt.bools)
+		}
+		if g := s.Fill(Chain{&p}).Gradient; g.Fixed != tt.fixed {
+			t.Errorf("bools %#x: expected fixed %t, got %t", tt.bools, tt.fixed, g.Fixed)
+		}
+	}
+}
+
+// TestFillAngle checks that the angle of a shaded fill counts modulo 180
+// degrees, as PowerPoint draws the fill angles -90, -60 and -180.
+func TestFillAngle(t *testing.T) {
+	var s Style
+	for _, tt := range []struct {
+		fill, want float64
+	}{
+		{0, 90}, {90, 0}, {60, 30}, {-90, 0}, {-60, 330}, {-180, 90}, {-120, 30},
+	} {
+		var p Props
+		p.Set(PropFillType, FillShadeScale)
+		p.Set(PropFillAngle, uint32(int32(tt.fill*65536)))
+		if g := s.Fill(Chain{&p}).Gradient; !near(g.Angle, tt.want) {
+			t.Errorf("fill angle %g: expected %g, got %g", tt.fill, tt.want, g.Angle)
+		}
+	}
+}
+
 // TestColors checks the colors of a scheme, of RGB and of a system index
 // that takes the fill color of the shape, darker.
 func TestColors(t *testing.T) {

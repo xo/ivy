@@ -302,6 +302,7 @@ func (p *parser) css(pg page) string {
 	if p.expandBreaks() {
 		breakJustify = "\n  -ivy-break-justify: justify;"
 	}
+	breakJustify += p.hyphenationCSS()
 	family := "serif"
 	if st := p.styles.resolve(0, p.lim.MaxDepth); st != nil && st.stk == stkParagraph {
 		if f := p.fontFamily(st.chp.ftc, st.chp.ftcEA); f != "" {
@@ -582,17 +583,30 @@ var lineRatios = map[string]float64{
 // lineRatio returns the height of a single line of the font ftc, as a
 // multiple of its size. A font that the program does not have takes the
 // height of the font that Word draws for it (substitute). known is false
-// for a font that is not in lineRatios, which takes 1.15.
+// for a font that neither lineRatios nor the table of the fonts of Windows
+// holds, which takes 1.15.
 func (p *parser) lineRatio(ftc int) (ratio float64, known bool) {
 	if ftc >= 0 && ftc < len(p.fonts) {
-		if r, ok := lineRatios[strings.ToLower(p.fonts[ftc].name)]; ok {
+		if r, ok := p.fontLine(p.fonts[ftc].name); ok {
 			return r, true
 		}
-		if r, ok := lineRatios[strings.ToLower(p.substitute(ftc))]; ok {
+		if r, ok := p.fontLine(p.substitute(ftc)); ok {
 			return r, true
 		}
 	}
 	return 1.15, false
+}
+
+// fontLine returns the height of a single line of the font name, as a
+// multiple of its size, and true: the height of lineRatios, else the line
+// that Word gives a font of the Windows VM of the review
+// (ivyfont.WindowsLine), such as 1.2207 for Corbel. It returns false for
+// another font.
+func (p *parser) fontLine(name string) (float64, bool) {
+	if r, ok := lineRatios[strings.ToLower(name)]; ok {
+		return r, true
+	}
+	return ivyfont.WindowsLine(name)
 }
 
 // lineSpacing is the spacing of the lines of a paragraph that the package
@@ -1085,6 +1099,9 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	}
 	if para.pap.noWidow && !para.pap.keep {
 		style = append(style, "orphans: 1", "widows: 1")
+	}
+	if para.pap.noAutoHyph && p.autoHyphen() {
+		style = append(style, "hyphens: manual")
 	}
 	b.WriteString("<" + tag)
 	switch {

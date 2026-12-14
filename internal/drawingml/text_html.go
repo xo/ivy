@@ -125,9 +125,9 @@ func (tb *TextBody) html(theme *Theme, w, h, page float64) string {
 html, body { margin: 0; padding: 0 }
 table { border-collapse: collapse; border-spacing: 0; table-layout: fixed; width: 100%% }
 td { padding: 0; overflow-wrap: break-word }
-p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
-</style></head><body>`, num(w), num(page), whiteSpace, kerning(tb.NoKerning), winBaseline(tb.WinBaseline))
+</style></head><body>`, num(w), num(page), whiteSpace, kerning(tb.NoKerning), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
 	align := "top"
 	switch b.Anchor.Or("t") {
 	case "ctr":
@@ -204,9 +204,9 @@ func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 	}
 	fmt.Fprintf(&sb, `
 html, body { margin: 0; padding: 0 }
-p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
-</style></head><body><div>`, whiteSpace, kerning(tb.NoKerning), winBaseline(tb.WinBaseline))
+</style></head><body><div>`, whiteSpace, kerning(tb.NoKerning), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
 	for i := range tb.Paragraphs {
 		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1, tb)
 	}
@@ -219,6 +219,15 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 func kerning(off bool) string {
 	if off {
 		return "; font-kerning: none"
+	}
+	return ""
+}
+
+// word97Breaks returns the declaration of CSS of the elements p that breaks
+// the lines as PowerPoint does, or nothing.
+func word97Breaks(on bool) string {
+	if on {
+		return "; -ivy-line-break: word97"
 	}
 	return ""
 }

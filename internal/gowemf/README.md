@@ -23,7 +23,7 @@ Each copied file has the same path as in upstream.
 Three files are files of ivy, not of upstream:
 `playback_plus_string.go` draws the EMF+ DrawString record (change 11),
 `playback_glyph_text.go` finds the text of glyph indexes (change 19), and
-`ivy_test.go` holds the tests of the changes 6 to 11, 13 to 17, 19 and 20.
+`ivy_test.go` holds the tests of the changes 6 to 11, 13 to 17, 19, 20 and 21.
 
 The copy leaves out these files of upstream:
 
@@ -178,3 +178,10 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     Upstream reads the start of the pixels as the color table, and then
     finds the pixels too short. Without a selected palette, the DIB stays
     malformed.
+21. `emf.go` and `emfplus.go` read an EMF+ metafile that a group of
+    EMR_COMMENT_BEGINGROUP and EMR_COMMENT_ENDGROUP holds (MS-EMF
+    2.3.3.4.1), with its own EMF+ header and its own end of file. The end
+    of file of the group ends only the metafile of the group. A second
+    header outside a group is still malformed. PowerPoint draws the chart
+    of `poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx`, whose
+    EMF holds such a group. Upstream refuses the second header.

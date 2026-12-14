@@ -394,8 +394,8 @@ func TestPanoseSubstitute(t *testing.T) {
 		return `<w:p><w:r><w:rPr><w:rFonts w:ascii="` + font + `" w:hAnsi="` + font + `"/></w:rPr><w:t>Text</w:t></w:r></w:p>`
 	}
 	html, _ := convertHTML(t, fixture.DOCX(run("Futura Md BT")+run("Ivy Missing Mincho")+run("IRZar"), fonts))
-	if !strings.Contains(html, `&quot;Futura Md BT&quot;, &quot;Century Gothic&quot;, sans-serif`) || !strings.Contains(html, "line-height: 1.23;") {
-		t.Errorf("expected Century Gothic after Futura Md BT, with its line:\n%s", html)
+	if !strings.Contains(html, `&quot;Century Gothic&quot;, &quot;Futura Md BT&quot;, sans-serif`) || !strings.Contains(html, "line-height: 1.23;") {
+		t.Errorf("expected Century Gothic before Futura Md BT, with its line:\n%s", html)
 	}
 	if !strings.Contains(html, `&quot;Ivy Missing Mincho&quot;, sans-serif`) {
 		t.Errorf("expected no substitute for a font of East Asia:\n%s", html)

@@ -30,8 +30,9 @@ The maintainers decided on 2026-12-14:
 2. The module holds the four faces of Literata 3.103 in `fonts/word/literata`,
    with its license. They come from the release 3.103 of
    `github.com/googlefonts/literata`.
-3. The folder `fonts/word` holds the fonts that Word documents name and
-   that no font of Office replaces. A format that does not find a
+3. The folder `fonts/word` holds the fonts that Office and LibreOffice
+   documents name and that no font of Office replaces, such as DejaVu Sans
+   (D114). A format that does not find a
    character in the font of the text takes the first face that draws it,
    in the order of the paths. `word` comes after `noto`, so that a format
    still takes Noto Naskh Arabic, and not IRMitra, for an Arabic character
