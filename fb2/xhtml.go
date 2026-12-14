@@ -41,9 +41,10 @@ const (
 //     1.6em, at the second level an h2 of 1.3em, and at the third an h3 of
 //     1.1em. The heading of a deeper level has the size of the text: bold
 //     at the fourth level, bold and italic at the fifth, italic below. The
-//     margins above and below the box are 11.55pt for an h1 and an h2 at a
-//     font of 11.25pt, 1em of the heading for an h3, and 1.33em, 1.67em and
-//     2.33em for the deeper ones.
+//     margins above and below the box are those of Chromium for an h1 and
+//     an h2, 0.67em and 0.83em, which give 16px at a font of 15px. They are
+//     1em of the heading for an h3, and 1.33em, 1.67em and 2.33em for the
+//     deeper ones.
 //   - Each h1 and h2 starts a page. A heading does not stay with the text
 //     after it: calibre ends a page with a heading when the next line does
 //     not fit.
@@ -75,8 +76,8 @@ h1, h2, h3, h4, h5, h6 {
   padding: 0;
   page-break-after: auto;
 }
-h1 { font-size: 1.6em; margin: 0.642em 0; border-color: #000; background: #e7e7e7; }
-h2 { font-size: 1.3em; margin: 0.79em 0; background: #eee; }
+h1 { font-size: 1.6em; margin: 0.67em 0; border-color: #000; background: #e7e7e7; }
+h2 { font-size: 1.3em; margin: 0.83em 0; background: #eee; }
 h3 { font-size: 1.1em; line-height: 1.212; margin: 1em 0; border-color: #c0c0c0; background: #f1f1f1; }
 h4 { font-size: 1em; margin: 1.33em 0; }
 h5 { font-size: 1em; margin: 1.67em 0; font-style: italic; }
@@ -109,7 +110,7 @@ div.poem { margin: 1em 3px 1em 4em; page-break-inside: avoid; }
 div.poem-title {
   font-size: 1.3em;
   font-weight: bold;
-  margin: 0.79em 0;
+  margin: 0.83em 0;
   border: 1px solid #808080;
   background: #eee;
   page-break-after: avoid;

@@ -13,14 +13,14 @@ import (
 )
 
 // ExcelRows gives the heights of the rows that Excel prints, for the
-// default font of a workbook. Excel keeps the height of a row in pixels of
-// the screen, and prints a row of h pixels as trunc(h × P / S) dots of 600
-// dots per inch (Sheet.RowDots). A picture across the rows takes h × P / S
-// dots for each row, without the rounding. S is the default height of a
-// row on the screen, in pixels, and P is the default height of a row on the
-// printer, in dots, both for the default font. P is tmHeight +
-// tmExternalLeading + 8 of the font at round(size × 600 / 72) pixels per
-// em, as GDI gives them.
+// default font of a workbook. Excel keeps the height of a row in quarters
+// of a pixel of the screen, and prints a row of h pixels as
+// trunc(h × P / S + 1/8) dots of 600 dots per inch (Sheet.RowDots). A
+// picture across the rows takes h × P / S dots for each row, without the
+// rounding. S is the default height of a row on the screen, in pixels,
+// and P is the default height of a row on the printer, in dots, both for
+// the default font. P is tmHeight + tmExternalLeading + 8 of the font at
+// round(size × 600 / 72) pixels per em, as GDI gives them.
 //
 // Excel 2024 prints the default height of Calibri of 11 points, 20 pixels,
 // as 121 dots, 14.52 points, so a row of 15 points prints at 0.968 of its
@@ -128,7 +128,7 @@ func NewExcelRows(db *svg.FontDatabase, def Font) *ExcelRows {
 }
 
 // Printed returns the height that Excel prints for a row of ht points on
-// the screen, in points, before Sheet.RowDots rounds it down to a dot.
+// the screen, in points, before Sheet.RowDots rounds it to a dot.
 func (e *ExcelRows) Printed(ht float64) float64 {
 	if !(ht > 0) {
 		return 0

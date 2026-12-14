@@ -229,3 +229,32 @@ func FuzzNumber(f *testing.F) {
 		_ = Text(code, "text")
 	})
 }
+
+func TestGeneralFit(t *testing.T) {
+	// fits takes the texts of at most n characters
+	fits := func(n int) func(string) bool {
+		return func(s string) bool { return len(s) <= n }
+	}
+	for _, test := range []struct {
+		v    float64
+		n    int
+		want string
+	}{
+		{1.143261423, 11, "1.143261423"},
+		{1.143261423, 6, "1.1433"},
+		{4.825174825, 6, "4.8252"},
+		{-4.825174825, 6, "-4.825"},
+		{132.0302, 6, "132.03"},
+		{2.5, 2, "3"},
+		{123456789, 8, "1.23E+08"},
+		{123456789, 5, "1E+08"},
+		{123456789, 4, ""},
+		{0.000123456, 6, "0.0001"},
+		{0.000123456, 5, "1E-04"},
+		{0, 1, "0"},
+	} {
+		if got := GeneralFit(test.v, fits(test.n)); got != test.want {
+			t.Errorf("%v in %d characters: expected %q, got: %q", test.v, test.n, test.want, got)
+		}
+	}
+}

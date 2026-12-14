@@ -54,11 +54,11 @@ var word6Sprms97 = map[byte]uint16{
 	24: sprmPFInTable, 25: sprmPFTtp, 26: sprmPDxaAbs, 27: sprmPDyaAbs, 28: sprmPDxaWidth, 29: sprmPPc,
 	37: sprmPWr, word6SprmPBrcTop: sprmPBrcTop80, 39: sprmPBrcLeft80, 40: sprmPBrcBottom80, 41: sprmPBrcRight80,
 	42: sprmPBrcBetween80, word6SprmPBrcBar: sprmPBrcBar80, 47: sprmPShd80, 48: sprmPDyaFromText, 49: sprmPDxaFromText, 51: sprmPFWidowCtl,
-	182: sprmTJc, 184: sprmTDxaGapHalf, 186: sprmTTableHeader, word6SprmTTableBorders: sprmTTableBorders80,
+	182: sprmTJc, 184: sprmTDxaGapHalf, 185: sprmTFCantSplit, 186: sprmTTableHeader, word6SprmTTableBorders: sprmTTableBorders80,
 	189: sprmTDyaRowHeight, word6SprmTDefTable: sprmTDefTable, 191: sprmTDefTableShd80, word6SprmTSetBrc: sprmTSetBrc80,
 	word6SprmCPicLocation: sprmCPicLocation, 71: sprmCFData, word6SprmCSymbol: sprmCSymbol, 80: sprmCIstd, 85: sprmCFBold, 86: sprmCFItalic, 87: sprmCFStrike,
 	90: sprmCFSmallCaps, 91: sprmCFCaps, 92: sprmCFVanish, 93: sprmCRgFtc0, 94: sprmCKul,
-	96: sprmCDxaSpace, 98: sprmCIco, 99: sprmCHps, 104: sprmCIss, 117: sprmCFSpec,
+	96: sprmCDxaSpace, 98: sprmCIco, 99: sprmCHps, 101: sprmCHpsPos, 104: sprmCIss, 117: sprmCFSpec,
 }
 
 // word6SprmSizes holds the sizes of the operands of the modifiers of the

@@ -17,6 +17,7 @@ import (
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/layout"
 	"github.com/xo/ivy/internal/memfs"
+	"github.com/xo/ivy/internal/numfmt"
 )
 
 // Options are the options of Source.
@@ -498,28 +499,30 @@ func (w *writer) paper() (float64, float64) {
 
 // printable returns the width and the height of the area of the page
 // within its margins, at least an inch each, without the areas of the
-// header and the footer, and without the foot of a page of Excel
-// (bottomSlack).
+// header and the footer, and without the inset of a page of Excel.
 func (w *writer) printable() (float64, float64) {
 	pw, ph := w.paper()
 	p := w.sh.Page
-	return max(72, pw-p.Left-p.Right), max(72, ph-p.Top-p.Bottom-w.areas()-w.slack())
+	return max(72, pw-p.Left-p.Right), max(72, ph-p.Top-p.Bottom-w.areas()-w.inset())
 }
 
-// bottomSlack is the height in points at the bottom of a page of Excel that
-// the rows do not take. Excel moves the row under the chart of the sheet
-// "Top Six Functions" of poi/xlsx/45540-classic-header.xlsx to the next
-// page, although it leaves 0.54 points free. It keeps on their pages the
-// rows that leave 1.89 points in the sheet "SOCO-ENT" of
-// poi/xlsx/54288.xlsx, and 1.56 points in the sheet "Compare to totals" of
-// poi/xlsx/conditional-formatting-samples.xlsx.
-const bottomSlack = 1
+// excelInset is the space between the top margin of a page of Excel and its
+// cells, in points: 8 dots of 600 dots per inch. Excel 2024 starts the text
+// of the cells of the sheets of the corpus 0.96 points below the top margin
+// and right of the left margin, and draws the gridlines or the borders at
+// the top and at the left of the cells in that space. Below the cells, it
+// leaves no room: 40 rows of 121 dots fit on a page whose margins leave 8 +
+// 4840 dots, and not on a page whose margins leave one dot less. The 44 rows
+// of the first page of poi/xls/42464-exp-ptg-ok.xls take 6200 dots of the
+// 6324 dots between the margins, and the next row of 121 dots goes to the
+// next page. pageRule puts the inset at the bottom of a page.
+const excelInset = 0.96
 
-// slack returns the height at the bottom of a page that the rows do not
-// take: bottomSlack for Excel, else 0.
-func (w *writer) slack() float64 {
+// inset returns the height of a page that its rows do not take:
+// excelInset for Excel, else 0.
+func (w *writer) inset() float64 {
 	if w.wb.Excel {
-		return bottomSlack
+		return excelInset
 	}
 	return 0
 }
@@ -569,15 +572,22 @@ func (w *writer) printRange(r Range) error {
 		return w.overThenDown(r, bands, titleCols)
 	}
 	for i, band := range bands {
-		// Excel prints no page without ink: a band ends at its last row
-		// that shows something. A band that shows nothing keeps its rows.
-		own := band
-		if i > 0 && len(titleCols) > 0 {
-			own = slices.DeleteFunc(slices.Clone(band), func(c int) bool { return slices.Contains(titleCols, c) })
-		}
+		// Excel prints no page without ink after the last page with ink:
+		// the last band ends at its last row that shows something. The
+		// other bands keep their rows, with their pages without ink.
+		// Excel prints the 5 bands of the 6 of
+		// libreoffice/xlsx/tdf130959.xlsx down to the last row of the
+		// sheet, although 3 of them show nothing after the row 14, and only
+		// the first page of the last band.
 		br := r
-		if last := w.lastRow(r, own); last >= r.Row0 {
-			br.Row1 = last
+		if i == len(bands)-1 {
+			own := band
+			if i > 0 && len(titleCols) > 0 {
+				own = slices.DeleteFunc(slices.Clone(band), func(c int) bool { return slices.Contains(titleCols, c) })
+			}
+			if last := w.lastRow(r, own); last >= r.Row0 {
+				br.Row1 = last
+			}
 		}
 		w.moreBands = i+1 < len(bands)
 		if err := w.table(br, band); err != nil {
@@ -1161,9 +1171,17 @@ func (w *writer) pageRule(b *strings.Builder) {
 	pw, ph := w.paper()
 	top := max(0, p.Top) + max(p.HeaderArea, 0)*w.areaScale()
 	bottom := max(0, p.Bottom) + max(p.FooterArea, 0)*w.areaScale()
-	// the footer stays at its place in the margin, which takes the slack
+	// The cells start at the top margin and at the left margin, and the
+	// inset goes to the bottom margin, so that a page holds the rows that
+	// Excel prints on it. Excel draws the gridline or the border at the top
+	// and at the left of a cell in the inset of that cell, where the layout
+	// draws it: xlsx/testdata/row-heights-arial-10.xlsx has its borders at
+	// the same place in Excel and in ivy. The text of a cell sits higher in
+	// its row in Excel than in the layout, which puts half the line gap of
+	// the font under the text: about 1.2 points for Calibri of 11 points.
+	// The footer stays at its place in the margin, which takes the inset.
 	b.WriteString("@page{size:" + pt(pw) + " " + pt(ph) + ";margin:" +
-		pt(top) + " " + pt(max(0, p.Right)) + " " + pt(bottom+w.slack()) + " " + pt(max(0, p.Left)) + ";")
+		pt(top) + " " + pt(max(0, p.Right)) + " " + pt(bottom+w.inset()) + " " + pt(max(0, p.Left)) + ";")
 	header, footer := w.sh.Header, w.sh.Footer
 	if header.Empty() && footer.Empty() && w.sh.Name != "" {
 		// The name of the sheet, small and light, tells a reader which
@@ -2351,10 +2369,11 @@ func (w *writer) shrink(cell *Cell, st *Style, cols []int) float64 {
 	return max(1, size*width/need) * w.scale
 }
 
-// overflow returns the signs # that a number shows when it is wider than
-// its cell, as Excel shows it, or "" when it fits. It guesses the width of
-// the text from the size of the font: a digit is about half as wide as the
-// font is high.
+// overflow returns the text that a number shows in the place of its own
+// when it is wider than its cell, as Excel shows it, or "" when it fits: a
+// number of the format General with fewer digits, or signs #. It guesses
+// the width of a number of another format from the size of the font: a
+// digit is about half as wide as the font is high.
 func (w *writer) overflow(cell *Cell, st *Style, cols []int) string {
 	if cell.Kind != KindNumber || st.Wrap || st.Shrink || st.Rotation != 0 || len(cell.Runs) > 0 {
 		return ""
@@ -2369,6 +2388,28 @@ func (w *writer) overflow(cell *Cell, st *Style, cols []int) string {
 	width := -2 * cellPadding
 	for _, c := range cols {
 		width += w.colWidth(c)
+	}
+	if !cell.AsText && width > 0 && cell.Text == numfmt.General(cell.Value) {
+		// Excel shows a number of the format General with as many
+		// decimals as fit, 2.5 points inside the padding of the cell. It
+		// shows 1.143261423 as 1.1433 in a column of 37.85 points of
+		// Arial of 10 points, and 4.825174825 as 4.8252 in a column of
+		// 39.43 points, as libreoffice/xls/forum-en-29552.xls prints. It
+		// shows 4/3 as 1.333333 in a column of 51.57 points of Calibri
+		// of 11 points, as poi/xlsx/57535.xlsx prints.
+		family := st.Font.Family
+		if family == "" {
+			family = w.style(0).Font.Family
+		}
+		measure := widthFunc(family)
+		s := numfmt.GeneralFit(cell.Value, func(s string) bool { return measure(s, size) <= width-2.5 })
+		switch {
+		case s == cell.Text:
+			return ""
+		case s != "":
+			return s
+		}
+		return strings.Repeat("#", max(1, min(256, int(width/(size*0.53)))))
 	}
 	need := 0.0
 	for _, r := range cell.Text {

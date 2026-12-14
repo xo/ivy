@@ -360,8 +360,8 @@ type TextBody struct {
 	// poi/ppt/npe.ppt), and it can break after "-" before a digit.
 	Word97Breaks bool
 	// TightBullets puts the text of a paragraph without a hanging indent
-	// right after its bullet, as PowerPoint draws the slides of a .ppt
-	// file. Else a space keeps the text from the bullet.
+	// right after its bullet, as PowerPoint draws it. ParseTextBody sets
+	// it. Else a space keeps the text from the bullet.
 	TightBullets bool
 	// FontLines makes a line of single spacing as high as the ascent and
 	// the descent of its fonts, as LibreOffice draws the text of a shape,
@@ -732,7 +732,7 @@ func ParseBodyStyle(n roxmltree.Node) BodyStyle {
 // list style of n goes over both, and the styles of the paragraphs and the
 // runs come from them.
 func (c *Colors) ParseTextBody(n roxmltree.Node, list *ListStyle, run *RunStyle, body BodyStyle, fields Fields) *TextBody {
-	tb := &TextBody{Body: body, NoKerning: true, WinBaseline: true}
+	tb := &TextBody{Body: body, NoKerning: true, WinBaseline: true, TightBullets: true}
 	styles := *list
 	if run != nil {
 		for i := range styles {

@@ -250,10 +250,13 @@ func (p *parser) setCodePage(all []byte, label string) {
 	}
 }
 
-// readWord6 reads the pieces of a document of Word 6 or Word 95, each
-// with one byte for each character. A document that Word did not save fast
-// has no piece table, and its text is one piece from fcMin.
+// readWord6 reads the pieces of a document of Word 6 or Word 95. A
+// document that Word did not save fast has no piece table, and its text is
+// one piece from fcMin. Each character has one byte, or two bytes of
+// UTF-16 when the FIB has fExtChar, as in a document of Word 95 for East
+// Asia (poi/doc/bug51944.doc).
 func (p *parser) readWord6() error {
+	wide := p.s.fib.flags&flagExtChar != 0
 	var all [256]byte
 	for i := range all {
 		all[i] = byte(i)
@@ -267,8 +270,11 @@ func (p *parser) readWord6() error {
 		// the text holds every part, from the main document to the text
 		// boxes of the headers
 		_, all := p.s.fib.partRange(partHeaderTextboxes)
-		end := min(all, p.s.fcMac-p.s.fcMin)
-		p.pieces = []piece{{cpEnd: end, fc: p.s.fcMin, compressed: true}}
+		size := p.s.fcMac - p.s.fcMin
+		if wide {
+			size /= 2
+		}
+		p.pieces = []piece{{cpEnd: min(all, size), fc: p.s.fcMin, compressed: !wide}}
 		return nil
 	}
 	if err := p.readClx(); err != nil {
@@ -278,7 +284,7 @@ func (p *parser) readWord6() error {
 		pc := &p.pieces[i]
 		// a piece of Word 6 has the offset of its bytes, without flags,
 		// and its modifiers have the codes of Word 6
-		pc.compressed, pc.prm = true, 0
+		pc.compressed, pc.prm = !wide, 0
 	}
 	return nil
 }
@@ -616,7 +622,9 @@ func (p *parser) charsIn(from, limit uint32, yield func(char) bool) {
 					break
 				}
 				c.r = rune(le.Uint16(word[c.fc:]))
-				if c.r >= 0xD800 && c.r < 0xDC00 && uint64(c.fc)+4 <= uint64(len(word)) {
+				if p.s.word6 && p.s.fib.flags&flagExtChar != 0 {
+					c.r = p.wideRune(le.Uint16(word[c.fc:]))
+				} else if c.r >= 0xD800 && c.r < 0xDC00 && uint64(c.fc)+4 <= uint64(len(word)) {
 					lo := rune(le.Uint16(word[c.fc+2:]))
 					if lo >= 0xDC00 && lo < 0xE000 && cp+1 < end {
 						c.r = 0x10000 + (c.r-0xD800)<<10 + (lo - 0xDC00)
@@ -695,11 +703,10 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 		}
 		return true
 	}
-	endPara := func(mark char) {
-		mods := p.pieceGrpprl(p.pieces[mark.piece].prm)
-		cur.pap = p.paraProps(mark.fc, mods)
-		cur.cp = mark.cp
-		cur.mark = p.charProps(find(p.chpx, mark.fc), cur.pap.istd, mods)
+	// writePara ends the paragraph of the characters chars at the mark
+	// mark, with the properties pp of the paragraph and mc of the mark.
+	writePara := func(mark char, pp pap, mc chp, chars []char) {
+		cur.pap, cur.cp, cur.mark = pp, mark.cp, mc
 		// the properties of the characters wait for those of the paragraph,
 		// which come at its end
 		// the characters of one run of one piece share their properties
@@ -708,7 +715,7 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 			lastPiece = -1
 			cp        chp
 		)
-		for _, c := range pending {
+		for _, c := range chars {
 			if r := find(p.chpx, c.fc); r != lastRun || c.piece != lastPiece || lastPiece < 0 {
 				cp = p.charProps(r, cur.pap.istd, p.pieceGrpprl(p.pieces[c.piece].prm))
 				lastRun, lastPiece = r, c.piece
@@ -756,9 +763,11 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 				continue
 			}
 			rc, r := cp, c.r
-			if cp.special && cp.symbol {
+			if cp.symbol && (cp.special || c.r == '(') {
 				// a symbol that the character stands for, which the font
-				// of sprmCSymbol draws
+				// of sprmCSymbol draws. The character of a symbol is "(",
+				// and Word draws the symbol also when its fSpec is not set
+				// (poi/doc/53379.doc)
 				rc.ftc, r = cp.symbolFtc, p.symbolChar(cp.symbolFtc, cp.symbolCode)
 			}
 			s, ok := visible(r)
@@ -772,10 +781,62 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 			text.WriteString(s)
 		}
 		flushRun()
-		pending = pending[:0]
 		cur.end = byte(mark.r)
+		if (mc.hidden || mc.deleted) && len(cur.runs) == 0 && !cellMark(mark, pp) {
+			// a paragraph whose mark Word hides or deletes and that shows
+			// nothing takes no line. Its breaks go to the next paragraph
+			cur = paragraph{pageBreak: cur.pageBreak, columnBreak: cur.columnBreak}
+			return
+		}
 		paras = append(paras, cur)
 		cur = paragraph{}
+	}
+	// held is set while the paragraph of the first heldN characters of
+	// pending waits for the next paragraph, because its mark heldMark is
+	// deleted. Word joins such a paragraph to the next one, which gives
+	// the properties of the paragraph and the style of the characters
+	// (poi/doc/53446.doc). It does not join a paragraph to a table, or a
+	// cell to the text after its table. A paragraph whose mark is hidden
+	// keeps the style of its characters, and takes no line when it shows
+	// nothing (poi/doc/53379.doc).
+	var (
+		held     bool
+		heldN    int
+		heldMark char
+		heldPap  pap
+		heldChp  chp
+	)
+	writeHeld := func() {
+		if held {
+			writePara(heldMark, heldPap, heldChp, pending[:heldN])
+			pending = append(pending[:0], pending[heldN:]...)
+			held = false
+		}
+	}
+	endPara := func(mark char) {
+		mods := p.pieceGrpprl(p.pieces[mark.piece].prm)
+		pp := p.paraProps(mark.fc, mods)
+		mc := p.charProps(find(p.chpx, mark.fc), pp.istd, mods)
+		cell := cellMark(mark, pp)
+		switch {
+		case cell && mc.deleted:
+			// a cell or a row that Word deletes with its row, so that its
+			// text joins the paragraph after the row
+			return
+		case !cell && mc.deleted:
+			// a paragraph of another table level, such as one in a row
+			// that Word deletes, joins the paragraph that waits
+			if !held || tableLevel(heldPap) == tableLevel(pp) {
+				held, heldN, heldMark, heldPap, heldChp = true, len(pending), mark, pp, mc
+			}
+			return
+		}
+		if held && tableLevel(heldPap) != tableLevel(pp) {
+			writeHeld()
+		}
+		held = false
+		writePara(mark, pp, mc, pending)
+		pending = pending[:0]
 	}
 	for c := range p.chars(from, to) {
 		total++
@@ -874,15 +935,31 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 		}
 		pending = append(pending, c)
 	}
-	if len(pending) > 0 {
+	if len(pending) > 0 && (!held || len(pending) > heldN) {
 		last := pending[len(pending)-1]
 		last.r = 0x0D
 		endPara(last)
 	}
+	writeHeld()
 	if errAt != nil {
 		return nil, errAt
 	}
 	return paras, nil
+}
+
+// cellMark reports whether the mark of a paragraph with the properties pp
+// ends a cell or a row of a table.
+func cellMark(mark char, pp pap) bool {
+	return mark.r == 0x07 || pp.ttp || pp.innerCell || pp.innerTtp
+}
+
+// tableLevel returns the depth of the table of a paragraph with the
+// properties pp, or 0 for a paragraph outside a table.
+func tableLevel(pp pap) int {
+	if !pp.inTable {
+		return 0
+	}
+	return max(pp.itap, 1)
 }
 
 // visible returns the text of the character r in a paragraph, or false for
@@ -937,6 +1014,21 @@ func isTrail(label string, b byte) bool {
 		return b >= 0x40 && b <= 0x7E || b >= 0xA1 && b <= 0xFE
 	}
 	return b >= 0x40 && b <= 0xFE && b != 0x7F
+}
+
+// wideRune returns the character of a unit of two bytes of the text of a
+// document of Word 95 with fExtChar. Its low byte is a character of the
+// code page, and its high byte is 0, the lead byte of a pair of the code
+// page, or a value that Word left in it, such as 0x10 before the right
+// quote 0x92 of windows-1252 (poi/doc/bug51944.doc).
+func (p *parser) wideRune(u uint16) rune {
+	hi, lo := byte(u>>8), byte(u)
+	if hi != 0 && p.dbcs != "" {
+		if r, ok := p.pair(hi, lo); ok {
+			return r
+		}
+	}
+	return p.ansi[lo]
 }
 
 // pair returns the character of the bytes b1 and b2 in the code page of

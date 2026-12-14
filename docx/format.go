@@ -615,6 +615,13 @@ func borderLine(v string) (float64, string) {
 		width = max(width*3, 1.5)
 	case strings.HasPrefix(f[0], "dot") && !strings.HasPrefix(f[0], "dotDash"):
 		style = "dotted"
+	case f[0] == "dashDotStroked":
+		// Word fills the width of the border with thin slanted strokes,
+		// which look like a gray line of half the width, as the cells of
+		// page 2 of libreoffice/docx/tdf104061-table-section-columns.docx
+		// show. A dotted line of half the width looks the same.
+		style = "dotted"
+		width /= 2
 	case strings.HasPrefix(f[0], "dash"):
 		style = "dashed"
 	case strings.HasPrefix(f[0], "basicWide"):

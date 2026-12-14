@@ -21,25 +21,27 @@ const (
 
 // More records of MS-PPT 2.13.24 that the package reads.
 const (
-	rtSlideAtom          = 0x03EF
-	rtEnvironment        = 0x03F2
-	rtMainMaster         = 0x03F8
-	rtPPDrawingGroup     = 0x040B
-	rtColorScheme        = 0x07F0
-	rtFontCollection     = 0x07D5
-	rtStyleTextProp      = 0x0FA1
-	rtTextMasterStyle    = 0x0FA3
-	rtTextCFException    = 0x0FA4
-	rtTextPFException    = 0x0FA5
-	rtTextRulerAtom      = 0x0FA6
-	rtTxInteractiveInfo  = 0x0FDF
-	rtFontEntity         = 0x0FB7
-	rtSlideNumberMC      = 0x0FD8
-	rtDateTimeMC         = 0x0FF7
-	rtGenericDateMC      = 0x0FF8
-	rtHeaderMC           = 0x0FF9
-	rtFooterMC           = 0x0FFA
-	rtMasterListWithText = 1
+	rtSlideAtom           = 0x03EF
+	rtEnvironment         = 0x03F2
+	rtMainMaster          = 0x03F8
+	rtPPDrawingGroup      = 0x040B
+	rtColorScheme         = 0x07F0
+	rtFontCollection      = 0x07D5
+	rtStyleTextProp       = 0x0FA1
+	rtTextMasterStyle     = 0x0FA3
+	rtTextCFException     = 0x0FA4
+	rtTextPFException     = 0x0FA5
+	rtTextRulerAtom       = 0x0FA6
+	rtTxInteractiveInfo   = 0x0FDF
+	rtInteractiveInfo     = 0x0FF2
+	rtInteractiveInfoAtom = 0x0FF3
+	rtFontEntity          = 0x0FB7
+	rtSlideNumberMC       = 0x0FD8
+	rtDateTimeMC          = 0x0FF7
+	rtGenericDateMC       = 0x0FF8
+	rtHeaderMC            = 0x0FF9
+	rtFooterMC            = 0x0FFA
+	rtMasterListWithText  = 1
 )
 
 // The flags of a SlideAtom (MS-PPT 2.5.11).
@@ -71,6 +73,9 @@ type text struct {
 	// links are the ranges of the characters of the hyperlinks, from the
 	// TxInteractiveInfoAtom records: the first and the end after the last.
 	links [][2]int
+	// noAction says that the InteractiveInfoAtom before the next
+	// TxInteractiveInfoAtom has no action.
+	noAction bool
 	// si are the runs of the TextSpecialInfoAtom, with the languages.
 	si []siRun
 	// styleLen is the number of the characters that the style counts, when
@@ -215,6 +220,10 @@ type document struct {
 	fonts   []string
 	// defaults are the styles of the text that the masters inherit.
 	defaults masterStyle
+	// other is the style of the text of type Other of the document, by
+	// level, from the DocumentTextInfoContainer. A text box of a slide
+	// takes it.
+	other masterStyle
 	// store is the store of pictures, from index 1.
 	store []odraw.Entry
 	// lang is the East Asian language of the text without a run of the
@@ -304,8 +313,20 @@ func addText(texts []text, h header, b []byte) []text {
 		t.ruler = readRuler(b)
 	case rtTextSpecialInfoAtom:
 		t.si = readSIRuns(b, len(t.units))
+	case rtInteractiveInfo:
+		// a range of the text whose action is none is not a hyperlink,
+		// and PowerPoint draws it as the text around it: the addresses
+		// of page 86 of
+		// poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt.
+		// The action is the byte 8 of the InteractiveInfoAtom.
+		t.noAction = false
+		if a := child(b, rtInteractiveInfoAtom); len(a) > 8 {
+			t.noAction = a[8] == 0
+		}
 	case rtTxInteractiveInfo:
-		if len(b) >= 8 && len(t.links) < maxLinks {
+		noAction := t.noAction
+		t.noAction = false
+		if len(b) >= 8 && len(t.links) < maxLinks && !noAction {
 			first, last := int(int32(le.Uint32(b))), int(int32(le.Uint32(b[4:])))
 			if first >= 0 && last > first {
 				t.links = append(t.links, [2]int{first, last})
@@ -352,6 +373,7 @@ func (d *document) readEnvironment(b []byte, maxObjects int) {
 			}
 		case rtTextMasterStyle:
 			if st, ok := readMasterStyle(a, h.Inst); ok {
+				d.other = st
 				for i := range d.defaults {
 					d.defaults[i].over(&st[i])
 				}

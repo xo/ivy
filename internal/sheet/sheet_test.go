@@ -481,6 +481,27 @@ func TestNumberTooWide(t *testing.T) {
 	}
 }
 
+func TestGeneralTooWide(t *testing.T) {
+	// Excel shows a number of the format General with fewer decimals in
+	// a narrow column, as libreoffice/xls/forum-en-29552.xls prints
+	wb := &Workbook{Styles: []Style{{Font: Font{Family: "Arial", Size: 10}}}, Sheets: []*Sheet{{
+		Name: "General", DefaultColWidth: 37.85, DefaultRowHeight: 15, Page: DefaultPage,
+		Rows: []Row{{Index: 0, Cells: []Cell{
+			{Col: 0, Text: "1.143261423", Kind: KindNumber, Value: 1.143261423},
+			{Col: 1, Text: "12345678901", Kind: KindNumber, Value: 12345678901},
+			{Col: 2, Text: "1.14", Kind: KindNumber, Value: 1.143261423},
+		}}},
+	}}}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	if !strings.Contains(doc, `<td class="n c">1.1433</td><td class="n c">1E+10</td><td class="n c">1.14</td>`) {
+		t.Errorf("expected the numbers of General with fewer digits:\n%s", doc)
+	}
+}
+
 func TestNumberAsText(t *testing.T) {
 	wb := &Workbook{Sheets: []*Sheet{{
 		Name: "Codes", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,

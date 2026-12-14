@@ -314,7 +314,7 @@ func TestTextLink(t *testing.T) {
 	}
 	for _, want := range []string{
 		`font-kerning: none`,
-		`color:rgba(0,0,0,1.000)">• </span>`,
+		`color:rgba(0,0,0,1.000)">•</span>`,
 	} {
 		if !strings.Contains(box.HTML, want) {
 			t.Errorf("expected the document to hold %q:\n%s", want, box.HTML)
@@ -742,7 +742,7 @@ func TestTwoStops(t *testing.T) {
 	}
 }
 
-// TestTightBullets checks that the text of a paragraph of a .ppt file
+// TestTightBullets checks that the text of a paragraph of PowerPoint
 // without a hanging indent starts right after its bullet ("•Latency" on page
 // 27 of poi/ppt/bug61881.ppt), and that other bodies keep a space.
 func TestTightBullets(t *testing.T) {
@@ -987,5 +987,34 @@ func TestFlowHTML(t *testing.T) {
 	}
 	if _, ok := (&TextBody{}).FlowHTML(nil, []FlowBox{{W: 1, H: 1}}); ok {
 		t.Error("expected no document without text")
+	}
+}
+
+// TestRTLLatinRuns checks that the runs without a letter of a script from
+// right to left of a paragraph from right to left go in one span from left
+// to right, so that "state." keeps its period at the right, as PowerPoint
+// draws page 11 of poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx.
+// A run of Arabic stays out of the span.
+func TestRTLLatinRuns(t *testing.T) {
+	run := RunStyle{}
+	run.Size.Set(18)
+	p := Paragraph{Runs: []Run{
+		{Text: "مرحبا ", Style: run},
+		{Text: "Thankfully, the 5", Style: run},
+		{Text: "th", Style: run},
+		{Text: " postulate.", Style: run},
+	}}
+	p.Style.RTL.Set(true)
+	var sb strings.Builder
+	writeParagraph(&sb, &p, nil, 1, 0, true, true, &TextBody{})
+	got := sb.String()
+	if n := strings.Count(got, `<span style="direction:ltr">`); n != 1 {
+		t.Fatalf("expected one span from left to right, got %d: %s", n, got)
+	}
+	arabic := strings.Index(got, "مرحبا")
+	ltr := strings.Index(got, `<span style="direction:ltr">`)
+	end := strings.LastIndex(got, "</span></span></p>")
+	if arabic < 0 || ltr < arabic || end < strings.Index(got, " postulate.") {
+		t.Errorf("expected the Arabic run before the span, and the Latin runs in it: %s", got)
 	}
 }

@@ -161,7 +161,7 @@ func TestLevelInherits(t *testing.T) {
 	m.styles[txBody][0].cf.font.set(0)
 	m.styles[txBody][1].pf.bulletChar.set(0x2013)
 	b := testBuilder([]string{"Times New Roman"}, m)
-	st := b.levelStyle(txBody, 1)
+	st := b.levelStyle(txBody, 1, false)
 	if !st.pf.hasBullet.v || st.pf.bulletChar.v != 0x2013 || !st.cf.font.ok {
 		t.Errorf("expected the bullet and the font of the first level, got %+v", st)
 	}
@@ -197,7 +197,7 @@ func TestLinks(t *testing.T) {
 	link := binary.LittleEndian.AppendUint32(nil, 4)
 	link = binary.LittleEndian.AppendUint32(link, 13)
 	texts = addText(texts, header{Type: rtTxInteractiveInfo}, link)
-	tb := b.textBody(&texts[0], nil, nil)
+	tb := b.textBody(&texts[0], nil, nil, false)
 	runs := tb.Paragraphs[0].Runs
 	if len(runs) != 3 || runs[1].Text != "www.x.org" {
 		t.Fatalf("expected the link in a run of its own, got %+v", runs)
@@ -207,6 +207,55 @@ func TestLinks(t *testing.T) {
 	}
 	if runs[2].Style.Underline.V {
 		t.Errorf("expected the text after the link without an underline, got %+v", runs[2].Style)
+	}
+}
+
+// TestNoActionLink checks that a range of a TxInteractiveInfoAtom whose
+// InteractiveInfoAtom has no action is not a hyperlink, as page 86 of
+// br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt shows it.
+func TestNoActionLink(t *testing.T) {
+	var texts []text
+	texts = addText(texts, header{Type: rtTextHeaderAtom}, binary.LittleEndian.AppendUint32(nil, txOther))
+	texts = addText(texts, header{Type: rtTextBytesAtom}, []byte("see www.x.org now"))
+	atom := binary.LittleEndian.AppendUint16(nil, 0)
+	atom = binary.LittleEndian.AppendUint16(atom, rtInteractiveInfoAtom)
+	atom = binary.LittleEndian.AppendUint32(atom, 16)
+	atom = append(atom, make([]byte, 16)...)
+	texts = addText(texts, header{Type: rtInteractiveInfo}, atom)
+	link := binary.LittleEndian.AppendUint32(nil, 4)
+	link = binary.LittleEndian.AppendUint32(link, 13)
+	texts = addText(texts, header{Type: rtTxInteractiveInfo}, link)
+	if len(texts[0].links) != 0 {
+		t.Errorf("expected no link for an action of none, got %v", texts[0].links)
+	}
+	atom[8+8] = 4
+	texts = addText(texts, header{Type: rtInteractiveInfo}, atom)
+	texts = addText(texts, header{Type: rtTxInteractiveInfo}, link)
+	if len(texts[0].links) != 1 {
+		t.Errorf("expected a link for the action of a hyperlink, got %v", texts[0].links)
+	}
+}
+
+// TestBoxLevels checks that a level of a text box of type Other takes the
+// levels above it of the style of type Other of the document, as the
+// second level of page 62 of
+// br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt has
+// the size and the lines of the first level.
+func TestBoxLevels(t *testing.T) {
+	b := testBuilder(nil, &master{})
+	var base levelStyle
+	base.pf.lineSpacing.set(73)
+	base.cf.size.set(28)
+	b.d.doc.other[0].pf.lineSpacing.set(100)
+	b.d.doc.other[0].cf.size.set(24)
+	b.d.doc.other[1].pf.leftMargin.set(288)
+	for i := range b.d.doc.defaults {
+		b.d.doc.defaults[i] = base
+		b.d.doc.defaults[i].over(&b.d.doc.other[i])
+	}
+	ls := b.levelStyle(txOther, 1, true)
+	if ls.pf.lineSpacing.v != 100 || ls.cf.size.v != 24 || ls.pf.leftMargin.v != 288 {
+		t.Errorf("expected the lines and the size of the first level, got %+v", ls)
 	}
 }
 

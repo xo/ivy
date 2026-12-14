@@ -921,6 +921,18 @@ func (c *odtConverter) outlineItem(n roxmltree.Node) *odtList {
 	for j := level; j < 10; j++ {
 		counters[j] = 0
 	}
+	// A heading under a level that has no heading yet counts that level
+	// once: LibreOffice numbers the headings of level 2 before the first
+	// heading of level 1 as 1.1, and that heading as 2, as on page 3 of
+	// libreoffice/odt/tdf142694-1.odt.
+	for j := range i {
+		if counters[j] == 0 {
+			counters[j] = 1
+			if levels[j] != nil {
+				counters[j] = max(levels[j].start, 1)
+			}
+		}
+	}
 	marker := odtListMarker(levels, lvl, counters, i)
 	if marker == "" {
 		return nil

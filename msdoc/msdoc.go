@@ -265,7 +265,8 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 			return
 		}
 		closeTable()
-		if cur >= 0 {
+		later := cur >= 0
+		if later {
 			b.WriteString("</div>\n")
 		}
 		cur = i
@@ -273,6 +274,16 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		d.parser.columns = secs[i].page.columns
 		d.parser.columnGap = secs[i].page.columnGap
 		style := "page: " + secs[i].name
+		if later {
+			// a section that starts on an even or an odd page leaves a
+			// blank page before it, as Word does (poi/doc/53379.doc)
+			switch sl.kind(secs[i].cp) {
+			case bkcEvenPage:
+				style += "; break-before: left"
+			case bkcOddPage:
+				style += "; break-before: right"
+			}
+		}
 		style += overflowStyle(secs[i].page.page)
 		if v := secs[i].page.lines.css(); v != "" {
 			style += "; -ivy-line-numbers: " + v + d.parser.lineNumberFont()

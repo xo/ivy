@@ -103,6 +103,27 @@ func parseSection(n roxmltree.Node, paper ivy.Paper) *section {
 				s.cols = min(v, 16)
 			}
 			s.colSpace = twips(c, "space", s.colSpace)
+			if v := ooxml.Attr(c, "equalWidth"); v == "0" || v == "false" || v == "off" {
+				// Columns of their own widths have their own spaces
+				// after them, and Word does not use the space of
+				// w:cols. The columns of the layout have the same
+				// widths, so the gap is the mean of the spaces between
+				// the columns, as on page 4 of
+				// libreoffice/docx/tdf123163-1.docx.
+				var spaces []float64
+				for col := range c.Children() {
+					if col.IsElement() && col.TagName().Name() == "col" && len(spaces) < 16 {
+						spaces = append(spaces, twips(col, "space", 0))
+					}
+				}
+				if len(spaces) > 1 {
+					sum := 0.0
+					for _, v := range spaces[:len(spaces)-1] {
+						sum += v
+					}
+					s.colSpace = sum / float64(len(spaces)-1)
+				}
+			}
 		case "type":
 			s.typ = ooxml.Attr(c, "val")
 		case "bidi":

@@ -477,6 +477,28 @@ func TestTextOutline(t *testing.T) {
 	}
 }
 
+// TestTextOutlineSkipped checks that the headings of level 2 before the
+// first heading of level 1 count that level once, so that the heading of
+// level 1 after them is 2, as LibreOffice numbers the headings of
+// libreoffice/odt/tdf142694-1.odt.
+func TestTextOutlineSkipped(t *testing.T) {
+	const outline = `<text:outline-style style:name="Outline">` +
+		`<text:outline-level-style text:level="1" style:num-format="1"/>` +
+		`<text:outline-level-style text:level="2" style:num-format="1" text:display-levels="2"/>` +
+		`</text:outline-style>`
+	body := `<text:h text:outline-level="2">A</text:h><text:h text:outline-level="2">B</text:h>` +
+		`<text:h text:outline-level="1">One</text:h><text:h text:outline-level="2">C</text:h>`
+	html, _ := odtHTML(t, odtStyledFile(outline, body))
+	for _, want := range []string{">1.1\t</span>A<", ">1.2\t</span>B<", ">2\t</span>One<", ">2.1\t</span>C<"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected the xhtml to hold %q", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(html)
+	}
+}
+
 // odtColorBox returns the box of the pixels of img near the color c, and
 // their number.
 func odtColorBox(img image.Image, c color.NRGBA) (image.Rectangle, int) {

@@ -150,6 +150,7 @@ func (s *slide) build() {
 	if tree, ok := shapeTree(s.root); ok {
 		s.tree(s.pics, false).Draw(tree, okage.IdentityTransform())
 	}
+	s.controls()
 }
 
 // attrBool returns the boolean attribute of n with the name, or def.
@@ -497,8 +498,17 @@ func (s *slide) drawChart(frame roxmltree.Node, pics *partPictures, m okage.Tran
 		// (libreoffice/pptx/funnel-chart.pptx and
 		// libreoffice/pptx/forum-mso-de-138303.pptx), so the chart takes no
 		// Style
+		// the theme override of the chart part goes over the theme of the
+		// slide (page 8 of
+		// poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx)
+		theme := s.colors.Theme
+		if name, ok := s.p.target(r.Target, relThemeOverride); ok {
+			if o, err := s.p.theme(name); err == nil {
+				theme = theme.Override(o)
+			}
+		}
 		ch, err = chart.Parse(buf, chart.Options{
-			Theme:    s.colors.Theme,
+			Theme:    theme,
 			Config:   s.cfg,
 			Fonts:    fontdb.Of(s.cfg),
 			Pictures: s.p.picturesOf(r.Target),

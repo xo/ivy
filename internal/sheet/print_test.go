@@ -1,6 +1,7 @@
 package sheet
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,24 +43,72 @@ func TestWideColumn(t *testing.T) {
 	}
 }
 
-func TestBottomSlack(t *testing.T) {
-	// A page of Letter with the margins Normal holds 684 points of rows.
-	// Excel leaves 1 point free at the bottom, so 46 rows of 14.85 points,
-	// 683.1 points, take a second page.
-	sh := &Sheet{Name: "Rows", DefaultColWidth: 48, DefaultRowHeight: 14.85, Page: DefaultPage}
-	for r := range 46 {
-		sh.Rows = append(sh.Rows, Row{Index: r, Cells: []Cell{{Col: 0, Text: "x"}}})
+func TestExcelInset(t *testing.T) {
+	// Excel prints the cells 8 dots under the top margin, and keeps no room
+	// under them. Rows of 121 dots fill a page of 8 + 47 × 121 dots between
+	// the margins, 683.4 points, and not a page of one dot less.
+	for _, test := range []struct {
+		bottom float64
+		rows   int
+	}{
+		{54.6, 47},
+		{54.72, 46},
+	} {
+		sh := &Sheet{Name: "Rows", DefaultColWidth: 48, DefaultRowHeight: 14.52, Page: DefaultPage}
+		sh.Page.Bottom = test.bottom
+		for r := range test.rows + 1 {
+			sh.Rows = append(sh.Rows, Row{Index: r, Cells: []Cell{{Col: 0, Text: "x"}}})
+		}
+		src, err := (&Workbook{Excel: true, Sheets: []*Sheet{sh}}).Source(t.Context(), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// the inset goes to the bottom margin
+		if doc := document(t, src, 0); !strings.Contains(doc, "margin:54pt 50.4pt "+pt(test.bottom+0.96)+" 50.4pt;") {
+			t.Errorf("expected the inset of 0.96 points in the bottom margin:\n%s", doc[:min(len(doc), 400)])
+		}
+		if n := pageCount(t, src); n != 2 {
+			t.Errorf("bottom margin %v: expected 2 pages, got: %d", test.bottom, n)
+		}
+		sh.Rows = sh.Rows[:test.rows]
+		if src, err = (&Workbook{Excel: true, Sheets: []*Sheet{sh}}).Source(t.Context(), Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if n := pageCount(t, src); n != 1 {
+			t.Errorf("bottom margin %v: expected %d rows on 1 page, got: %d pages", test.bottom, test.rows, n)
+		}
 	}
-	wb := &Workbook{Excel: true, Sheets: []*Sheet{sh}}
-	src, err := wb.Source(t.Context(), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if doc := document(t, src, 0); !strings.Contains(doc, "margin:54pt 50.4pt 55pt 50.4pt;") {
-		t.Errorf("expected 1 point more of bottom margin:\n%s", doc[:min(len(doc), 400)])
-	}
-	if n := pageCount(t, src); n != 2 {
-		t.Errorf("expected 2 pages, got: %d", n)
+}
+
+func TestBandsWithoutInk(t *testing.T) {
+	// Two bands of one column, and 100 rows of 15 points: 45 rows on a
+	// page. Excel prints each band but the last down to the last row with
+	// ink of the sheet, and the last band down to its own last row with
+	// ink, as libreoffice/xlsx/tdf130959.xlsx shows.
+	for _, test := range []struct {
+		long, short int
+		want        int
+	}{
+		{1, 0, 6},
+		{0, 1, 4},
+	} {
+		sh := &Sheet{Name: "Bands", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+			Cols: []Col{{Min: 0, Max: 1, Width: 400}}}
+		for r := range 100 {
+			cells := []Cell{{Col: test.long, Text: "x"}}
+			if r == 0 {
+				cells = append(cells, Cell{Col: test.short, Text: "y"})
+				slices.SortFunc(cells, func(a, b Cell) int { return a.Col - b.Col })
+			}
+			sh.Rows = append(sh.Rows, Row{Index: r, Cells: cells})
+		}
+		src, err := (&Workbook{Excel: true, Sheets: []*Sheet{sh}}).Source(t.Context(), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := pageCount(t, src); n != test.want {
+			t.Errorf("rows in the column %d: expected %d pages, got: %d", test.long, test.want, n)
+		}
 	}
 }
 

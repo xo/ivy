@@ -63,6 +63,8 @@ const (
 	relMaster      = "slideMaster"
 	relTheme       = "theme"
 	relTableStyles = "tableStyles"
+	// relThemeOverride is the theme override of a chart part.
+	relThemeOverride = "themeOverride"
 )
 
 // readPresentation reads the main part of the package and the list of its
@@ -219,6 +221,9 @@ func (p *presentation) part(name string) (*roxmltree.Document, error) {
 	buf, err := p.d.doc.ReadPart(name)
 	if err != nil {
 		return nil, err
+	}
+	if strings.HasSuffix(name, ".vml") {
+		buf = vmlText(buf)
 	}
 	doc, err = ooxml.ParseXML(buf, p.d.lim)
 	if err != nil {

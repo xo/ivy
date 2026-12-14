@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/xo/okage"
@@ -332,7 +333,20 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	// break makes its own line as high as its size only when the line has
 	// no text, as PowerPoint does.
 	text := false
+	// ltr says that an element span from left to right holds the runs.
+	// PowerPoint draws a run without a character from right to left from
+	// left to right in a paragraph from right to left, with its spaces and
+	// its punctuation: "state." keeps its period at the right (page 11 of
+	// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx). The span
+	// keeps such runs together, and in their order, on a line that the
+	// layout puts from right to left.
+	ltr := false
+	rtl := s.RTL.Or(false)
 	for _, r := range p.Runs {
+		if ltr && (r.Break || r.Text != "" && strings.ContainsFunc(r.Text, rtlRune)) {
+			sb.WriteString("</span>")
+			ltr = false
+		}
 		if r.Break {
 			if text {
 				sb.WriteString("<br>")
@@ -346,6 +360,10 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 			continue
 		}
 		text = true
+		if rtl && !ltr && !strings.ContainsFunc(r.Text, rtlRune) {
+			sb.WriteString(`<span style="direction:ltr">`)
+			ltr = true
+		}
 		sb.WriteString(`<span`)
 		if lang := r.Style.Lang.Or(""); lang != "" && strings.ContainsFunc(r.Text, fontdb.IsCJK) {
 			// The language selects the font of the East Asian text. The
@@ -358,6 +376,9 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 		sb.WriteString(escapeText(r.Text, &r.Style))
 		sb.WriteString("</span>")
 	}
+	if ltr {
+		sb.WriteString("</span>")
+	}
 	if n := len(p.Runs); n > 0 && p.Runs[n-1].Break {
 		// a break at the end of a paragraph starts an empty line, which a
 		// last element br of HTML does not make
@@ -368,6 +389,11 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 		writeBreak(sb, &end, theme, scale)
 	}
 	sb.WriteString("</p>")
+}
+
+// rtlRune reports whether r is a letter of a script from right to left.
+func rtlRune(r rune) bool {
+	return unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko, unicode.Samaritan, unicode.Mandaic)
 }
 
 // strutSize returns the font size of the element p of a paragraph whose
@@ -571,10 +597,10 @@ func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Them
 	width := max(-s.Indent.Or(0), 0)
 	// the text starts at the hanging indent, or right after a bullet that
 	// is wider, as PowerPoint draws "10." on page 22 of custom-geometry.ppt.
-	// Without a hanging indent, a space keeps the text from the bullet,
-	// except in the slides of a .ppt file, where PowerPoint puts the text
-	// right after the bullet ("•Latency" on page 27 of
-	// poi/ppt/bug61881.ppt).
+	// Without a hanging indent, PowerPoint puts the text right after the
+	// bullet ("•Latency" on page 27 of poi/ppt/bug61881.ppt, and page 3 of
+	// poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx), with
+	// TightBullets. Else a space keeps the text from the bullet.
 	space := ""
 	if width == 0 && !tight {
 		space = " "

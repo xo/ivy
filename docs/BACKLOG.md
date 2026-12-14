@@ -263,12 +263,6 @@ found these faults. Each item names a file of the corpus.
     textDeflateInflate and textDeflateInflateDeflate share the lines evenly,
     which is not measured. Source: `internal/drawingml`, 2026-11-29.
 
-45. Read the piece table of a fast-saved document of Word 95 for Chinese,
-    Japanese or Korean (wIdent 0xA697 to 0xA699). `msdoc` reads its text in
-    the code page of the summary information, with the characters of two
-    bytes, but `poi/doc/bug51944.doc` loses some of its paragraphs, which
-    Word 95 for Chinese saved fast. Source: `msdoc`, 2026-11-29.
-
 46. Draw a picture behind the text (`behindDoc`) of `docx` that starts above
     the page area from its place. In `libreoffice/docx/tdf161718.docx`, a
     picture at -58.1 points from its paragraph at the top of the page starts
@@ -470,11 +464,12 @@ found these faults. Each item names a file of the corpus.
       This moves the pages.
     - Thai needs line breaks with a dictionary of words. calibre breaks
       inside words (`fbreaderj/fb2/minihelp.th.fb2`).
-    - The pages of long books drift: the text of calibre can be up to
-      about 1 pixel wider than the page less its margins, Chrome leaves
-      one line at the top of the next page in place of moving a paragraph
-      of 3 lines, and the CJK line heights come from the fonts of the
-      machine of the reference.
+    - The pages of long books drift: Chrome leaves one line at the top of
+      the next page in place of moving a paragraph of 3 lines, and the CJK
+      line heights come from the fonts of the machine of the reference.
+      Round 15 fixed the half leading, the page area, the breaks before
+      lists, the font sizes and the FB2 headings. Item 5 of "Left by round
+      15 of the review" lists what is left.
     - `gutenberg/txt/pg24264.txt` has about 55000 paragraphs, and its PDF
       takes 1 GB to write. A review of the kind txt needs `-j 1` under a
       cap of 6 GB.
@@ -663,6 +658,90 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review chains 52 to 59, 2026-12-09.
 
+## Left by round 15 of the review
+
+Round 15 of the review, on 2026-12-14, worked on the drift of long ebooks,
+Word 97 to 2003, Word and OpenDocument text, the sheets and PowerPoint.
+
+1. `msdoc`:
+   - `poi/doc/saved-by-table.doc` puts more text on each page from page 7,
+     and gives 19 pages, where Word gives 21. The bullet lines of Symbol
+     are 24 px apart in the review, where Word gives about 22.75 px. A
+     render with the default configuration gives 17 points, so the cause
+     is likely the Symbol font of the review, not `msdoc`.
+   - `poi/doc/53379.doc`: Word wraps the right column of the property list
+     on page 4 narrower. Word draws no header rule on pages 25 and 29, and
+     a table row continues at the top of page 29.
+   - `poi/doc/20-force-on-a-current-s00.doc` gives 8 pages, where Word
+     gives 9. ivy draws a border around the paragraph "The SI unit...",
+     which Word does not draw, and the wrap around the figure on page 1
+     differs.
+   - `poi/doc/bug50955.doc` needs more than 8 GB in `review render`, even
+     with `-j 1`.
+2. `docx`, `odf` and the layout:
+   - A font that the system has, but that is not in the table of D111,
+     gets the line ratio 1.17. Noto Sans gives 1.362 in LibreOffice (hhea)
+     and 1.519 from its usWin metrics. The lines of
+     `libreoffice/docx/tdf134063.docx` and
+     `libreoffice/docx/tdf152983-1-min.docx` are 21.5 px apart, where
+     LibreOffice gives 25 px. Word was not measured, because the VM has no
+     Noto Sans.
+   - `poi/docx/bug65649.docx`: Word puts footnote 2 on page 4 and fills
+     page 3 with 5 more lines of text. ivy keeps the note with its
+     reference and moves 3.7 to page 4. The rule of Word is not known.
+   - `libreoffice/docx/tdf104061-table-section-columns.docx`: Word gives
+     the piece of a split row on the next page the whole minimum height of
+     the row (`trHeight` 828, not exact). The rows after it move down, and
+     the row "Tonight's Meeting" goes to column 2.
+   - `libreoffice/odt/abi11870-2.odt`: with Linux Libertine G from the
+     fonts of the system, the leader dots of the table of contents also
+     show under the text of the entry.
+   - `poi/docx/stress014.docx`: a frame with `framePr vAnchor="page"
+     y="12526"` in a section of 2 columns stays at the top of column 1.
+     LibreOffice puts it at the bottom of the page. The layout cannot place
+     a page float in columns (D60 point 6).
+3. `internal/sheet`:
+   - Excel puts left-aligned text 2.4 pt after the edge of the cell, and
+     right-aligned text ends 2.38 pt before the next edge. ivy uses 1.5 pt
+     on both sides (`cellPadding`), so its lines wrap and spill in other
+     places.
+   - The text of a row sits about 1.28 pt lower than in Excel, the median
+     of 135 documents. The cause is likely half the line gap under
+     `line-height: normal`. When it is fixed, move the inset of Excel from
+     the bottom margin to the top.
+   - `libreoffice/xlsx/tdf58243.xlsx` fits to 2 by 2 pages. ivy prints at a
+     larger scale than Excel and puts one row less on page 1.
+   - `libreoffice/xlsx/tdf130959.xlsx` gives 96 pages, where Excel gives
+     91.
+   - `poi/xlsx/45540-classic-header.xlsx`: page 10 of Excel is a blank band
+     that nothing explains yet, and the footer with the file name (&F) is
+     missing.
+   - Vertical centering (CenterV) ignores the inset of Excel.
+4. PowerPoint:
+   - PowerPoint thickens a face that has no bold about half as much as the
+     layout does (`poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`,
+     page 12). A chart draws no synthetic bold at all
+     (`poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx`, page
+     5). A patch that adds it to the charts made aascu worse.
+   - The boxes of the SmartArt list vList5 must be as tall as their text
+     (`poi/pptx/stress022.pptx`, pages 5, 6, 27 and 28). Source:
+     `internal/smartart`.
+   - PowerPoint draws some lines of the text boxes of
+     `poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt`
+     narrower and wraps them in other places (pages 5 and 86).
+5. Ebooks:
+   - calibre's content box on A4 is 698.0 px wide, where ivy gives 697.71
+     px, and 1026.0 px on A4 landscape, where ivy gives 1026.52 px. Letter
+     and 6x9 match. No general rule is known, and the difference moves the
+     line breaks of `fbreaderj/fb2/testfb2book.fb2`.
+   - How calibre rounds the page height of the papers that round 15 did
+     not test is not known.
+   - In `idpf/epub/childrens-literature.epub`, pages 81 to 85 are one
+     paragraph off calibre.
+   - The pages of `7zip/chm/7zip.chm` come in another order than in
+     calibre.
+   - A review of `idpf/epub/linear-algebra.epub` needs more than 8 GB.
+
 ## Left by round 14 of the review
 
 Round 14 of the review, on 2026-12-14, built D112 to D114 and D116, and
@@ -709,12 +788,6 @@ Round 13 of the review, on 2026-12-14, worked on the sheets, OpenDocument
 text, RTF, Publisher and PowerPoint, and built D110 and D111.
 
 1. `msxls` and `internal/sheet`:
-   - Find the rule of Excel that turns the height of a row in points into
-     dots. In `poi/xls/42464-exp-ptg-ok.xls` (Arial of 10 points), rows of
-     16, 32 and 60 pixels print 97, 194 and 363 dots, where trunc(px ×
-     103 / 17) gives 96, 193 and 363. Rows of 402 twips in
-     `poi/xls/56563b.xls` print 161 dots. ivy fits one row too many on
-     page 1 of 42464.
    - Find when Excel refits the rows of an xlsx file. `msxls` follows
      DEFAULTROWHEIGHT, and xlsx has no evidence yet. The MS PGothic rows of
      `poi/xlsx/50299.xlsx` print lower than in Excel.
@@ -724,7 +797,7 @@ text, RTF, Publisher and PowerPoint, and built D110 and D111.
    - Excel draws three more empty pivot rows, with borders, under the
      pivot tables of `libreoffice/xls/pivottable-ext-source-fields.xls`.
      Excel draws a pivot table again from its records, and ivy shows only
-     the cells.
+     the cells. After round 15, ivy gives 40 pages, where Excel gives 42.
    - `digitWidths` of `internal/sheet/excel.go` has no Arial Narrow. By
      D110 its digit is 0.4561 em. No workbook of the corpus has it as its
      default font.

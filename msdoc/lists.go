@@ -57,11 +57,13 @@ type list struct {
 	levels []listLevel
 }
 
-// lists holds the lists of a document, the lsid of each LFO, and the
+// lists holds the lists of a document, the lsid of each LFO, the list of
+// each LFO whose LFOLVLs change levels of its list, or nil, and the
 // counters of the numbers of each list.
 type lists struct {
 	byID     map[uint32]*list
 	lfos     []uint32
+	lfoLists []*list
 	counters map[uint32]*[9]int
 	started  map[uint32]*[9]bool
 }
@@ -104,11 +106,63 @@ func (p *parser) readLists() *lists {
 	fc, lcb = int64(p.s.fib.fcLcb[fcPlfLfo][0]), int64(p.s.fib.fcLcb[fcPlfLfo][1])
 	if lcb >= 4 && fc+lcb <= int64(len(table)) {
 		n := int64(le.Uint32(table[fc:]))
+		var counts []int
 		for i := int64(0); i < n && i < int64(p.lim.MaxObjects) && fc+4+lfoSize*(i+1) <= fc+lcb; i++ {
-			ls.lfos = append(ls.lfos, le.Uint32(table[fc+4+lfoSize*i:]))
+			lfo := table[fc+4+lfoSize*i:]
+			ls.lfos = append(ls.lfos, le.Uint32(lfo))
+			counts = append(counts, int(lfo[12]))
 		}
+		ls.readOverrides(table[:fc+lcb], fc+4+lfoSize*int64(len(ls.lfos)), counts)
 	}
 	return ls
+}
+
+// readOverrides reads the LFOData of each LFO from off in table, after the
+// LFOs, where counts holds the number of LFOLVLs of each LFO. An LFOLVL
+// gives a level of the list its own LVL or its own first number, as the
+// bullets of poi/doc/saved-by-table.doc (MS-DOC 2.9.132 and 2.9.133).
+func (ls *lists) readOverrides(table []byte, off int64, counts []int) {
+	ls.lfoLists = make([]*list, len(counts))
+	for i, count := range counts {
+		// the LFOData starts with a CP of 4 bytes
+		off += 4
+		if count == 0 {
+			continue
+		}
+		l := &list{lsid: ls.lfos[i]}
+		if base := ls.byID[l.lsid]; base != nil {
+			l.levels = append(l.levels, base.levels...)
+		}
+		for range min(count, 9) {
+			if off+8 > int64(len(table)) {
+				return
+			}
+			start, flags := int(int32(le.Uint32(table[off:]))), table[off+4]
+			off += 8
+			ilvl := int(flags & 0x0F)
+			var lvl listLevel
+			formatting := flags&0x20 != 0
+			if formatting {
+				var ok bool
+				if lvl, off, ok = readLevel(table, off); !ok {
+					return
+				}
+			}
+			if ilvl > 8 {
+				continue
+			}
+			for len(l.levels) <= ilvl {
+				l.levels = append(l.levels, listLevel{nfc: nfcNone})
+			}
+			switch {
+			case formatting:
+				l.levels[ilvl] = lvl
+			case flags&0x10 != 0:
+				l.levels[ilvl].start = start
+			}
+		}
+		ls.lfoLists[i] = l
+	}
 }
 
 // readLevel reads the LVL at off in table, and returns the offset after it.
@@ -151,6 +205,9 @@ func (p *parser) list(ilfo, ilvl int) *list {
 		return nil
 	}
 	l, ok := ls.byID[ls.lfos[ilfo-1]]
+	if ilfo <= len(ls.lfoLists) && ls.lfoLists[ilfo-1] != nil {
+		l, ok = ls.lfoLists[ilfo-1], true
+	}
 	if !ok || len(l.levels) == 0 {
 		return nil
 	}

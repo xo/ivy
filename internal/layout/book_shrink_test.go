@@ -143,24 +143,27 @@ func TestBookShrinkDraw(t *testing.T) {
 
 // TestBookFontSize checks that Source.FontSize is the default font size of
 // the documents of a book: the initial font size and the size of medium,
-// with the sizes of the other keywords that Chromium gives for it.
+// with the sizes of the other keywords that calibre gives for it, and the
+// minimum font size of calibre.
 func TestBookFontSize(t *testing.T) {
 	ctx := context.Background()
 	body := `<p id="a">a</p><p id="b" style="font-size: small">b</p><p id="c" style="font-size: x-large">c</p>` +
-		`<p id="d" style="font-size: medium">d</p><p id="e" style="font-size: initial">e</p>`
+		`<p id="d" style="font-size: medium">d</p><p id="e" style="font-size: initial">e</p>` +
+		`<p id="f" style="font-size: smaller">f</p><p id="g" style="font-size: larger">g</p>` +
+		`<p id="h" style="font-size: 6px">h</p><p id="i" style="font-size: 0">i</p>`
 	for _, c := range []struct {
 		size float64
 		root string
 		want map[string]float64
 	}{
-		{0, "", map[string]float64{"a": 16, "b": 16 * 8.0 / 9, "c": 24, "d": 16, "e": 16}},
-		{15, "", map[string]float64{"a": 15, "b": 13, "c": 23, "d": 15, "e": 15}},
+		{0, "", map[string]float64{"a": 16, "b": 16 * 8.0 / 9, "c": 24, "d": 16, "e": 16, "f": 16 * 8.0 / 9, "g": 16 * 6.0 / 5, "h": 6, "i": 0}},
+		{15, "", map[string]float64{"a": 15, "b": 12, "c": 21, "d": 15, "e": 15, "f": 12.5, "g": 18, "h": 8, "i": 0}},
 		{15, "html { font-size: 100% }", map[string]float64{"a": 15}},
 		{15, "html { font-size: 62.5% }", map[string]float64{"a": 9.375}},
-		{20, "", map[string]float64{"a": 20, "b": 20 * 8.0 / 9, "c": 30}},
+		{20, "", map[string]float64{"a": 20, "b": 16, "c": 28}},
 	} {
 		src := shrinkBook([]string{`<style>` + c.root + `</style>` + body}, 0)
-		src.StyleSheets = []string{`@page { size: 400px 400px } body { margin: 0 }`}
+		src.StyleSheets = []string{`@page { size: 400px 400px } body { margin: 0 } p { margin: 0 }`}
 		src.FontSize = c.size
 		p, err := NewBook(src, BookOptions{}).Page(ctx, 0)
 		if err != nil {

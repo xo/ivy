@@ -20,6 +20,7 @@ const (
 	flagComplex    = 0x0004
 	flagEncrypted  = 0x0100
 	flagWhichTable = 0x0200
+	flagExtChar    = 0x1000
 	flagObfuscated = 0x8000
 )
 

@@ -3965,11 +3965,13 @@ type ComputedStylesOptions struct {
 	// it is not nil, as the tests of upstream do. The counter styles of the
 	// user agent stay.
 	UserAgentStylesheets []CSSSource
-	// MediumFontSize is the default font size of a browser, in pixels, or
+	// MediumFontSize is the default font size of calibre, in pixels, or
 	// 0 for the 16 pixels of upstream. It is the initial value of
 	// font-size, and the size of the keyword medium. The other keywords,
-	// such as small, then take the sizes that Chromium gives them for that
-	// default size. Upstream has no such option.
+	// such as small, larger and smaller, then take the sizes that calibre
+	// gives them for that default size, and no font size is smaller than
+	// the 8 pixels of calibre (computeCalibreFontSize). Upstream has no such
+	// option.
 	MediumFontSize float64
 }
 

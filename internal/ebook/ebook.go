@@ -10,6 +10,7 @@ package ebook
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/xo/ivy"
@@ -43,7 +44,8 @@ import (
 //     generic family sans-serif, as Chromium asks Fontconfig for it
 //     (BrowserStyle): DejaVu Sans for Arabic, and a Gothic face for
 //     Chinese and Japanese.
-//   - A heading can end a page, as in Chromium (BrowserStyle).
+//   - A heading can end a page, and a page can break before a list, as in
+//     Chromium (BrowserStyle).
 //   - A word that is wider than the column breaks at any letter.
 //   - The code of the generic monospace family is 16/15 of the text, as
 //     Chromium draws it.
@@ -68,7 +70,7 @@ func BookStyleFor(p ivy.Paper) string {
 	w, h := BookArea(p)
 	return `@page {
   size: ` + PageSize(p, "6in 9in") + ` !important;
-  margin: ` + bookMarginY + ` ` + bookMarginX + ` !important;
+  margin: ` + bookMarginY + ` ` + bookMarginX + ` ` + pixels(calibreMarginBottom(bookPaperOf(p), bookMarginYPx)) + ` !important;
 }
 html {
   font-family: serif;
@@ -188,8 +190,10 @@ const BodyStyle = `body {
 // Chromium does with an image of the height of the page in a figure. A
 // heading can end a page, and it can break over two pages: the default
 // style sheet of Chromium does not keep it with the next block, as the one
-// of WeasyPrint does. BookStyle
-// holds it. A format that calibre or Chrome converts with the page of
+// of WeasyPrint does. A page can break before a list too, as in Chromium:
+// the default style sheet of WeasyPrint keeps a list with the block before
+// it, so the last lines of that block go to the next page with the list.
+// BookStyle holds it. A format that calibre or Chrome converts with the page of
 // PaperStyle, such as CHM, Markdown or text, adds it after PaperStyle.
 const BrowserStyle = `html {
   -ivy-line-normal: browser;
@@ -200,18 +204,74 @@ h1, h2, h3, h4, h5, h6 {
   break-after: auto;
   break-inside: auto;
 }
+ol, ul {
+  break-before: auto;
+}
 `
 
 // The default paper of an ebook, and the margins of its pages in points
-// and as CSS lengths.
+// and as CSS lengths. calibre gets margins of 0.5 inch at the sides and 0.6
+// inch at the top and the bottom. Chromium rounds each margin of a page
+// down to a whole pixel, so the margin of 0.6 inch, 57.6px, is 57px, as the
+// PDF files of calibre show: the first line of a page is 0.6px higher than
+// with 57.6px, and a page holds 1.2px more.
 var bookPaper = ivy.Paper{Width: 432, Height: 648}
 
 const (
 	bookMarginXPt = 36
-	bookMarginYPt = 43.2
+	bookMarginYPt = 42.75
 	bookMarginX   = "0.5in"
-	bookMarginY   = "0.6in"
+	bookMarginY   = "57px"
 )
+
+// bookMarginYPx is the margin of an ebook at the top and at the bottom of a
+// page, in pixels.
+const bookMarginYPx = 57
+
+// calibreMarginBottom returns the margin in pixels at the bottom of a page
+// of the paper p that gives the page the height of the page area of
+// calibre, when the page has a margin of m whole pixels at the top and at
+// the bottom. calibre prints on a page whose height is the height of the
+// paper rounded down to a whole point, and then to a whole pixel. Its page
+// of A4, 841.89pt high, is 1121px high, and not 1122.52px, so its page
+// area is 1.52px lower than the paper less the margins. The margin at the
+// bottom takes these 1.52px. The PDF files of calibre show it on A4, A4 in
+// landscape, US Letter and the paper of 6 by 9 inches.
+func calibreMarginBottom(p ivy.Paper, m float64) float64 {
+	h := paperHeight(p)
+	return m + h*96/72 - math.Round(math.Floor(h)*96/72)
+}
+
+// paperHeight returns the height of the paper p in points, as PageSize
+// writes it. The float32 841.89 is 841.8900146, and with it the page area
+// of A4 is a little lower than 1007px, so a line that ends at the bottom
+// of the page area does not fit.
+func paperHeight(p ivy.Paper) float64 {
+	h, err := strconv.ParseFloat(strconv.FormatFloat(float64(p.Height), 'f', -1, 32), 64)
+	if err != nil {
+		return float64(p.Height)
+	}
+	return h
+}
+
+// CalibreMarginStyle returns a rule of @page that gives a document that
+// calibre converts with the page of PaperStyleFor(p), such as CHM or text,
+// the page area of calibre on the paper p (calibreMarginBottom). It comes
+// after the style sheet of the page.
+func CalibreMarginStyle(p ivy.Paper) string {
+	if p.Width <= 0 || p.Height <= 0 {
+		p = ivy.Letter
+	}
+	return `@page {
+  margin-bottom: ` + pixels(calibreMarginBottom(p, 72)) + `;
+}
+`
+}
+
+// pixels returns v as a CSS length in pixels.
+func pixels(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64) + "px"
+}
 
 // bookPaperOf returns p, or the default paper of an ebook if p is zero.
 func bookPaperOf(p ivy.Paper) ivy.Paper {
@@ -222,11 +282,13 @@ func bookPaperOf(p ivy.Paper) ivy.Paper {
 }
 
 // BookArea returns the size in points of the page area of an ebook on the
-// paper p: the page less its margins. The zero p is the default paper of an
-// ebook, with a page area of 5 by 7.8 inches.
+// paper p: the page less its margins, as BookStyleFor gives them. The zero
+// p is the default paper of an ebook, with a page area of 5 by 7.8125
+// inches.
 func BookArea(p ivy.Paper) (width, height float64) {
 	p = bookPaperOf(p)
-	return max(float64(p.Width)-2*bookMarginXPt, 1), max(float64(p.Height)-2*bookMarginYPt, 1)
+	bottom := calibreMarginBottom(p, bookMarginYPx) * 72 / 96
+	return max(float64(p.Width)-2*bookMarginXPt, 1), max(paperHeight(p)-bookMarginYPt-bottom, 1)
 }
 
 // PageSize returns the value of the property size of @page for the paper

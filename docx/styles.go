@@ -422,6 +422,8 @@ func parseTblPr(n roxmltree.Node) props {
 		switch name := c.TagName().Name(); name {
 		case "tblStyle", "jc", "tblStyleRowBandSize", "tblStyleColBandSize":
 			p[name] = ooxml.Attr(c, "val")
+		case "tblLayout":
+			p[name] = ooxml.Attr(c, "type")
 		case "tblW", "tblInd":
 			p[name] = ooxml.Attr(c, "w")
 			p[name+".type"] = ooxml.Attr(c, "type")

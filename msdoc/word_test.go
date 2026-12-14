@@ -674,3 +674,144 @@ func TestKerning(t *testing.T) {
 		}
 	}
 }
+
+// TestListOverrides checks that an LFOLVL of an LFO gives a level of its
+// list another first number, or another LVL, as the bullets of
+// poi/doc/saved-by-table.doc.
+func TestListOverrides(t *testing.T) {
+	level := func(nfc byte, text ...uint16) []byte {
+		b := make([]byte, lvlfSize, lvlfSize+2+2*len(text))
+		binary.LittleEndian.PutUint32(b, 1)
+		b[4] = nfc
+		b = append(b, u16s(uint16(len(text)))...)
+		return append(b, u16s(text...)...)
+	}
+	plf := append(u16s(1), make([]byte, lstfSize)...)
+	binary.LittleEndian.PutUint32(plf[2:], 7)
+	lvls := level(0, 0, '.')
+	for range 8 {
+		lvls = append(lvls, level(0, 1, '.')...)
+	}
+	// one LFO of the list 7 with two LFOLVLs: the first level starts at
+	// 5, and the second level has a bullet of Symbol
+	lfo := make([]byte, lfoSize)
+	binary.LittleEndian.PutUint32(lfo, 7)
+	lfo[12] = 2
+	plfLfo := append(binary.LittleEndian.AppendUint32(nil, 1), lfo...)
+	plfLfo = append(plfLfo, make([]byte, 4)...) // the CP of the LFOData
+	plfLfo = binary.LittleEndian.AppendUint32(plfLfo, 5)
+	plfLfo = append(plfLfo, 0x10, 0, 0, 0) // fStartAt, level 0
+	plfLfo = binary.LittleEndian.AppendUint32(plfLfo, 0)
+	plfLfo = append(plfLfo, 0x20|1, 0, 0, 0) // fFormatting, level 1
+	plfLfo = append(plfLfo, level(nfcBullet, 0xF0B7)...)
+	table := append(append([]byte{}, plf...), lvls...)
+	lfoAt := len(table)
+	table = append(table, plfLfo...)
+	p := testParser(table, nil)
+	p.s.fib.fcLcb[fcPlfLst] = [2]uint32{0, uint32(len(plf))}
+	p.s.fib.fcLcb[fcPlfLfo] = [2]uint32{uint32(lfoAt), uint32(len(plfLfo))}
+	p.lists = p.readLists()
+	got := make([]string, 0, 3)
+	for _, ilvl := range []int{0, 1, 0} {
+		text, _, ok := p.marker(1, ilvl, defaultChp())
+		if !ok {
+			t.Fatalf("expected a marker for the level %d", ilvl)
+		}
+		got = append(got, strings.TrimSuffix(text, "\t"))
+	}
+	if exp := "5. • 6."; strings.Join(got, " ") != exp {
+		t.Errorf("expected the markers %q, got %q", exp, strings.Join(got, " "))
+	}
+}
+
+// TestCantSplit checks that a row that sprmTFCantSplit keeps together does
+// not break across pages, as the rows of poi/doc/53446.doc, and that the
+// paragraphs of a cell do not keep widows and orphans, as the cell of three
+// lines at the end of page 16 of poi/doc/53379.doc.
+func TestCantSplit(t *testing.T) {
+	tp := &tap{}
+	applyTap(tp, sprm{op: sprmTFCantSplit, operand: []byte{1}})
+	var b strings.Builder
+	writeTable(&b, []tableRow{{cells: []string{"A1"}, tap: tp}}, page{})
+	if html := b.String(); !strings.Contains(html, "break-inside: avoid") {
+		t.Errorf("expected a row that does not break:\n%s", html)
+	}
+	if got := word6Sprms97[185]; got != sprmTFCantSplit {
+		t.Errorf("expected the sprm 185 of Word 6 to be sprmTFCantSplit, got %#x", got)
+	}
+	p := testParser(nil, nil)
+	b.Reset()
+	p.writeParagraph(&b, paragraph{pap: pap{inTable: true}, runs: []run{{text: "cell"}}})
+	if html := b.String(); !strings.Contains(html, "orphans: 1; widows: 1") {
+		t.Errorf("expected a paragraph of a cell without the control of widows:\n%s", html)
+	}
+}
+
+// TestHpsPos checks that sprmCHpsPos raises the text of a run by half
+// points, as the exponents of poi/doc/20-force-on-a-current-s00.doc.
+func TestHpsPos(t *testing.T) {
+	c := defaultChp()
+	base := defaultChp()
+	applyChp(&c, sprm{op: sprmCHpsPos, operand: u16s(6)}, &base)
+	p := testParser(nil, nil)
+	var b strings.Builder
+	p.writeRun(&b, run{text: "4", chp: c})
+	if html := b.String(); !strings.Contains(html, "vertical-align: 3pt") {
+		t.Errorf("expected the run 3 points up:\n%s", html)
+	}
+	applyChp(&c, sprm{op: sprmCHpsPos, operand: u16s(0xFFFA)}, &base)
+	b.Reset()
+	p.writeRun(&b, run{text: "4", chp: c})
+	if html := b.String(); !strings.Contains(html, "vertical-align: -3pt") {
+		t.Errorf("expected the run 3 points down:\n%s", html)
+	}
+}
+
+// TestTightLine checks the line of a font without its external leading,
+// which Word gives when the DOP sets fNoExtLeading, as the lines of Times
+// New Roman of 13.29 points at 12 points of
+// poi/doc/20-force-on-a-current-s00.doc.
+func TestTightLine(t *testing.T) {
+	r, ok := tightLine("Times New Roman")
+	if !ok || r < 1.107 || r > 1.108 {
+		t.Errorf("expected a line of 1.1074 of the font size, got %g, %t", r, ok)
+	}
+	if _, ok := tightLine("No Such Font"); ok {
+		t.Error("expected no line of a font that Windows does not have")
+	}
+	dop := make([]byte, 88)
+	p := testParser(dop, nil)
+	p.s.fib.fcLcb[fcDop] = [2]uint32{0, uint32(len(dop))}
+	if p.noExtLeading() {
+		t.Error("expected the external leading of a DOP without fNoExtLeading")
+	}
+	dop[86] = 0x08
+	if !p.noExtLeading() {
+		t.Error("expected fNoExtLeading of the DOP")
+	}
+}
+
+// TestWideRune checks the characters of a fast saved document of Word 95
+// for Chinese, whose pieces hold two bytes for each character
+// (poi/doc/bug51944.doc).
+func TestWideRune(t *testing.T) {
+	p := testParser(nil, nil)
+	var all [256]byte
+	for i := range all {
+		all[i] = byte(i)
+	}
+	p.setCodePage(all[:], "gbk")
+	for _, tt := range []struct {
+		u   uint16
+		exp rune
+	}{
+		{'A', 'A'},
+		{0xD6D0, '中'},
+		// Word leaves a byte before a character of windows-1252
+		{0x1092, '’'},
+	} {
+		if got := p.wideRune(tt.u); got != tt.exp {
+			t.Errorf("%#04x: expected %q, got %q", tt.u, tt.exp, got)
+		}
+	}
+}

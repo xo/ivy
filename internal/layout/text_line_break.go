@@ -997,11 +997,22 @@ func (l *TextLayout) measureLineWith(line *TextLine, sp textSpacing) {
 // the metrics ascent, descent and gap in em, at the size of size pixels,
 // for -ivy-line-normal: browser. Chromium rounds the ascent, the descent
 // and the line gap of a font to whole pixels, and its normal line height is
-// their sum. Half of the line gap goes above the text, and half below it.
+// their sum. Half of the line gap goes above the text, rounded down to a
+// whole pixel, and the rest goes below it (browserLeading).
 func browserExtents(ascent, descent, gap, size float64) (a, d float64) {
 	a, d = math.Round(ascent*size), math.Round(descent*size)
-	half := math.Round(gap*size) / 2
-	return a + half, d + half
+	g := math.Round(gap * size)
+	above := browserLeading(g)
+	return a + above, d + g - above
+}
+
+// browserLeading returns the part of the leading of a line, the line height
+// less the ascent and the descent of its font, that Chromium puts above the
+// text: half of it, rounded down to a whole pixel. The rest goes below the
+// text. A line of Liberation Serif at 15px has a leading of 1px, so its
+// baseline is 13px below its top, as calibre shows, and not 13.5px.
+func browserLeading(leading float64) float64 {
+	return math.Floor(leading / 2)
 }
 
 // browserTextExtents returns the space above and below the baseline of a

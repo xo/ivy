@@ -687,6 +687,9 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 		s.set("background-color", v)
 		c.autoColor = pick(dark(tc["shd"]), "#ffffff", "")
 	}
+	if tp["tblLayout"] == "fixed" {
+		s.set("overflow-wrap", "break-word")
+	}
 	switch tc["vAlign"] {
 	case "center":
 		s.set("vertical-align", "middle")

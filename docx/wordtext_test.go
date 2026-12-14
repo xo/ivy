@@ -51,8 +51,50 @@ func TestLongWord(t *testing.T) {
 	if box := inkBox(img, image.Rect(72, 72, 540, 792)); box.Dy() < 20 {
 		t.Errorf("expected the word on several lines, got %v", box)
 	}
-	if !strings.Contains(styleSheet, "td p { overflow-wrap: normal }") {
+	if !strings.Contains(styleSheet, "td { overflow-wrap: normal }") {
 		t.Errorf("expected no break of a word in a table:\n%s", styleSheet)
+	}
+}
+
+// TestFixedTableWord checks that a word longer than a cell of a table of a
+// fixed layout breaks in the cell, as "Количество" in Word on page 22 of
+// poi/docx/bug65649.docx, and that the cells of a table without a fixed
+// layout and the cells of a table in such a cell do not break it.
+func TestFixedTableWord(t *testing.T) {
+	cell := `<w:tc><w:tcPr><w:tcW w:w="1200" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Количество</w:t></w:r></w:p></w:tc>`
+	table := func(layout, inner string) string {
+		return `<w:tbl><w:tblPr><w:tblW w:w="2400" w:type="dxa"/>` + layout + `</w:tblPr>` +
+			`<w:tblGrid><w:gridCol w:w="1200"/><w:gridCol w:w="1200"/></w:tblGrid><w:tr>` + cell +
+			`<w:tc><w:tcPr><w:tcW w:w="1200" w:type="dxa"/></w:tcPr>` + inner + `<w:p/></w:tc></w:tr></w:tbl>`
+	}
+	nested := table(`<w:tblLayout w:type="fixed"/>`, table("", ""))
+	html, _ := convertHTML(t, fixture.DOCX(nested+`<w:p/>`+letterSection))
+	if n := strings.Count(html, "overflow-wrap: break-word"); n != 2 {
+		t.Errorf("expected 2 cells that break a word, got %d:\n%s", n, html)
+	}
+	if !strings.Contains(styleSheet, "td p { overflow-wrap: inherit }") {
+		t.Errorf("expected the paragraphs of a cell to inherit overflow-wrap:\n%s", styleSheet)
+	}
+}
+
+// TestDashDotStrokedBorder checks that a border of the style dashDotStroked
+// is a dotted line of half its width, which looks like the thin slanted
+// strokes of Word.
+func TestDashDotStrokedBorder(t *testing.T) {
+	if got, _ := border("dashDotStroked 24 auto 0"); got != "1.5pt dotted #000000" {
+		t.Errorf("expected a dotted border of 1.5 points, got %q", got)
+	}
+}
+
+// TestColumnSpaces checks that the gap of the columns of a section whose
+// columns have their own widths is the mean of their own spaces, as on page
+// 4 of libreoffice/docx/tdf123163-1.docx, and not the space of w:cols.
+func TestColumnSpaces(t *testing.T) {
+	section := `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>` +
+		`<w:cols w:num="3" w:space="0" w:equalWidth="0"><w:col w:w="2800" w:space="200"/><w:col w:w="2800" w:space="400"/><w:col w:w="2800" w:space="0"/></w:cols></w:sectPr>`
+	html, _ := convertHTML(t, fixture.DOCX(`<w:p><w:r><w:t>Text</w:t></w:r></w:p>`+section))
+	if !strings.Contains(html, "columns: 3; column-gap: 15pt") {
+		t.Errorf("expected 3 columns with a gap of 15 points:\n%s", html)
 	}
 }
 

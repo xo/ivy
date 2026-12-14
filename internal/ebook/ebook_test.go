@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -525,5 +526,42 @@ func TestSetRootAttr(t *testing.T) {
 		if got, ok := SetRootAttr(doc, "data-a", "b"); ok || got != doc {
 			t.Errorf("%q: expected no change, got: %q %v", doc, got, ok)
 		}
+	}
+}
+
+// TestCalibreMarginBottom checks that the page area of an ebook has the
+// height of the page area of calibre: the paper rounded down to a whole
+// point and then to a whole pixel, less 57px at the top and at the bottom.
+func TestCalibreMarginBottom(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		paper ivy.Paper
+		area  float64
+	}{
+		{"Letter", ivy.Letter, 942},
+		{"A4", ivy.A4, 1007},
+		{"A4 landscape", ivy.A4.Landscape(), 679},
+		{"6x9", ivy.Paper{}, 750},
+	} {
+		p := bookPaperOf(c.paper)
+		h, err := strconv.ParseFloat(strings.TrimSuffix(points(float64(p.Height)), "pt"), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bottom, err := strconv.ParseFloat(strings.TrimSuffix(pixels(calibreMarginBottom(p, bookMarginYPx)), "px"), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The layout tests a line against the bottom with a tolerance of
+		// 1e-9 of the bottom.
+		if area := h*96/72 - bookMarginYPx - bottom; math.Abs(area-c.area) > 1e-9*c.area {
+			t.Errorf("%s: expected a page area of %vpx, got: %v", c.name, c.area, area)
+		}
+		if _, height := BookArea(c.paper); math.Abs(height-c.area*72/96) > 1e-9 {
+			t.Errorf("%s: expected a book area of %vpt, got: %v", c.name, c.area*72/96, height)
+		}
+	}
+	if s := CalibreMarginStyle(ivy.Letter); !strings.Contains(s, "margin-bottom: 72px;") {
+		t.Errorf("expected a margin of 72px on Letter, got: %q", s)
 	}
 }

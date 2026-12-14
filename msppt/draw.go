@@ -160,6 +160,8 @@ type builder struct {
 	style *odraw.Style
 	// figures are the figures of the scene, in order, for the tests.
 	figures []*drawingml.Figure
+	// onMaster says that the builder adds the shapes of the master.
+	onMaster bool
 }
 
 // add adds the figure f to the scene.
@@ -210,7 +212,9 @@ func (d *Document) slidePage(ctx context.Context, n int) (*page, error) {
 	dr := readDrawing(body, lim.MaxObjects, lim.MaxDepth)
 	b.background(dr, flags)
 	if flags&slideMasterObjects != 0 && b.master != nil {
+		b.onMaster = true
 		b.masterObjects(b.master, lim.MaxDepth)
+		b.onMaster = false
 	}
 	dr.shapes(func(sh *shape, t *odraw.Transform) {
 		if b.scene.Len() < lim.MaxObjects {
@@ -364,7 +368,7 @@ func (b *builder) addShape(sh *shape, t *odraw.Transform) {
 		}
 	}
 	if tx := b.textOf(sh); tx != nil {
-		f.Text = b.textBody(tx, c, sh.props9)
+		f.Text = b.textBody(tx, c, sh.props9, !b.onMaster && sh.placeholder == 0)
 		if sh.metro != nil {
 			setMetroMargins(f.Text, metroParagraphs(sh.metro, b.d.cfg.Limits))
 		}

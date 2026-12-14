@@ -116,9 +116,9 @@ func TestWorkbookHTML(t *testing.T) {
 	}
 	doc := docs[0]
 	for _, want := range []string{
-		// A4 in landscape, with the margins of the sheet, and 1 point more
-		// at the bottom that the rows of Excel do not take
-		"@page{size:841.89pt 595.28pt;margin:72pt 36pt 73pt 36pt;",
+		// A4 in landscape, with the margins of the sheet, and the inset
+		// of Excel, 0.96 points, in the bottom margin
+		"@page{size:841.89pt 595.28pt;margin:72pt 36pt 72.96pt 36pt;",
 		// the header goes 2.52 points under the header margin, as high
 		// as Excel prints a line of Arial of 12 points that wraps
 		`@top-left{content:"Report";vertical-align:top;padding-top:31.32pt;white-space:pre;font-family:"Arial", sans-serif;font-size:12pt;font-weight:bold;}`,

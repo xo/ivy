@@ -118,7 +118,7 @@ type Sheet struct {
 	// prints it, in a sheet whose FixedRows is set (ExcelRows.Line).
 	// Without it, a line takes the normal height of its font.
 	Lines *ExcelRows
-	// RowDots rounds the height of each row down to a dot of 600 dots per
+	// RowDots rounds the height of each row to a whole dot of 600 dots per
 	// inch, as Excel prints the grid of the cells. A picture across the
 	// rows takes their heights without the rounding.
 	RowDots bool
@@ -483,18 +483,36 @@ func (sh *Sheet) colWidth(i int) float64 {
 }
 
 // rowHeight returns the height of the row r in the grid of the cells, in
-// points, or 0 if it is hidden: with RowDots, rounded down to a dot.
+// points, or 0 if it is hidden: with RowDots, in whole dots.
 func (sh *Sheet) rowHeight(r *Row) float64 {
 	return sh.grid(sh.exactHeight(r))
 }
 
 // grid returns the height h of a row in the grid of the cells: with
-// RowDots, rounded down to a dot of 600 dots per inch.
+// RowDots, in whole dots of 600 dots per inch, as Excel prints it (rowDots).
 func (sh *Sheet) grid(h float64) float64 {
 	if !sh.RowDots || !(h > 0) {
 		return h
 	}
-	return math.Floor(h*printDPI/72+1e-6) * 72 / printDPI
+	scale := sh.RowScale
+	if !(scale > 0) {
+		scale = calibriRowScale
+	}
+	return rowDots(h, scale*printDPI/screenDPI) * 72 / printDPI
+}
+
+// rowDots returns the dots that Excel prints for a row of h points, which
+// are px × k dots, with k = P / S dots for a pixel (ExcelRows). Excel
+// keeps the height of a row in quarters of a pixel, and prints a row of q
+// pixels as trunc(q × k + 1/8) dots. Excel 2024 prints the rows of 11 to 80
+// pixels of the default fonts Arial of 10 points, Calibri of 11 points and
+// Arial of 11 points so, and the rows of 9.9, 12.6, 13.1, 15.4 and 20.1
+// points, which TestRowDots holds. A row of 15 pixels of Arial of 10 points
+// is 90.88 dots, and Excel prints 91. A row of 61 pixels is 369.59 dots,
+// and Excel prints 369.
+func rowDots(h, k float64) float64 {
+	px := math.Round(h*printDPI/72/k*4) / 4
+	return math.Floor(px*k + 0.125 + 1e-6)
 }
 
 // exactHeight returns the height of the row r in points, without the

@@ -385,6 +385,18 @@ func (p *parser) expandBreaks() bool {
 	return len(dop) > 9 && dop[9]&0x20 != 0
 }
 
+// noExtLeading reports whether Word leaves the external leading of the
+// fonts out of the height of a line: the flag fNoExtLeading of the Copts80
+// of the Dop, bit 3 of its byte 86 (MS-DOC 2.7.3). The package does not
+// read the flag of the Dop of Word 6 and Word 95.
+func (p *parser) noExtLeading() bool {
+	if p.s == nil {
+		return false
+	}
+	dop := p.s.part(fcDop)
+	return !p.s.word6 && len(dop) > 86 && dop[86]&0x08 != 0
+}
+
 // coptsHTMLSpacing is the byte and the bit of the flag
 // fDontUseHTMLParagraphAutoSpacing of the Copts of a Dop2000, whose Copts
 // starts at byte 508 of the Dop (MS-DOC 2.7.6 and 2.7.11).

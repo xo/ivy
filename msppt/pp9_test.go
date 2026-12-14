@@ -110,7 +110,7 @@ func TestBullets9(t *testing.T) {
 	props9[1].start.set(3)
 	// a picture that the document does not hold keeps the character
 	props9[2].blip.set(4)
-	tb := b.textBody(tx, nil, props9)
+	tb := b.textBody(tx, nil, props9, false)
 	if len(tb.Paragraphs) != 3 {
 		t.Fatalf("expected 3 paragraphs, got %d", len(tb.Paragraphs))
 	}

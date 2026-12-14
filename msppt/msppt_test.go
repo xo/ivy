@@ -435,7 +435,7 @@ func TestMetaCharacters(t *testing.T) {
 	texts = addText(texts, header{Type: rtGenericDateMC}, at(5))
 	texts = addText(texts, header{Type: rtDateTimeMC}, at(7))
 	texts = addText(texts, header{Type: rtSlideNumberMC}, at(9))
-	tb := b.textBody(&texts[0], nil, nil)
+	tb := b.textBody(&texts[0], nil, nil, false)
 	var sb strings.Builder
 	for _, r := range tb.Paragraphs[0].Runs {
 		sb.WriteString(r.Text)

@@ -35,35 +35,30 @@ type sizeKeyword struct {
 	size float64
 }
 
-// browserFontSizeTable holds the sizes in pixels of the keywords of
-// font-size from xx-small to xx-large that Chromium gives for a default
-// font size from 9 to 16 pixels: kStrictFontSizeTable of
-// font_size_functions.cc of Blink, without xxx-large.
-var browserFontSizeTable = [8][7]float64{
-	{9, 9, 9, 9, 11, 14, 18},
-	{9, 9, 9, 10, 12, 15, 20},
-	{9, 9, 10, 11, 13, 17, 22},
-	{9, 9, 10, 12, 14, 18, 24},
-	{9, 10, 12, 13, 16, 20, 26},
-	{9, 10, 12, 14, 17, 21, 28},
-	{9, 10, 13, 15, 18, 23, 30},
-	{9, 10, 13, 16, 18, 24, 32},
-}
+// calibreFontSizeFactors holds the sizes of the keywords of font-size from
+// xx-small to xx-large that calibre gives in an ebook, as factors of the
+// default font size. calibre converts an ebook to PDF with a default font
+// size of 15px, and its PDF files then have text of 9px for x-small, 12px
+// for small, 16.5px for large, 21px for x-large and 25.5px for xx-large.
+// The table of Chromium gives 13px for small and 18px for large. xx-small
+// is below the minimum font size of calibre (calibreMinFontSize).
+var calibreFontSizeFactors = [7]float64{0.5, 0.6, 0.8, 1, 1.1, 1.4, 1.7}
 
-// browserFontSizeKeywords returns the sizes of the keywords of font-size
-// for the default font size medium, as Chromium gives them: the row of
-// browserFontSizeTable for a whole size from 9 to 16 pixels, or else the
-// factors of CSS 3, which are those of Chromium too.
-func browserFontSizeKeywords(medium float64) []sizeKeyword {
+// calibreMinFontSize is the minimum font size of calibre, in pixels: its
+// PDF files have text of 8px for the sizes of 6px and 7px.
+const calibreMinFontSize = 8
+
+// calibreFontSizeRatio is the ratio of the keyword larger, and the inverse
+// of the ratio of smaller, in calibre: 15px becomes 18px and 12.5px.
+const calibreFontSizeRatio = 1.2
+
+// calibreFontSizeKeywords returns the sizes of the keywords of font-size
+// for the default font size medium, as calibre gives them
+// (calibreFontSizeFactors).
+func calibreFontSizeKeywords(medium float64) []sizeKeyword {
 	k := slices.Clone(fontSizeKeywords)
-	if row := int(medium) - 9; medium == math.Trunc(medium) && row >= 0 && row < len(browserFontSizeTable) {
-		for i := range k {
-			k[i].size = browserFontSizeTable[row][i]
-		}
-		return k
-	}
 	for i := range k {
-		k[i].size *= medium / 16
+		k[i].size = calibreFontSizeFactors[i] * medium
 	}
 	return k
 }
@@ -866,10 +861,16 @@ func computeFontSize(style *Style, name string, value Value) Value {
 	if style.ctx != nil {
 		medium = style.ctx.MediumFontSize
 	}
-	keywords := fontSizeKeywords
 	if medium > 0 {
-		keywords = browserFontSizeKeywords(medium)
+		// Port: upstream has no default font size other than 16px. An
+		// ebook takes the sizes of calibre.
+		size := num(computeCalibreFontSize(style, name, value, medium))
+		if size > 0 && size < calibreMinFontSize {
+			size = calibreMinFontSize
+		}
+		return Float(size)
 	}
+	keywords := fontSizeKeywords
 	if s, ok := value.(String); ok {
 		for _, k := range keywords {
 			if k.name == string(s) {
@@ -878,14 +879,9 @@ func computeFontSize(style *Style, name string, value Value) Value {
 		}
 	}
 
-	var parentFontSize float64
-	switch {
-	case style.ParentStyle != nil:
+	parentFontSize := num(InitialValues["font_size"])
+	if style.ParentStyle != nil {
 		parentFontSize = num(style.ParentStyle.Get("font_size"))
-	case medium > 0:
-		parentFontSize = medium
-	default:
-		parentFontSize = num(InitialValues["font_size"])
 	}
 
 	switch {
@@ -903,6 +899,34 @@ func computeFontSize(style *Style, name string, value Value) Value {
 			}
 		}
 		return Float(parentFontSize * 0.8)
+	}
+	if d, ok := value.(Dimension); ok && d.Unit == "%" {
+		return Float(d.Value * parentFontSize / 100)
+	}
+	return computeLength(style, name, value, parentFontSize, true)
+}
+
+// computeCalibreFontSize returns the font size of an ebook whose default
+// font size is medium, as calibre gives it: the keywords from
+// calibreFontSizeKeywords, and larger and smaller as the font size of the
+// parent times or divided by calibreFontSizeRatio.
+func computeCalibreFontSize(style *Style, name string, value Value, medium float64) Value {
+	if s, ok := value.(String); ok {
+		for _, k := range calibreFontSizeKeywords(medium) {
+			if k.name == string(s) {
+				return Float(k.size)
+			}
+		}
+	}
+	parentFontSize := medium
+	if style.ParentStyle != nil {
+		parentFontSize = num(style.ParentStyle.Get("font_size"))
+	}
+	switch {
+	case isStr(value, "larger"):
+		return Float(parentFontSize * calibreFontSizeRatio)
+	case isStr(value, "smaller"):
+		return Float(parentFontSize / calibreFontSizeRatio)
 	}
 	if d, ok := value.(Dimension); ok && d.Unit == "%" {
 		return Float(d.Value * parentFontSize / 100)

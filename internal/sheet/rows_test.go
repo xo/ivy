@@ -16,11 +16,11 @@ func TestExcelRows(t *testing.T) {
 	if got := e.Default(); got != 12.36 {
 		t.Errorf("expected the default height 12.36, got: %v", got)
 	}
-	// a row of 20 points is 26.67 pixels, and 161.57 dots, which the grid
-	// rounds down to 161 dots
-	sh := &Sheet{RowDots: true}
-	if got := e.Printed(20); math.Abs(got-19.388) > 0.001 || sh.grid(got) != 19.32 {
-		t.Errorf("expected 19.388 and 19.32 for a row of 20 points, got: %v, %v", got, sh.grid(got))
+	// a row of 20 points is 26.67 pixels, which Excel keeps as 26.75
+	// pixels, and prints as 162 dots
+	sh := &Sheet{RowDots: true, RowScale: e.Scale()}
+	if got := e.Printed(20); math.Abs(got-19.388) > 0.001 || sh.grid(got) != 19.44 {
+		t.Errorf("expected 19.388 and 19.44 for a row of 20 points, got: %v, %v", got, sh.grid(got))
 	}
 	if got := e.Printed(0); got != 0 {
 		t.Errorf("expected 0 for a row of 0 points, got: %v", got)
@@ -35,6 +35,29 @@ func TestExcelRows(t *testing.T) {
 	e = NewExcelRows(nil, Font{Family: "Aptos Narrow", Size: 11})
 	if got := e.Default(); math.Abs(got-15.24) > 1e-9 || math.Abs(e.Printed(15)-15.24) > 1e-9 {
 		t.Errorf("expected 15.24 points for the rows of Aptos Narrow, got: %v, %v", got, e.Printed(15))
+	}
+}
+
+func TestRowDots(t *testing.T) {
+	// the dots of the rows that Excel 2024 prints: the default fonts give
+	// P / S dots for a pixel, and a row of h points is h × 4 / 3 pixels
+	arial10, calibri11, arial11 := 103.0/17, 121.0/20, 114.0/19
+	for _, test := range []struct {
+		k, px float64
+		want  float64
+	}{
+		{arial10, 15, 91},
+		{arial10, 16, 97},
+		{arial10, 32, 194},
+		{arial10, 60, 363},
+		{arial10, 61, 369},
+		{calibri11, 20, 121},
+		{calibri11, 13.1 * 4 / 3, 106},
+		{arial11, 19, 114},
+	} {
+		if got := rowDots(test.px*test.k*72/printDPI, test.k); got != test.want {
+			t.Errorf("%v pixels of %v dots: expected %v dots, got: %v", test.px, test.k, test.want, got)
+		}
 	}
 }
 

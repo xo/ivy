@@ -27,6 +27,7 @@ const (
 	sprmCKul          = 0x2A3E
 	sprmCIco          = 0x2A42
 	sprmCIss          = 0x2A48
+	sprmCHpsPos       = 0x4845
 	sprmCFDStrike     = 0x2A53
 	sprmCIstd         = 0x4A30
 	sprmCHps          = 0x4A43
@@ -213,6 +214,9 @@ type chp struct {
 	hidden, deleted                 bool
 	// iss is 1 for superscript and 2 for subscript.
 	iss byte
+	// hpsPos is the distance in half points that the text goes up from
+	// the baseline, or down when it is negative.
+	hpsPos int
 	// hps is the size in half points, or 0. hpsKern is the least size in
 	// half points of the text that Word kerns, or 0 for no kerning.
 	hps, hpsKern int
@@ -461,6 +465,11 @@ func applyChp(c *chp, s sprm, base *chp) {
 		c.underline = v != 0
 	case sprmCIss:
 		c.iss = v
+	case sprmCHpsPos:
+		// Word takes up to 1584 points, 3168 half points
+		if v := int(s.value()); abs(v) <= 3168 {
+			c.hpsPos = v
+		}
 	case sprmCHps:
 		if hps := int(s.value()); hps >= 2 && hps <= 3276 {
 			c.hps = hps

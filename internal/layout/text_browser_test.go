@@ -9,8 +9,9 @@ import (
 // TestBrowserLineNormal checks the normal line height of
 // -ivy-line-normal: browser. Liberation Serif has an ascent of 1825, a
 // descent of 443 and a line gap of 87 units of 2048, so at 15px Chromium
-// rounds them to 13, 3 and 1 pixels: a line of 17px, with the baseline at
-// 13.5px. Pango takes the ascent and the descent only.
+// rounds them to 13, 3 and 1 pixels: a line of 17px. The half of the line
+// gap above the text is rounded down, so the baseline is at 13px, as in
+// calibre. Pango takes the ascent and the descent only.
 func TestBrowserLineNormal(t *testing.T) {
 	fc := eastAsianConfig(t, false)
 	tests := []struct {
@@ -18,8 +19,8 @@ func TestBrowserLineNormal(t *testing.T) {
 		mode             string
 		height, baseline float64
 	}{
-		{15, "browser", 17, 13.5},
-		{20, "browser", 23, 18.5},
+		{15, "browser", 17, 13},
+		{20, "browser", 23, 18},
 		{15, "auto", 15 * (1825 + 443) / 2048.0, 15 * 1825 / 2048.0},
 	}
 	for _, test := range tests {
@@ -49,11 +50,11 @@ func TestBrowserTextExtents(t *testing.T) {
 	if !ok || !closeTo(top, 16) || !closeTo(bottom, 6) {
 		t.Errorf("tall fallback: expected 16 and 6, got %v and %v (%t)", top, bottom, ok)
 	}
-	// A line of a smaller font keeps the strut, 13.5px and 3.5px.
+	// A line of a smaller font keeps the strut, 13px and 4px.
 	m = FirstLineMetrics{Height: 10, Baseline: 8}
 	top, bottom, ok = browserTextExtents(style, lineHeight, m)
-	if !ok || !closeTo(top, 13.5) || !closeTo(bottom, 3.5) {
-		t.Errorf("small font: expected 13.5 and 3.5, got %v and %v (%t)", top, bottom, ok)
+	if !ok || !closeTo(top, 13) || !closeTo(bottom, 4) {
+		t.Errorf("small font: expected 13 and 4, got %v and %v (%t)", top, bottom, ok)
 	}
 	style.Set("line_height", Float(1.5))
 	if _, _, ok := browserTextExtents(style, lineHeight, m); ok {

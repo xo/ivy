@@ -29,7 +29,11 @@ const documentName = "index.xhtml"
 // the endnotes are lines 144 points long, as Word draws them. Word breaks
 // a word longer than the line at the end of the line
 // (libreoffice/docx/tdf159032.docx), but not in a table, whose column
-// grows for it (libreoffice/docx/tdf79272-strict-dxa.docx). Word draws the borders of a cell that
+// grows for it (libreoffice/docx/tdf79272-strict-dxa.docx). The columns of
+// a table of a fixed layout do not grow, so Word breaks the word there, as
+// "Количество" in the tables of poi/docx/bug65649.docx. The cells of such a
+// table set overflow-wrap, and their paragraphs inherit it. Word draws the
+// borders of a cell that
 // a page break splits on both pages, so the tables and the cells clone
 // their borders, as in LibreOffice
 // (libreoffice/docx/floattable-next-leaf-in-section.docx). The blocks of a
@@ -42,7 +46,8 @@ p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; wid
 .fit p { white-space: pre }
 table { border-collapse: collapse; border-spacing: 0; box-decoration-break: clone }
 td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone }
-td p { overflow-wrap: normal }
+td { overflow-wrap: normal }
+td p { overflow-wrap: inherit }
 a { color: inherit; text-decoration: none }
 img { vertical-align: baseline }
 p.pictures img, p.pictures > .group, p.pictures > span > .group { vertical-align: bottom }

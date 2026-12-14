@@ -71,6 +71,8 @@ type section struct {
 const (
 	bkcContinuous = 0
 	bkcNewPage    = 2
+	bkcEvenPage   = 3
+	bkcOddPage    = 4
 )
 
 // sectionList is the sections of the document, in order.
@@ -81,6 +83,16 @@ type sectionList []section
 func (sl sectionList) continuous(cp uint32) bool {
 	i := sort.Search(len(sl), func(i int) bool { return sl[i].cp >= cp })
 	return i < len(sl) && sl[i].cp == cp && sl[i].bkc == bkcContinuous
+}
+
+// kind returns the kind of the break of the section that starts at the
+// character cp, or bkcNewPage when no section starts there.
+func (sl sectionList) kind(cp uint32) int {
+	i := sort.Search(len(sl), func(i int) bool { return sl[i].cp >= cp })
+	if i < len(sl) && sl[i].cp == cp {
+		return sl[i].bkc
+	}
+	return bkcNewPage
 }
 
 // starts reports whether a section starts at the character cp.
@@ -584,9 +596,20 @@ var lineRatios = map[string]float64{
 // multiple of its size. A font that the program does not have takes the
 // height of the font that Word draws for it (substitute). known is false
 // for a font that neither lineRatios nor the table of the fonts of Windows
-// holds, which takes 1.15.
+// holds, which takes 1.15. When the Dop sets fNoExtLeading, a font of the
+// table of the fonts of Windows takes the height without its external
+// leading (tightLine).
 func (p *parser) lineRatio(ftc int) (ratio float64, known bool) {
 	if ftc >= 0 && ftc < len(p.fonts) {
+		if p.noExtLeading() {
+			// the font that Word draws on the Windows VM, also when the
+			// program has a font of the name, such as Times
+			for _, name := range []string{p.fonts[ftc].name, p.substitute(ftc), p.fonts[ftc].word} {
+				if r, ok := tightLine(name); ok {
+					return r, true
+				}
+			}
+		}
 		if r, ok := p.fontLine(p.fonts[ftc].name); ok {
 			return r, true
 		}
@@ -595,6 +618,24 @@ func (p *parser) lineRatio(ftc int) (ratio float64, known bool) {
 		}
 	}
 	return 1.15, false
+}
+
+// tightLine returns the height of a single line of the font name without
+// its external leading, as a multiple of its size, and true: the
+// usWinAscent and the usWinDescent of the font of the Windows VM of the
+// review. A line of Times New Roman of 12 points is 13.29 points high, and
+// not 13.8 (poi/doc/20-force-on-a-current-s00.doc). It returns false for a
+// font that the table of the fonts of Windows does not hold.
+func tightLine(name string) (float64, bool) {
+	if _, ok := ivyfont.WindowsLine(name); !ok {
+		return 0, false
+	}
+	m, _ := ivyfont.WindowsMetricsOf(name)
+	win := int(m.WinAscent) + int(m.WinDescent)
+	if m.UnitsPerEm == 0 || win <= 0 {
+		return 0, false
+	}
+	return float64(win) / float64(m.UnitsPerEm), true
 }
 
 // fontLine returns the height of a single line of the font name, as a
@@ -1097,7 +1138,10 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	if para.pap.keep && !para.pap.inTable {
 		style = append(style, "break-inside: avoid")
 	}
-	if para.pap.noWidow && !para.pap.keep {
+	if (para.pap.noWidow || para.pap.inTable) && !para.pap.keep {
+		// Word does not control the widows and the orphans in a cell: a
+		// paragraph of three lines of poi/doc/53379.doc leaves one line
+		// for the next page
 		style = append(style, "orphans: 1", "widows: 1")
 	}
 	if para.pap.noAutoHyph && p.autoHyphen() {
@@ -1303,6 +1347,10 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 		if v != "" {
 			style = append(style, "line-height: "+v)
 		}
+	}
+	if c.hpsPos != 0 && c.iss != 1 && c.iss != 2 {
+		// the text of sprmCHpsPos goes up or down from the baseline
+		style = append(style, "vertical-align: "+pt(10*c.hpsPos))
 	}
 	style = append(style, p.borderStyle(c)...)
 	if c.spacing != 0 {

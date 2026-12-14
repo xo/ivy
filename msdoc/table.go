@@ -18,6 +18,8 @@ import (
 const (
 	sprmTJc90             = 0x5400
 	sprmTTableHeader      = 0x3404
+	sprmTFCantSplit       = 0x3403
+	sprmTFCantSplit90     = 0x3466
 	sprmTJc               = 0x548A
 	sprmTDxaLeft          = 0x9601
 	sprmTDxaGapHalf       = 0x9602
@@ -307,8 +309,9 @@ type tap struct {
 	rowHeight int
 	// jc is the alignment of the row: 0 left, 1 center, 2 right.
 	jc int
-	// header is set for a row that repeats at the top of each page.
-	header bool
+	// header is set for a row that repeats at the top of each page, and
+	// cantSplit for a row that does not break across pages.
+	header, cantSplit bool
 	// pcHorz and pcVert are what the position of a table that floats is
 	// from: the column, the margin or the page, and the margin, the page
 	// or the paragraph, from the TPc of sprmTPc. dxaAbs and dyaAbs are its
@@ -467,6 +470,8 @@ func applyTap(t *tap, s sprm) {
 		t.jc = int(s.value())
 	case sprmTTableHeader:
 		t.header = s.byteValue() != 0
+	case sprmTFCantSplit, sprmTFCantSplit90:
+		t.cantSplit = s.byteValue() != 0
 	case sprmTPc:
 		v := int(s.byteValue())
 		t.pcVert, t.pcHorz, t.floats = v>>4&3, v>>6&3, true
@@ -702,6 +707,7 @@ func isTableSprm(op uint16) bool {
 		sprmTDefTableShd80, sprmTDefTableShd, sprmTDefTableShd2nd, sprmTDefTableShd3rd,
 		sprmTVertMerge, sprmTVertAlign, sprmTCellPaddingDflt, sprmTCellPadding,
 		sprmTDxaGapHalf, sprmTDyaRowHeight, sprmTJc, sprmTJc90, sprmTTableHeader,
+		sprmTFCantSplit, sprmTFCantSplit90,
 		sprmTPc, sprmTDxaAbs, sprmTDyaAbs, sprmTDxaFromText, sprmTDyaFromText, sprmTDyaFromTextBot,
 		sprmTDxaFromTextRight:
 		return true
@@ -836,6 +842,9 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 			rowStyle = append(rowStyle, "height: "+num(float64(h)/20+borders)+"pt")
 		case h > 0 && h < 31680:
 			rowStyle = append(rowStyle, "height: "+pt(h))
+		}
+		if t.cantSplit {
+			rowStyle = append(rowStyle, "break-inside: avoid")
 		}
 		if row.keepNext && r+1 < len(rows) {
 			rowStyle = append(rowStyle, "break-after: avoid")

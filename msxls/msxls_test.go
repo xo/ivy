@@ -334,12 +334,13 @@ func TestRowHeights(t *testing.T) {
 	}
 	doc := sheets(t, d)[0]
 	// Excel prints a row of Arial of 10 points, 17 pixels, as 103 dots, so
-	// the row of 20 points, 26.67 pixels, as 161 dots. It prints the
-	// columns in digits of 46 dots: 80 / 7 * 5.52 points
+	// the row of 20 points, 26.67 pixels, which it keeps as 26.75 pixels,
+	// as 162 dots. It prints the columns in digits of 46 dots: 80 / 7 *
+	// 5.52 points
 	for _, want := range []string{
 		`<col style="width:63.09pt">`,
 		`<tbody><tr><td class="n c">1</td>`,
-		`<tr style="height:19.32pt"><td class="n c">2</td>`,
+		`<tr style="height:19.44pt"><td class="n c">2</td>`,
 		`tr{break-inside:avoid;height:12.36pt}`,
 	} {
 		if !strings.Contains(doc, want) {

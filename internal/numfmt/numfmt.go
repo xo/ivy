@@ -1182,17 +1182,61 @@ func General(v float64) string {
 	return sign + generalScientific(v)
 }
 
+// GeneralFit formats the number v as General does, in a cell that is too
+// narrow for General(v): with fewer decimals, or in scientific notation
+// with fewer digits, as Excel shows it. fits reports whether a text fits in
+// the cell. GeneralFit returns the longest text that fits, or "" when no
+// text fits, and the cell shows signs #.
+func GeneralFit(v float64, fits func(string) bool) string {
+	s := General(v)
+	if fits(s) || math.IsNaN(v) || math.IsInf(v, 0) || v == 0 {
+		return s
+	}
+	sign := ""
+	if v < 0 {
+		sign = "-"
+		v = -v
+	}
+	v = significant(v)
+	if v < 1e11 && v >= 1e-9 {
+		for prec := 9; prec >= 0; prec-- {
+			s := strconv.FormatFloat(roundHalfUp(v, prec), 'f', prec, 64)
+			if strings.Contains(s, ".") {
+				s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+			}
+			if s == "0" {
+				break
+			}
+			if fits(sign + s) {
+				return sign + s
+			}
+		}
+	}
+	for prec := 4; prec >= 0; prec-- {
+		if s := sign + scientific(v, prec); fits(s) {
+			return s
+		}
+	}
+	return ""
+}
+
 // generalScientific formats v, which is positive, in the scientific
 // notation of General, such as 1.23457E+11.
 func generalScientific(v float64) string {
+	return scientific(v, 5)
+}
+
+// scientific formats v, which is positive, in the scientific notation of
+// General with at most prec decimals.
+func scientific(v float64, prec int) string {
 	e := int(math.Floor(math.Log10(v)))
 	m := v / math.Pow(10, float64(e))
-	m = roundHalfUp(m, 5)
+	m = roundHalfUp(m, prec)
 	if m >= 10 {
 		m /= 10
 		e++
 	}
-	s := strconv.FormatFloat(m, 'f', 5, 64)
+	s := strconv.FormatFloat(m, 'f', prec, 64)
 	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
 	sign := "+"
 	if e < 0 {

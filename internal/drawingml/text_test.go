@@ -213,7 +213,9 @@ func TestTextBody(t *testing.T) {
 		`vertical-align:middle`,
 		`Bold &amp; &lt;tag&gt;`,
 		`>7</span>`,
-		`2) </span>`,
+		// PowerPoint puts the text right after a number without a hanging
+		// indent
+		`>2)</span>`,
 		`font-weight:bold`,
 		// the size of 24 points, at the scale of the autofit
 		`font-size:12pt`,

@@ -3,6 +3,7 @@ package drawingml
 import (
 	"fmt"
 	"image/color"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -138,6 +139,49 @@ func ParseTheme(doc *roxmltree.Document) (*Theme, error) {
 		}
 	}
 	return t, nil
+}
+
+// Override returns the theme t with the parts of the theme override o over
+// it (a:themeOverride, ECMA-376 Part 1, 20.1.6.12): the colors, the fonts
+// and the lists of the format scheme that o gives. A chart that Excel
+// copies into a presentation keeps the theme of its workbook so, and
+// PowerPoint draws it with the colors and the fonts of that theme (page 8
+// of poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx). A nil t
+// gives o, and a nil o gives t.
+func (t *Theme) Override(o *Theme) *Theme {
+	switch {
+	case o == nil:
+		return t
+	case t == nil:
+		return o
+	}
+	n := *t
+	n.Colors = make(map[string]color.NRGBA, len(t.Colors)+len(o.Colors))
+	maps.Copy(n.Colors, t.Colors)
+	maps.Copy(n.Colors, o.Colors)
+	if !o.Major.empty() {
+		n.Major = o.Major
+	}
+	if !o.Minor.empty() {
+		n.Minor = o.Minor
+	}
+	styles := false
+	for _, l := range []struct{ dst, src *[]roxmltree.Node }{
+		{&n.fills, &o.fills}, {&n.lines, &o.lines}, {&n.effects, &o.effects}, {&n.backgrounds, &o.backgrounds},
+	} {
+		if *l.src != nil {
+			*l.dst, styles = *l.src, true
+		}
+	}
+	if styles && o.Pictures != nil {
+		n.Pictures = o.Pictures
+	}
+	return &n
+}
+
+// empty reports whether f names no font.
+func (f Fonts) empty() bool {
+	return f.Latin == "" && f.EastAsian == "" && f.ComplexScript == "" && len(f.Scripts) == 0
 }
 
 // styleList returns the child elements of a list of a format scheme.

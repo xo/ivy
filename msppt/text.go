@@ -30,11 +30,27 @@ func baseType(kind uint32) uint32 {
 // the style of the master for the type. A level of a master style holds
 // only what differs from the level above it, so a level takes the styles
 // of the levels above it first, as PowerPoint shows them: the second level
-// of a body has the bullet of the first level.
-func (b *builder) levelStyle(kind uint32, level int) levelStyle {
+// of a body has the bullet of the first level. box says that the text is
+// in a shape of a slide that is not a placeholder. Its text of the type
+// Other takes only the defaults of the document, and not the style of the
+// master, as PowerPoint draws it. A level takes the levels above it of
+// the style of type Other of the document too: the text boxes of
+// poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt
+// have the lines of 100 percent and the text of 24 points of the first
+// level of the document at each level, and not the lines of 93 percent of
+// the master. PowerPoint writes them so when it saves the file as a .pptx
+// file. pptx does the same with the other style of a master.
+func (b *builder) levelStyle(kind uint32, level int, box bool) levelStyle {
 	level = max(0, min(level, masterLevels-1))
 	if kind >= txTypes {
 		kind = txOther
+	}
+	if box && kind == txOther {
+		st := b.d.doc.defaults[0]
+		for l := 1; l <= level; l++ {
+			st.over(&b.d.doc.other[l])
+		}
+		return st
 	}
 	st := b.d.doc.defaults[level]
 	if b.master == nil {
@@ -290,8 +306,9 @@ func (b *builder) bullet(p *pf) (string, string) {
 // textBody converts a text with its style, in a shape with the properties
 // c. The text of a slide number takes the number of the slide. props9 are
 // the picture bullets and the automatic numbers of the paragraphs, which
-// the first run of a paragraph selects.
-func (b *builder) textBody(t *text, c odraw.Chain, props9 []pf9) *drawingml.TextBody {
+// the first run of a paragraph selects. box says that the shape is a shape
+// of a slide that is not a placeholder, as levelStyle takes it.
+func (b *builder) textBody(t *text, c odraw.Chain, props9 []pf9, box bool) *drawingml.TextBody {
 	units := t.units
 	if len(units) == 0 {
 		return nil
@@ -336,7 +353,7 @@ func (b *builder) textBody(t *text, c odraw.Chain, props9 []pf9) *drawingml.Text
 		if r, _ := runAt(paras, paraEnds, start); r != nil {
 			level, own = r.level, r.pf
 		}
-		ls := b.levelStyle(t.kind, level)
+		ls := b.levelStyle(t.kind, level, box)
 		p := ls.pf
 		// the ruler of the text gives the margins of its levels, and its
 		// tab stops
