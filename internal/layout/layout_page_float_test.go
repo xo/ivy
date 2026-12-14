@@ -859,3 +859,98 @@ func TestPageFloatSkippedInWord(t *testing.T) {
 		}
 	}
 }
+
+func TestFloatBreakValidation(t *testing.T) {
+	for _, tt := range []struct {
+		value string
+		want  Value
+	}{
+		{"area", String("area")},
+		{"anchor", String("anchor")},
+		{"page", String("area")},
+		{"anchor anchor", String("area")},
+	} {
+		page := renderPages(t, `<style>@page { size: 100px } div { -ivy-float-break: `+tt.value+` }</style><div></div>`)[0]
+		var got Value
+		page.Descendants(func(d *Box) bool {
+			if d.ElementTag == "div" {
+				got = d.Style.Get("float_break")
+			}
+			return true
+		})
+		if got != tt.want {
+			t.Errorf("-ivy-float-break: %s = %v, want %s", tt.value, got, tt.want)
+		}
+	}
+}
+
+// wrapParagraphs returns n paragraphs of the texts "Pi a a", which take
+// one line of the page area, and two lines beside a float.
+func wrapParagraphs(from, n int) string {
+	var b strings.Builder
+	for i := from; i < from+n; i++ {
+		fmt.Fprintf(&b, "<p>P%d a a</p>", i)
+	}
+	return b.String()
+}
+
+func TestPageFloatBreaksAtAnchor(t *testing.T) {
+	// A table of -ivy-float-break: anchor keeps on its page the rows that
+	// fit between its anchor in the flow and the bottom of the page area,
+	// as Word breaks a floating table (D102). The page area holds 10 rows.
+	const anchor = "-ivy-float-break: anchor; -ivy-float-position: "
+	for _, tt := range []struct {
+		name, body, rows, want string
+	}{{
+		// The table fits below its anchor, so it moves up until it fits
+		// in its area, as Word moves the table of float-t-nofit.docx.
+		"fits below the anchor",
+		paragraphs(1, 2) + floatRows(anchor+"margin 150px", 5) + paragraphs(3, 1),
+		"R1-R5",
+		"P1@50,50 P2@50,70 F@50,150 P3@50,90",
+	}, {
+		// The anchor leaves room for 3 rows, so the table keeps 3 rows at
+		// its position, and does not move up, as Word breaks the table of
+		// floattable-compat14.docx. The flow stops before the anchor.
+		"breaks at its position",
+		paragraphs(1, 7) + floatRows(anchor+"margin 120px", 6) + paragraphs(8, 1),
+		"R1-R3 R4-R6",
+		"F@50,170 P1@50,50 P2@50,70 P3@50,90 P4@50,110 P5@50,130 P6@50,150 P7@150,170 | F@50,50 P8@150,50",
+	}, {
+		// The table fits below its anchor in the first layout. The text
+		// before the anchor then wraps around it, and only 3 rows fit
+		// below the anchor, so the table keeps 3 rows, as Word breaks the
+		// table of float-t-late.docx. The text wraps around the part as
+		// if the whole table were there.
+		"breaks when the text wraps",
+		wrapParagraphs(1, 4) + floatRows(anchor+"margin 0", 6) + wrapParagraphs(5, 1),
+		"R1-R3 R4-R6",
+		"F@50,50 P1 a@150,50 P2 a@150,90 P3 a@150,130 P4 a a@50,170 | F@50,50 P5 a@150,50",
+	}, {
+		// The table breaks in the first layout. Its anchor leaves the
+		// page when the text wraps around it, so the table goes to the
+		// place of its anchor, as Word places the table of
+		// float-t-loop2.docx.
+		"goes to its anchor",
+		wrapParagraphs(1, 6) + floatRows(anchor+"margin 0", 10) + wrapParagraphs(7, 1),
+		"R1-R4 R5-R10",
+		"F@50,170 P1 a a@50,50 P2 a a@50,70 P3 a a@50,90 P4 a a@50,110 P5 a a@50,130 P6 a a@50,150 | F@50,50 P7 a@150,50",
+	}, {
+		// The default breaks the same table at the bottom of the page
+		// area, and moves it up to fit.
+		"area",
+		paragraphs(1, 7) + floatRows("-ivy-float-position: margin 120px", 6) + paragraphs(8, 1),
+		"R1-R6",
+		"F@50,130",
+	}} {
+		t.Run(tt.name, func(t *testing.T) {
+			pages, _ := renderPageFloats(t, pageFloatStyle+tt.body)
+			if got := rowPages(pages); got != tt.rows {
+				t.Errorf("rows on the pages = %s, want %s", got, tt.rows)
+			}
+			if got := describePages(pages); !strings.Contains(got, tt.want) {
+				t.Errorf("pages = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}

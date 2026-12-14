@@ -207,6 +207,21 @@ test/cmd/review/vm/ivy-vm.sh iwork
 `VM=pub` runs the export on ivy-win11-pub. Its PDF files go into the same
 folder of the cache, `msoffice`, as the other files of Office.
 
+PowerPoint, Visio and Publisher also draw each page as a PNG image with
+their own renderer (D109). `office2pdf.ps1 -Png` makes these images, and
+`ivy-vm.sh` copies them into the folder `msoffice-png` of the cache:
+
+```sh
+test/cmd/review/vm/ivy-vm.sh windows test/cmd/review/windows/office2pdf.ps1 msoffice-png pptx,potx,ppsx,pptm,ppsm,ppt,pps,pot,vsdx,vsdm,vstx,vstm,vsd,vst -Png -Passwords C:\\ivy\\files\\passwords.tsv
+test/cmd/review/vm/ivy-vm.sh stop win
+VM=pub test/cmd/review/vm/ivy-vm.sh windows test/cmd/review/windows/office2pdf.ps1 msoffice-png pub -Png
+test/cmd/review/vm/ivy-vm.sh stop pub
+```
+
+Before the whole run, export one small kind, such as `vsdx`, and look at
+the images. `sources.tsv` of `msoffice-png` records a file as done when the
+image of its first page exists.
+
 The Visio files have an export of their own:
 
 ```sh

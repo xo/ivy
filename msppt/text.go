@@ -306,6 +306,10 @@ func (b *builder) textBody(t *text, c odraw.Chain, props9 []pf9) *drawingml.Text
 	for _, f := range t.fields {
 		fields[f] = true
 	}
+	metas := make(map[int]bool, len(t.metas))
+	for _, f := range t.metas {
+		metas[f] = true
+	}
 	paraEnds, charEnds := runEnds(paras), runEnds(chars)
 	// runAt returns the run of runs that holds the character i, and the
 	// offset of its end
@@ -398,6 +402,10 @@ func (b *builder) textBody(t *text, c odraw.Chain, props9 []pf9) *drawingml.Text
 					continue
 				case fields[j] && u == '*':
 					sb.WriteString(strconv.Itoa(b.number))
+					continue
+				case metas[j] && u == '*':
+					// the footer of a slide whose headers and footers give
+					// no text for it (poi/ppt/41246-2.ppt)
 					continue
 				case u == '\t':
 					sb.WriteByte('\t')

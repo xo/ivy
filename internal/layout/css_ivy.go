@@ -39,6 +39,9 @@
 //     context of the page, so that the text of every column wraps around
 //     it, as a word processor wraps the columns of a section around a
 //     frame, see layout_page_float.go (D98).
+//   - -ivy-float-break keeps on the page the rows of such a table that fit
+//     below its anchor, as Word breaks a floating table, see
+//     layout_page_float.go (D102).
 //   - -ivy-column-footnotes puts the footnotes of each column of a row of
 //     columns at the bottom of the column, as a word processor puts the
 //     footnotes of a section with columns, see layout_column_footnote.go
@@ -123,6 +126,7 @@ var ivyProperties = map[string]bool{
 	"float-page":     true,
 	"float-follow":   true,
 	"float-scope":    true,
+	"float-break":    true,
 	"wrap-flow":      true,
 	"wrap-shape":     true,
 	"stroke-adjust":  true,
@@ -411,6 +415,15 @@ var validateFloatFollow = singleKeyword(func(keyword string) bool {
 // a frame at a position of the page. The property is not inherited (D98).
 var validateFloatScope = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "page"
+})
+
+// validateFloatBreak validates -ivy-float-break: 'area' or 'anchor'. With
+// 'anchor', a table of -ivy-float-position 'page' or 'margin' keeps on its
+// page the rows that fit between the place of its anchor in the flow and
+// the bottom of the page area, and it does not move up to fit, as Word
+// breaks a floating table. The property is not inherited (D102).
+var validateFloatBreak = singleKeyword(func(keyword string) bool {
+	return keyword == "area" || keyword == "anchor"
 })
 
 // validateColumnFootnotes validates -ivy-column-footnotes: 'page' or

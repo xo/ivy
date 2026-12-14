@@ -242,10 +242,12 @@ func (c *converter) table(t roxmltree.Node) {
 	}
 }
 
-// keepsWithNext reports whether each paragraph of the cells of the row has
-// w:keepNext. Word then keeps the table on the page of the block after it,
-// as on page 2 of poi/docx/bug65649.docx, where the table joins a chain of
-// such paragraphs that is longer than a page.
+// keepsWithNext reports whether the first paragraph of each cell of the row
+// has w:keepNext. Word then keeps the table on the page of the block after
+// it, as on page 2 of poi/docx/bug65649.docx, where the table joins a chain
+// of such paragraphs that is longer than a page. The paragraphs after the
+// first one do not count: the row of a heading 5 and a list moves with the
+// paragraph after the table to page 3 of poi/docx/form-footnotes.docx.
 func (c *converter) keepsWithNext(row *tableRow) bool {
 	n := 0
 	for _, cell := range row.cells {
@@ -257,6 +259,7 @@ func (c *converter) keepsWithNext(row *tableRow) bool {
 				return false
 			}
 			n++
+			break
 		}
 	}
 	return n > 0
@@ -297,7 +300,10 @@ func (c *converter) alignTable(s *css, tp props) {
 // table. A table at a position from the text floats at that position from
 // the flow before the paragraph after it, which is the top of that
 // paragraph, see anchorsTable. A table with w:tblOverlap "never" moves down
-// below the floats of the page that it covers.
+// below the floats of the page that it covers. A table at a position from
+// the margin or from the page breaks where it passes the bottom of the
+// page area from the place of its anchor in the text, as Word breaks it
+// (D102).
 func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64) bool {
 	pr, ok := child(t, "tblPr")
 	if !ok || c.margin != "" {
@@ -334,6 +340,9 @@ func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64
 		dist[i] = min(max(number(attrOf(pp, name), 0)/20, 0), 720)
 	}
 	pageFloatCSS(s, x, w, colWidth, dist, true, position)
+	// The table keeps on its page the rows that fit below its anchor
+	// (D102).
+	s.set("-ivy-float-break", "anchor")
 	if e, ok := child(pr, "tblOverlap"); ok && attrOf(e, "val") == "never" {
 		s.set("-ivy-float-overlap", "avoid")
 	}

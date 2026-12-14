@@ -25,6 +25,20 @@
 // the anchor of the float. A page that breaks the rest again holds no
 // flow. Another page float moves up until it fits, as it cannot break.
 //
+// A table of -ivy-float-break: anchor at a position from the page or from
+// the page area keeps on its page the rows that fit between the place of
+// its anchor in the flow and the bottom of the page area, as Word breaks a
+// floating table (D102). The table does not move up to keep more rows,
+// and the text wraps around its part on the page as if the whole table
+// were there. The rows that fit can change when the page is made again,
+// as the text before the anchor wraps around the table. A table that did
+// not break in the first layout of the page then takes the new rows, and
+// the page is made again. When the rows of a table that broke change, or
+// when the anchor leaves the page, the table goes to the place of its
+// anchor in the first layout of the page instead, with the rows that fit
+// below it. Word does the same in float-t-loop2.docx, float-t-loop3.docx
+// and float-t-late.docx.
+//
 // A page float with -ivy-float-follow: anchor that the page placed before
 // its flow goes to the next page with its anchor, when the flow of that
 // layout does not reach the block of its anchor, as LibreOffice moves a
@@ -95,6 +109,45 @@ type pageFloat struct {
 	// scoped is set for a float of a column that belongs to the page, of
 	// -ivy-float-scope: page.
 	scoped bool
+	// split holds the rows of a table of -ivy-float-break: anchor, or is
+	// nil for another float.
+	split *anchorSplit
+}
+
+// anchorSplit holds the rows of a table of -ivy-float-break: anchor that
+// its page keeps (D102).
+type anchorSplit struct {
+	// bottoms holds the bottom of each row of the body of the whole
+	// table, from the top of its border box, and height the height of
+	// its border box.
+	bottoms []float64
+	height  float64
+	// room is the space between the place of the anchor in the flow and
+	// the bottom of the page area, and rows the number of rows that fit
+	// in it. first is the room of the first layout of the page, and
+	// flowY the place of the anchor in that layout.
+	room, first, flowY float64
+	rows               int
+	// fixed is set when the rows cannot change again: the table broke in
+	// the first layout of the page, or a later layout changed its rows
+	// once. atFlow is set when the table goes to the place of its anchor.
+	fixed, atFlow bool
+}
+
+// keptRows returns the number of rows of the table of s that fit in the
+// space room: all of them when the whole table fits, else at least one.
+func (s *anchorSplit) keptRows(room float64) int {
+	if s.height <= room+1e-6 {
+		return len(s.bottoms)
+	}
+	n := 0
+	for _, bottom := range s.bottoms {
+		if bottom > room+1e-6 {
+			break
+		}
+		n++
+	}
+	return min(max(n, 1), len(s.bottoms))
 }
 
 // floatRoot names the formatting context of a page float: the page, a
@@ -159,6 +212,10 @@ type pageFloatState struct {
 	// page placed before its flow. Each column of the page gets a copy of
 	// them.
 	scoped []*Box
+	// rooms holds, for each table of -ivy-float-break: anchor that the
+	// page placed before its flow, the space between the place of its
+	// anchor in the flow of this layout and the bottom of the page area.
+	rooms map[*Box]float64
 	// layouts counts the layouts of pages, for the tests.
 	layouts int
 }
@@ -177,6 +234,7 @@ func (lc *layoutContext) startPageFloats(before []pageFloat, order []*Box, waiti
 	s.order = order
 	s.waiting = slices.Clone(waiting)
 	s.moved, s.scoped = nil, nil
+	s.rooms = nil
 	s.layouts++
 }
 
@@ -264,6 +322,7 @@ func (lc *layoutContext) pageFloatSkipped(box *Box) bool {
 // the float.
 func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY float64, inLine bool, absoluteBoxes, fixedBoxes *[]*Box) *Box {
 	if lc.pageFloatSkipped(box) {
+		lc.meetAnchor(box, flowY)
 		return nil
 	}
 	s := &lc.pageFloats
@@ -300,15 +359,20 @@ func (lc *layoutContext) flowPageFloat(box, containingBlock *Box, lineTop, flowY
 		at.root = math.Inf(-1)
 	}
 	newBox, breaks := pageFloatLayout(lc, box, containingBlock, at, rootBox == nil && !scoped, absoluteBoxes, fixedBoxes)
+	var split *anchorSplit
+	if !inLine && rootBox == nil && !scoped && lc.splitsAtAnchor(newBox) {
+		room := lc.pageBottom - flowY
+		split = &anchorSplit{bottoms: rowBottoms(newBox), height: newBox.BorderHeight(), room: room, first: room, flowY: flowY}
+		split.rows = split.keptRows(room)
+		split.fixed = split.rows < len(split.bottoms)
+		lc.unfitAtAnchor(newBox, at, split)
+	}
 	if isStr(newBox.Style.Get("float_overlap"), "avoid") {
 		lc.avoidPageFloats(box, newBox)
 	}
-	var resumeAt skipStack
-	if breaks {
-		newBox, resumeAt = lc.breakPageFloat(box, containingBlock, newBox, absoluteBoxes, fixedBoxes)
-	}
+	newBox, resumeAt := lc.breakPlacedFloat(box, containingBlock, newBox, split, breaks, absoluteBoxes, fixedBoxes)
 	lc.addPageFloatShape(box, newBox)
-	f := pageFloat{box: box, containingBlock: containingBlock.Copy(), newBox: newBox, at: at, root: root, scoped: scoped}
+	f := pageFloat{box: box, containingBlock: containingBlock.Copy(), newBox: newBox, at: at, root: root, scoped: scoped, split: split}
 	if rootBox == nil && isStr(box.Style.Get("float_follow"), "anchor") {
 		f.block = containingBlock.Element
 	}
@@ -373,7 +437,7 @@ func (lc *layoutContext) addPageFloatShape(box, newBox *Box) {
 func (lc *layoutContext) placePageFloatsBefore(absoluteBoxes, fixedBoxes *[]*Box) []*Box {
 	s := &lc.pageFloats
 	boxes := make([]*Box, 0, len(s.before))
-	for _, f := range s.before {
+	for i, f := range s.before {
 		if f.root.box != nil {
 			continue
 		}
@@ -389,12 +453,18 @@ func (lc *layoutContext) placePageFloatsBefore(absoluteBoxes, fixedBoxes *[]*Box
 			containingBlock.PositionX += dx
 		}
 		newBox, breaks := pageFloatLayout(lc, f.box, containingBlock, f.at, !f.scoped, absoluteBoxes, fixedBoxes)
-		if f.newBox != nil && isStr(newBox.Style.Get("float_overlap"), "avoid") {
+		lc.unfitAtAnchor(newBox, f.at, f.split)
+		switch {
+		case f.split != nil && f.split.atFlow:
+			// The table goes to the place of its anchor (D102).
+			newBox.Translate(0, f.split.flowY+newBox.MarginTop-newBox.BorderBoxY(), false)
+		case f.newBox != nil && isStr(newBox.Style.Get("float_overlap"), "avoid"):
 			newBox.Translate(0, f.newBox.BorderBoxY()-newBox.BorderBoxY(), false)
 		}
-		var resumeAt skipStack
-		if breaks {
-			newBox, resumeAt = lc.breakPageFloat(f.box, containingBlock, newBox, absoluteBoxes, fixedBoxes)
+		newBox, resumeAt := lc.breakPlacedFloat(f.box, containingBlock, newBox, f.split, breaks, absoluteBoxes, fixedBoxes)
+		if f.split != nil {
+			// The flow stops before the anchor of a table that broke.
+			s.before[i].broken = len(resumeAt) > 0
 		}
 		lc.addPageFloatShape(f.box, newBox)
 		if len(resumeAt) > 0 {
@@ -610,6 +680,145 @@ func (lc *layoutContext) breakPageFloat(box, containingBlock, newBox *Box, absol
 	}
 	brokenBox.Translate(x-brokenBox.PositionX, y-brokenBox.PositionY, false)
 	return brokenBox, resumeAt
+}
+
+// splitsAtAnchor reports whether the laid out page float box is a table of
+// -ivy-float-break: anchor at a position from the page or from the page
+// area, whose page keeps the rows that fit below its anchor (D102).
+func (lc *layoutContext) splitsAtAnchor(box *Box) bool {
+	if !box.IsTableWrapper || lc.pageFloats.page == nil || !isStr(box.Style.Get("float_break"), "anchor") {
+		return false
+	}
+	t, _ := box.Style.Get("float_position").(Tuple)
+	return len(t) == 2 && (isStr(t[0], "page") || isStr(t[0], "margin"))
+}
+
+// unfitAtAnchor moves the laid out table newBox back to the place that its
+// -ivy-float-position gives, when it does not fit below its anchor. Such a
+// table breaks there, and does not move up to fit in its area (D102).
+func (lc *layoutContext) unfitAtAnchor(newBox *Box, at floatAnchor, split *anchorSplit) {
+	if split == nil || split.height <= split.room+1e-6 {
+		return
+	}
+	newBox.Translate(0, lc.pageFloatTop(newBox, at, false)-newBox.BorderBoxY(), false)
+}
+
+// breakPlacedFloat breaks the laid out page float newBox of the box box and
+// of the containing block containingBlock at its place. A table of split
+// that does not fit below its anchor keeps the rows that fit there, see
+// breakAtAnchor. Else a float that breaks, as pageFloatLayout reports,
+// breaks at the bottom of the page area, see breakPageFloat. It returns
+// the box on the page and where the rest resumes, or nil.
+func (lc *layoutContext) breakPlacedFloat(box, containingBlock, newBox *Box, split *anchorSplit, breaks bool, absoluteBoxes, fixedBoxes *[]*Box) (*Box, skipStack) {
+	switch {
+	case split != nil && split.height > split.room+1e-6:
+		return lc.breakAtAnchor(box, containingBlock, newBox, split.room, absoluteBoxes, fixedBoxes)
+	case breaks:
+		return lc.breakPageFloat(box, containingBlock, newBox, absoluteBoxes, fixedBoxes)
+	}
+	return newBox, nil
+}
+
+// breakAtAnchor lays out again the table newBox of the box box and of the
+// containing block containingBlock at its place, and keeps the rows that
+// fit in the space room below its top, and above the bottom of the page
+// area. The first row stays when it does not fit (D102). The text wraps
+// around the part on the page as if the whole table were there, down to
+// the bottom of the page area, as Word wraps the text of
+// float-t-late.docx. It returns the box on the page and where the rest
+// resumes, or nil.
+func (lc *layoutContext) breakAtAnchor(box, containingBlock, newBox *Box, room float64, absoluteBoxes, fixedBoxes *[]*Box) (*Box, skipStack) {
+	lc.enter()
+	defer lc.leave()
+	top := newBox.BorderBoxY()
+	wrapBottom := min(top+newBox.BorderHeight(), lc.pageBottom)
+	removePlaceholders(lc, []*Box{newBox}, absoluteBoxes, fixedBoxes)
+	x, y := newBox.PositionX, newBox.PositionY
+	box.PositionY = y
+	bottomSpace := max(lc.pageBottom-top-room, 0)
+	brokenBox, resumeAt := floatBoxLayout(lc, box, containingBlock, absoluteBoxes, fixedBoxes, bottomSpace, nil, false)
+	brokenBox.Translate(x-brokenBox.PositionX, y-brokenBox.PositionY, false)
+	if bottom := brokenBox.BorderBoxY() + brokenBox.BorderHeight(); len(resumeAt) > 0 && wrapBottom > bottom {
+		brokenBox.MarginBottom += wrapBottom - bottom
+	}
+	return brokenBox, resumeAt
+}
+
+// rowBottoms returns the bottom of each row of the body of the laid out
+// table box, from the top of its border box.
+func rowBottoms(box *Box) []float64 {
+	var bottoms []float64
+	top := box.BorderBoxY()
+	var walk func(*Box)
+	walk = func(b *Box) {
+		for _, child := range b.Children {
+			switch {
+			case child.table().IsHeader || child.table().IsFooter:
+			case child.Kind == KindTableRow:
+				bottoms = append(bottoms, child.BorderBoxY()+child.BorderHeight()-top)
+			default:
+				walk(child)
+			}
+		}
+	}
+	walk(box)
+	return bottoms
+}
+
+// meetAnchor records the space between the place y of the anchor of the
+// table box in the flow and the bottom of the page area, when box is a
+// table of -ivy-float-break: anchor that the page placed before its flow
+// (D102).
+func (lc *layoutContext) meetAnchor(box *Box, y float64) {
+	s := &lc.pageFloats
+	if !s.flow || lc.lines.recorder != nil {
+		return
+	}
+	if !slices.ContainsFunc(s.before, func(f pageFloat) bool { return f.box == box && f.split != nil }) {
+		return
+	}
+	if s.rooms == nil {
+		s.rooms = map[*Box]float64{}
+	}
+	s.rooms[box] = lc.pageBottom - y
+}
+
+// nextAnchorSplits returns the page floats before, which the layout of the
+// page just placed before its flow, for the next layout of the page, and
+// whether the page needs it. A table of -ivy-float-break: anchor whose
+// rows do not fit below its anchor in this layout takes the rows that fit
+// there, once. When the rows change again, when its anchor left the page,
+// or when last is set, the table goes to the place of its anchor in the
+// first layout of the page instead, with the rows that fit below it
+// (D102).
+func (lc *layoutContext) nextAnchorSplits(before []pageFloat, last bool) ([]pageFloat, bool) {
+	rooms := lc.pageFloats.rooms
+	var next []pageFloat
+	for i, f := range before {
+		if f.split == nil || f.split.atFlow {
+			continue
+		}
+		room, met := rooms[f.box]
+		rows := f.split.keptRows(room)
+		if met && rows == f.split.rows {
+			continue
+		}
+		if next == nil {
+			next = slices.Clone(before)
+		}
+		split := *f.split
+		if !met || split.fixed || last {
+			split.atFlow, split.room = true, split.first
+			split.rows = split.keptRows(split.first)
+		} else {
+			split.fixed, split.room, split.rows = true, room, rows
+		}
+		next[i].split = &split
+	}
+	if next == nil {
+		return before, false
+	}
+	return next, true
 }
 
 // firstBodyRow returns the first row of the laid out table box that is not

@@ -95,26 +95,30 @@ func TestPaperOptions(t *testing.T) {
 
 func TestReadFaults(t *testing.T) {
 	faults, err := ReadFaults(strings.NewReader("# a comment\nname\tpage\treference\tnote\n" +
-		"a.vsdx\t*\tsoffice\tsquare corners\nb.docx\t2\t*\ta wrong font\n"))
+		"a.vsdx\t*\tsoffice\tsquare corners\nb.docx\t2\t*\ta wrong font\n" +
+		"c.pdf\t*\tpdf/mupdf\tno text\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(faults) != 2 || faults[0].Page != 0 || faults[1].Page != 2 || faults[1].Ref != "*" {
+	if len(faults) != 3 || faults[0].Page != 0 || faults[1].Page != 2 || faults[1].Ref != "*" {
 		t.Fatalf("expected two faults, got: %+v", faults)
 	}
 	for _, c := range []struct {
-		name string
-		page int
-		ref  string
-		want string
+		name     string
+		page     int
+		ref      string
+		renderer string
+		want     string
 	}{
-		{"a.vsdx", 3, "soffice", "square corners"},
-		{"a.vsdx", 3, "msoffice", ""},
-		{"b.docx", 2, "msoffice", "a wrong font"},
-		{"b.docx", 1, "msoffice", ""},
-		{"b.docx [A4]", 2, "soffice", ""},
+		{"a.vsdx", 3, "soffice", "mupdf", "square corners"},
+		{"a.vsdx", 3, "msoffice", "mupdf", ""},
+		{"b.docx", 2, "msoffice", "chrome", "a wrong font"},
+		{"b.docx", 1, "msoffice", "mupdf", ""},
+		{"b.docx [A4]", 2, "soffice", "mupdf", ""},
+		{"c.pdf", 1, "pdf", "mupdf", "no text"},
+		{"c.pdf", 1, "pdf", "chrome", ""},
 	} {
-		if got := faultNote(faults, []string{c.name}, c.page, c.ref); got != c.want {
+		if got := faultNote(faults, []string{c.name}, c.page, c.ref, c.renderer); got != c.want {
 			t.Errorf("%s page %d %s: expected %q, got: %q", c.name, c.page, c.ref, c.want, got)
 		}
 	}
@@ -141,6 +145,55 @@ func page(w, h, x int) *image.RGBA {
 		}
 	}
 	return img
+}
+
+func TestRowMetricsMuPDFFault(t *testing.T) {
+	ivyImg := page(100, 100, 10)
+	mupdf, chrome, pdfjs := page(100, 100, 50), page(100, 100, 14), page(100, 100, 12)
+	cell := func(renderer string, img image.Image, fault string) *Cell {
+		m, _ := Compare(ivyImg, img, false)
+		return &Cell{Ref: pdfRoute.id, Renderer: renderer, Image: "x.png", Size: img.Bounds().Size(), Metric: &m, Fault: fault}
+	}
+	groups := []*refGroup{{id: pdfRoute.id}}
+	imgs := []image.Image{mupdf, chrome, pdfjs}
+	newRow := func(mupdfFault, chromeFault string) *PageRow {
+		return &PageRow{
+			Ivy: &Cell{Image: "ivy.png", Size: image.Pt(100, 100)},
+			Refs: []*Cell{
+				cell(mupdfRenderer.id, mupdf, mupdfFault),
+				cell(chromeRenderer.id, chrome, chromeFault),
+				cell(pdfjsID, pdfjs, ""),
+			},
+		}
+	}
+	// without a fault, MuPDF gives the worst and Chrome does not count (D69)
+	row := newRow("", "")
+	m := rowMetrics(row, imgs, groups)
+	if m.primaryRenderer != mupdfRenderer.id || m.best != row.Refs[0].Metric.Blurred {
+		t.Errorf("expected the worst of MuPDF, got: %+v", m)
+	}
+	// a fault of MuPDF gives the worst of Chrome, not of pdf.js (D108)
+	row = newRow("a fault", "")
+	m = rowMetrics(row, imgs, groups)
+	if m.primary != pdfRoute.id || m.primaryRenderer != chromeRenderer.id || m.best != row.Refs[1].Metric.Blurred {
+		t.Errorf("expected the worst of Chrome, got: %+v", m)
+	}
+	if _, ok := m.byRenderer["pdf/mupdf"]; ok {
+		t.Errorf("expected no worst of MuPDF by its column, got: %+v", m.byRenderer)
+	}
+	// a fault of MuPDF and of Chrome gives no worst
+	row = newRow("a fault", "another fault")
+	if m := rowMetrics(row, imgs, groups); m.primary != "" || m.best != -1 {
+		t.Errorf("expected no worst, got: %+v", m)
+	}
+	// a fault of MuPDF of another reference does not give Chrome
+	row = newRow("a fault", "")
+	for _, c := range row.Refs {
+		c.Ref = "soffice"
+	}
+	if m := rowMetrics(row, imgs, []*refGroup{{id: "soffice"}}); m.primary != "" || m.best != -1 {
+		t.Errorf("expected no worst for LibreOffice, got: %+v", m)
+	}
 }
 
 func TestRowMetrics(t *testing.T) {

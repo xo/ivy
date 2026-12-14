@@ -88,7 +88,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D66 | [A program gives LaTeX the job name of a document](D066-a-program-gives-latex-the-job-name-of-a-document.md) | Decided |
 | D67 | [A rule line of a text file stands alone](D067-a-rule-line-of-a-text-file-stands-alone.md) | Decided. Amends D34 |
 | D68 | [Chinese and Japanese text keeps its lines](D068-chinese-and-japanese-text-keeps-its-lines.md) | Decided. Amends D34. Amended by D84 |
-| D69 | [The review shows one or two oracles for each kind](D069-the-review-shows-one-or-two-oracles-for-each-kind.md) | Decided. Amends D13. Amended by D70. Amended by D80 |
+| D69 | [The review shows one or two oracles for each kind](D069-the-review-shows-one-or-two-oracles-for-each-kind.md) | Decided. Amends D13. Amended by D70. Amended by D80. Amended by D109 |
 | D70 | [markdown-it in Chrome is the reference of Markdown](D070-markdown-it-in-chrome-is-the-reference-of-markdown.md) | Decided. Amends D69 |
 | D71 | [The layout puts the baseline of a slide where PowerPoint does](D071-the-layout-puts-the-baseline-of-a-slide-where-powerpoint-does.md) | Decided |
 | D72 | [The module fonts holds Latin Modern Sans](D072-the-module-fonts-holds-latin-modern-sans.md) | Decided |
@@ -122,8 +122,10 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D100 | [Word and Excel follow the SmartArt rule of PowerPoint](D100-word-and-excel-follow-the-smartart-rule-of-powerpoint.md) | Decided. Amends D89 |
 | D101 | [The ports of POI follow chained tables and guard against loops](D101-the-ports-of-poi-follow-chained-tables-and-guard-loops.md) | Decided |
 | D102 | [A floating table of Word stays at its anchor](D102-a-floating-table-of-word-stays-at-its-anchor.md) | Decided. Amends D60. Amends D87 |
-| D103 | [A reference fault can name one program](D103-a-reference-fault-can-name-one-program.md) | Decided. Amends D80 |
+| D103 | [A reference fault can name one program](D103-a-reference-fault-can-name-one-program.md) | Decided. Amends D80. Amended by D108 |
 | D104 | [Word uses a font that ivy has](D104-word-uses-a-font-that-ivy-has.md) | Decided. Amends D91 |
 | D105 | [A text file keeps the language that ivy guesses](D105-a-text-file-keeps-the-language-that-ivy-guesses.md) | Decided |
 | D106 | [The review ignores the name of a sheet](D106-the-review-ignores-the-name-of-a-sheet.md) | Decided. Amends D80 |
 | D107 | [The count of a book keeps more of its work](D107-the-count-of-a-book-keeps-more-of-its-work.md) | Decided. Amends D48. Amends D55. Amends D57 |
+| D108 | [The worst score falls back to Chrome when MuPDF is wrong](D108-the-worst-score-falls-back-to-chrome-when-mupdf-is-wrong.md) | Decided. Amends D103 |
+| D109 | [PowerPoint, Visio and Publisher give their own images of pages](D109-powerpoint-visio-and-publisher-give-their-own-images-of-pages.md) | Decided. Amends D69 |

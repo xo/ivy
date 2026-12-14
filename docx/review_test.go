@@ -951,10 +951,10 @@ func TestHeaderDrawingPlace(t *testing.T) {
 	}
 }
 
-// TestTableKeepsWithNext checks that a table whose last row holds only
-// paragraphs with w:keepNext stays on the page of the block after it, as in
-// Word, and that a table with another paragraph in its last row does not
-// (poi/docx/bug65649.docx).
+// TestTableKeepsWithNext checks that a table whose last row starts each
+// cell with a paragraph with w:keepNext stays on the page of the block
+// after it, as in Word, and that a table with another first paragraph in
+// its last row does not (poi/docx/bug65649.docx).
 func TestTableKeepsWithNext(t *testing.T) {
 	table := func(second string) string {
 		return `<w:tbl><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>` +
@@ -968,6 +968,9 @@ func TestTableKeepsWithNext(t *testing.T) {
 		{"all", `<w:pPr><w:keepNext/></w:pPr>`, true},
 		{"one", ``, false},
 		{"off", `<w:pPr><w:keepNext w:val="0"/></w:pPr>`, false},
+		// Only the first paragraph of a cell counts
+		// (poi/docx/form-footnotes.docx).
+		{"first", `<w:pPr><w:keepNext/></w:pPr><w:r><w:t>Head</w:t></w:r></w:p><w:p>`, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			html, _ := convertHTML(t, fixture.DOCX(table(tt.second)))

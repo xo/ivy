@@ -162,3 +162,46 @@ func TestImagePageTitle(t *testing.T) {
 		t.Errorf("expected well formed XML, got: %v\n%s", err, page)
 	}
 }
+
+// TestHeadingEndsPage checks that a heading can end a page, as in calibre:
+// the default style sheet of Chromium does not keep a heading with the
+// next block.
+func TestHeadingEndsPage(t *testing.T) {
+	// the page area is 748.8 pixels high. The heading ends at about 717
+	// pixels, and the paragraph after it does not fit.
+	doc := `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>h</title></head><body>
+<div style="height: 672px"></div><h2>Heading</h2><p>Text</p></body></html>`
+	fsys := fstest.MapFS{"a.xhtml": &fstest.MapFile{Data: []byte(doc)}}
+	src := func(context.Context) (layout.Source, error) {
+		return layout.Source{FS: fsys, Documents: []string{"a.xhtml"}, StyleSheets: []string{BookStyle}}, nil
+	}
+	pages := new(Pages)
+	n, err := pages.PageCount(t.Context(), src, ivy.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("expected 2 pages, got: %d", n)
+	}
+	p, err := pages.Page(t.Context(), src, ivy.Config{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := ivy.RenderImage(t.Context(), p, 96, color.White)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the top margin is 57.6 pixels, so the heading is at about 748 to
+	// 775 pixels of the first page
+	dark := 0
+	for y := 740; y < 790; y++ {
+		for x := range 576 {
+			if gray(img.At(x, y)) < 0x8000 {
+				dark++
+			}
+		}
+	}
+	if dark == 0 {
+		t.Error("expected the heading at the bottom of the first page")
+	}
+}

@@ -376,7 +376,7 @@ func (c *converter) group(n roxmltree.Node, w, h float64) bool {
 			}
 		}
 	}
-	c.w.WriteString(`<span style="display: inline-block; position: relative; width: ` + pt(w) + `; height: ` + pt(h) + `">`)
+	c.w.WriteString(`<span class="group" style="display: inline-block; position: relative; width: ` + pt(w) + `; height: ` + pt(h) + `">`)
 	drew := false
 	for e := range n.Children() {
 		if !e.IsElement() {
@@ -716,7 +716,11 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 			case pv.relative == "line":
 				position = "line " + pt(pv.offset)
 			case pv.relative == "paragraph":
-				position = "block " + pt(pv.offset)
+				// Word measures the place from the top of the
+				// paragraph, above its spacing before, which the
+				// layout puts in the margin of the block
+				// (libreoffice/docx/tdf97090.docx).
+				position = "block " + pt(pv.offset-c.paraBefore)
 			}
 		}
 	}

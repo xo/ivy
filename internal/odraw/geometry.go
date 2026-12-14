@@ -1,6 +1,7 @@
 package odraw
 
 import (
+	"math"
 	"strings"
 
 	"github.com/xo/okage"
@@ -204,11 +205,72 @@ const (
 	segEscape  = 5
 )
 
-// The escapes of a path that the package reads (MS-ODRAW 2.4.29).
+// The escapes of a path that the package reads (MSOPATHESCAPE, MS-ODRAW
+// 2.4.31).
 const (
-	escNoFill = 0x0A
-	escNoLine = 0x0B
+	escArcTo          = 0x03
+	escArc            = 0x04
+	escClockwiseArcTo = 0x05
+	escClockwiseArc   = 0x06
+	escNoFill         = 0x0A
+	escNoLine         = 0x0B
 )
+
+// arc is an arc of the escapes msopathEscapeArcTo, msopathEscapeArc and
+// their clockwise forms: a part of the ellipse at cx, cy with the radii rx
+// and ry, in the space of the geometry. The y axis goes down, so the
+// clockwise direction is the one of the growing angles, as on the page.
+type arc struct {
+	cx, cy, rx, ry float64
+	clockwise      bool
+}
+
+// add adds the arc to pb, from the point where the ray from the center to
+// x0, y0 meets the ellipse, to the point where the ray to x1, y1 meets it.
+// page maps a point of the space of the geometry onto the box. When join
+// is set, a line goes from the current point to the start of the arc, and
+// otherwise the arc starts a new subpath. An arc whose two rays are the
+// same is the whole ellipse, as the arcs of GDI are.
+func (a arc) add(pb *okage.PathBuilder, page func(x, y float64) (float32, float32), x0, y0, x1, y1 float64, join bool) {
+	// the angle of the ellipse of the point where a ray meets it
+	angle := func(x, y float64) float64 {
+		return math.Atan2((y-a.cy)*a.rx, (x-a.cx)*a.ry)
+	}
+	t0, t1 := angle(x0, y0), angle(x1, y1)
+	sweep := math.Mod(t1-t0, 2*math.Pi)
+	if !a.clockwise {
+		sweep = math.Mod(t0-t1, 2*math.Pi)
+	}
+	if sweep <= 1e-9 {
+		sweep += 2 * math.Pi
+	}
+	if !a.clockwise {
+		sweep = -sweep
+	}
+	at := func(t float64) (float32, float32) {
+		return page(a.cx+a.rx*math.Cos(t), a.cy+a.ry*math.Sin(t))
+	}
+	sx, sy := at(t0)
+	if join {
+		pb.LineTo(sx, sy)
+	} else {
+		pb.MoveTo(sx, sy)
+	}
+	// a cubic curve for each part of at most 90 degrees
+	parts := int(math.Ceil(math.Abs(sweep) / (math.Pi / 2)))
+	step := sweep / float64(parts)
+	k := 4.0 / 3 * math.Tan(step/4)
+	for i := range parts {
+		ta := t0 + step*float64(i)
+		tb := ta + step
+		ca, sa := math.Cos(ta), math.Sin(ta)
+		cb, sb := math.Cos(tb), math.Sin(tb)
+		x1, y1 := page(a.cx+a.rx*(ca-k*sa), a.cy+a.ry*(sa+k*ca))
+		x2, y2 := page(a.cx+a.rx*(cb+k*sb), a.cy+a.ry*(sb-k*cb))
+		x3, y3 := at(tb)
+		pb.CubicTo(x1, y1, x2, y2, x3, y3)
+	}
+}
 
 // custom returns the paths of the custom geometry of the properties c: its
 // vertices, and the segments that join them (MS-ODRAW 2.3.6).
@@ -222,22 +284,42 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 	right := float64(int32(c.Value(PropGeoRight, geoSize)))
 	bottom := float64(int32(c.Value(PropGeoBottom, geoSize)))
 	sx, sy := w/nonzero(right-left), h/nonzero(bottom-top)
-	pt := func(i int) (float32, float32, bool) {
-		if i >= len(verts) {
+	gv := guides(c, w, h)
+	coord := func(u uint32) float64 {
+		if u >= guideRef && u-guideRef < maxGuides {
+			if i := int(u - guideRef); i < len(gv) {
+				return gv[i]
+			}
+			return 0
+		}
+		return float64(int32(u))
+	}
+	// geo returns the vertex i in the space of the geometry
+	geo := func(i int) (float64, float64, bool) {
+		if i < 0 || i >= len(verts) {
 			return 0, 0, false
 		}
 		v := verts[i]
-		var x, y float64
 		switch {
 		case len(v) < 4:
 			// a vertex of a malformed file
 			return 0, 0, false
 		case len(v) >= 8:
-			x, y = float64(int32(le.Uint32(v))), float64(int32(le.Uint32(v[4:])))
-		default:
-			x, y = float64(int16(le.Uint16(v))), float64(int16(le.Uint16(v[2:])))
+			return coord(le.Uint32(v)), coord(le.Uint32(v[4:])), true
 		}
-		return float32((x - left) * sx), float32((y - top) * sy), true
+		return float64(int16(le.Uint16(v))), float64(int16(le.Uint16(v[2:]))), true
+	}
+	// page maps a point of the space of the geometry onto the box
+	page := func(x, y float64) (float32, float32) {
+		return float32((x - left) * sx), float32((y - top) * sy)
+	}
+	pt := func(i int) (float32, float32, bool) {
+		x, y, ok := geo(i)
+		if !ok {
+			return 0, 0, false
+		}
+		px, py := page(x, y)
+		return px, py, true
 	}
 	segs := Array(c.Complex(PropSegmentInfo), 2)
 	var paths []drawingml.Path
@@ -316,13 +398,33 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 		case segEnd:
 			flush()
 		case segEscape:
-			switch (v >> 8) & 0x1F {
+			n := int(v & 0xFF)
+			switch esc := int(v>>8) & 0x1F; esc {
 			case escNoFill:
 				fill = false
 			case escNoLine:
 				stroke = false
+			case escArcTo, escArc, escClockwiseArcTo, escClockwiseArc:
+				// four vertices for each arc
+				for k := 0; k+4 <= n; k += 4 {
+					x0, y0, ok0 := geo(vi + k)
+					x1, y1, ok1 := geo(vi + k + 1)
+					x2, y2, ok2 := geo(vi + k + 2)
+					x3, y3, ok3 := geo(vi + k + 3)
+					if !ok0 || !ok1 || !ok2 || !ok3 {
+						break
+					}
+					a := arc{
+						cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
+						rx: math.Abs(x1-x0) / 2, ry: math.Abs(y1-y0) / 2,
+						clockwise: esc == escClockwiseArcTo || esc == escClockwiseArc,
+					}
+					join := started && (esc == escArcTo || esc == escClockwiseArcTo)
+					a.add(pb, page, x2, y2, x3, y3, join)
+					started = true
+				}
 			}
-			vi += int(v & 0xFF)
+			vi += n
 		default:
 			vi += int(v & 0xFF)
 		}

@@ -39,8 +39,8 @@ const (
 	sprmTDyaAbs           = 0x940F
 	sprmTDxaFromText      = 0x9410
 	sprmTDyaFromText      = 0x9411
-	sprmTDyaFromTextBot   = 0x941E
-	sprmTDxaFromTextRight = 0x941F
+	sprmTDxaFromTextRight = 0x941E
+	sprmTDyaFromTextBot   = 0x941F
 	sprmTDefTableMaxCells = 63
 )
 
@@ -765,7 +765,10 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 			top := paragraphTop(first.dyaAbs)
 			col := pg.width - pg.left - pg.right
 			if first.pcVert != pcVertParagraph {
+				// The table keeps on its page the rows that fit below
+				// its anchor (D102).
 				style = append(style, pageFloat(first.fromText, jc, x, width, col, first.pcVert, first.dyaAbs, true)...)
+				style = append(style, "-ivy-float-break: anchor")
 				jc, x = 0, 0
 			} else if f := floatBlock(first.fromText, jc, x, width, col, top); f != nil {
 				style = append(style, f...)

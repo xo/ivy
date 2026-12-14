@@ -91,6 +91,7 @@ func (t *text) withUnits(units []uint16) *text {
 	c.styleLen = max(len(t.units), 1)
 	c.units = units
 	c.fields = nil
+	c.metas = nil
 	c.links = nil
 	return &c
 }

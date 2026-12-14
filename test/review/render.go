@@ -1029,7 +1029,12 @@ func refGroups(ctx context.Context, d *DocReport, job *refJob, route *refGroup, 
 				}
 				g.skip = "no reference: " + err.Error()
 			}
-			d.Externals = append(d.Externals, info)
+			if !g.noFile {
+				d.Externals = append(d.Externals, info)
+			}
+			if g.images != nil {
+				d.Externals = append(d.Externals, *g.images)
+			}
 			if !primary {
 				last = append(last, g)
 				continue
@@ -1069,14 +1074,17 @@ func refGroups(ctx context.Context, d *DocReport, job *refJob, route *refGroup, 
 // are rs. For a PDF file, -refs all gives MuPDF, Poppler Splash, Poppler
 // Cairo and Chrome. Without it, the primary oracle gets MuPDF and Chrome,
 // and the secondary oracle gets MuPDF (D69). A PDF file gets pdf.js last
-// when pdfjs is not nil. The renderers of another file do not change.
+// when pdfjs is not nil. The renderers before MuPDF, such as the images
+// that the program drew itself (D109), stay first. The renderers of another
+// file do not change.
 func pickRenderers(rs []pageRenderer, all, primary bool, pdfjs *pdfjsTool) []pageRenderer {
-	if !slices.ContainsFunc(rs, func(pr pageRenderer) bool { return pr.id == mupdfRenderer.id }) {
+	i := slices.IndexFunc(rs, func(pr pageRenderer) bool { return pr.id == mupdfRenderer.id })
+	if i < 0 {
 		return rs
 	}
-	out := []pageRenderer{mupdfRenderer}
+	out := append(slices.Clone(rs[:i]), mupdfRenderer)
 	if all {
-		out = slices.Clone(pdfRenderers)
+		out = append(slices.Clone(rs[:i]), pdfRenderers...)
 	}
 	if all || primary {
 		out = append(out, chromeRenderer)
@@ -1157,7 +1165,7 @@ func refCells(ctx context.Context, groups []*refGroup, row *PageRow, n int, ivyI
 		}
 		for _, pr := range g.renderers {
 			c := &Cell{Name: pr.name, Ref: g.id, RefName: g.name, Renderer: pr.id}
-			c.Fault = faultNote(faults, names, n+1, g.id)
+			c.Fault = faultNote(faults, names, n+1, g.id, pr.id)
 			row.Refs = append(row.Refs, c)
 			refImgs = append(refImgs, nil)
 			if skip != "" {
@@ -1245,6 +1253,11 @@ func rowMetrics(row *PageRow, refImgs []image.Image, groups []*refGroup) rowMetr
 			m.by[c.Ref], renderer[c.Ref] = c.Metric.Blurred, c.Renderer
 		}
 	}
+	if _, ok := m.by[pdfRoute.id]; !ok {
+		if c := chromeForFault(row); c != nil {
+			m.by[pdfRoute.id], renderer[pdfRoute.id] = c.Metric.Blurred, c.Renderer
+		}
+	}
 	for _, g := range groups {
 		if v, ok := m.by[g.id]; ok {
 			m.primary, m.primaryRenderer, m.best = g.id, renderer[g.id], v
@@ -1261,6 +1274,26 @@ func rowMetrics(row *PageRow, refImgs []image.Image, groups []*refGroup) rowMetr
 		}
 	}
 	return m
+}
+
+// chromeForFault returns the cell of Chrome of the reference pdf in row
+// when the cell of MuPDF of that reference has a known fault, and the cell
+// of Chrome has a metric and no fault. Otherwise it returns nil. Worst then
+// takes the metric of Chrome for the page (D108). On every other page,
+// Chrome does not count for Worst (D69).
+func chromeForFault(row *PageRow) *Cell {
+	fault := slices.ContainsFunc(row.Refs, func(c *Cell) bool {
+		return c.Ref == pdfRoute.id && c.Renderer == mupdfRenderer.id && c.Fault != ""
+	})
+	if !fault {
+		return nil
+	}
+	for _, c := range row.Refs {
+		if c.Ref == pdfRoute.id && c.Renderer == chromeRenderer.id && c.Metric != nil && c.Fault == "" {
+			return c
+		}
+	}
+	return nil
 }
 
 // sizeDiffers reports whether a side of the pages of the sizes a and b

@@ -61,9 +61,9 @@ const maxLangScan = 64 << 10
 //     GitHub scrolls the block.
 //   - A table is a table. GitHub makes it a block that scrolls, as wide as
 //     its content, so that the table is not wider than the page.
-//   - A heading does not end a page, and a row of a table with an image
-//     does not break across two pages, so that a grid of images keeps its
-//     rows.
+//   - A row of a table with an image does not break across two pages, so
+//     that a grid of images keeps its rows. A heading can end a page, as in
+//     Chrome, the reference of D70.
 //   - The style sheet of WeasyPrint 70.0 makes each input a block, so the
 //     box of a task list sets its display again, to stay on the line of
 //     its text. goldmark gives the item and the box no class, so the rules
@@ -91,8 +91,7 @@ small { font-size: 90%; }
 sub, sup { font-size: 75%; line-height: 0; position: relative; vertical-align: baseline; }
 sub { bottom: -0.25em; }
 sup { top: -0.5em; }
-h1, h2, h3, h4, h5, h6 { margin-top: 1.5rem; margin-bottom: 1rem; font-weight: 600; line-height: 1.25;
-  page-break-after: avoid; }
+h1, h2, h3, h4, h5, h6 { margin-top: 1.5rem; margin-bottom: 1rem; font-weight: 600; line-height: 1.25; }
 h1 { padding-bottom: .3em; font-size: 2em; border-bottom: 1px solid #d1d9e0b3; }
 h2 { padding-bottom: .3em; font-size: 1.5em; border-bottom: 1px solid #d1d9e0b3; }
 h3 { font-size: 1.25em; }
@@ -115,7 +114,7 @@ li + li { margin-top: .25em; }
 li:has(> input[type="checkbox"]:first-child) { list-style-type: none; }
 li > input[type="checkbox"]:first-child { display: inline-block; margin: 0 .2em .25em -1.4em; vertical-align: middle; }
 dl { padding: 0; }
-dl dt { padding: 0; margin-top: 1rem; break-after: avoid; page-break-after: avoid; font-size: 1em; font-style: italic; font-weight: 600; }
+dl dt { padding: 0; margin-top: 1rem; font-size: 1em; font-style: italic; font-weight: 600; }
 dl dd { margin-left: 0; padding: 0 1rem; margin-bottom: 1rem; }
 code, kbd, pre, samp, tt { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
 code, tt { padding: .2em .4em; margin: 0; font-size: 85%; background-color: #818b981f; border-radius: 6px; }

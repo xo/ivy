@@ -124,7 +124,7 @@ stop() {
 # NAME makes for the corpus file FILE.
 out_of() {
 	case "$1" in
-		windows/xps) echo "$CACHE/$1/$2.p1.png" ;;
+		windows/xps | msoffice-png) echo "$CACHE/$1/$2.p1.png" ;;
 		windows/gdiplus) echo "$CACHE/$1/$2.png" ;;
 		*) echo "$CACHE/$1/$2.pdf" ;;
 	esac

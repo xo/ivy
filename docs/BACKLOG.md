@@ -10,7 +10,7 @@ A unit is one package, or one file of a port with its tests. Claim a unit
 here before you start it, with the date. When the change is committed,
 delete the claim.
 
-No unit is in progress on 2026-12-11.
+No unit is in progress on 2026-12-14.
 
 ## Found by the visual review
 
@@ -46,12 +46,9 @@ found these faults. Each item names a file of the corpus.
 4. Measure the page floats of D60 in Word, with the files `float-*.docx` of
    `docx/testdata` and `float-*.doc` of `msdoc/testdata`. LibreOffice 26.8
    places the floats of these files within 0.05 inch of ivy, except for two
-   files. In `float-t-loop2`, LibreOffice moves the anchor with the table to
-   page 2, and ivy keeps the table on page 1, as D60 decides. In
-   `float-t-nofit`, LibreOffice cuts the table at the bottom of the paper, and
-   ivy moves it up until it fits. The meaning of inside and outside on the
-   vertical axis is not measured. Source: `msdoc`, `docx`, `odf` and the
-   layout, D60.
+   files. D102 now places the tables of `float-t-loop2` and `float-t-nofit`
+   as Word does. The meaning of inside and outside on the vertical axis is
+   not measured. Source: `msdoc`, `docx`, `odf` and the layout, D60.
 5. Compare the path gradient "shape" of a focus out of the shape with
    PowerPoint. ivy puts the first stop where the ray from the focus enters the
    shape, and the last stop where the ray leaves it. On slide 4 of
@@ -190,12 +187,6 @@ found these faults. Each item names a file of the corpus.
 28. Measure in Word a drawing of `wp:wrapTopAndBottom` from its paragraph in a
     section with columns. It is still a block at its anchor. Source: `docx`
     and D60, 2026-11-27.
-29. Measure in Word why it puts the table INSTRUCTIONS of
-    `poi/docx/form-footnotes.docx` on page 3. By its size it fits on page 2:
-    the table ends at about 733.5 points, and the body ends at 737.3 points.
-    The only row of the table holds a paragraph "Heading 5" with keepNext.
-    Word can keep such a row with the paragraph after the table. Source:
-    `docx`, 2026-11-27.
 30. Decide the size of the math of MathML next to the text. MathJax in calibre
     scales a formula so that its x-height matches the x-height of the text, so
     the math of `idpf/epub/linear-algebra.epub` is about 1.2 times larger in
@@ -330,9 +321,6 @@ found these faults. Each item names a file of the corpus.
     - Word places the bar of the footer of
       `libreoffice/docx/tdf164905.docx` from the bottom margin about 8
       points higher than the margin. Find why.
-    - Word places the picture of `tdf97090.docx` from the top of its
-      paragraph before its space before, above the top margin, and the
-      layout clamps it to the top of the page area.
     - Word keeps "(Y/N)" whole, where D77 lets a line break after "/"
       (`libreoffice/docx/tdf138612.docx`). It needs more files.
     - The synthetic small capitals of Word measure about 0.74 of the size
@@ -340,8 +328,14 @@ found these faults. Each item names a file of the corpus.
     - `tdf112352.docx` and `mixed-orientation.docx` disagree on whether
       Word gives a line to the empty paragraph that ends a section of
       columns.
-    - A line that holds only inline pictures seems to get no descent of
-      the font in Word (`poi/docx/stress017.docx`).
+    - Word seems to add the bottom of `wp:effectExtent` to the line of an
+      inline group. The footer group of `libreoffice/docx/tdf149546.docx`
+      follows two tabs, and it is 3 pixels lower in ivy than in Word.
+    - The lines of `poi/docx/stress017.docx` (Arial of 12 points, a line of
+      276 auto) drift by 3 to 4 pixels over page 1, so the line of the
+      e-mail address goes to page 2.
+    - ivy does not read `w:altName`. Word draws the Franklin Gothic Book of
+      `poi/docx/stress023.docx` with Corbel, its alternative name.
     - msdoc and rtf can set `-ivy-trailing-height` too.
     - Find whether Word shrinks the spaces of justified lines in the modes
       11 to 14 of docx and in RTF. Only mode 15 shows it.
@@ -351,7 +345,9 @@ found these faults. Each item names a file of the corpus.
       `libreoffice/docx/tdf104061-table-section-columns.docx` is about 10
       pixels higher than in Word around its title lines, so the cell with
       "www.clarerotary.org.au" fits on page 1 in ivy, and the row
-      "Tonight's Meeting" stays in column 1.
+      "Tonight's Meeting" stays in column 1. Word draws Engravers MT with
+      Palatino Linotype Bold. ivy takes Aptos Serif, and then Liberation
+      Serif.
     - Find whether `msdoc`, `rtf` and `odf` also cap the distance of the
       header at the margin, as `docx` did before 2026-11-29.
 
@@ -377,9 +373,15 @@ found these faults. Each item names a file of the corpus.
       not those of the body. Two floats of
       `tdf153613-anchored-after-pg-break5.rtf` placed from their paragraph
       cannot sit side by side within their distances of wrap.
-    - Word puts the floating table of `repo/doc/float-t-loop2.doc`,
-      `float-t-loop3.doc` and `float-t-late.doc` at the place of its anchor
-      in the text, and breaks it, even above the anchor.
+    - Word puts the floating table of `repo/doc/float-t-bottom.doc` 7
+      pixels to the left of ivy, and the table of `float-t-bottom.docx` 6
+      pixels to the right of ivy.
+    - Word puts the text of `libreoffice/doc/tdf80635-page-right-rtl.doc`
+      beside its floating table, which is right to left and aligned to the
+      page. ivy puts the text below the table.
+    - Measure steps 3 and 4 of the build of D102, the rows that a table
+      takes again and the return to the anchor, with more files of Word.
+      Only `float-t-late`, `float-t-loop2` and `float-t-loop3` show them.
 
     Source: the review, 2026-11-29.
 
@@ -398,17 +400,30 @@ found these faults. Each item names a file of the corpus.
       fill and no line probably gives its shadow to its text.
     - The shading of `fillShadeScale` on page 1 of `poi/ppt/41246-2.ppt`
       differs from LibreOffice, which shades in a line. The file has no
-      Office reference.
+      Office reference. `poi/ppt/defense-final.ppt` has the same fill and a
+      reference of PowerPoint, and ivy matches it within one level, so the
+      shading of LibreOffice is probably wrong. The images of PowerPoint of
+      D109 can settle it.
+    - The fill of a turned shape with `fUseShapeAnchor` (pages 1, 2, 13 and
+      15 of `41246-2.ppt`): no model of the rotation gives the pinwheel of
+      the bars of LibreOffice. It needs a reference of PowerPoint.
+    - The text of page 9 of `poi/ppt/6afff8111a22b118d1ed4eba5007c153de0b0ad7.ppt`
+      comes from the list of slides with explicit bold and red, and
+      LibreOffice draws it plain and black. On page 7 the line spacing of
+      LibreOffice is tighter than in ivy. It needs a reference of
+      PowerPoint.
 
     Source: the review, 2026-11-29.
 
 57. Settle these points of the review of D80:
-    - `test/review/reference-faults.tsv` marks a whole reference, not one
-      program that draws it, so a fault of pdf.js alone cannot be marked.
-      MuPDF draws six documents wrong, and they make most of the mean of
-      pdf: `perf-text-transformed.pdf`, `pattern-shading-type6-2.pdf`,
-      `colorspace-cos.pdf`, `colorspace-atan.pdf`, `forms.pdf` and
-      `issue13316-reduced.pdf`.
+    - Settle page 17 of `pdfjs/pdf/calrgb.pdf`. Its CalRGB space has the
+      WhitePoint [2 1 1.7] and the BlackPoint [3 2 1]. ivy, MuPDF, Chrome,
+      Poppler and Ghostscript draw five different pages. ivy follows pdf.js,
+      which hayro ports. ISO 32000 gives no formula that uses BlackPoint.
+    - pdf.js does not apply TR2 in
+      `pdfjs/pdf/perf-structure-transfer-functions.pdf`, the second panel
+      from the top. Chrome and Ghostscript apply it, as ivy does. A row of
+      `pdf/pdfjs` can record it.
     - Chrome and pdf.js draw no hatched backdrop through the knockout
       groups of `pdfjs/pdf/knockout-groups.pdf`, and MuPDF and ivy do.
     - Most mixed pages drift by more than 12 pixels, such as rows that
@@ -438,9 +453,14 @@ found these faults. Each item names a file of the corpus.
       element goes for every element of the same computed style when one
       of them holds 5 or more blocks, as in the header and footer divs of
       Gutenberg.
-    - The text area of calibre is about 1 pixel wider than the page less
-      its margins (721 pixels on Letter), so `testfb2book.fb2` drifts.
-      Measure how Chromium rounds the page area.
+    - In the PDF of calibre of `testfb2book.fb2`, an element overflows the
+      page area by about 0.016 pixels. Chromium then lays out the page at
+      721 pixels on Letter and scales it by 0.74998, so the lines drift from
+      page 39. This is item 15, shrink to fit.
+    - calibre sets the Arabic of `idpf/epub/regime-anticancer-arabic.epub`
+      in DejaVu Sans. Without the fonts of the system, ivy has only Noto
+      Naskh Arabic, which is smaller, so ivy gives 11 pages where calibre
+      gives 12.
     - The style sheet of `7zip/chm/7zip.chm` has a brace that is never
       closed, which the nesting of CSS of Chromium reads in another way.
     - The cache key of the references holds the path of the repository, so
@@ -456,10 +476,10 @@ found these faults. Each item names a file of the corpus.
       poem. D34 rule 2 keeps them, and D84 keeps D34, so the text of
       `gutenberg/txt/pg11.txt` [A4 landscape] stays about 8 lines below
       calibre (21.71).
-    - Markdown wraps code lines where Chrome lets them run past the page,
-      and keeps a heading with the next block. Both move the pages.
+    - Markdown wraps code lines where Chrome lets them run past the page.
+      This moves the pages.
     - Thai needs line breaks with a dictionary of words. calibre breaks
-      inside words.
+      inside words (`fbreaderj/fb2/minihelp.th.fb2`).
     - The pages of long books drift: the text of calibre can be up to
       about 1 pixel wider than the page less its margins, Chrome leaves
       one line at the top of the next page in place of moving a paragraph
@@ -490,9 +510,6 @@ found these faults. Each item names a file of the corpus.
 61. Lay out Word documents as Word does in these cases:
     - A floating table whose only row holds a nested table cannot split
       as a float (`libreoffice/docx/tdf170630.docx`, `tdf170620.docx`).
-    - Word breaks the table of `libreoffice/docx/floattable-compat14.docx`
-      although it fits in its area. Measure the compatibility mode of Word
-      2010.
     - The second paragraph of `libreoffice/docx/tdf97090.docx` does not
       wrap beside the picture of the first one.
     - A table anchored to the text after a paragraph of a frame is not
@@ -500,16 +517,13 @@ found these faults. Each item names a file of the corpus.
     - Find whether a table with `vertAnchor` text floats from the top of
       the next paragraph before or after its space before. Only
       `tdf97090.docx` was measured, and its paragraph has no space before.
-    - The header of `poi/docx/stress017.docx` with a text box of
-      `wrapTopAndBottom` is 3 to 7 pixels too high, and the last line goes
-      to page 2.
     - The lines with math of `poi/docx/stress007.docx` are 1 to 2 pixels
       shorter than in Word.
 
-    The Windows VM lacks Noto Sans
-    (`libreoffice/docx/floattable-deleted-anchor.docx`) and Traditional
-    Arabic (`poi/docx/stress011.docx`). Source: the review, 2026-11-29 and
-    2026-12-08.
+    The Windows VM lacks Traditional Arabic, B Lotus and IRMitra, which
+    `poi/docx/stress004.docx` and `poi/docx/stress011.docx` name. Word falls
+    back to Times New Roman or Arial, and ivy to another font. Source: the
+    review, 2026-11-29 to 2026-12-14.
 62. Draw the drawings and the pictures as their programs do in these
     cases:
     - Draw the pages of binary Visio files (`vsd`) and of Publisher files,
@@ -524,8 +538,6 @@ found these faults. Each item names a file of the corpus.
       the page of `microsoft/xps/mb02.xps`, and ivy and libgxps draw it.
     - `tika/ai/test-ai-ps.ai` holds only comments: Ghostscript gives no
       page, and ivy gives one blank page.
-    - GDI+ draws the text of `poi/emf/simple-emf-windows.emf` bold and the
-      edges of its AlphaBlend icons opaque. Inkscape scores 13.3.
     - The font "Euclid Symbol" of `poi/wmf/64716-image3.wmf` is not a
       symbol font in ivy. GDI+ falls back in the same way.
     - The page of `repo/eps/tiff8-preview.eps` is 22 pixels wide in ivy and
@@ -533,6 +545,7 @@ found these faults. Each item names a file of the corpus.
 
     `test/review/reference-faults.tsv` marks the references of
     `poi/vsdx/test.vsdx` (LibreOffice), `poi/wmf/santa.wmf` (GDI+),
+    `poi/emf/simple-emf-windows.emf` (GDI+),
     `psd-tools/psd/32bit.psd` (ImageMagick) and `microsoft/xps/mb01.oxps`
     (libgxps) as wrong. Source: the review, 2026-11-29.
 
@@ -567,8 +580,12 @@ found these faults. Each item names a file of the corpus.
       small pictures that PowerPoint scales by the nearest neighbor
       (`libreoffice/pptx/tdf93830.pptx`).
     - A built-in layout without its part is still left out (D76 point 2).
-    - `near()` of `xlsx/util_test.go` uses an unsigned subtraction, so it
-      is always true.
+    - The model points of pages 5 and 27 of `poi/pptx/stress022.pptx`, not
+      its presentation points, hold `dgm:spPr` fills (57B7FF and 005392)
+      with white text. ivy takes only the `spPr` of the presentation point,
+      so it draws white text on pale boxes, and LibreOffice takes the
+      fills. A reference of PowerPoint must show which one PowerPoint
+      takes.
 
     Source: the review, 2026-11-29 to 2026-12-09.
 
@@ -595,36 +612,18 @@ found these faults. Each item names a file of the corpus.
     Source: the review chains 52 to 59, 2026-12-09.
 
 67. Build the decisions of 2026-12-09, second part:
-    - D102: a floating table of `docx` and `msdoc` stays at its anchor and
-      breaks across pages (`float-t-loop2.doc`, `float-t-loop3.doc`,
-      `float-t-late.doc` and `floattable-compat14.docx`).
-    - D103: a row of `test/review/reference-faults.tsv` can name one
-      program, such as `pdf/mupdf`. Then record the six documents of pdf
-      that MuPDF draws wrong (item 57).
-    - D104: install on the Windows VM the fonts that the documents of item
-      68 name, or record their references as faults.
     - D106: the review leaves out the name of a sheet that
       `internal/sheet` draws when a sheet has no header and no footer.
-    - The maintainers allow the download of MS-ODRAW, the Open
-      Specification of Microsoft, for the guide formulas and the arcs of
-      the paths of Office Drawing (item 68, `msppt`).
 
     Source: the review chains 52 to 59, 2026-12-09.
 
 68. Fix what the review chains 52 to 59 left:
-    - `docx`: the picture of `tdf97090.docx` is 5.9 points low. Word can
-      measure the offset of a paragraph from above its space before.
-      `stress007.docx`: the lines with Office Math are about 2 points
-      taller in Word. `stress006.docx`: page 4 drifts by one line.
+    - `docx`: `stress007.docx`: the lines with Office Math are about 2
+      points taller in Word. `stress006.docx`: page 4 drifts by one line.
       `endnote-cont-separator.docx`: the separator of the endnotes is about
-      4 points too high. `tdf164905.docx`: Word updated the PAGEREF fields
-      when it exported the reference, so the reference is wrong.
-    - `docx`: the Windows VM has no Noto Sans for `tdf134063.docx`,
-      `tdf152983-1-min.docx`, `floattable-deleted-anchor.docx` and
-      `floattable-table-row-keep.docx`, no Franklin Gothic Book for
-      `stress023.docx`, and no Liberation Serif for `table-indent.docx` and
-      probably `fdo48718-1.docx`. Record them in
-      `test/review/reference-faults.tsv`, or install the fonts.
+      4 points too high.
+    - `docx`: `fdo48718-1.docx` names Noto Sans. Word takes Calibri, and
+      ivy draws another sans font.
     - `docx` can take the number formats of `internal/wordnum` for Chinese,
       Japanese and Korean, and the tab after the number of `rtf`.
     - `rtf`: read `\listoverrideformat`. Word gives the Korean lines of
@@ -646,16 +645,38 @@ found these faults. Each item names a file of the corpus.
     - `internal/chart`: a series without a name is "Series 1" in ivy and
       "Series1" in Excel, in every chart format. The fallback font of
       Aptos Narrow is wider, so the labels of the treemaps wrap more.
-    - `msppt`: read the guide formulas and the arcs of the paths of
-      MS-ODRAW, for the rays of `missing-moveto.ppt`. Get a reference of
-      PowerPoint for the gradient of `41246-2.ppt`. The reference of
-      LibreOffice of `stress022.pptx` draws an empty SmartArt.
+    - `msppt`: `41246-2.ppt` now has the images of PowerPoint (D109), and
+      scores 7.86 against them. Compare its gradients and its turned fills
+      with them (items 56 and 64).
+    - The images of PowerPoint of D109 differ from its PDF file in the
+      gradients of some backgrounds. On pages 2 and 3 of
+      `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`, the light
+      center of the background is on the right in the image and on the left
+      in the PDF file, and ivy follows the PDF file (30.19). `npe.ppt`,
+      `effects.pptx`, `path-gradients.pptx`, `44296.ppt` and
+      `bug58718-349008.ppt` also score worse against the images than against
+      the PDF file. Find what PowerPoint draws on the screen.
+    - The images of D109: Visio draws `poi/vsd/v5-connection-types.vsd` 16
+      pixels wider than its page, because a shape goes past the page.
+      Publisher rounds the size of a page down, so an A4 page is 793 by 1122
+      pixels, where MuPDF gives 794 by 1123. Each run of `office2pdf.ps1`
+      writes `export.tsv` of the cache again, so the run of Publisher
+      replaces the lines of PowerPoint and Visio. `sources.tsv` keeps them.
+    - On page 3 of `poi/vsdx/60973.vsdx`, the PDF file of Visio leaves out
+      most of the shapes, and the image of Visio and ivy draw them. No layer
+      and no shape of the file is set not to print.
+    - `missing-moveto.ppt` scores 12.29 on page 2 against LibreOffice after
+      the arcs of MS-ODRAW, where it scored 11.03, and its other pages
+      improve. The slide looks closer to LibreOffice than before.
+    - `internal/odraw`: the escapes AngleEllipse, AngleEllipseTo, the
+      quadrants and QuadraticBezier of the paths of MS-ODRAW, and the guide
+      references in the vertices of 4 bytes, are not built.
     - The ebooks: calibre finds the fake margins in the whole book, and ivy
-      in each file. calibre adds a blank page after the cover of
-      `accessible-epub-3.epub` in A4 landscape. The style sheet of
-      Markdown keeps a heading with the next block, and Chrome does not.
-      The text area of calibre is about 1 pixel wider for
-      `testfb2book.fb2`.
+      in each file. calibre draws a generated cover on the whole page, and
+      adds one blank page after it when the image, scaled to the width of
+      the page less 72 points, is taller than the page. It never adds more
+      than one. `accessible-epub-3.epub` shows it in A4 landscape, and 12
+      sizes of paper were measured.
     - The review: `text-cjk-nonembedded.pdf` is now missing, because
       Chrome and pdf.js draw its text with Droid Sans Fallback, which is
       bolder than the font of ivy and MuPDF.

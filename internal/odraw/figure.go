@@ -287,7 +287,7 @@ func (s *Style) Bleed(sh *Shape, c Chain, r Rect) float64 {
 	ww, hh := w, h
 	pad := 0.0
 	if rot := Fixed(c.Value(PropRotation, 0)); rot != 0 && !math.IsNaN(rot) {
-		if a := math.Mod(math.Abs(rot), 180); a >= 45 && a < 135 {
+		if swapsSides(rot) {
 			// the shape turns with its sides swapped, as Figure draws it
 			ww, hh = h, w
 		}
@@ -348,6 +348,7 @@ func WrapPolygon(sh *Shape, c Chain, r Rect, polygon bool) []float64 {
 	if math.IsNaN(rot) || math.IsInf(rot, 0) {
 		rot = 0
 	}
+	swap := swapsSides(rot)
 	if flipH != flipV {
 		rot = -rot
 	}
@@ -355,7 +356,7 @@ func WrapPolygon(sh *Shape, c Chain, r Rect, polygon bool) []float64 {
 	if rot < 0 {
 		rot += 360
 	}
-	if (rot >= 45 && rot < 135) || (rot >= 225 && rot < 315) {
+	if swap {
 		cx, cy := x+w/2, y+h/2
 		w, h = h, w
 		x, y = cx-w/2, cy-h/2
@@ -382,6 +383,23 @@ func WrapPolygon(sh *Shape, c Chain, r Rect, polygon bool) []float64 {
 	return points
 }
 
+// swapsSides reports whether the anchor of a shape that turns by rot
+// degrees is the box of the shape turned, with its width and its height
+// swapped: when rot is from 45 up to 135 degrees, or from 225 up to 315.
+// The flips of the shape do not change it: a shape that turns by 45
+// degrees and flips swaps its sides, and one that turns by 315 degrees
+// does not (poi/ppt/missing-moveto.ppt).
+func swapsSides(rot float64) bool {
+	if math.IsNaN(rot) || math.IsInf(rot, 0) {
+		return false
+	}
+	rot = math.Mod(rot, 360)
+	if rot < 0 {
+		rot += 360
+	}
+	return (rot >= 45 && rot < 135) || (rot >= 225 && rot < 315)
+}
+
 // Hidden reports whether the properties c hide the shape.
 func Hidden(c Chain) bool {
 	return c.Flag(PropGroupBools, GroupHidden, GroupUseHidden, false)
@@ -404,6 +422,7 @@ func (s *Style) Figure(sh *Shape, c Chain, r Rect) *drawingml.Figure {
 	}
 	flipH, flipV := sh.Flags&FSPFlipH != 0, sh.Flags&FSPFlipV != 0
 	rot := Fixed(c.Value(PropRotation, 0))
+	swap := swapsSides(rot)
 	if flipH != flipV {
 		// the shape flips after it turns, so a shape that flips once
 		// turns the other way, as PowerPoint draws it
@@ -413,7 +432,7 @@ func (s *Style) Figure(sh *Shape, c Chain, r Rect) *drawingml.Figure {
 	if rot < 0 {
 		rot += 360
 	}
-	if (rot >= 45 && rot < 135) || (rot >= 225 && rot < 315) {
+	if swap {
 		// the anchor of a shape that turns by about 90 degrees is the box of
 		// the shape turned
 		cx, cy := x+w/2, y+h/2

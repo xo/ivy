@@ -185,6 +185,14 @@ func TestPictureLines(t *testing.T) {
 	if strings.Count(html, `<p class="pictures" style="`) != 1 || !strings.Contains(html, "font-size: 8.5pt") {
 		t.Errorf("expected one paragraph of pictures of 8.5 points:\n%s", html)
 	}
+	// A picture in mc:AlternateContent is in its run too, as in the header
+	// of poi/docx/stress017.docx.
+	alternate := strings.Replace(strings.Replace(inlineImage, "<w:drawing>", `<mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing>`, 1),
+		"</w:drawing>", `</w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent>`, 1)
+	html, _ = convertHTML(t, fixture.DOCX(`<w:p>`+alternate+`</w:p>`, imagePart))
+	if !strings.Contains(html, `<p class="pictures" style="`) {
+		t.Errorf("expected a paragraph of pictures for a picture of mc:AlternateContent:\n%s", html)
+	}
 }
 
 // TestHorizontalRule checks that a horizontal line of Word draws as a box

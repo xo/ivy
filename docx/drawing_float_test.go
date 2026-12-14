@@ -19,7 +19,7 @@ func TestPageFloatFiles(t *testing.T) {
 		name string
 		want []string
 	}{
-		{"t-late", []string{"float: left; margin: 0pt 9pt 0pt -5.4pt; -ivy-float-position: margin 72pt"}},
+		{"t-late", []string{"float: left; margin: 0pt 9pt 0pt -5.4pt; -ivy-float-position: margin 72pt; -ivy-float-break: anchor"}},
 		{"t-page2", []string{"-ivy-float-position: margin 72pt"}},
 		{"f-late", []string{"width: 216pt; height: 144pt; float: left; margin: 0pt 9pt 0pt 0pt; -ivy-float-position: margin 72pt"}},
 		{"s-late", []string{"float: left; margin-left: 0pt; margin-right: 9pt; margin-bottom: 0pt; margin-top: 0pt; -ivy-float-position: margin 72pt"}},
@@ -255,7 +255,8 @@ func TestFitEllipse(t *testing.T) {
 
 // TestCellDrawingAbove tests a drawing above its line or its paragraph,
 // which floats there in Word. In a table cell, only a drawing with
-// layoutInCell does, and not above the top of the cell.
+// layoutInCell does, and not above the top of the cell. A place from the
+// paragraph starts above the spacing before the paragraph.
 func TestCellDrawingAbove(t *testing.T) {
 	drawing := func(relative, offset, inCell string) string {
 		return `<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" layoutInCell="` + inCell + `">` +
@@ -277,6 +278,9 @@ func TestCellDrawingAbove(t *testing.T) {
 		{"not in cell", cell(drawing("line", "-1270000", "0")), ""},
 		{"body", drawing("line", "-1270000", "1"), "line -100pt"},
 		{"body paragraph", drawing("paragraph", "-1270000", "0"), "block -100pt"},
+		// Word measures from above the spacing before the paragraph
+		// (libreoffice/docx/tdf97090.docx).
+		{"spacing before", strings.Replace(drawing("paragraph", "-1270000", "0"), "<w:p>", `<w:p><w:pPr><w:spacing w:before="120"/></w:pPr>`, 1), "block -106pt"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			html, _ := convertHTML(t, fixture.DOCX(tt.body))

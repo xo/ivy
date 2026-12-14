@@ -351,6 +351,7 @@ func init() {
 	property("float-page", validateFloatPage)
 	property("float-follow", validateFloatFollow)
 	property("float-scope", validateFloatScope)
+	property("float-break", validateFloatBreak)
 	property("column-footnotes", validateColumnFootnotes)
 	property("wrap-flow", validateWrapFlow)
 	property("wrap-shape", validateWrapShape)

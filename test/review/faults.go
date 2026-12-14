@@ -24,8 +24,9 @@ type Fault struct {
 	Name string `json:"name"`
 	// Page is the page, from 1, or 0 for each page.
 	Page int `json:"page"`
-	// Ref is the id of the reference, such as "soffice" or "msoffice", or
-	// "*" for each reference.
+	// Ref is the id of the reference, such as "soffice" or "pdf", the id
+	// of one program of a reference, such as "pdf/mupdf", or "*" for each
+	// reference (D103).
 	Ref  string `json:"reference"`
 	Note string `json:"note"`
 	// Line is the line of the fault in its file.
@@ -50,7 +51,8 @@ func LoadFaults(path string) ([]Fault, error) {
 // then one line for each fault, with the columns name, page, reference and
 // note, separated by tabs. An empty line and a line that starts with # are
 // skipped. The page is a number from 1, or * for each page. The reference
-// is the id of a reference, or * for each reference.
+// is the id of a reference, the id of one program of a reference, such as
+// pdf/mupdf, or * for each reference.
 func ReadFaults(r io.Reader) ([]Fault, error) {
 	sc := bufio.NewScanner(r)
 	var faults []Fault
@@ -100,13 +102,14 @@ func ReadFaults(r io.Reader) ([]Fault, error) {
 	return faults, nil
 }
 
-// faultNote returns the notes of the faults of the reference ref on page
-// n, from 1, of a document with the names names, joined, or an empty
-// string.
-func faultNote(faults []Fault, names []string, n int, ref string) string {
+// faultNote returns the notes of the faults of the program renderer of the
+// reference ref on page n, from 1, of a document with the names names,
+// joined, or an empty string. A fault names the reference, the program as
+// ref/renderer (D103), or * for each reference.
+func faultNote(faults []Fault, names []string, n int, ref, renderer string) string {
 	var notes []string
 	for _, f := range faults {
-		if (f.Page == 0 || f.Page == n) && (f.Ref == "*" || f.Ref == ref) && contains(names, f.Name) {
+		if (f.Page == 0 || f.Page == n) && (f.Ref == "*" || f.Ref == ref || f.Ref == ref+"/"+renderer) && contains(names, f.Name) {
 			notes = append(notes, f.Note)
 		}
 	}

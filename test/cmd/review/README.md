@@ -163,7 +163,7 @@ kind, and at most one secondary oracle.
 
 | Kinds | Primary oracle | Secondary oracle |
 | --- | --- | --- |
-| Word, Excel, PowerPoint, Visio, Publisher and RTF | Microsoft Office, when its PDF file is in the cache | LibreOffice. It is the primary oracle when the file has no PDF file of Office |
+| Word, Excel, PowerPoint, Visio, Publisher and RTF | Microsoft Office, when its PDF file or its images are in the cache | LibreOffice. It is the primary oracle when the file has no PDF file and no images of Office |
 | OpenDocument, csv, tsv and tab | LibreOffice | none |
 | Pages, Keynote and Numbers | Apple iWork, when its PDF file is in the cache | none. LibreOffice is the primary oracle when the file has no PDF file of iWork |
 | pdf and ai | the PDF file itself | none |
@@ -178,7 +178,9 @@ kind, and at most one secondary oracle.
 | psd, ora and camera raw | ImageMagick | none |
 
 MuPDF and Chrome draw the PDF file of the primary oracle. MuPDF alone draws
-the PDF file of the secondary oracle. D69 keeps Chrome next to MuPDF until
+the PDF file of the secondary oracle. For PowerPoint, Visio and Publisher,
+the images that the application draws itself come before the PDF file of
+Office (D109). See "External references". D69 keeps Chrome next to MuPDF until
 the maintainers compare the two renderers. A PDF file of the kind `pdf` is
 its own primary oracle, so MuPDF and Chrome draw the file itself. pdf.js
 draws it too, because D78 lets a fix of the port of hayro differ from
@@ -604,6 +606,7 @@ with `.p<N>` before the extension, and N from 1:
 | Reference | id | Folder of the cache | File | Kinds | Pages |
 | --- | --- | --- | --- | --- | --- |
 | Microsoft Office | `msoffice` | `msoffice/` | `<name>.pdf` | Word, Excel, PowerPoint, Visio, Publisher, RTF, OpenDocument, csv | MuPDF and Chrome, or with `-refs all` MuPDF, Poppler Splash, Poppler Cairo and Chrome |
+| Microsoft Office, the images of the application | `msoffice`, renderer `native` | `msoffice-png/` | `<name>.p<N>.png` | PowerPoint, Visio, Publisher | the images themselves, before the PDF file of `msoffice/` |
 | Windows XPS | `winxps` | `windows/xps/` | `<name>.p<N>.png` | xps, oxps | the images themselves |
 | GDI+ | `gdiplus` | `windows/gdiplus/` | `<name>.png` | emf, wmf, emz, wmz | the image itself |
 | Apple iWork | `iwork` | `iwork/` | `<name>.pdf` | pages, key, numbers | MuPDF and Chrome, or with `-refs all` MuPDF, Poppler Splash, Poppler Cairo and Chrome |
@@ -619,12 +622,26 @@ cells start with the id, such as `p1-msoffice-mupdf.png`. The pages of the
 file go into the cache with a hash of the file in their names, so a new
 file draws them again. The cache is out of git, and so are these folders.
 
+PowerPoint, Visio and Publisher also export each page as a PNG image with
+their own renderer (D109). These images are a renderer of the reference
+`msoffice`, with the id `native` and the column "Microsoft Office". The
+renderer comes before MuPDF and Chrome, which draw the PDF file of Office.
+So `worst` uses the image of the application on each page that has one,
+and MuPDF on a page without an image. A document with images and without a
+PDF file gets the images alone. The pages of the reference are the pages of
+the PDF file, or of the images when they have more. For example, the image
+of slide 2 of `poi/pptx/backgrounds.pptx` is
+`test/review/cache/msoffice-png/poi/pptx/backgrounds.pptx.p2.png`. The header of
+the document names the images as an external reference of its own, with the
+id `msoffice/native`.
+
 An external reference is the primary reference of some kinds: Microsoft
 Office of the files of Word, Excel, PowerPoint, Visio and Publisher, and of
 RTF, Windows XPS of XPS, GDI+ of the metafiles, and Apple iWork of Pages,
 Keynote and Numbers. On each page, `worst` uses the first reference that
 has a metric, the primary one first, drawn by its first renderer that is
-not Chrome. That is MuPDF for a PDF file. The column "By reference" of the
+not Chrome. That is MuPDF for a PDF file, or the images of the application
+for PowerPoint, Visio and Publisher. The column "By reference" of the
 table, the header of the document and the key `worst_by_reference` of
 `report.json` still give the worst against each reference, such as
 LibreOffice. For OpenDocument and csv, LibreOffice stays the primary
@@ -635,8 +652,9 @@ A program outside this machine makes its file on its own paper. So a
 document on a paper of `-papers` gets an external reference only on US
 Letter or on the default paper.
 
-The images of GDI+ and of Windows XPS have 96 dots per inch. At another
-`-dpi`, their cells say so and have no image.
+The images of GDI+, of Windows XPS and of the applications of Office have
+96 dots per inch. At another `-dpi`, their cells say so and have no image.
+A document of Office then keeps the PDF file of Office.
 
 ivy shows only the preview that an iWork file holds. So Apple iWork
 measures that preview against the real pages of the document.
@@ -649,11 +667,15 @@ parameters, writes a log and a TSV file of the results into its folder
 `-Out`, asks nothing, and exits with 0 when it finished, even if some files
 failed.
 
-- `office2pdf.ps1 -Source DIR -Out DIR [-Passwords FILE] [-TimeoutSeconds N] [-Force]`
+- `office2pdf.ps1 -Source DIR -Out DIR [-Passwords FILE] [-TimeoutSeconds N] [-Force] [-Png [-Dpi N]]`
   exports each file of Office to PDF through COM: Word, Excel, PowerPoint,
   Visio and Publisher, by the extension of the file. Office 2024 has no
   Publisher, so the files of Publisher fail with "Class not registered",
-  and keep LibreOffice. It writes `export.tsv` and `export.log`.
+  and keep LibreOffice. It writes `export.tsv` and `export.log`. With
+  `-Png`, PowerPoint, Visio and Publisher draw each page to
+  `<name>.p<N>.png` at `-Dpi` dots per inch, 96 by default, and the script
+  skips the files of Word and Excel. `export.tsv` then has a column
+  `pages` before the error.
 - `xps2png.ps1 -Source DIR -Out DIR [-Dpi N] [-TimeoutSeconds N] [-Force]`
   draws each page of each XPS file with WPF, the engine of the XPS viewer
   of Windows, to `<name>.p<N>.png`. It writes `xps2png.tsv`, with the
@@ -672,6 +694,27 @@ the application at the end of `-TimeoutSeconds`, 180 by default. After a
 failure, the script closes the application, releases its objects of COM,
 and starts it again for the next file. It skips a file whose PDF file
 exists, unless `-Force` is given.
+
+With `-Png`, the script exports the same pages as the PDF file:
+
+- PowerPoint exports each slide with `Slide.Export`, at a size in pixels
+  of the side of the slide in points, times `-Dpi` / 72, rounded up. This
+  is the size of the page that MuPDF draws from the PDF file. A hidden
+  slide is left out, as in the PDF file, even when the print options of the
+  presentation print hidden slides.
+- Visio exports each foreground page with `Page.Export`, at `-Dpi` dots per
+  inch, the size of the page, a white background and no transparent
+  color. A background page shows only behind a foreground page, as in the
+  PDF file. The settings of the raster export belong to the user, so the
+  script gives them back their values after each file. If Visio does not
+  give these values, the file fails and its settings do not change.
+- Publisher exports each page with `Page.SaveAsPicture`, at 96, 150 or
+  300 dots per inch. Another `-Dpi` fails.
+
+The script writes the images of a file into the folder `.tmp-png` of
+`-Out` first. When each page has an image, it removes the images of an
+earlier run and moves the new ones to their names. It skips a file whose
+image of page 1 exists, unless `-Force` is given.
 
 `xps2png.ps1` opens each file with `XpsDocument` of WPF, and takes each
 page of the `DocumentPaginator` of its `FixedDocumentSequence`. It fills
@@ -710,12 +753,14 @@ To make the files of the external references of Windows:
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File C:\ivy\scripts\office2pdf.ps1 -Source C:\ivy\files -Out C:\ivy\out\msoffice -Passwords C:\ivy\files\passwords.tsv
+   powershell -NoProfile -ExecutionPolicy Bypass -File C:\ivy\scripts\office2pdf.ps1 -Source C:\ivy\files -Out C:\ivy\out\msoffice-png -Passwords C:\ivy\files\passwords.tsv -Png
    powershell -Sta -NoProfile -ExecutionPolicy Bypass -File C:\ivy\scripts\xps2png.ps1 -Source C:\ivy\files -Out C:\ivy\out\xps
    powershell -NoProfile -ExecutionPolicy Bypass -File C:\ivy\scripts\metafile2png.ps1 -Source C:\ivy\files -Out C:\ivy\out\gdiplus
    ```
 
 4. Copy the folders back into the cache, with their relative paths:
    `C:\ivy\out\msoffice` into `test/review/cache/msoffice`,
+   `C:\ivy\out\msoffice-png` into `test/review/cache/msoffice-png`,
    `C:\ivy\out\xps` into `test/review/cache/windows/xps`, and
    `C:\ivy\out\gdiplus` into `test/review/cache/windows/gdiplus`. The
    files of the logs and of the results can come too. The command reads
@@ -959,7 +1004,8 @@ These are the numbers under each image of a reference:
 `worst` in the table is, for each page, the blurred difference from the
 cell of the primary reference drawn by its first renderer that is not
 Chrome, and the largest of these over the pages. For a PDF file, that
-renderer is MuPDF. Before D69, `worst` took the closest of the cells of
+renderer is MuPDF. For PowerPoint, Visio and Publisher, it is the image of
+the application, and MuPDF on a page without such an image (D109). Before D69, `worst` took the closest of the cells of
 MuPDF, Poppler Splash and Poppler Cairo of the primary reference. So a new
 number is never smaller than the old one. On 2026-11-25, on the kinds pdf
 and docx, 64 of 78 documents changed by less than 0.5. A PDF file that
@@ -1001,7 +1047,7 @@ and the sizes:
 | `system_fonts`, `font_dirs` | the fonts of the system for ivy, and the font folders more |
 | `kinds[]` | for each kind: `kind`, `documents`, `pages` and `size_differs`, the pages of another size |
 | `documents[].paper` | the paper of a document without a paper. Its `name` also ends with the paper |
-| `documents[].external_references[]` | each external reference of the document: `id`, `name`, `file` in the cache, `pages`, and `error` |
+| `documents[].external_references[]` | each external reference of the document: `id`, `name`, `file` in the cache, `pages`, and `error`. The images of an application of Office have the id `msoffice/native` |
 | `refs` | `primary` or `all`, the choice of `-refs` |
 | `documents[].worst_by_reference` | the worst against each reference, by its id, such as `{"msoffice": 1.2, "soffice": 3.4}`. It comes from the first renderer that is not Chrome |
 | `documents[].worst_by_renderer` | the worst against each column, by the id of the reference and the id of the renderer, such as `{"msoffice/mupdf": 1.2, "msoffice/chrome": 1.5}` |
@@ -1011,7 +1057,7 @@ and the sizes:
 | `documents[].rows[].size_differs` | `true` for a page of another size |
 | `documents[].rows[].references[].reference` | the id of the reference of the cell, such as `soffice` |
 | `documents[].rows[].references[].reference_name` | the name of the conversion of the reference of the cell, such as `LibreOffice`. It is not there for a file of the kind `pdf` |
-| `documents[].rows[].references[].renderer` | the id of the renderer of the cell, such as `mupdf` or `chrome` |
+| `documents[].rows[].references[].renderer` | the id of the renderer of the cell, such as `mupdf`, `chrome`, or `native` for the images of an application of Office |
 | `documents[].rows[].references[].fault` | the note of a known fault of the reference on the page |
 
 `report.json` holds these keys for the rows of the MediaBox:

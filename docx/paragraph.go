@@ -489,7 +489,7 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	c.lineParent = line
 	defer func() { c.lineParent = lineParent }()
 
-	style := c.paragraphStyle(p, ppr, line)
+	style, before := c.paragraphStyle(p, ppr, line)
 	if v := clearOnly(p); v != "" && c.floatSeq > 0 && c.paraSeq+1-c.floatSeq <= 3 {
 		if style != "" {
 			style += "; "
@@ -501,13 +501,15 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	if pictures {
 		start = `<p class="pictures" style="` + attrText(style) + `">`
 	}
-	para, open, breakAt, paraLeft, endBreak := c.para, c.open, c.breakAt, c.paraLeft, c.endBreak
-	c.para, c.open, c.breakAt, c.paraLeft, c.endBreak = start, nil, -1, ppr.num("ind.left", 0)/20, nil
+	para, open, breakAt, paraLeft, paraBefore, endBreak := c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak
+	c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak = start, nil, -1, ppr.num("ind.left", 0)/20, before, nil
 	if br, ok := c.endPageBreak(p); ok {
 		c.endBreak = &br
 	}
 	c.paraSeq++
-	defer func() { c.para, c.open, c.breakAt, c.paraLeft, c.endBreak = para, open, breakAt, paraLeft, endBreak }()
+	defer func() {
+		c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak = para, open, breakAt, paraLeft, paraBefore, endBreak
+	}()
 	if len(c.anchored) > 0 && !c.anchoring && inMainBody(p) {
 		// The floating tables before the paragraph float from its top,
 		// as Word places them.
@@ -778,6 +780,12 @@ func pictureOnly(p roxmltree.Node) bool {
 		case "drawing", "pict", "object":
 			if !pictures {
 				r, ok := d.ParentElement()
+				// A drawing of mc:AlternateContent is in mc:Choice or
+				// mc:Fallback, in the run (the header of
+				// poi/docx/stress017.docx).
+				for ok && (r.TagName().Name() == "Choice" || r.TagName().Name() == "Fallback" || r.TagName().Name() == "AlternateContent") {
+					r, ok = r.ParentElement()
+				}
 				pictures = ok && r.TagName().Name() == "r" && !inDrawing(r, p)
 			}
 		case "t":
@@ -859,8 +867,9 @@ func inBody(p roxmltree.Node) bool {
 }
 
 // paragraphStyle returns the style attribute of a paragraph with the
-// properties ppr, whose runs have the properties rpr.
-func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
+// properties ppr, whose runs have the properties rpr, and its spacing
+// before in points when the spacing is a margin, or 0.
+func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, float64) {
 	var s css
 	for _, d := range c.inherited(rpr) {
 		s.set(d.name, d.value)
@@ -994,8 +1003,12 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 			}
 		}
 	}
+	margin := 0.0
 	if before > 0 {
 		s.set(pick(boxed || autoBefore || !c.addSpacing, "margin-top", "padding-top"), pt(before))
+		if boxed || autoBefore || !c.addSpacing {
+			margin = before
+		}
 	}
 	if after > 0 {
 		s.set("margin-bottom", pt(after))
@@ -1008,7 +1021,7 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 		// The runs of a line of an exact height do not change it (D77)
 		s.set("-ivy-line-rule", "exact")
 	}
-	if m := c.lineMultiple(ppr, rpr); m != "" {
+	if m := c.lineMultiple(ppr); m != "" {
 		// Word puts the line gap of a single line above its text, and the
 		// extra space of the lines below it
 		s.set("-ivy-line-multiple", m)
@@ -1061,7 +1074,7 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) string {
 	if v, ok := autospace(ppr); ok {
 		s.set("-ivy-text-autospace", v)
 	}
-	return s.String()
+	return s.String(), margin
 }
 
 // autospace returns the value of -ivy-text-autospace of a paragraph with
@@ -1191,17 +1204,17 @@ func (c *converter) lineHeight(ppr, rpr props) string {
 // lineMultiple returns the value of -ivy-line-multiple of a paragraph
 // whose lines are a multiple of a single line, or "" for lines of a height
 // in points. A line of the rule "atLeast" that is not higher than a single
-// line is a single line, which does not snap to the grid of lines. Word
-// centers the text of a single line in the lines of a grid, as CSS does,
-// so a single line on a grid has no value.
-func (c *converter) lineMultiple(ppr, rpr props) string {
+// line is a single line, which does not snap to the grid of lines. A
+// higher line of the rule "atLeast" has its extra space above the text, as
+// a single line has its line gap, so its value is 1 too: the text of the
+// lines of libreoffice/docx/tdf97090.docx is 2.4 points lower in Word than
+// in the middle of the line. Word centers the text of a single line in the
+// lines of a grid, as CSS does, so a single line on a grid has no value.
+func (c *converter) lineMultiple(ppr props) string {
 	line := ppr.num("spacing.line", 240)
 	switch ppr["spacing.lineRule"] {
 	case "", "auto":
 	case "atLeast":
-		if line/20 > c.lineRatio(rpr)*fontSize(rpr) {
-			return ""
-		}
 		return "1"
 	default:
 		return ""

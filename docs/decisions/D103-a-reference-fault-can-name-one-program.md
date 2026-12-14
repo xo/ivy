@@ -1,6 +1,6 @@
 # D103. A reference fault can name one program
 
-Status: Decided. Amends D80.
+Status: Decided. Amends D80. Amended by D108.
 
 `test/review/reference-faults.tsv` records a fault of a reference (D80). A
 row names a whole reference, such as `pdf`, which covers MuPDF, Chrome and

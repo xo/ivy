@@ -1175,6 +1175,7 @@ func blockContainerLayoutShared(lc *layoutContext, box *Box, bottomSpace float64
 			// before the anchor of a page float that broke at the bottom of
 			// the page, unless the anchor starts the page (D60).
 			if !stop && lc.stopsBefore(child) && (!pageIsEmpty || findLastInFlowChild(newChildren) != nil) {
+				lc.meetAnchor(child, positionY+collapseMargin(*adjoiningMargins))
 				resumeAt = skipStack{index: nil}
 				stop = true
 			}

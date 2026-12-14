@@ -35,6 +35,10 @@ const (
 	rtTxInteractiveInfo  = 0x0FDF
 	rtFontEntity         = 0x0FB7
 	rtSlideNumberMC      = 0x0FD8
+	rtDateTimeMC         = 0x0FF7
+	rtGenericDateMC      = 0x0FF8
+	rtHeaderMC           = 0x0FF9
+	rtFooterMC           = 0x0FFA
 	rtMasterListWithText = 1
 )
 
@@ -56,6 +60,11 @@ type text struct {
 	style []byte
 	// fields are the offsets of the slide numbers in text.
 	fields []int
+	// metas are the offsets of the meta characters of the date, the header
+	// and the footer in text. The text of the headers and footers of the
+	// slide replaces the whole text, so a meta character that is left
+	// shows nothing.
+	metas []int
 	// ruler holds the left margins, the indents and the tab stops of the
 	// TextRulerAtom, which go over the styles of the master.
 	ruler ruler
@@ -305,6 +314,10 @@ func addText(texts []text, h header, b []byte) []text {
 	case rtSlideNumberMC:
 		if len(b) >= 4 && len(t.fields) < 64 {
 			t.fields = append(t.fields, int(int32(le.Uint32(b))))
+		}
+	case rtDateTimeMC, rtGenericDateMC, rtHeaderMC, rtFooterMC:
+		if len(b) >= 4 && len(t.metas) < 64 {
+			t.metas = append(t.metas, int(int32(le.Uint32(b))))
 		}
 	}
 	return texts

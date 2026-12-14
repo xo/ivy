@@ -152,6 +152,9 @@ func TestBlankLines(t *testing.T) {
 		{"four blank lines", "a\n\n \n\t\n\nb", "<p>a</p>\n" + emptyParagraph + "<p>b</p>\n"},
 		{"before a rule line", "a\n\n\n----\nb", "<p>a</p>\n" + emptyParagraph + "<p>----</p>\n<p>b</p>\n"},
 		{"at the start and the end", "\n\n\na\n\n\n", "<p>a</p>\n"},
+		{"line of spaces", "a\n    \nb", "<p>a b</p>\n"},
+		{"line of spaces after blank lines", "a\n\n\n  \t \nb", "<p>a</p>\n" + emptyParagraph + "<p>b</p>\n"},
+		{"form feed", "a\n\f\nb", "<p>a</p>\n<p>b</p>\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := body(toHTML(tt.text, "", "", joinLines)); got != tt.want {
@@ -178,6 +181,7 @@ func TestWideLines(t *testing.T) {
 		{"blank lines", "第一回\n\n\n\n此開卷", "<p>第一回</p>\n" + emptyParagraph + "<p>此開卷</p>\n"},
 		{"english paragraph", "This eBook is for\nthe use of anyone.\n\nTitle: 紅樓夢", "<p>This eBook is for the use of anyone.</p>\n" + emptyParagraph + "<p>Title: 紅樓夢</p>\n"},
 		{"english indent", "Release date: 2008\n        Most recently updated", "<p>Release date: 2008</p>\n<p>        Most recently updated</p>\n"},
+		{"line of spaces", "The eBook of 紅樓夢\n    \nThis eBook", "<p>The eBook of 紅樓夢</p>\n" + emptyParagraph + "<p>This eBook</p>\n"},
 		{"english and chinese", "Contents\n第一回\nEnd", "<p>Contents</p>\n<p>第一回</p>\n<p>End</p>\n"},
 		{"rule line", "第一回\n------\n此開卷", "<p>第一回</p>\n<p>------</p>\n<p>此開卷</p>\n"},
 	} {

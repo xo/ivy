@@ -900,6 +900,17 @@ style sheet names each one with the prefix `-ivy-`, such as
     A number above 1000 is 1000. `odf` gives it from
     `text:anchor-page-number`. The property is not inherited, and a table
     gives it to its wrapper. See `layout_page_float.go`.
+17. `-ivy-float-break` is `area`, the initial value, or `anchor`. It
+    applies to a table of `-ivy-float-position` `page` or `margin`. With
+    `anchor`, the page keeps the rows of the table that fit between the
+    place of its anchor in the flow and the bottom of the page area, and
+    the rest goes on to the next page. The table does not move up to keep
+    more rows. The text wraps around the rows on the page as if the whole
+    table were there. When the rows change because the text before the
+    anchor wraps around the table, the page is made again, and a table
+    can go to the place of its anchor, as Word breaks a floating table
+    (D102). `docx` and `msdoc` give it. The property is not inherited,
+    and a table gives it to its wrapper. See `layout_page_float.go`.
 
 ## The hooks for the later stages
 

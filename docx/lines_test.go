@@ -43,9 +43,9 @@ func TestLineNumbers(t *testing.T) {
 }
 
 // TestLineMultiple checks that a paragraph with a multiple line spacing
-// puts the extra space below its text, that a single line puts its line
-// gap above its text, and that the pages leave out the space before a
-// paragraph at their top (D56).
+// puts the extra space below its text, that a single line and a line of
+// the rule atLeast put their line gap above their text, and that the
+// pages leave out the space before a paragraph at their top (D56).
 func TestLineMultiple(t *testing.T) {
 	body := `<w:p><w:pPr><w:spacing w:line="360" w:lineRule="auto"/></w:pPr><w:r><w:t>Spaced</w:t></w:r></w:p>` +
 		`<w:p><w:pPr><w:spacing w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t>Exact</w:t></w:r></w:p>` +
@@ -56,8 +56,10 @@ func TestLineMultiple(t *testing.T) {
 	if n := strings.Count(html, "-ivy-line-multiple: 1.5"); n != 1 {
 		t.Errorf("expected the multiple 1.5 once, got %d:\n%s", n, html)
 	}
-	if n := strings.Count(html, "-ivy-line-multiple: 1;"); n != 2 {
-		t.Errorf("expected the multiple 1 twice, for the single line and the small line, got %d:\n%s", n, html)
+	// A line of the rule atLeast has its extra space above its text,
+	// as a single line has its line gap (libreoffice/docx/tdf97090.docx).
+	if n := strings.Count(html, "-ivy-line-multiple: 1;"); n != 3 {
+		t.Errorf("expected the multiple 1 three times, for the single line, the small line and the tall line, got %d:\n%s", n, html)
 	}
 	if !strings.Contains(styleSheet, "-ivy-page-top-space: discard") {
 		t.Error("expected the style sheet to leave out the space before a paragraph at the top of a page")

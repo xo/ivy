@@ -46,6 +46,42 @@ type external struct {
 	// dpi is the resolution of the images of a reference of PNG files. The
 	// review uses them only at this resolution.
 	dpi int
+	// images is the folder of the cache, with slashes, of the images that
+	// the program draws itself, one PNG image for each page, such as
+	// cache/msoffice-png/poi/pptx/a.pptx.p1.png, or "". For the kinds of
+	// imageKinds, the images are the first renderer of the reference, before
+	// the renderers of its file. A page without an image falls back to them
+	// (D109). The images have imageDPI dots per inch.
+	images     string
+	imageKinds []string
+	imageDPI   int
+}
+
+// officeImageKinds are the kinds whose application exports a page as an
+// image itself: PowerPoint, Visio and Publisher (D109).
+var officeImageKinds = []string{
+	"pptx", "potx", "ppsx", "pptm", "ppsm", "ppt", "pps", "pot",
+	"vsdx", "vsdm", "vstx", "vstm", "vsd", "vst",
+	"pub",
+}
+
+// imageRendererID is the id of the renderer of the images that the program
+// of an external reference draws itself (D109).
+const imageRendererID = "native"
+
+// imageRenderer gives the images of the base name base, with ".p<n>.png",
+// as the pages of a reference whose program is name. The pages are the
+// images from page 1 to page pages, and hash is their hash, from hashPages.
+// It goes into the key of the cache, so new images draw the pages again.
+func imageRenderer(name, base, hash string, pages int) pageRenderer {
+	return pageRenderer{id: imageRendererID, name: name, tag: "-" + hash[:12],
+		render: func(_ context.Context, _ *refJob, _ string, n int, out string) error {
+			src := pagePNG(base, n)
+			if n > pages || !fileExists(src) {
+				return &toolError{fmt.Errorf("%s drew no image of page %d", name, n)}
+			}
+			return linkOrCopy(src, out)
+		}}
 }
 
 // officeKinds are the kinds of Microsoft Office, for which Office is the
@@ -95,6 +131,8 @@ var externals = []external{
 		primary:   officeKinds,
 		keepRoute: true,
 		renderers: []pageRenderer{mupdfRenderer, splashRenderer},
+		// PowerPoint, Visio and Publisher draw each page themselves
+		images: "msoffice-png", imageKinds: officeImageKinds, imageDPI: 96,
 	},
 	{
 		// WPF draws each page, the engine of the XPS viewer of Windows
@@ -136,6 +174,22 @@ func (x external) display(e Entry) string {
 	return x.dir + "/" + e.Name + x.ext
 }
 
+// imageBase returns the base name of the images of the document e that the
+// program draws itself, without ".p<N>.png", or "" when the reference has
+// no images of the kind of e.
+func (x external) imageBase(cache string, e Entry) string {
+	if x.images == "" || !contains(x.imageKinds, e.Kind) {
+		return ""
+	}
+	return filepath.Join(cache, filepath.FromSlash(x.images), filepath.FromSlash(e.Name))
+}
+
+// imageDisplay returns the images of the document e, relative to the
+// cache, with slashes, for the report.
+func (x external) imageDisplay(e Entry) string {
+	return x.images + "/" + e.Name + ".p<N>.png"
+}
+
 // hashPages returns the sha256 of the images of the pages of the base name
 // base, from page 1 to the first page without an image, and the number of
 // the pages.
@@ -173,33 +227,60 @@ type refGroup struct {
 	files string
 	// dpi is the resolution that the group needs, or 0 for any.
 	dpi int
+	// images are the images that the program of an external reference drew
+	// itself, for the report, or nil (D109). noFile reports that the
+	// external reference has these images and not its file.
+	images *ExternalRef
+	noFile bool
 }
 
 // prepareExternal returns the group of the external reference x for the
-// document e, or nil when its file is not in the cache. The pages of the
-// file go into the folder of the cache of the document, with a hash of the
-// file in their names, so a new file of the program draws them again.
+// document e, or nil when neither its file nor the images that its program
+// drew itself are in the cache. The pages of the file go into the folder of
+// the cache of the document, with a hash of the file in their names, so a
+// new file of the program draws them again. The images of the program come
+// first, with the renderers of the file after them (D109).
 func (j *refJob) prepareExternal(ctx context.Context, x external, e Entry) (*refGroup, error) {
 	path := x.file(j.cache, e)
 	probe := path
 	if x.paged {
 		probe = pagePNG(path, 1)
 	}
+	hasFile := true
 	if _, err := os.Stat(probe); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil //nolint:nilnil // the document has no such reference
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("reading the file of %s: %w", x.name, err)
 		}
-		return nil, fmt.Errorf("reading the file of %s: %w", x.name, err)
+		hasFile = false
+	}
+	images := x.imageBase(j.cache, e)
+	if images != "" && !fileExists(pagePNG(images, 1)) {
+		images = ""
+	}
+	if !hasFile && images == "" {
+		return nil, nil //nolint:nilnil // the document has no such reference
 	}
 	g := &refGroup{id: x.id, name: x.name, renderers: x.renderers, pages: -1, files: x.id + "-", dpi: x.dpi}
 	// the file of the program has no password, and its page is its own
 	g.job = &refJob{refEnv: j.refEnv, kind: j.kind, slot: j.slot, hash: j.hash, tmp: j.tmp}
+	var imageHash string
+	imagePages := 0
+	if images != "" {
+		var err error
+		if imageHash, imagePages, err = hashPages(images); err != nil {
+			return g, fmt.Errorf("reading the images of %s: %w", x.name, err)
+		}
+	}
 	var hash string
 	pages := 1
 	var err error
-	if x.paged {
+	switch {
+	case !hasFile:
+		// the images alone
+		g.renderers, path, hash, pages, g.noFile = nil, images, imageHash, 0, true
+	case x.paged:
 		hash, pages, err = hashPages(path)
-	} else {
+	default:
 		hash, _, err = hashFile(path)
 	}
 	if err != nil {
@@ -209,15 +290,30 @@ func (j *refJob) prepareExternal(ctx context.Context, x external, e Entry) (*ref
 	if err := os.MkdirAll(g.prep.dir, 0o755); err != nil {
 		return g, fmt.Errorf("making the folder of the cache: %w", err)
 	}
-	if x.dpi != 0 && x.dpi != j.dpi {
+	if hasFile && x.dpi != 0 && x.dpi != j.dpi {
 		return g, fmt.Errorf("%s drew the file at %d dpi, and the review runs at %d dpi", x.name, x.dpi, j.dpi)
 	}
-	if strings.HasSuffix(path, ".pdf") {
+	if hasFile && strings.HasSuffix(path, ".pdf") {
 		n, err := pdfCount(ctx, g.job, path)
 		if err != nil {
 			return g, fmt.Errorf("counting the pages of %s: %w", x.name, err)
 		}
 		pages = n
+	}
+	if images != "" {
+		g.images = &ExternalRef{ID: x.id + "/" + imageRendererID, Name: x.name, File: x.imageDisplay(e), Pages: imagePages}
+		if x.imageDPI != j.dpi {
+			err := fmt.Errorf("%s drew the images at %d dpi, and the review runs at %d dpi", x.name, x.imageDPI, j.dpi)
+			g.images.Error = err.Error()
+			if !hasFile {
+				return g, err
+			}
+		} else {
+			// the pages are those of the file, or of the images when they
+			// have more
+			pages = max(pages, imagePages)
+			g.renderers = append([]pageRenderer{imageRenderer(x.name, images, imageHash, imagePages)}, g.renderers...)
+		}
 	}
 	g.pages, g.prep.pages = pages, pages
 	return g, nil

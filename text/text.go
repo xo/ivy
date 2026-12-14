@@ -316,7 +316,9 @@ const (
 const emptyParagraph = "<p>\u00a0</p>\n"
 
 // toHTML converts text into a document of HTML. Each run of lines between
-// blank lines is a paragraph. A line that holds only white space is blank.
+// blank lines is a paragraph. A line that holds only white space is blank,
+// but with joinLines a line of spaces and tabs is not: the lines before and
+// after it join, as in calibre, and it leaves no text.
 // A zero byte becomes U+FFFD. An empty title or lang is left out.
 //
 // With keepLines, each paragraph keeps its breaks of lines. With joinLines,
@@ -360,15 +362,26 @@ func toHTML(text, title, lang string, mode lineMode) []byte {
 	// blanks counts the blank lines before the line
 	blanks := 0
 	// last is the line before, without the white space at its end, if the
-	// lines join
+	// lines join, and spaced is set after a line of spaces and tabs
 	var last string
+	spaced := false
 	for line := range strings.Lines(text) {
 		line = strings.TrimSuffix(line, "\n")
 		if strings.TrimSpace(line) == "" {
+			if mode == joinLines && line != "" && strings.Trim(line, " \t") == "" {
+				// a line of spaces and tabs is not empty, so the lines
+				// around it join with a space, as in calibre. calibre
+				// keeps them apart in a text of wide characters
+				spaced = true
+				continue
+			}
 			closeParagraph()
 			blanks++
+			spaced = false
 			continue
 		}
+		joinSpace := spaced
+		spaced = false
 		if started && ((mode == joinLines && blanks > 1) || (mode == wideLines && blanks > 0)) {
 			b.WriteString(emptyParagraph)
 		}
@@ -392,7 +405,7 @@ func toHTML(text, title, lang string, mode lineMode) []byte {
 		case mode == keepLines || startsWithSpace(line):
 			b.WriteByte('\n')
 		default:
-			if !noSpace(last, line) {
+			if joinSpace || !noSpace(last, line) {
 				b.WriteByte(' ')
 			}
 		}

@@ -45,7 +45,7 @@ td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone 
 td p { overflow-wrap: normal }
 a { color: inherit; text-decoration: none }
 img { vertical-align: baseline }
-p.pictures img { vertical-align: bottom }
+p.pictures img, p.pictures > .group, p.pictures > span > .group { vertical-align: bottom }
 .pg::before { content: counter(page) }
 .pg-lower-roman::before { content: counter(page, lower-roman) }
 .pg-upper-roman::before { content: counter(page, upper-roman) }
@@ -197,6 +197,9 @@ type converter struct {
 	para string
 	// paraLeft is the left indent of the current paragraph in points.
 	paraLeft float64
+	// paraBefore is the spacing before the current paragraph in points,
+	// when the spacing is a margin.
+	paraBefore float64
 	// breakAt is the place in w where the first page break of the current
 	// paragraph ends its first part, or -1. Word anchors a floating drawing
 	// to the first line of its paragraph, so a drawing after the break goes

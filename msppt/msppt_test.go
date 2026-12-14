@@ -417,3 +417,30 @@ func TestSymbolChar(t *testing.T) {
 		t.Error("expected no character for 0x10")
 	}
 }
+
+// TestMetaCharacters checks that the meta characters of the date, the
+// header and the footer show nothing, and that the slide number shows the
+// number of the slide. The placeholder of the footer of the master of
+// poi/ppt/41246-2.ppt holds only the meta character of the footer, and its
+// slides ask for a footer without its text.
+func TestMetaCharacters(t *testing.T) {
+	b := testBuilder(nil, nil)
+	b.number = 7
+	at := func(i uint32) []byte { return binary.LittleEndian.AppendUint32(nil, i) }
+	var texts []text
+	texts = addText(texts, header{Type: rtTextHeaderAtom}, at(txOther))
+	texts = addText(texts, header{Type: rtTextBytesAtom}, []byte("a*b*c*d*e*"))
+	texts = addText(texts, header{Type: rtFooterMC}, at(1))
+	texts = addText(texts, header{Type: rtHeaderMC}, at(3))
+	texts = addText(texts, header{Type: rtGenericDateMC}, at(5))
+	texts = addText(texts, header{Type: rtDateTimeMC}, at(7))
+	texts = addText(texts, header{Type: rtSlideNumberMC}, at(9))
+	tb := b.textBody(&texts[0], nil, nil)
+	var sb strings.Builder
+	for _, r := range tb.Paragraphs[0].Runs {
+		sb.WriteString(r.Text)
+	}
+	if s := sb.String(); s != "abcde7" {
+		t.Errorf("expected %q, got %q", "abcde7", s)
+	}
+}
