@@ -37,6 +37,10 @@ type node struct {
 
 	// cust is the size that the user gave the shape of the node.
 	cust custom
+	// fill is the part of its size across its line that the children of a
+	// node of lin fill, when their custom sizes make them smaller than the
+	// node, and 0 when they fill it. lin made the node that much smaller.
+	fill float64
 
 	// pos and cnt place the point of the node in the set of its forEach,
 	// from 1.

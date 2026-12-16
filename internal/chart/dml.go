@@ -128,6 +128,13 @@ func (p *dmlParser) chart(n roxmltree.Node) {
 					c.rotX = math.Abs(v)
 				}
 			}
+			p.view3D(e)
+		case "floor":
+			c.floor = p.wall(e)
+		case "sideWall":
+			c.sideWall = p.wall(e)
+		case "backWall":
+			c.backWall = p.wall(e)
 		}
 	}
 	if hasTitle {
@@ -146,6 +153,50 @@ func (p *dmlParser) chart(n roxmltree.Node) {
 			}
 		}
 	}
+}
+
+// view3D reads c:view3D, the view of a 3D chart.
+func (p *dmlParser) view3D(n roxmltree.Node) {
+	v := &p.c.view
+	for e := range elements(n) {
+		f, ok := parseNumber(ooxml.Attr(e, "val"))
+		if !ok {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "rotX":
+			if f >= -90 && f <= 90 {
+				v.rotX = f
+			}
+		case "rotY":
+			if f >= 0 && f <= 360 {
+				v.rotY = f
+			}
+		case "depthPercent":
+			if f >= 20 && f <= 2000 {
+				v.depth = f
+			}
+		case "hPercent":
+			if f >= 5 && f <= 500 {
+				v.height = f
+			}
+		}
+	}
+}
+
+// wall reads c:floor, c:sideWall or c:backWall.
+func (p *dmlParser) wall(n roxmltree.Node) wall {
+	var w wall
+	spPr, ok := child(n, "spPr")
+	if !ok {
+		return w
+	}
+	if c, ok, _ := fillColor(spPr, p.colors); ok {
+		w.fill = c
+	}
+	col, ok, none, _, _ := p.lineOf(spPr)
+	w.line, w.hasLine = col, ok || none
+	return w
 }
 
 // legend reads c:legend.
@@ -713,8 +764,11 @@ func (p *dmlParser) plot(n roxmltree.Node) (*plot, string) {
 	}
 	pl := &plot{kind: k, gap: 150, overlap: math.NaN(), markers: true, varyColors: k == kindPie, bubbleScale: 100}
 	switch name {
-	case "barChart", "bar3DChart":
+	case "barChart":
 		pl.grouping = "clustered"
+	case "bar3DChart":
+		pl.grouping = "clustered"
+		pl.bar3D, pl.gapDepth, pl.shape = true, 150, "box"
 	case "line3DChart":
 		pl.markers = false
 	case "doughnutChart":
@@ -742,6 +796,15 @@ func (p *dmlParser) plot(n roxmltree.Node) (*plot, string) {
 		case "overlap":
 			if o, ok := parseNumber(v); ok && o >= -100 && o <= 100 {
 				pl.overlap = o
+			}
+		case "gapDepth":
+			if g, ok := parseNumber(v); ok && g >= 0 && g <= 500 {
+				pl.gapDepth = g
+			}
+		case "shape":
+			switch v {
+			case "box", "cylinder", "cone", "pyramid", "coneToMax", "pyramidToMax":
+				pl.shape = strings.TrimSuffix(v, "ToMax")
 			}
 		case "holeSize":
 			if h, ok := parseNumber(v); ok && h >= 1 && h <= 90 {

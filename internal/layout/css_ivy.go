@@ -89,7 +89,8 @@
 //     see browserExtents.
 //   - -ivy-font-fallback draws a character that no font of the text draws
 //     with a font of the generic family sans-serif, as Chromium does, see
-//     fontmap.browserFallback.
+//     fontmap.browserFallback. It also gives the synthetic bold the width
+//     of Chromium, see syntheticBoldWidth.
 //   - -ivy-trailing-height leaves the spaces and the tabs at the end of a
 //     line out of the height of the line, as Word sets the line, see
 //     trailingExtent.
@@ -98,6 +99,9 @@
 //     border two or three lines of their own widths, and the gaps between
 //     them, as Word draws its borders thin-thick and thick-thin, see
 //     boxBorderLines (D99).
+//   - -ivy-row-split gives each part of a row that a page break splits,
+//     after the first part, at least the height of the row, as Word
+//     gives a row of a least height, see tableLayout.
 //   - -ivy-shadow-transform scales and skews the shadows of text-shadow
 //     about a point of the box of the text, as PowerPoint draws a shadow
 //     of perspective, see shadowTransform (D99).
@@ -147,6 +151,7 @@ var ivyProperties = map[string]bool{
 
 	"trailing-height":  true,
 	"column-footnotes": true,
+	"row-split":        true,
 
 	"border-top-lines":    true,
 	"border-right-lines":  true,
@@ -296,7 +301,8 @@ var validateLineNormal = singleKeyword(func(keyword string) bool {
 // of the generic family sans-serif, as Chromium of calibre takes it: a
 // Gothic face for an East Asian character, and else the first family of
 // the families of Fontconfig for sans-serif that draws it, such as DejaVu
-// Sans. The property is inherited.
+// Sans. With 'browser', a synthetic bold also takes the width of Chromium,
+// see syntheticBoldWidth. The property is inherited.
 var validateFontFallback = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "browser"
 })
@@ -452,6 +458,15 @@ var validateFloatScope = singleKeyword(func(keyword string) bool {
 // breaks a floating table. The property is not inherited (D102).
 var validateFloatBreak = singleKeyword(func(keyword string) bool {
 	return keyword == "area" || keyword == "anchor"
+})
+
+// validateRowSplit validates -ivy-row-split: 'auto' or 'height'. With
+// 'height', each part of a table row that a page break splits, after the
+// first part, is at least as high as the height of the row, as Word gives
+// the part of a split row of a least height on the next page the whole
+// height of the row. The property is not inherited.
+var validateRowSplit = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "height"
 })
 
 // validateColumnFootnotes validates -ivy-column-footnotes: 'page' or

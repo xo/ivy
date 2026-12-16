@@ -565,3 +565,48 @@ func TestCalibreMarginBottom(t *testing.T) {
 		t.Errorf("expected a margin of 72px on Letter, got: %q", s)
 	}
 }
+
+// TestCalibreMarginRight checks that the page area of an ebook has the
+// width of the page area of calibre 9.19. The widths come from the PDF
+// files of ebook-convert, with margins of 36pt at the left and at the
+// right. area is the width of a document of one file with no long line,
+// and book the width of a book.
+func TestCalibreMarginRight(t *testing.T) {
+	const f = 63.0 / 64
+	for _, c := range []struct {
+		name       string
+		paper      ivy.Paper
+		area, book float64
+	}{
+		{"Letter", ivy.Letter, 720, 720 + f},
+		{"A4", ivy.A4, 698, 697 + f},
+		{"A4 landscape", ivy.A4.Landscape(), 1026, 1025 + f},
+		{"6x9", ivy.Paper{}, 480, 480 + f},
+		{"396pt", ivy.Paper{Width: 396, Height: 1000}, 432, 432 + f},
+		{"397pt", ivy.Paper{Width: 397, Height: 1000}, 432, 432 + f},
+		{"397.25pt", ivy.Paper{Width: 397.25, Height: 1000}, 434, 433 + f},
+		{"400pt", ivy.Paper{Width: 400, Height: 1000}, 436, 435 + f},
+		{"401pt", ivy.Paper{Width: 401, Height: 1000}, 438, 437 + f},
+		{"404pt", ivy.Paper{Width: 404, Height: 1000}, 442, 441 + f},
+		{"405pt", ivy.Paper{Width: 405, Height: 1000}, 444, 443 + f},
+		{"A5", ivy.Paper{Width: 419.53, Height: 595.28}, 463, 462 + f},
+	} {
+		p := bookPaperOf(c.paper)
+		for _, book := range []bool{false, true} {
+			want := c.area
+			if book {
+				want = c.book
+			}
+			right := calibreMarginRight(p, bookMarginXPx, book)
+			if area := float64(p.Width)*96/72 - bookMarginXPx - right; math.Abs(area-want) > 1e-3 {
+				t.Errorf("%s, book %t: expected a page area of %vpx, got: %v", c.name, book, want, area)
+			}
+		}
+		if width, _ := BookArea(c.paper); math.Abs(width-c.book*72/96) > 1e-3 {
+			t.Errorf("%s: expected a book area of %vpt, got: %v", c.name, c.book*72/96, width)
+		}
+	}
+	if s := CalibreMarginStyle(ivy.Letter); !strings.Contains(s, "margin-right: 72px;") {
+		t.Errorf("expected a margin of 72px on Letter, got: %q", s)
+	}
+}

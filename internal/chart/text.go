@@ -89,6 +89,9 @@ type texter struct {
 	// families maps the name of a font to the family of db that draws it.
 	families map[string]scaledFamily
 	faces    map[faceKey]*font.Face
+	// fakeBold holds the keys of the bold faces that db gives with a face
+	// that is not bold, which draw in a synthetic bold.
+	fakeBold map[faceKey]bool
 }
 
 // scaledFamily is a family of a database and the scale of its width: the
@@ -109,7 +112,7 @@ type faceKey struct {
 // newTexter returns a texter of the fonts of db, for a chart whose font is
 // the family name.
 func newTexter(db *svg.FontDatabase, name string) *texter {
-	t := &texter{db: db, families: map[string]scaledFamily{}, faces: map[faceKey]*font.Face{}}
+	t := &texter{db: db, families: map[string]scaledFamily{}, faces: map[faceKey]*font.Face{}, fakeBold: map[faceKey]bool{}}
 	t.family = t.resolve(name)
 	return t
 }
@@ -189,13 +192,15 @@ func scaledFamilyOf(db *svg.FontDatabase, name string) scaledFamily {
 }
 
 // face returns the face of a style and the scale of its width, or nil when
-// the database has none.
-func (t *texter) face(st textStyle) (*font.Face, float64) {
+// the database has none. It also reports whether the face draws in a
+// synthetic bold.
+func (t *texter) face(st textStyle) (*font.Face, float64, bool) {
 	family := t.family
 	if st.font != "" {
 		family = t.resolve(st.font)
 	}
-	return t.faceOf(family.name, st.bold), family.scale
+	f := t.faceOf(family.name, st.bold)
+	return f, family.scale, t.fakeBold[faceKey{family: family.name, bold: st.bold}]
 }
 
 // faceOf returns the face of a family, bold or regular.
@@ -218,15 +223,30 @@ func (t *texter) faceOf(family string, bold bool) *font.Face {
 	}
 	if len(t.faces) < 64 {
 		t.faces[key] = f
+		// a family without a bold face, such as Lucida Sans Unicode, draws
+		// its bold text in a synthetic bold, as PowerPoint draws the
+		// labels of page 5 of
+		// poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx
+		if info, found := t.db.Face(id); ok && found && bold && info.Weight < 600 {
+			t.fakeBold[key] = true
+		}
 	}
 	return f
 }
 
 // fallback returns the face of the sans serif family, for the characters
-// that the face of a text lacks.
-func (t *texter) fallback(bold bool) *font.Face {
-	return t.faceOf(t.db.FamilyName(svg.FontFamily{Kind: svg.FontFamilySansSerif}), bold)
+// that the face of a text lacks, and reports whether it draws in a
+// synthetic bold.
+func (t *texter) fallback(bold bool) (*font.Face, bool) {
+	family := t.db.FamilyName(svg.FontFamily{Kind: svg.FontFamilySansSerif})
+	return t.faceOf(family, bold), t.fakeBold[faceKey{family: family, bold: bold}]
 }
+
+// boldStroke is the width of the stroke of a synthetic bold, in ems. It is
+// the stroke of the layout: Office writes its synthetic bold to PDF as a
+// stroke of a 35th of the size, which grows the outlines by a 70th of an em
+// on each side (D27).
+const boldStroke = 1.0 / 35
 
 // run is a part of a line of text in one face. The range of each glyph is
 // a range of the bytes of the line, and start and end are the bytes of the
@@ -234,7 +254,9 @@ func (t *texter) fallback(bold bool) *font.Face {
 type run struct {
 	face *font.Face
 	// scale is the scale of the width of the face (D110).
-	scale      float32
+	scale float32
+	// bold draws the run in a synthetic bold.
+	bold       bool
 	glyphs     []display.Glyph
 	start, end int
 }
@@ -242,7 +264,7 @@ type run struct {
 // shape returns the runs of a line of text at the size of st, from x = 0
 // on the baseline, and the width of the line.
 func (t *texter) shape(s string, st textStyle) ([]run, float64) {
-	f, scale := t.face(st)
+	f, scale, bold := t.face(st)
 	size := float32(st.size)
 	if f == nil {
 		return nil, float64(utf8.RuneCountInString(s)) * st.size * 0.5
@@ -255,17 +277,17 @@ func (t *texter) shape(s string, st textStyle) ([]run, float64) {
 		if r == '\t' {
 			r = ' '
 		}
-		face, sx := f, float32(scale)
+		face, sx, fake := f, float32(scale), bold
 		gid, ok := f.Glyph(r)
 		if !ok && r > ' ' {
-			if fb := t.fallback(st.bold); fb != nil {
+			if fb, fbBold := t.fallback(st.bold); fb != nil {
 				if g, ok := fb.Glyph(r); ok {
-					face, gid, sx = fb, g, 1
+					face, gid, sx, fake = fb, g, 1, fbBold
 				}
 			}
 		}
-		if len(runs) == 0 || runs[len(runs)-1].face != face || runs[len(runs)-1].scale != sx {
-			runs = append(runs, run{face: face, scale: sx, start: i})
+		if len(runs) == 0 || runs[len(runs)-1].face != face || runs[len(runs)-1].scale != sx || runs[len(runs)-1].bold != fake {
+			runs = append(runs, run{face: face, scale: sx, bold: fake, start: i})
 		}
 		last := &runs[len(runs)-1]
 		last.glyphs = append(last.glyphs, display.Glyph{ID: gid, X: x, Start: i, End: next})
@@ -437,8 +459,15 @@ func (t *texter) drawRuns(dev display.Device, runs []run, sp span, x, y float64)
 				Start: g.Start - r.start, End: g.End - r.start}
 		}
 		// the run gives its text to a writer of PDF (D58)
-		dev.FillGlyphs(display.GlyphRun{Face: r.face, Size: float32(sp.st.size), Glyphs: glyphs,
-			Transform: okage.TransformFromScale(r.scale, 1), Text: sp.text[r.start:r.end]}, shader)
+		gr := display.GlyphRun{Face: r.face, Size: float32(sp.st.size), Glyphs: glyphs,
+			Transform: okage.TransformFromScale(r.scale, 1), Text: sp.text[r.start:r.end]}
+		dev.FillGlyphs(gr, shader)
+		if p := gr.Path(); r.bold && p != nil {
+			st := okage.DefaultStroke()
+			st.Width = float32(sp.st.size * boldStroke)
+			st.LineJoin = okage.LineJoinRound
+			dev.StrokePath(p, st, shader)
+		}
 	}
 }
 

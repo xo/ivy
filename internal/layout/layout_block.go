@@ -892,6 +892,41 @@ func blockInFlowLayout(lc *layoutContext, box *Box, index int, child *Box, newCh
 	layout := blockLevelLayoutShared(lc, child, bottomSpace, skip, box,
 		pageIsEmptyWithNoChildren, absoluteBoxes, fixedBoxes, adjoiningMargins,
 		firstLetterStyle, firstLineStyle, discard, maxLines)
+	// Port: upstream does not move a footnote to make room for a block that
+	// avoids a break inside, see reportLastFootnote.
+	if layout.box == nil && !pageIsEmptyWithNoChildren {
+		var reported []*Box
+		at := len(lc.reportedFootnotes)
+		for range maxMovedFootnotes {
+			footnote := lc.reportLastFootnote(child, at)
+			if footnote == nil {
+				break
+			}
+			reported = append(reported, footnote)
+			child.PositionX, child.PositionY = childPositionX, childPositionY
+			if pageOverflow {
+				lc.pageOverflowBox = child
+			}
+			if columnTop {
+				lc.columnTopBox = child
+			}
+			retry := blockLevelLayoutShared(lc, child, bottomSpace, skip, box,
+				pageIsEmptyWithNoChildren, absoluteBoxes, fixedBoxes, adjoiningMargins,
+				firstLetterStyle, firstLineStyle, discard, maxLines)
+			if retry.box != nil && retry.resumeAt == nil {
+				layout = retry
+				reported = nil
+				break
+			}
+			if retry.box != nil {
+				removePlaceholders(lc, []*Box{retry.box}, absoluteBoxes, fixedBoxes)
+			}
+		}
+		if len(reported) > 0 {
+			lc.restoreFootnotes(reported)
+			child.PositionX, child.PositionY = childPositionX, childPositionY
+		}
+	}
 	newChild, resumeAt := layout.box, layout.resumeAt
 	next, maxLines = layout.nextPage, layout.maxLines
 

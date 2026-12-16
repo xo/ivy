@@ -403,6 +403,10 @@ func (l *layout) lin(n *node) {
 			} else {
 				v *= c.cust.scaleY
 			}
+			if f := l.fill(c, horz); f < 1 {
+				v *= f
+				c.fill = f
+			}
 			ps[i] = v
 			known += v
 		}
@@ -444,11 +448,14 @@ func (l *layout) lin(n *node) {
 			q = availCross
 		}
 		if horz {
-			q = min(q*c.cust.scaleY, availCross)
+			q *= c.cust.scaleY
 		} else {
-			q = min(q*c.cust.scaleX, availCross)
+			q *= c.cust.scaleX
 		}
-		qs[i] = q
+		if n.fill > 0 {
+			q /= n.fill
+		}
+		qs[i] = min(q, availCross)
 	}
 	// a line that does not fill the box starts where linDir starts it,
 	// unless horzAlign or vertAlign aligns it
@@ -479,6 +486,51 @@ func (l *layout) lin(n *node) {
 		l.place(c, x, y, w, h)
 		at += ps[i]
 	}
+}
+
+// fill returns the part of the size of c along a line, horizontal or not,
+// that the children of c fill, when c places them across that line with
+// lin and their custom sizes make all of them smaller than c, or 1. Such a
+// node takes the size of its children in its line. PowerPoint draws each
+// row of the layout vList5 as tall as its parent text, which the user made
+// 0.47 to 0.94 times as tall, and the rows then fill the diagram (the
+// diagram of page 5 of poi/pptx/stress022.pptx).
+func (l *layout) fill(c *node, horz bool) float64 {
+	if c.alg != "lin" || len(c.children) == 0 {
+		return 1
+	}
+	dir := c.param("linDir", "fromL")
+	if (dir == "fromL" || dir == "fromR") == horz {
+		return 1
+	}
+	size := "h"
+	if horz {
+		size = "w"
+	}
+	full, ok := l.s.value(c, size)
+	if !ok || !(full > 0) || math.IsInf(full, 0) {
+		return 1
+	}
+	f, custom := 0.0, false
+	for _, k := range c.children {
+		if isEmpty(k) || isConn(k) {
+			continue
+		}
+		scale := k.cust.scaleY
+		if horz {
+			scale = k.cust.scaleX
+		}
+		custom = custom || scale != 1
+		v, ok := l.s.value(k, size)
+		if !ok || math.IsInf(v, 0) || v < 0 || v > full {
+			v = full
+		}
+		f = max(f, min(v/full*scale, 1))
+	}
+	if !custom || !(f > 0) {
+		return 1
+	}
+	return f
 }
 
 // snake places the children of n in rows or columns, with the number of

@@ -9,7 +9,8 @@ import (
 )
 
 func TestWideColumn(t *testing.T) {
-	// The column A is 600 points wide, and the page 511.2 points. Excel
+	// The column A is 600 points wide, and the page 511.2 points, 510.24
+	// points without the inset of Excel. Excel
 	// prints it as wide as the page, and the text that goes past it goes on
 	// in the column B, on the next page, as poi/xls/external-name.xls
 	// prints.
@@ -25,7 +26,7 @@ func TestWideColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := document(t, src, 0)
-	if !strings.Contains(doc, `<col style="width:511.2pt">`) {
+	if !strings.Contains(doc, `<col style="width:510.24pt">`) {
 		t.Errorf("expected the column as wide as the page:\n%s", doc)
 	}
 	if n := strings.Count(doc, `<table class="sh"`); n < 2 {
@@ -44,8 +45,8 @@ func TestWideColumn(t *testing.T) {
 }
 
 func TestExcelInset(t *testing.T) {
-	// Excel prints the cells 8 dots under the top margin, and keeps no room
-	// under them. Rows of 121 dots fill a page of 8 + 47 × 121 dots between
+	// Excel keeps 8 dots of the height between the margins from the
+	// cells. Rows of 121 dots fill a page of 8 + 47 × 121 dots between
 	// the margins, 683.4 points, and not a page of one dot less.
 	for _, test := range []struct {
 		bottom float64
@@ -63,9 +64,9 @@ func TestExcelInset(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// the inset goes to the bottom margin
-		if doc := document(t, src, 0); !strings.Contains(doc, "margin:54pt 50.4pt "+pt(test.bottom+0.96)+" 50.4pt;") {
-			t.Errorf("expected the inset of 0.96 points in the bottom margin:\n%s", doc[:min(len(doc), 400)])
+		// the inset goes to the bottom margin and to the right margin
+		if doc := document(t, src, 0); !strings.Contains(doc, "margin:54pt 51.36pt "+pt(test.bottom+0.96)+" 50.4pt;") {
+			t.Errorf("expected the inset of 0.96 points in the margins:\n%s", doc[:min(len(doc), 400)])
 		}
 		if n := pageCount(t, src); n != 2 {
 			t.Errorf("bottom margin %v: expected 2 pages, got: %d", test.bottom, n)

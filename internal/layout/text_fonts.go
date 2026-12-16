@@ -1220,6 +1220,20 @@ func (fc *FontConfiguration) syntheticBold(id svg.FontID, style *Style) bool {
 	return f != nil && len(f.Coords()) == 0
 }
 
+// syntheticBoldWidth returns the width of the stroke around the outlines
+// of a synthetic bold, as a share of the size of the font. The stroke grows
+// the outlines by half of it on each side. Office writes its synthetic bold
+// to PDF as a stroke of a 35th of the size, and LibreOffice as a stroke of
+// a 30th. With -ivy-font-fallback: browser, the stroke is a 24th of the
+// size, as FreeType emboldens a glyph and close to what Chromium gives a
+// text of 9 to 16 pixels.
+func syntheticBoldWidth(style *Style) float64 {
+	if isStr(style.Get("font_fallback"), "browser") {
+		return 1.0 / 24
+	}
+	return 1.0 / 35
+}
+
 // syntheticSlant is the slant of a synthetic italic: the share of the
 // height of a point above the baseline that it moves to the right. It is
 // the slant of the matrix of fontconfig, and of internal/metafile.

@@ -55,3 +55,23 @@ added on 2026-12-14:
 6. The fonts that the maintainers installed on the Windows VM on
    2026-12-14, such as Traditional Arabic, the IR fonts and Literata, are
    fonts of the table, as the fonts of Windows and Office are.
+
+The maintainers added on 2026-12-16:
+
+7. A font that ivy has, but that is not in the table, such as Noto Sans,
+   takes its line from its own metrics in `docx`, `msdoc` and `rtf`. The
+   line is the ascender minus the descender plus the line gap of its table
+   hhea. Before, such a font had the line ratio 1.17. Round 15 of the
+   review found the lines of `libreoffice/docx/tdf134063.docx` too close
+   because of it. The maintainers first chose the usWin values of point
+   5. Round 16 found that the Noto Sans of the system has usWin values of
+   1.519 em, where the Noto Sans that Word embeds has usWin and hhea
+   values of 1.362 em. The hhea values of the font of the system match
+   Word, so the maintainers changed point 7 to hhea on 2026-12-16.
+8. Word gives a single line of a font with an East Asian code page the
+   height 1.3 times usWinAscent plus usWinDescent, with about 1.03 em above
+   the baseline and 0.27 em below it. Round 16 measured it on the Windows
+   VM for 13 fonts: MS Gothic and SimSun give 1.3 em, Yu Gothic 1.67 em
+   and Malgun Gothic 1.73 em. The maintainers approved it on 2026-12-16.
+   It needs a change of the layout before it is built: a line of mixed
+   fonts in Word takes the largest single line with the largest descent.

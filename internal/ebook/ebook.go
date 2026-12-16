@@ -70,7 +70,7 @@ func BookStyleFor(p ivy.Paper) string {
 	w, h := BookArea(p)
 	return `@page {
   size: ` + PageSize(p, "6in 9in") + ` !important;
-  margin: ` + bookMarginY + ` ` + bookMarginX + ` ` + pixels(calibreMarginBottom(bookPaperOf(p), bookMarginYPx)) + ` !important;
+  margin: ` + bookMarginY + ` ` + pixels(calibreMarginRight(bookPaperOf(p), bookMarginXPx, true)) + ` ` + pixels(calibreMarginBottom(bookPaperOf(p), bookMarginYPx)) + ` ` + bookMarginX + ` !important;
 }
 html {
   font-family: serif;
@@ -219,6 +219,7 @@ var bookPaper = ivy.Paper{Width: 432, Height: 648}
 
 const (
 	bookMarginXPt = 36
+	bookMarginXPx = 48
 	bookMarginYPt = 42.75
 	bookMarginX   = "0.5in"
 	bookMarginY   = "57px"
@@ -254,15 +255,69 @@ func paperHeight(p ivy.Paper) float64 {
 	return h
 }
 
+// calibreMarginRight returns the margin in pixels at the right of a page
+// of the paper p that gives the page the width of the page area of
+// calibre, when the page has a margin of m whole pixels at the left and at
+// the right. The PDF files of calibre 9.19 show these steps, for any width
+// that they tested:
+//
+//  1. The width of the paper is rounded to 0.01 mm, and then rounded down
+//     to a whole point (calibrePoints).
+//  2. This width is rounded to a dot of 300 dots per inch, with a half dot
+//     rounded down. The PDF file has this width.
+//  3. The page area is this width less the margins, rounded up to a whole
+//     pixel.
+//
+// The page area of A4 is then 698px wide, and not 697.71px, and the one of
+// A4 in landscape is 1026px wide, and not 1026.52px. US Letter and the
+// paper of 6 by 9 inches keep their width.
+//
+// With book set, the page area is the one of a book (calibreBookArea).
+func calibreMarginRight(p ivy.Paper, m float64, book bool) float64 {
+	w := float64(p.Width) * 96 / 72
+	dots := math.Ceil(calibrePoints(float64(p.Width))*300/72 - 0.5)
+	area := (dots - m*2*300/96) * 96 / 300
+	if book {
+		area = calibreBookArea(area)
+	} else {
+		area = math.Ceil(area - 1e-9)
+	}
+	return max(w-m-area, 0)
+}
+
+// calibreBookArea returns the width in pixels of the page area of a book
+// in calibre 9.19, from the width area of step 3 of calibreMarginRight
+// before it is rounded. In most files of the books of the review, calibre
+// justifies the lines to the whole pixels of area and 63/64px more, and a
+// line fits in this width: 720.98px on US Letter, and not 720px, 697.98px
+// on A4 and 1025.98px on A4 in landscape. The PDF files show that a file
+// takes this width when a justified line of the file almost fills the
+// width of step 3. The other files, such as a file with no justified
+// text, keep the width of step 3. The style sheet cannot tell the two
+// apart, and a long book almost always has such a line, so a book takes
+// this width.
+func calibreBookArea(area float64) float64 {
+	return math.Floor(area+1e-9) + 63.0/64
+}
+
+// calibrePoints returns the length v in points as calibre rounds the size
+// of its paper: v in millimeters rounded to 0.01 mm, then rounded down to
+// a whole point.
+func calibrePoints(v float64) float64 {
+	mm := math.Round(v*2540/72) / 100
+	return math.Floor(mm*72/25.4 + 1e-6)
+}
+
 // CalibreMarginStyle returns a rule of @page that gives a document that
 // calibre converts with the page of PaperStyleFor(p), such as CHM or text,
-// the page area of calibre on the paper p (calibreMarginBottom). It comes
-// after the style sheet of the page.
+// the page area of calibre on the paper p (calibreMarginRight and
+// calibreMarginBottom). It comes after the style sheet of the page.
 func CalibreMarginStyle(p ivy.Paper) string {
 	if p.Width <= 0 || p.Height <= 0 {
 		p = ivy.Letter
 	}
 	return `@page {
+  margin-right: ` + pixels(calibreMarginRight(p, 72, false)) + `;
   margin-bottom: ` + pixels(calibreMarginBottom(p, 72)) + `;
 }
 `
@@ -287,8 +342,9 @@ func bookPaperOf(p ivy.Paper) ivy.Paper {
 // inches.
 func BookArea(p ivy.Paper) (width, height float64) {
 	p = bookPaperOf(p)
+	right := calibreMarginRight(p, bookMarginXPx, true) * 72 / 96
 	bottom := calibreMarginBottom(p, bookMarginYPx) * 72 / 96
-	return max(float64(p.Width)-2*bookMarginXPt, 1), max(paperHeight(p)-bookMarginYPt-bottom, 1)
+	return max(float64(p.Width)-bookMarginXPt-right, 1), max(paperHeight(p)-bookMarginYPt-bottom, 1)
 }
 
 // PageSize returns the value of the property size of @page for the paper

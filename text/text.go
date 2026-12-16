@@ -16,8 +16,10 @@
 // indent keep their lines. A TXTZ file keeps each break of a line. A text
 // file in Chinese or Japanese keeps each line as a paragraph of its own, as
 // calibre does (D68). As in calibre, more than one blank line leaves the
-// space of an empty paragraph, such as before a chapter. The style sheet
-// keeps each run of spaces.
+// space of an empty paragraph, such as before a chapter, and a scene break,
+// such as a row of stars, has that space before it and after it. A line
+// keeps the white space at its start. In a text file, each other run of
+// spaces shows as one space, as in calibre.
 //
 // The text is UTF-8 or UTF-16 with a byte order mark, or UTF-8 without one.
 // Text that is not valid UTF-8 is read as windows-1252. Markdown is the
@@ -337,6 +339,17 @@ const emptyParagraph = "<p>\u00a0</p>\n"
 // than one blank line, such as before a chapter, and where a text in
 // Chinese or Japanese leaves a blank line. toHTML does the same with
 // joinLines and wideLines.
+//
+// With joinLines, toHTML also follows two more rules of calibre 9.19:
+//
+//   - A scene break, such as a row of stars, has the space of an empty
+//     paragraph before it and after it, even after one blank line. A scene
+//     break is a paragraph with a blank line before it and after it, whose
+//     lines hold only the characters of sceneLine. Two scene breaks with
+//     one blank line between them have no empty paragraph between them.
+//   - A line keeps the white space at its start, and shows each other run
+//     of spaces and tabs as one space, as HTML does. The columns of a table
+//     of contents do not stay.
 func toHTML(text, title, lang string, mode lineMode) []byte {
 	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\ufffd").Replace(text)
 	var b strings.Builder
@@ -350,13 +363,16 @@ func toHTML(text, title, lang string, mode lineMode) []byte {
 		b.WriteString("<title>" + html.EscapeString(title) + "</title>\n")
 	}
 	b.WriteString("</head>\n<body>\n")
-	// open is set while a paragraph is open, and started once a paragraph
-	// was written
-	open, started := false, false
+	// paras holds the paragraphs of the body, and cur the paragraph that is
+	// open
+	var paras []paragraph
+	var cur paragraph
+	open := false
 	closeParagraph := func() {
 		if open {
-			b.WriteString("</p>\n")
-			open = false
+			cur.html = append(cur.html, "</p>\n"...)
+			paras = append(paras, cur)
+			cur, open = paragraph{}, false
 		}
 	}
 	// blanks counts the blank lines before the line
@@ -376,23 +392,32 @@ func toHTML(text, title, lang string, mode lineMode) []byte {
 				continue
 			}
 			closeParagraph()
+			if len(paras) != 0 {
+				paras[len(paras)-1].blankAfter = true
+			}
 			blanks++
 			spaced = false
 			continue
 		}
 		joinSpace := spaced
 		spaced = false
-		if started && ((mode == joinLines && blanks > 1) || (mode == wideLines && blanks > 0)) {
-			b.WriteString(emptyParagraph)
+		if len(paras) != 0 || open {
+			if (mode == joinLines && blanks > 1) || (mode == wideLines && blanks > 0) {
+				closeParagraph()
+				paras = append(paras, paragraph{html: []byte(emptyParagraph), empty: true})
+			}
 		}
+		afterBlank := blanks > 0 || (len(paras) == 0 && !open)
 		blanks = 0
 		if mode != keepLines {
 			line = strings.TrimRightFunc(line, unicode.IsSpace)
 		}
+		if mode == joinLines {
+			line = collapseSpaces(line)
+		}
 		if (mode != keepLines && ruleLine(line)) || (mode == wideLines && wideLine(line)) {
 			closeParagraph()
-			b.WriteString("<p>" + html.EscapeString(line) + "</p>\n")
-			started = true
+			paras = append(paras, paragraph{html: []byte("<p>" + html.EscapeString(line) + "</p>\n"), blankBefore: afterBlank, sceneChars: sceneLine(line)})
 			continue
 		}
 		switch {
@@ -400,21 +425,84 @@ func toHTML(text, title, lang string, mode lineMode) []byte {
 			closeParagraph()
 			fallthrough
 		case !open:
-			b.WriteString("<p>")
-			open, started = true, true
+			cur = paragraph{html: []byte("<p>"), blankBefore: afterBlank, sceneChars: true}
+			open = true
 		case mode == keepLines || startsWithSpace(line):
-			b.WriteByte('\n')
+			cur.html = append(cur.html, '\n')
 		default:
 			if joinSpace || !noSpace(last, line) {
-				b.WriteByte(' ')
+				cur.html = append(cur.html, ' ')
 			}
 		}
-		b.WriteString(html.EscapeString(line))
+		cur.html = append(cur.html, html.EscapeString(line)...)
+		cur.sceneChars = cur.sceneChars && sceneLine(line)
 		last = line
 	}
 	closeParagraph()
+	if len(paras) != 0 {
+		paras[len(paras)-1].blankAfter = true
+	}
+	for i, p := range paras {
+		scene := mode == joinLines && p.scene()
+		if scene && i > 0 && !paras[i-1].empty && !paras[i-1].scene() {
+			b.WriteString(emptyParagraph)
+		}
+		b.Write(p.html)
+		if scene && i+1 < len(paras) && !paras[i+1].empty && !paras[i+1].scene() {
+			b.WriteString(emptyParagraph)
+		}
+	}
 	b.WriteString("</body>\n</html>\n")
 	return []byte(b.String())
+}
+
+// paragraph is a paragraph of the document of toHTML.
+type paragraph struct {
+	// html is the paragraph in HTML, with its p element.
+	html []byte
+	// empty is set for an empty paragraph, emptyParagraph.
+	empty bool
+	// blankBefore and blankAfter are set when a blank line, the start or
+	// the end of the text is before or after the paragraph.
+	blankBefore, blankAfter bool
+	// sceneChars is set when each line of the paragraph is a sceneLine.
+	sceneChars bool
+}
+
+// scene reports whether p is a scene break of calibre: a paragraph between
+// blank lines whose lines hold only the characters of sceneLine.
+func (p paragraph) scene() bool {
+	return !p.empty && p.sceneChars && p.blankBefore && p.blankAfter
+}
+
+// sceneLine reports whether line can be a line of a scene break of calibre,
+// such as "*   *   *": whether it holds a character that is not white
+// space, and only spaces, tabs, the characters from ! to = in ASCII, which
+// hold the digits, and the characters _ and ~. The PDF files of calibre
+// 9.19 show this set. Such a line holds no letter.
+func sceneLine(line string) bool {
+	seen := false
+	for _, r := range line {
+		switch {
+		case r == ' ' || r == '\t':
+		case r >= '!' && r <= '=', r == '_', r == '~':
+			seen = true
+		default:
+			return false
+		}
+	}
+	return seen
+}
+
+// collapseSpaces returns line with each run of spaces and tabs after its
+// first character that is not white space as one space. The white space at
+// the start of line stays.
+func collapseSpaces(line string) string {
+	rest := strings.TrimLeft(line, " \t")
+	if !strings.Contains(rest, "  ") && !strings.Contains(rest, "\t") {
+		return line
+	}
+	return line[:len(line)-len(rest)] + strings.Join(strings.FieldsFunc(rest, func(r rune) bool { return r == ' ' || r == '\t' }), " ")
 }
 
 // ruleLine reports whether line is a rule line: one character of

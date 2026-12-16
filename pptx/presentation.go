@@ -10,6 +10,7 @@ import (
 	"github.com/xo/okage/roxmltree"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/chart"
 	"github.com/xo/ivy/internal/drawingml"
 	"github.com/xo/ivy/internal/ooxml"
 )
@@ -38,6 +39,9 @@ type presentation struct {
 	hasDefaults bool
 	// tableStyles holds the table styles, by ID.
 	tableStyles map[string]roxmltree.Node
+	// office2007 says that PowerPoint 2007 wrote the package, which
+	// changes the defaults of its charts.
+	office2007 bool
 
 	mu sync.Mutex
 	// parts holds the parsed parts, by name.
@@ -83,6 +87,7 @@ func readPresentation(ctx context.Context, d *Document) (*presentation, error) {
 		themes:   make(map[string]*drawingml.Theme),
 		pictures: make(map[string]*drawingml.Picture),
 	}
+	p.office2007 = chart.Office2007(ctx, d.doc)
 	doc, err := p.part(main)
 	if err != nil {
 		return nil, err

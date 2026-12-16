@@ -565,9 +565,11 @@ port draws onto the display list of D10 instead.
    of one bit for each pixel is a mask that the color of the text fills.
    When the style asks for a weight of 600 or more, and the face is not
    bold and has no variations, the glyphs draw in a synthetic bold: the
-   outlines are filled, and stroked with a line of 1/24 of the font size,
-   as FreeType emboldens a face for Pango. A family without a bold face,
-   such as SimSun, then draws its bold text bold.
+   outlines are filled, and stroked with a line of 1/35 of the font size,
+   as Word, Excel and PowerPoint stroke the text of such a face in a PDF
+   file. With `-ivy-font-fallback: browser`, the line is 1/24 of the font
+   size, as FreeType emboldens a face for Pango. A family without a bold
+   face, such as SimSun, then draws its bold text bold.
 7. The colors are converted to sRGB. DeviceCMYK is converted without a
    profile.
 8. An SVG image is rendered by okage into pixels at the scale of the device,
@@ -946,6 +948,20 @@ style sheet names each one with the prefix `-ivy-`, such as
     can go to the place of its anchor, as Word breaks a floating table
     (D102). `docx` and `msdoc` give it. The property is not inherited,
     and a table gives it to its wrapper. See `layout_page_float.go`.
+18. `-ivy-row-split` is `auto`, the initial value, or `height`. It applies
+    to a table row with a `height`. With `auto`, each part of a row that a
+    page break splits takes the height of its content. With `height`, the
+    last part of the row, on a later page, is at least as high as the
+    row, as Word gives the part of a split row of a least height the whole
+    height of the row. `docx` gives it to a row of `w:trHeight` that is not
+    exact. The property is not inherited.
+
+A footnote of `footnote-policy: auto` can go to the next page, so that a
+block that avoids a break inside stays on the page. When such a block does
+not fit, the layout moves the last footnotes of the page to the next page,
+one at a time, and lays out the block again. When the block still does not
+fit, the footnotes stay. Word moves a footnote in this way. Upstream moves
+a footnote only to keep the orphans and the widows of a block.
 
 ## The hooks for the later stages
 

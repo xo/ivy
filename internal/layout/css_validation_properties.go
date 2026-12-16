@@ -365,6 +365,7 @@ func init() {
 	property("line-break", validateLineBreak)
 	property("break-justify", validateBreakJustify)
 	property("trailing-height", validateTrailingHeight)
+	property("row-split", validateRowSplit)
 	property("page-align", validatePageAlign)
 	property("text-stroke", validateTextStroke)
 	for _, side := range sides {

@@ -471,6 +471,7 @@ func (b *book) chartObject(part string, w, h float64) layout.Object {
 			SourceFormat: b.sourceFormat,
 			SourceCells:  b.sourceCells,
 			Style:        func() []byte { return chart.StylePart(b.doc, part, b.lim) },
+			Office2007:   chart.Office2007(b.ctx, b.doc),
 			Width:        w,
 			Height:       h,
 		})

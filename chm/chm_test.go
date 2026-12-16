@@ -22,8 +22,8 @@ import (
 var cyrillic = []byte{0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2}
 
 // helpFiles returns the files of a help file in Russian: a default topic,
-// a table of contents that lists b.htm before a.htm, a page that the table
-// of contents leaves out, an image and a style sheet.
+// a table of contents that lists b.htm before a.htm and names c.htm in
+// another case, an image and a style sheet.
 func helpFiles() []chmFile {
 	page := func(title string, body []byte) []byte {
 		return slices.Concat([]byte("<html><head><title>"+title+"</title></head><body><p>"), body, []byte("</p></body></html>"))
@@ -37,8 +37,9 @@ func helpFiles() []chmFile {
 		}), plain: true},
 		{name: "/index.htm", data: page("Start", []byte(`<img src="images/logo.gif">`))},
 		{name: "/Toc.hhc", data: []byte(`<html><body><ul>
+<li><object type="text/sitemap"><param name="Name" value="C"><param name="Local" value="pages/C.htm"></object>
 <li><object type="text/sitemap"><param name="Name" value="B"><param name="Local" value="pages/b.htm#top"></object>
-<li><object type="text/sitemap"><param name="Name" value="A"><param name="Local" value="mk:@MSITStore:help.chm::/pages/A.htm"></object>
+<li><object type="text/sitemap"><param name="Name" value="A"><param name="Local" value="mk:@MSITStore:help.chm::/pages/a.htm"></object>
 <li><object type="text/sitemap"><param name="Name" value="Out"><param name="Local" value="http://example.com/"></object>
 </ul></body></html>`)},
 		{name: "/pages/", data: nil, plain: true},
@@ -80,6 +81,7 @@ func TestOpen(t *testing.T) {
 			t.Errorf("expected the documents %q, got: %q", want, src.Documents)
 		}
 		wantTOC := []layout.TOCEntry{
+			{Label: "C", Level: 1, Target: "pages/c.htm"},
 			{Label: "B", Level: 1, Target: "pages/b.htm#top"},
 			{Label: "A", Level: 1, Target: "pages/a.htm"},
 		}

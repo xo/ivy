@@ -34,9 +34,31 @@ type Options struct {
 // maxImages is the number of images and charts that a sheet shows.
 const maxImages = 4096
 
-// The padding of a cell at the left and the right, in points, as Excel
-// draws it at 100%.
+// cellPadding is the padding of a cell at the left and the right, in
+// points, of a sheet that is not of Excel. textWidth takes it for each
+// sheet: with the padding of Excel, the text "LOWER" of the last column of
+// poi/xls/36947.xls goes past its cell, and its sheet takes a band more
+// than the 14 pages of Excel.
 const cellPadding = 1.5
+
+// excelPadding is the part of the padding of a cell of Excel that does not
+// depend on its font, in points: 4 dots of 600 dots per inch. Excel 2024
+// puts the text of a cell a quarter of a digit of its font, at the size
+// that it prints, plus 4 dots, from the edge of the cell, at the left and
+// at the right. It prints the text of Calibri of 8, 11 and 20 points 1.50,
+// 1.86 and 3.06 points from the edge, of Arial of 8, 10 and 16 points
+// 1.62, 1.86 and 2.70 points, and of Verdana of 10 points 2.10 points.
+// At 50%, Calibri of 11 points is 1.14 points from the edge, and Arial of
+// 8 points 1.02 points.
+const excelPadding = 0.48
+
+// numberPadding is the padding of a cell at the left and the right, in
+// points, that overflow takes for a number, and generalRoom is the room
+// that a number of the format General leaves inside it.
+const (
+	numberPadding = 1.5
+	generalRoom   = 2.5
+)
 
 // footerRaise is the distance in points between the bottom of the text
 // of a footer that Excel prints and the footer margin.
@@ -503,23 +525,31 @@ func (w *writer) paper() (float64, float64) {
 func (w *writer) printable() (float64, float64) {
 	pw, ph := w.paper()
 	p := w.sh.Page
-	return max(72, pw-p.Left-p.Right), max(72, ph-p.Top-p.Bottom-w.areas()-w.inset())
+	return max(72, pw-p.Left-p.Right-w.inset()), max(72, ph-p.Top-p.Bottom-w.areas()-w.inset())
 }
 
-// excelInset is the space between the top margin of a page of Excel and its
-// cells, in points: 8 dots of 600 dots per inch. Excel 2024 starts the text
-// of the cells of the sheets of the corpus 0.96 points below the top margin
-// and right of the left margin, and draws the gridlines or the borders at
-// the top and at the left of the cells in that space. Below the cells, it
-// leaves no room: 40 rows of 121 dots fit on a page whose margins leave 8 +
-// 4840 dots, and not on a page whose margins leave one dot less. The 44 rows
-// of the first page of poi/xls/42464-exp-ptg-ok.xls take 6200 dots of the
+// excelInset is the space between the margins of a page of Excel that its
+// cells do not take, in points: 8 dots of 600 dots per inch, across and
+// down. 40 rows of 121 dots fit on a page whose margins leave 8 + 4840
+// dots, and not on a page whose margins leave one dot less. The 44 rows of
+// the first page of poi/xls/42464-exp-ptg-ok.xls take 6200 dots of the
 // 6324 dots between the margins, and the next row of 121 dots goes to the
-// next page. pageRule puts the inset at the bottom of a page.
+// next page. Excel 2024 fits poi/xlsx/structured-refs-lots-with-lookups.xlsx
+// to the width of the page less the inset.
 const excelInset = 0.96
 
-// inset returns the height of a page that its rows do not take:
-// excelInset for Excel, else 0.
+// excelOrigin is how far Excel 2024 puts the text of a cell right of and
+// below the place that its padding and its line give it, in points: 4.5
+// dots. Excel draws the gridlines, the borders and the pictures of a sheet
+// from the margins, as the layout does, but the text of the cells of 88
+// sheets of the corpus with one page is 0.57 points lower and 0.51 points
+// more to the right in Excel than in the layout without excelOrigin, the
+// median of each. Excel moves the text by the same distance at 50%, 100%
+// and 200%.
+const excelOrigin = 4.5 * 72 / printDPI
+
+// inset returns the width and the height of a page that its cells do not
+// take: excelInset for Excel, else 0.
 func (w *writer) inset() float64 {
 	if w.wb.Excel {
 		return excelInset
@@ -772,7 +802,9 @@ func (w *writer) scaleFor(r Range, width float64) (s float64) {
 		return min(4, max(0.1, s))
 	}
 	pw, ph := w.paper()
-	pw, ph = max(72, pw-p.Left-p.Right), max(72, ph-p.Top-p.Bottom)
+	// Excel leaves the inset at the left of the cells and twice the inset
+	// in the height of each page
+	pw, ph = max(72, pw-p.Left-p.Right-w.inset()), max(72, ph-p.Top-p.Bottom-2*w.inset())
 	defer func() {
 		// Excel fits the cells at a whole percent
 		s = max(0.1, math.Floor(s*100+1e-9)/100)
@@ -789,7 +821,7 @@ func (w *writer) scaleFor(r Range, width float64) (s float64) {
 		// scale of the cells when they scale with the cells.
 		n := float64(p.FitHeight)
 		areas := max(p.HeaderArea, 0) + max(p.FooterArea, 0)
-		if h := w.height(r); h > 0 && p.ScaleHeaderFooter {
+		if h := w.fitHeight(r, p.FitHeight); h > 0 && p.ScaleHeaderFooter {
 			s = min(s, n*ph/(h+n*areas))
 		} else if h > 0 {
 			s = min(s, n*max(ph-areas, 1)/h)
@@ -846,6 +878,22 @@ func (w *writer) height(r Range) float64 {
 		h += sh.rowHeight(row)
 	}
 	return h + float64(n)*sh.grid(sh.DefaultRowHeight)
+}
+
+// fitHeight returns the height of the rows of r that Excel fits to n
+// pages, in points: the printed heights of the rows, and the print titles
+// once for each page. Excel 2024 saves the scale that it fits in the file,
+// and 9 sheets of 1 and 2 pages, with print titles or without, take that
+// scale, with twice the inset off the height of the page. It fits
+// libreoffice/xlsx/tdf58243.xlsx, with a title row, to 2 pages at 51%, and
+// libreoffice/xlsx/tdf148820.xlsx to a page at 74%.
+func (w *writer) fitHeight(r Range, n int) float64 {
+	sh := w.sh
+	h := w.height(r)
+	if t := sh.TitleRows; t != nil {
+		h += float64(n) * w.height(Range{Row0: max(0, t.First), Row1: min(t.Last, MaxRows-1)})
+	}
+	return h
 }
 
 // bands cuts the columns into the bands that fit the width of the page,
@@ -1023,7 +1071,12 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("table.sh+table.sh{break-before:page}\n")
 	b.WriteString("tr{break-inside:avoid;height:" + pt(w.sh.grid(w.sh.DefaultRowHeight)*s) + "}\n")
 	b.WriteString("tr.pb{break-before:page}\n")
-	b.WriteString("td{padding:0 " + pt(cellPadding*s) + ";vertical-align:bottom;white-space:pre;text-align:left;overflow:visible;line-height:normal;")
+	// a cell of Excel takes its padding from its style (styleCSS)
+	pad := "0 " + pt(w.padding(def, s))
+	if w.wb.Excel {
+		pad = "0"
+	}
+	b.WriteString("td{padding:" + pad + ";vertical-align:bottom;white-space:pre;text-align:left;overflow:visible;line-height:normal;")
 	if w.sh.Gridlines {
 		// the gridlines fall on whole pixels, as a spreadsheet draws them
 		b.WriteString("border:" + pt(max(0.5, 0.5*s)) + " solid " + gridColor + ";-ivy-stroke-adjust:pixels;")
@@ -1108,13 +1161,158 @@ func (w *writer) styleCSS(b *strings.Builder, st *Style, own bool) {
 	if wraps(st) {
 		b.WriteString("white-space:pre-wrap;overflow-wrap:break-word;")
 	}
-	if st.Indent > 0 {
+	if w.wb.Excel {
+		// the padding of a cell depends on its font and on its borders
+		b.WriteString("padding-left:" + pt(w.sidePadding(st, 3)) + ";padding-right:" + pt(w.sidePadding(st, 1)) + ";")
+	} else if st.Indent > 0 {
 		side := "left"
 		if st.HAlign == "right" {
 			side = "right"
 		}
 		b.WriteString("padding-" + side + ":" + pt(cellPadding*s+st.Indent) + ";")
 	}
+}
+
+// padding returns the padding of a cell of the style st at the left and at
+// the right, in points, at the scale s: excelPadding and a quarter of a
+// digit of its font at that scale for a workbook of Excel, else cellPadding
+// at that scale.
+func (w *writer) padding(st *Style, s float64) float64 {
+	if !w.wb.Excel {
+		return cellPadding * s
+	}
+	def := w.style(0).Font
+	f := st.Font
+	if f.Family == "" {
+		f.Family = def.Family
+	}
+	size := f.Size
+	if size <= 0 {
+		size = def.Size
+	}
+	if !(size > 0) || size > 409 {
+		size = 11
+	}
+	f.Size = min(409, size*s)
+	return DigitOf(f, 11).Print/4 + excelPadding
+}
+
+// excelTextTop is the space between the top of a cell of Excel and the
+// box of its text, when the text sits at the top of the cell, in points:
+// 3.5 dots of 600 dots per inch.
+const excelTextTop = 3.5 * 72 / printDPI
+
+// textShift returns how far the text of a cell of the style st goes down
+// from where the layout puts it, in points at the scale of the cells, so
+// that its baseline is where Excel 2024 prints it, or 0. The layout puts a
+// line of a font of the normal height in the box of the ascent and the
+// descent of hhea of the font. Excel puts it in the box of usWinAscent and
+// usWinDescent of OS/2, with the external leading over usWinAscent, at
+// the size of the font on the printer:
+//
+//   - At the top of a cell, the box of Excel starts excelTextTop below the
+//     middle of the gridline.
+//   - In the middle of a cell, the box of Excel without its leading has
+//     its middle in the middle of the cell.
+//   - At the bottom of a cell, the box of Excel, with its leading under
+//     usWinDescent, ends 5.5 dots above the middle of the gridline at
+//     100%, 1.5 dots at 50% and 15.5 dots at 200%. A font that is lower
+//     than the default font of the workbook takes the box of the default
+//     font under its baseline.
+//
+// The rules put the baselines of Calibri, Cambria, Arial, Verdana and Times
+// New Roman of 8 to 22 points within 0.25 points of Excel, at 50%, 100%
+// and 200%. They move Calibri of 11 points at the bottom 0.66 points up,
+// and at the top 2.48 points down. Then the text goes down by excelOrigin.
+func (w *writer) textShift(cell *Cell, st *Style) float64 {
+	if !w.wb.Excel || w.sh.Lines == nil || st.Rotation != 0 {
+		return 0
+	}
+	s := w.scale
+	def := w.style(0).Font
+	defSize := def.Size
+	if !(defSize > 0) {
+		defSize = 11
+	}
+	f := st.Font
+	if f.Family == "" {
+		f.Family, f.Generic = def.Family, def.Generic
+	}
+	size := f.Size
+	if !(size > 0) {
+		size = defSize
+	}
+	// the largest font of the runs, as room takes it
+	for _, r := range cell.Runs {
+		if r.Font != nil && r.Font.Size > size {
+			family, generic := f.Family, f.Generic
+			f = *r.Font
+			if f.Family == "" {
+				f.Family, f.Generic = family, generic
+			}
+			size = r.Font.Size
+		}
+	}
+	bx, ok := w.sh.Lines.box(f, min(409, size)*s)
+	if !ok {
+		return 0
+	}
+	// inside returns the part of the gridline or the border of the side
+	// k of the cell inside the cell
+	inside := func(k int) float64 {
+		if bd := st.Borders[k]; bd.Width > 0 {
+			return borderWidth(bd, s) / 2
+		}
+		if w.sh.Gridlines {
+			return max(0.5, 0.5*s) / 2
+		}
+		return 0
+	}
+	switch st.VAlign {
+	case "top":
+		return excelOrigin + bx.above + bx.lead + excelTextTop - (inside(0) + bx.ascent)
+	case "center":
+		return excelOrigin + ((bx.above-bx.below)-(bx.ascent-bx.descent))/2
+	case "", "bottom":
+		below := bx.below + bx.lead
+		if db, ok := w.sh.Lines.box(def, defSize*s); ok {
+			below = max(below, db.below+db.lead)
+		}
+		// the gap of 1.5, 5.5 and 15.5 dots at 50%, 100% and 200%
+		gap := 8*s - 2.5
+		if s > 1 {
+			gap = 10*s - 4.5
+		}
+		gap = max(0, gap) * 72 / printDPI
+		return excelOrigin + inside(2) + bx.descent - (below + gap)
+	}
+	return 0
+}
+
+// sidePadding returns the padding of the side k of a cell of the style st,
+// 1 for the right and 3 for the left, at the scale of the cells, in points.
+// Excel puts the text at a distance from the middle of the gridline or the
+// border, and the layout from the inside of the border, which takes half
+// of its width inside the cell. The indent of the cell goes on the side of
+// its alignment.
+func (w *writer) sidePadding(st *Style, k int) float64 {
+	s := w.scale
+	pad := w.padding(st, s)
+	if bd := st.Borders[k]; bd.Width > 0 {
+		pad -= borderWidth(bd, s) / 2
+	} else if w.sh.Gridlines {
+		pad -= max(0.5, 0.5*s) / 2
+	}
+	if st.Indent > 0 && (k == 1) == (st.HAlign == "right") {
+		pad += st.Indent
+	}
+	// the text moves right by excelOrigin
+	if k == 3 {
+		pad += excelOrigin
+	} else {
+		pad -= excelOrigin
+	}
+	return max(0, pad)
 }
 
 // resetCSS writes the declarations that undo on a cell of the style st what
@@ -1143,7 +1341,7 @@ func (w *writer) resetCSS(b *strings.Builder, st, def *Style) {
 	if wraps(def) && !wraps(st) {
 		b.WriteString("white-space:pre;overflow-wrap:normal;")
 	}
-	if def.Indent > 0 && st.Indent <= 0 {
+	if def.Indent > 0 && st.Indent <= 0 && !w.wb.Excel {
 		b.WriteString("padding:0 " + pt(cellPadding*w.scale) + ";")
 	}
 }
@@ -1172,16 +1370,13 @@ func (w *writer) pageRule(b *strings.Builder) {
 	top := max(0, p.Top) + max(p.HeaderArea, 0)*w.areaScale()
 	bottom := max(0, p.Bottom) + max(p.FooterArea, 0)*w.areaScale()
 	// The cells start at the top margin and at the left margin, and the
-	// inset goes to the bottom margin, so that a page holds the rows that
-	// Excel prints on it. Excel draws the gridline or the border at the top
-	// and at the left of a cell in the inset of that cell, where the layout
-	// draws it: xlsx/testdata/row-heights-arial-10.xlsx has its borders at
-	// the same place in Excel and in ivy. The text of a cell sits higher in
-	// its row in Excel than in the layout, which puts half the line gap of
-	// the font under the text: about 1.2 points for Calibri of 11 points.
-	// The footer stays at its place in the margin, which takes the inset.
+	// inset goes to the bottom margin and to the right margin, so that a
+	// page holds the rows and the columns that Excel prints on it. The
+	// header and the footer stay at their places in the margins, which
+	// take the inset.
+	in := w.inset()
 	b.WriteString("@page{size:" + pt(pw) + " " + pt(ph) + ";margin:" +
-		pt(top) + " " + pt(max(0, p.Right)) + " " + pt(bottom+w.inset()) + " " + pt(max(0, p.Left)) + ";")
+		pt(top) + " " + pt(max(0, p.Right)+in) + " " + pt(bottom+in) + " " + pt(max(0, p.Left)) + ";")
 	header, footer := w.sh.Header, w.sh.Footer
 	if header.Empty() && footer.Empty() && w.sh.Name != "" {
 		// The name of the sheet, small and light, tells a reader which
@@ -1426,14 +1621,14 @@ func (w *writer) centerTop(r Range) float64 {
 			return 0
 		}
 	}
+	// Excel centers the rows between the margins, without the inset. The
+	// rows leave 2 points for the borders of the table, as rowPages does.
 	_, ph := w.printable()
-	// the rows leave 2 points for the borders of the table, as rowPages
-	// does
-	free := ph - 2 - h*w.scale
-	if free <= 0 {
+	top := min((ph+w.inset()-h*w.scale)/2, ph-2-h*w.scale)
+	if top <= 0 {
 		return 0
 	}
-	return free / 2
+	return top
 }
 
 // isTitle reports whether the row i is a row of the print titles.
@@ -1752,13 +1947,16 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		// normal is set while the lines of the text of the cell have the
 		// normal height of their fonts
 		normal := hasText && rowspan == 1 && !marks && st.Rotation == 0
+		// fixed is set when the cell sets the size of its font or the
+		// height of its lines
+		fixed := false
 		if hasText && cell.Color.A != 0 {
 			inline = append(inline, "color:"+hex(cell.Color))
 		}
 		if hasText && st.Shrink && !st.Wrap {
 			if f := w.shrink(cell, st, band[k:k+colspan]); f > 0 {
 				inline = append(inline, "font-size:"+pt(f))
-				normal = false
+				normal, fixed = false, true
 			}
 		}
 		wrap := wraps(st)
@@ -1780,7 +1978,7 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			}
 			if lh := w.lineHeight(cell, st, h, wrap); lh > 0 {
 				inline = append(inline, "line-height:"+pt(lh))
-				normal = false
+				normal, fixed = false, true
 			}
 			if wrap && st.Rotation == 0 {
 				// Excel keeps the heights of the rows, and cuts the lines
@@ -1829,6 +2027,13 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 				over = true
 			}
 		}
+		shift := 0.0
+		if hasText && !marks && !fixed {
+			shift = round2(w.textShift(cell, st))
+		}
+		if shift != 0 && clipText <= 0 {
+			b.WriteString(`<span class="t" style="top:` + pt(shift) + `">`)
+		}
 		if hasText {
 			switch hashes := w.overflow(cell, st, band[k:k+colspan]); {
 			case hashes != "":
@@ -1847,12 +2052,19 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 				w.content(cell, st, wrap)
 				b.WriteString("</span></span>")
 			case clipText > 0:
-				b.WriteString(`<div class="wc" style="max-height:` + pt(clipText) + `">`)
+				b.WriteString(`<div class="wc" style="max-height:` + pt(clipText))
+				if shift != 0 {
+					b.WriteString(`;position:relative;top:` + pt(shift))
+				}
+				b.WriteString(`">`)
 				w.content(cell, st, wrap)
 				b.WriteString("</div>")
 			default:
 				w.content(cell, st, wrap)
 			}
+		}
+		if shift != 0 && clipText <= 0 {
+			b.WriteString("</span>")
 		}
 		if over {
 			b.WriteString("</span>")
@@ -2041,7 +2253,7 @@ func (w *writer) mayOverflow(cell *Cell, st *Style, cols []int) bool {
 		}
 		text = b.String()
 	}
-	width := -2 * cellPadding
+	width := -2 * w.padding(st, 1)
 	for _, c := range cols {
 		width += w.colWidth(c)
 	}
@@ -2360,7 +2572,7 @@ func (w *writer) shrink(cell *Cell, st *Style, cols []int) float64 {
 	for _, c := range cols {
 		width += w.colWidth(c)
 	}
-	width -= 2 * cellPadding
+	width -= 2 * w.padding(st, 1)
 	n := utf8.RuneCountInString(cell.Text)
 	need := float64(n) * size * 0.5
 	if need <= width || need <= 0 || width <= 0 {
@@ -2385,7 +2597,7 @@ func (w *writer) overflow(cell *Cell, st *Style, cols []int) string {
 	if size <= 0 {
 		size = 11
 	}
-	width := -2 * cellPadding
+	width := -2 * numberPadding
 	for _, c := range cols {
 		width += w.colWidth(c)
 	}
@@ -2402,7 +2614,7 @@ func (w *writer) overflow(cell *Cell, st *Style, cols []int) string {
 			family = w.style(0).Font.Family
 		}
 		measure := widthFunc(family)
-		s := numfmt.GeneralFit(cell.Value, func(s string) bool { return measure(s, size) <= width-2.5 })
+		s := numfmt.GeneralFit(cell.Value, func(s string) bool { return measure(s, size) <= width-generalRoom })
 		switch {
 		case s == cell.Text:
 			return ""

@@ -553,6 +553,29 @@ func TestCustomScale(t *testing.T) {
 	checkBox(t, nodes[1], 40, 0, 20, 20)
 }
 
+// TestCustomRows checks that a row of a line from the top takes the height
+// of the children that the user made smaller, and that the rows then fill
+// the diagram, as PowerPoint draws the layout vList5 of page 5 of
+// poi/pptx/stress022.pptx.
+func TestCustomRows(t *testing.T) {
+	body := `<dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="row" refType="w"/><dgm:constr type="h" for="ch" forName="row" refType="h"/>` +
+		`</dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="row"><dgm:alg type="lin"/><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="a" refType="w" fact="0.5"/><dgm:constr type="h" for="ch" forName="a" refType="h"/>` +
+		`</dgm:constrLst><dgm:layoutNode name="a"><dgm:shape type="rect"/></dgm:layoutNode></dgm:layoutNode></dgm:forEach>`
+	data := strings.Replace(dataXML(dataItem{"a", -1}, dataItem{"b", -1}), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pa" type="pres"><dgm:prSet presAssocID="n0" presName="a" custScaleY="50000"/></dgm:pt></dgm:ptLst>`, 1)
+	d := layOutData(t, body, data, 100, 100)
+	rows, as := d.named("row"), d.named("a")
+	if len(rows) != 2 || len(as) != 2 {
+		t.Fatalf("%d rows and %d boxes", len(rows), len(as))
+	}
+	checkBox(t, rows[0], 0, 0, 100, 100.0/3)
+	checkBox(t, rows[1], 0, 100.0/3, 100, 200.0/3)
+	checkBox(t, as[0], 0, 0, 50, 100.0/3)
+	checkBox(t, as[1], 0, 100.0/3, 50, 200.0/3)
+}
+
 // TestAngleAdjust checks that an adjust value of an angle of a preset, in
 // degrees in the layout, is in 60000ths of a degree in [0, 360), as the
 // wedges of the layout cycle8 need (libreoffice/pptx/segmented-cycle-one-color.pptx).

@@ -984,11 +984,11 @@ func TestMOBI6Attrs(t *testing.T) {
 
 func TestSVGPageSize(t *testing.T) {
 	doc := `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="100%" height="50%" viewBox="0 0 10 10"><rect width="100%"/></svg>`
-	want := `<svg xmlns="http://www.w3.org/2000/svg" width="360.00pt" height="281.25pt" viewBox="0 0 10 10"><rect width="100%"/></svg>`
+	want := `<svg xmlns="http://www.w3.org/2000/svg" width="360.74pt" height="281.25pt" viewBox="0 0 10 10"><rect width="100%"/></svg>`
 	if got := svgPageSize(doc, ivy.Paper{}); !strings.HasSuffix(got, want) {
 		t.Errorf("expected the size of the page area of an ebook, got: %s", got)
 	}
-	want = `width="769.89pt"`
+	want = `width="769.49pt"`
 	if got := svgPageSize(doc, ivy.A4.Landscape()); !strings.Contains(got, want) {
 		t.Errorf("expected the width of the page area of A4 in landscape, got: %s", got)
 	}

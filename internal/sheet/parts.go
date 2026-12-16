@@ -437,8 +437,8 @@ func fits(need, avail float64) bool {
 func (w *writer) pageHeight() float64 {
 	p := w.sh.Page
 	_, ph := w.paper()
-	top := max(0, p.Top) + max(p.HeaderArea, 0)*w.areaScale() + w.inset()
-	bottom := max(0, p.Bottom) + max(p.FooterArea, 0)*w.areaScale()
+	top := max(0, p.Top) + max(p.HeaderArea, 0)*w.areaScale()
+	bottom := max(0, p.Bottom) + max(p.FooterArea, 0)*w.areaScale() + w.inset()
 	return round2(ph) - round2(top) - round2(bottom)
 }
 

@@ -40,3 +40,11 @@ The maintainers decided on 2026-12-14:
 3. `:lang()` keeps matching `xml:lang`, as the specifications of XHTML and
    of CSS say. The review records the difference of calibre in
    `jlreq-in-japanese.epub` as a fault of calibre (D103).
+
+Round 16 of the review found the content width of calibre: it rounds the
+paper to 0.01 mm, then down to a whole point, then to a dot at 300 dpi,
+takes off the margins and rounds up to a whole pixel. A4 gives 698 px. A
+book whose justified line almost fills the width takes 63/64 px more, such
+as 720.98 px on Letter. ivy cannot yet tell such a book from the others. On
+2026-12-16 the maintainers chose that every book takes the wider width
+until the layout can tell them apart.

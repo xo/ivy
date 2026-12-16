@@ -281,9 +281,7 @@ func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis V
 		}
 		if fc.syntheticBold(run.Font, style) {
 			// Port: upstream has no synthetic bold, see syntheticBold.
-			// The stroke grows the outlines by a 48th of an em on each
-			// side, as FreeType emboldens a glyph.
-			s.fillBoldGlyphs(glyphRun, run.Size/24)
+			s.fillBoldGlyphs(glyphRun, run.Size*syntheticBoldWidth(style))
 		} else {
 			s.fillGlyphs(glyphRun)
 		}

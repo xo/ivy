@@ -1,6 +1,7 @@
 package font
 
 import (
+	"encoding/binary"
 	"slices"
 	"strings"
 )
@@ -60,6 +61,61 @@ func (m WindowsMetrics) WordLine() (float64, bool) {
 	return float64(max(win, hhea)) / float64(m.UnitsPerEm), true
 }
 
+// LatinLine returns WordLine and true for a font with the code page Latin
+// 1 and without a code page of East Asia. It returns false for another
+// font, whose lines Word sets by other rules (WindowsLine), and for a font
+// without code pages.
+func (m WindowsMetrics) LatinLine() (float64, bool) {
+	if m.CodePages&codePageLatin1 == 0 || m.CodePages&codePageEastAsia != 0 {
+		return 0, false
+	}
+	return m.WordLine()
+}
+
+// WindowsMetrics returns the metrics of the font of the source, as the
+// table of D111 holds them for a font of the Windows VM, and true: the
+// units of the em of the table head, the values of the OS/2 table and the
+// values of the table hhea. Width is 0. CodePages is 0 for an OS/2 table of
+// version 0. It returns false when the font lacks one of the three tables,
+// or when a table is too short.
+func (s Source) WindowsMetrics() (WindowsMetrics, bool) {
+	head, ok := s.table("head")
+	if !ok || len(head) < 20 {
+		return WindowsMetrics{}, false
+	}
+	os2, ok := s.table("OS/2")
+	if !ok || len(os2) < 78 {
+		return WindowsMetrics{}, false
+	}
+	hhea, ok := s.table("hhea")
+	if !ok || len(hhea) < 10 {
+		return WindowsMetrics{}, false
+	}
+	u16 := func(b []byte, off int) uint16 { return binary.BigEndian.Uint16(b[off:]) }
+	i16 := func(b []byte, off int) int16 { return int16(u16(b, off)) }
+	m := WindowsMetrics{
+		UnitsPerEm:    u16(head, 18),
+		Version:       u16(os2, 0),
+		UseTypo:       u16(os2, 62)&fsSelectionUseTypo != 0,
+		TypoAscender:  i16(os2, 68),
+		TypoDescender: i16(os2, 70),
+		TypoLineGap:   i16(os2, 72),
+		WinAscent:     u16(os2, 74),
+		WinDescent:    u16(os2, 76),
+		Ascender:      i16(hhea, 4),
+		Descender:     i16(hhea, 6),
+		LineGap:       i16(hhea, 8),
+	}
+	if m.Version >= 1 && len(os2) >= 82 {
+		m.CodePages = binary.BigEndian.Uint32(os2[78:])
+	}
+	return m, true
+}
+
+// fsSelectionUseTypo is the bit USE_TYPO_METRICS of fsSelection of the
+// OS/2 table.
+const fsSelectionUseTypo = 1 << 7
+
 // WindowsMetricsOf returns the metrics of the font family of the Windows
 // VM of the review, and true. It returns false when the table of D111 does
 // not hold the family. The case of family does not matter.
@@ -86,10 +142,10 @@ func WindowsLine(family string) (float64, bool) {
 		return 0, false
 	}
 	m, ok := WindowsMetricsOf(family)
-	if !ok || m.CodePages&codePageLatin1 == 0 || m.CodePages&codePageEastAsia != 0 {
+	if !ok {
 		return 0, false
 	}
-	return m.WordLine()
+	return m.LatinLine()
 }
 
 // boldWords are the words of a family name that give a weight of 600 or

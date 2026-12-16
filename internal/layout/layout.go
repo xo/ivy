@@ -1482,6 +1482,54 @@ func (lc *layoutContext) reportFootnote(footnote *Box) {
 	lc.updateFootnoteArea()
 }
 
+// maxMovedFootnotes bounds the footnotes that a block moves to the next
+// page with reportLastFootnote, and so the layouts of the block that it
+// tries.
+const maxMovedFootnotes = 8
+
+// reportLastFootnote moves the last footnote of the page to the next page,
+// to make room for child, a block that avoids a break inside and that does
+// not fit on the page. It returns the footnote, or nil when no footnote can
+// move. A footnote can move when its policy is 'auto' and the page is not a
+// column. The footnote goes into the reported footnotes at the index at,
+// before the footnotes that the earlier calls moved, so that they keep the
+// order of the page. restoreFootnotes puts the footnotes back.
+//
+// Port: upstream moves the footnotes of the lines of a block only to keep
+// its orphans and its widows. Word also moves a footnote whose reference is
+// on the page to the next page, so that a paragraph that keeps its lines
+// together stays on the page, as on page 3 of poi/docx/bug65649.docx. CSS
+// GCPM 3 lets the footnote of policy 'auto' go to a later page than its
+// reference.
+func (lc *layoutContext) reportLastFootnote(child *Box, at int) *Box {
+	if lc.inColumn || len(lc.currentPageFootnotes) == 0 ||
+		!avoidPageBreak(str(child.Style.Get("break_inside")), lc) {
+		return nil
+	}
+	footnote := lc.currentPageFootnotes[len(lc.currentPageFootnotes)-1]
+	if !isStr(footnote.Style.Get("footnote_policy"), "auto") {
+		return nil
+	}
+	lc.currentPageFootnotes = lc.currentPageFootnotes[:len(lc.currentPageFootnotes)-1]
+	at = min(max(at, 0), len(lc.reportedFootnotes))
+	lc.reportedFootnotes = slices.Insert(lc.reportedFootnotes, at, footnote)
+	lc.updateFootnoteArea()
+	return footnote
+}
+
+// restoreFootnotes puts the footnotes that reportLastFootnote moved back
+// on the page. footnotes holds them in the order of the calls, from the
+// last footnote of the page.
+func (lc *layoutContext) restoreFootnotes(footnotes []*Box) {
+	for i := len(footnotes) - 1; i >= 0; i-- {
+		if j := slices.Index(lc.reportedFootnotes, footnotes[i]); j >= 0 {
+			lc.reportedFootnotes = slices.Delete(lc.reportedFootnotes, j, j+1)
+			lc.currentPageFootnotes = append(lc.currentPageFootnotes, footnotes[i])
+		}
+	}
+	lc.updateFootnoteArea()
+}
+
 // updateFootnoteArea is _update_footnote_area: it updates the page bottom
 // size and the height of the footnote area, and reports whether the
 // footnote area overflows.

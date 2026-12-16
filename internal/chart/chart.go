@@ -24,8 +24,11 @@
 // draws with a secondary axis of values. The trendlines with their
 // equations and their R squared, the error bars and the drop lines of a
 // series draw too, and a date axis places its categories by their dates.
-// The data table of a chart of categories draws below its plot. A 3D chart
-// draws as its 2D form, and a bar of pie or a pie of pie as a pie. Of the
+// The data table of a chart of categories draws below its plot. A 3D bar
+// chart draws its bars as boxes, with the depth, the walls and the floor
+// of its plot in an oblique projection, as Office draws a chart with
+// right angle axes. A 3D pie draws as an ellipse, another 3D chart draws
+// as its 2D form, and a bar of pie or a pie of pie as a pie. Of the
 // charts of Office 2016, the funnel, the waterfall, the histogram, the
 // Pareto chart, the box and whisker chart, the treemap and the sunburst
 // draw in their own form, and a hidden series draws nothing. A surface
@@ -101,6 +104,11 @@ type Options struct {
 	// or zero. A chart of DrawingML has no size of its own, and the frame
 	// that holds it gives the size.
 	Width, Height float64
+	// Office2007 says that Office 2007 wrote the package of the chart, as
+	// Office2007 of this package finds it. Office reads a chart of Office
+	// 2007 with other defaults: a 3D chart whose c:view3D does not give
+	// its angles turns by 15 degrees about x and 20 degrees about y.
+	Office2007 bool
 }
 
 // Cell is a cell of a reference of a chart, as Options.SourceCells gives
@@ -190,8 +198,14 @@ type Chart struct {
 	look   look
 	// table is the data table of the chart, or nil.
 	table *dataTable
-	// rotX is the angle of the view of a 3D chart, in degrees.
+	// rotX is the angle of the view of a 3D pie, in degrees.
 	rotX float64
+	// view is the view of a 3D bar chart, and floor, sideWall and backWall
+	// are the planes behind its bars.
+	view                      view3D
+	floor, sideWall, backWall wall
+	// office2007 is Options.Office2007.
+	office2007 bool
 	// unsupported names the type of a chart that draws as a frame.
 	unsupported string
 	// truncated says that the chart has more series or points than the
@@ -254,6 +268,12 @@ type plot struct {
 	filled bool
 	// flat3D says that the plot is 3D, which a pie draws as an ellipse.
 	flat3D bool
+	// bar3D says that the bars of the plot are boxes, c:bar3DChart.
+	// gapDepth is the gap behind and in front of a bar, in percent of its
+	// width, and shape the shape of a bar: box, cylinder, cone or pyramid.
+	bar3D    bool
+	gapDepth float64
+	shape    string
 	// secondary draws the plot on the secondary axes.
 	secondary bool
 	// hiLow draws the lines from the highest to the lowest value of each
@@ -555,13 +575,15 @@ func newChart(opts Options) *Chart {
 		cat: newAxis(), val: newAxis(), cat2: newAxis(), val2: newAxis(),
 		blanks:   "gap",
 		rotX:     30,
+		view:     view3D{rotX: math.NaN(), rotY: math.NaN(), depth: 100, height: math.NaN()},
 		text:     textStyle{size: 10},
 		titleAt:  [2]float64{math.NaN(), math.NaN()},
 		legendAt: nan4(),
 		plotAt:   nan4(),
 		width:    max(0, opts.Width), height: max(0, opts.Height),
-		fonts: opts.Fonts,
-		cfg:   opts.Config,
+		fonts:      opts.Fonts,
+		cfg:        opts.Config,
+		office2007: opts.Office2007,
 	}
 }
 

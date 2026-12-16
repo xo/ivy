@@ -19,3 +19,11 @@ The maintainers decided:
    require zuzu.
 3. The parsers of the chart parts and the API of `internal/chart` stay, so
    the formats that draw charts do not change.
+
+Round 16 of the review drew the depth of 3D bar charts, with the walls and
+the floor. When a chart gives no angles in view3D, PowerPoint on the
+Windows VM turns a chart of a file of Office 2007 by 15 and 20 degrees,
+and draws the chart of a later version flat. ivy finds Office 2007 by the
+AppVersion 12.x of docProps/app.xml. The maintainers confirmed this test on
+2026-12-16. A synthetic bold in a chart takes the same weight as the
+synthetic bold of the layout.

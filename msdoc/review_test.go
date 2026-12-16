@@ -103,7 +103,9 @@ func TestWordSubstitute(t *testing.T) {
 		{1, `"Ivy Missing Swiss", "Calibri", sans-serif`, 1.2207},
 		{2, `"Ivy Missing Panose", "Times New Roman", serif`, 1.1499},
 		{3, `"Ivy Missing Mincho", serif`, 1.15},
-		{4, `"Ivy Missing Alt", "Go", sans-serif`, 1.15},
+		// Go is not in the table of the fonts of Windows, so its line
+		// comes from its own metrics: 2367 units of 2048 (D111)
+		{4, `"Ivy Missing Alt", "Go", sans-serif`, 2367.0 / 2048},
 		{5, `"Futura Lt BT", "Century Gothic", sans-serif`, 1.2261},
 		{6, `"Verdana", sans-serif`, 1.2153},
 		{7, `"Ivy Missing Arabic", sans-serif`, 1.15},

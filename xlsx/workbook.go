@@ -67,10 +67,12 @@ type book struct {
 }
 
 // excelRows returns the heights of the rows of the workbook, whose default
-// font is def, with the fonts of the program.
+// font is def, with the fonts of the program. Excel fits again the rows of
+// an xlsx file whose heights are not whole pixels.
 func (b *book) excelRows(def sheet.Font) *sheet.ExcelRows {
 	if b.rows == nil {
 		b.rows = sheet.NewExcelRows(fontdb.Of(b.cfg), def)
+		b.rows.Refit = true
 	}
 	return b.rows
 }

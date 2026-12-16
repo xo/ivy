@@ -144,11 +144,15 @@ func TestFit(t *testing.T) {
 			// a height of 21 pixels in the file is close to the fit of 20
 			// pixels, and stays
 			{Index: 6, Height: e.printed(21), Fit: true, Cells: []Cell{{Col: 0, Text: "e"}}},
+			// a height of 19.6 pixels is not a height of Excel, and the
+			// row fits with Refit
+			{Index: 9, Height: e.printed(19.6), Fit: true, Cells: []Cell{{Col: 0, Text: "g"}}},
 		},
 		Merges: []Range{{Row0: 3, Col0: 0, Row1: 4, Col1: 1}},
 	}
+	e.Refit = true
 	e.Fit(sh, styles)
-	for i, want := range []float64{14.52, e.printed(28), e.printed(60), 0, 29.04, e.printed(28), 30, e.printed(15), e.printed(21)} {
+	for i, want := range []float64{14.52, e.printed(28), e.printed(60), 0, 29.04, e.printed(28), 30, e.printed(15), e.printed(21), 14.52} {
 		if got := sh.Rows[i].Height; got != want {
 			t.Errorf("row %d: expected %v, got: %v", i, want, got)
 		}

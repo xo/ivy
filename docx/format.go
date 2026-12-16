@@ -208,11 +208,14 @@ func (c *converter) family(p props) string {
 
 // lineRatio returns the height of a single line of the font of the
 // properties. A Latin font of the Windows VM of the review takes the line
-// that Word gives it (ivyfont.WindowsLine). A Latin font that neither the
-// program nor that VM has takes the line of the font that Word draws for
-// it (wordSubstitute), else the line of the generic family, which is
-// Liberation Serif, Liberation Sans or Liberation Mono (D28). Without a
-// Latin font, the East Asian font gives the height.
+// that Word gives it (ivyfont.WindowsLine). A Latin font that the program
+// has and that the table of the fonts of Windows does not hold takes its
+// line from its own metrics, such as 1.362 for Noto Sans
+// (fontdb.WordLine), and another font of the program takes 1.17 (D111). A
+// Latin font that neither the program nor that VM has takes the line of
+// the font that Word draws for it (wordSubstitute), else the line of the
+// generic family, which is Liberation Serif, Liberation Sans or Liberation
+// Mono (D28). Without a Latin font, the East Asian font gives the height.
 func (c *converter) lineRatio(p props) float64 {
 	latin := c.font(p["font"])
 	names := []string{latin}
@@ -230,6 +233,9 @@ func (c *converter) lineRatio(p props) float64 {
 			return r
 		}
 		if c.hasFont(name) {
+			if r, ok := fontdb.WordLine(c.fontDB, name); ok {
+				return r
+			}
 			return defaultLineRatio
 		}
 	}

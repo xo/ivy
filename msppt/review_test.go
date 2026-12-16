@@ -279,6 +279,31 @@ func TestNoBulletIndent(t *testing.T) {
 	}
 }
 
+// TestTabAtStart checks that a tab stop where the first line of a
+// paragraph without a bullet starts takes the first tab of the paragraph,
+// as the tabs of page 5 of
+// br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt show.
+func TestTabAtStart(t *testing.T) {
+	var p pf
+	if tabAtStart(&p) {
+		t.Errorf("expected no stop without tab stops")
+	}
+	p.indent.set(0)
+	p.tabs.set([]tabStop{{0, 0}, {288, 0}})
+	if !tabAtStart(&p) {
+		t.Errorf("expected a stop at the start of the line")
+	}
+	p.indent.set(144)
+	if tabAtStart(&p) {
+		t.Errorf("expected no stop at an indent of 144")
+	}
+	p.indent.set(0)
+	p.hasBullet.set(true)
+	if tabAtStart(&p) {
+		t.Errorf("expected no stop before a bullet")
+	}
+}
+
 // TestHeadersFooters checks that the placeholders of the date, the slide
 // number and the footer of the master show as the HeadersFootersAtom of
 // the slide says, with the footer and the date that it gives.

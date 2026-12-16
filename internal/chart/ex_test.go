@@ -314,8 +314,8 @@ func TestRichLabel(t *testing.T) {
 	if len(rec.runs) != 2 || rec.runs[0].Text != "Name" || rec.runs[1].Text != "8%" {
 		t.Fatalf("expected a run for each line, got %d runs", len(rec.runs))
 	}
-	regular, _ := tx.face(textStyle{})
-	bold, _ := tx.face(textStyle{bold: true})
+	regular, _, _ := tx.face(textStyle{})
+	bold, _, _ := tx.face(textStyle{bold: true})
 	if rec.runs[0].Face != regular || rec.runs[1].Face != bold {
 		t.Errorf("expected a regular name and a bold percent")
 	}

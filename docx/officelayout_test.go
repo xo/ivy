@@ -129,7 +129,7 @@ func TestRunBorderOutline(t *testing.T) {
 // TestRowHeightMargins checks that a row of a least height takes the top
 // and the bottom margins of its cells on top of that height, as Word does
 // in poi/docx/landscape-letter.docx, and that a row of an exact height
-// does not.
+// does not. A row of a least height also gives -ivy-row-split: height.
 func TestRowHeightMargins(t *testing.T) {
 	row := func(rule string) string {
 		return `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="282"` + rule + `/></w:trPr>` +
@@ -137,7 +137,7 @@ func TestRowHeightMargins(t *testing.T) {
 			`<w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
 	}
 	html, _ := convertHTML(t, fixture.DOCX(row("")))
-	if !strings.Contains(html, `<tr style="height: 18pt">`) {
+	if !strings.Contains(html, `<tr style="-ivy-row-split: height; height: 18pt">`) {
 		t.Errorf("expected a row of 14.1 + 3.9 points:\n%s", html)
 	}
 	html, _ = convertHTML(t, fixture.DOCX(row(` w:hRule="exact"`)))
@@ -162,7 +162,7 @@ func TestRowHeightBorders(t *testing.T) {
 	// The first row has the double border of 2.25 points above it, the
 	// second row the borders of 0.75 point, and the last row no border
 	// below it.
-	for _, want := range []string{`<tr style="height: 31.6pt">`, `<tr style="height: 30.85pt">`, `<tr style="height: 30.48pt">`} {
+	for _, want := range []string{`<tr style="-ivy-row-split: height; height: 31.6pt">`, `<tr style="-ivy-row-split: height; height: 30.85pt">`, `<tr style="-ivy-row-split: height; height: 30.48pt">`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q:\n%s", want, html)
 		}

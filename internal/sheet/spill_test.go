@@ -60,6 +60,29 @@ func TestSpillColumns(t *testing.T) {
 	}
 }
 
+// TestFitScale checks the scale that fits the rows to a page: Excel
+// takes twice its inset off the height of the page. 100 rows of 15.16
+// points fit to the 684 points of a letter page at 44%, and not at 45%.
+func TestFitScale(t *testing.T) {
+	sh := &Sheet{Name: "Fit", DefaultColWidth: 48, DefaultRowHeight: 15.16, Page: DefaultPage}
+	sh.Page.Fit, sh.Page.FitWidth, sh.Page.FitHeight = true, 1, 1
+	for i := range 100 {
+		sh.Rows = append(sh.Rows, Row{Index: i, Cells: []Cell{{Col: 0, Text: "x"}}})
+	}
+	for _, test := range []struct {
+		excel bool
+		scale float64
+	}{
+		{true, 0.44},
+		{false, 0.45},
+	} {
+		w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: test.excel}, sh, ivy.Limits{}.WithDefaults())
+		if s := w.scaleFor(Range{Row0: 0, Col0: 0, Row1: 99, Col1: 0}, 48); s != test.scale {
+			t.Errorf("Excel %v: expected the scale %v, got %v", test.excel, test.scale, s)
+		}
+	}
+}
+
 // TestFitRowsToPages checks that the rows fit on the pages that the fit
 // to pages asks for, with the rows of the print titles on each page, as
 // libreoffice/xlsx/tdf58243.xlsx shows.

@@ -28,3 +28,10 @@ The maintainers decided on 2026-12-14:
 3. Another font can get a scale of its width in the same way, but only with
    a decision of its own and a measurement of the widths of the font of
    Windows.
+
+Round 16 of the review found that Nimbus Sans Narrow, the alias of the
+system, has a larger descent than Arial Narrow: 0.282 em, where Arial
+Narrow has 0.212 em. The bullet lines of `poi/doc/saved-by-table.doc` are
+18.02 pt apart, where Word gives 17.04 pt. On 2026-12-16 the maintainers
+kept the alias. The layout must take the vertical metrics of Arial Narrow
+from the table of D111 when it draws the alias.

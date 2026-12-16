@@ -2590,7 +2590,7 @@ const (
 )
 
 // propertySet is a set of known properties, by their propertyInfo.id.
-type propertySet [4]uint64
+type propertySet [5]uint64
 
 // add adds the property id to the set.
 func (p *propertySet) add(id int) {
@@ -2634,7 +2634,12 @@ func (p *propertySet) rank(id int) int {
 
 // intersects reports whether the two sets have a property in common.
 func (p *propertySet) intersects(o *propertySet) bool {
-	return p[0]&o[0] != 0 || p[1]&o[1] != 0 || p[2]&o[2] != 0 || p[3]&o[3] != 0
+	for i := range p {
+		if p[i]&o[i] != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // propertyInfos holds the propertyInfo of each known property, by name.

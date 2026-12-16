@@ -427,12 +427,13 @@ func (c *converter) chart(n roxmltree.Node, w, h float64) bool {
 	var ch *chart.Chart
 	if err == nil {
 		ch, err = chart.Parse(buf, chart.Options{
-			Theme:  c.theme,
-			Config: c.d.cfg,
-			Fonts:  fontdb.Of(c.d.cfg),
-			Style:  func() []byte { return chart.StylePart(c.d.doc, r.Target, c.lim) },
-			Width:  w,
-			Height: h,
+			Theme:      c.theme,
+			Config:     c.d.cfg,
+			Fonts:      fontdb.Of(c.d.cfg),
+			Style:      func() []byte { return chart.StylePart(c.d.doc, r.Target, c.lim) },
+			Office2007: chart.Office2007(c.ctx, c.d.doc),
+			Width:      w,
+			Height:     h,
 		})
 	}
 	if err != nil {

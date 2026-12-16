@@ -40,6 +40,9 @@ type plane struct {
 	// labels of the trendlines, which draw after them.
 	labels []placed
 	rich   []richLabel
+	// d3 is the depth of a 3D bar chart, or nil. Its inner box is the
+	// front of the plot.
+	d3 *depth
 }
 
 // placed is a label on the data at its place.
@@ -174,6 +177,7 @@ func (pl *plane) layout(b box, inner bool) {
 	if inner {
 		pl.scales()
 		pl.catL = pl.categoryLabels()
+		pl.layout3D()
 		return
 	}
 	in := b
@@ -189,6 +193,19 @@ func (pl *plane) layout(b box, inner bool) {
 		in = next
 	}
 	pl.in = in
+	pl.scales()
+	pl.catL = pl.categoryLabels()
+	pl.layout3D()
+}
+
+// layout3D gives a 3D bar chart its depth in the plot area that layout
+// placed, and measures the axes again for the front of the plot.
+func (pl *plane) layout3D() {
+	p := pl.c.bar3D()
+	if p == nil || pl.scatter {
+		return
+	}
+	pl.depth3D(p, pl.in)
 	pl.scales()
 	pl.catL = pl.categoryLabels()
 }
@@ -820,7 +837,11 @@ func (pl *plane) back() {
 	c := pl.c
 	cv := pl.cv
 	border := c.plotBorder
-	cv.rect(pl.in, c.plotFill, color.NRGBA{}, 0)
+	if pl.d3 != nil {
+		pl.walls()
+	} else {
+		cv.rect(pl.in, c.plotFill, color.NRGBA{}, 0)
+	}
 	grid := func(a axis, s scale, secondary bool) {
 		for _, minor := range []bool{true, false} {
 			on, col, set := a.grid, a.gridColor, a.hasGridColor
@@ -834,10 +855,17 @@ func (pl *plane) back() {
 				col = pl.gridColor(minor)
 			}
 			for _, v := range s.ticks(minor) {
-				if pl.horizontal {
+				switch {
+				case pl.horizontal && pl.d3 != nil:
+					x := pl.in.x0 + s.frac(v)*pl.in.w()
+					pl.gridline3D(x, pl.in.y1, x, pl.in.y0, col)
+				case pl.horizontal:
 					x := pl.in.x0 + s.frac(v)*pl.in.w()
 					cv.line(x, pl.in.y0, x, pl.in.y1, col, thin)
-				} else {
+				case pl.d3 != nil:
+					y := pl.in.y1 - s.frac(v)*pl.in.h()
+					pl.gridline3D(pl.in.x0, y, pl.in.x1, y, col)
+				default:
 					y := pl.in.y1 - s.frac(v)*pl.in.h()
 					cv.line(pl.in.x0, y, pl.in.x1, y, col, thin)
 				}
@@ -872,16 +900,25 @@ func (pl *plane) back() {
 			continue
 		}
 		for _, pos := range pl.catTicks() {
-			if pl.horizontal {
+			switch {
+			case pl.horizontal && pl.d3 != nil:
+				y := pl.catCoord(pos)
+				pl.gridline3D(pl.in.x0, y, pl.in.x1, y, col)
+			case pl.horizontal:
 				y := pl.catCoord(pos)
 				cv.line(pl.in.x0, y, pl.in.x1, y, col, thin)
-			} else {
+			case pl.d3 != nil:
+				x := pl.catCoord(pos)
+				pl.gridline3D(x, pl.in.y1, x, pl.in.y0, col)
+			default:
 				x := pl.catCoord(pos)
 				cv.line(x, pl.in.y0, x, pl.in.y1, col, thin)
 			}
 		}
 	}
-	cv.rect(pl.in, color.NRGBA{}, border, thin)
+	if pl.d3 == nil {
+		cv.rect(pl.in, color.NRGBA{}, border, thin)
+	}
 }
 
 // catTicks returns the category positions of the tick marks of the axis of

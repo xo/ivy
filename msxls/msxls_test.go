@@ -33,7 +33,8 @@ func readFile(t testing.TB, name string) []byte {
 	return buf
 }
 
-// sheets returns the HTML documents that d makes for the layout.
+// sheets returns the HTML documents that d makes for the layout, without
+// the spans that move the text of the cells (unshift).
 func sheets(t *testing.T, d *Document) []string {
 	t.Helper()
 	src, err := d.source(t.Context())
@@ -46,9 +47,51 @@ func sheets(t *testing.T, d *Document) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, string(buf))
+		out = append(out, unshift(string(buf)))
 	}
 	return out
+}
+
+// unshift returns the HTML document doc without the spans that move the
+// text of a cell to the baseline of Excel, so that a test compares the
+// cells and their text.
+func unshift(doc string) string {
+	const start = `<span class="t" style="top:`
+	var b strings.Builder
+	for {
+		i := strings.Index(doc, start)
+		if i < 0 {
+			b.WriteString(doc)
+			return b.String()
+		}
+		j := strings.Index(doc[i:], `">`)
+		if j < 0 {
+			b.WriteString(doc)
+			return b.String()
+		}
+		b.WriteString(doc[:i])
+		rest := doc[i+j+2:]
+		// the end tag of the span, after the spans that it holds
+		depth, k := 0, 0
+		for {
+			o, c := strings.Index(rest[k:], "<span"), strings.Index(rest[k:], "</span>")
+			if c < 0 {
+				return b.String() + rest
+			}
+			if o >= 0 && o < c {
+				depth++
+				k += o + len("<span")
+				continue
+			}
+			if depth == 0 {
+				k += c
+				break
+			}
+			depth--
+			k += c + len("</span>")
+		}
+		doc = rest[:k] + rest[k+len("</span>"):]
+	}
 }
 
 func TestOpen(t *testing.T) {

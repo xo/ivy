@@ -910,3 +910,41 @@ func TestSeveralBlockNotes(t *testing.T) {
 	noteCheck(t, noteArea, 1, "2.", "ij")
 	noteCheck(t, noteArea, 2, "3.", "no")
 }
+
+// TestReportedFootnoteKeepLines checks that a footnote of policy 'auto'
+// moves to the next page, so that a block that avoids a break inside stays
+// on the page, as Word moves a footnote. It is not a test of upstream. A
+// footnote of policy 'line' stays, and the block goes to the next page.
+func TestReportedFootnoteKeepLines(t *testing.T) {
+	for _, tt := range []struct {
+		policy string
+		lines  [2]int
+		notes  [2]int
+	}{
+		{"auto", [2]int{5, 0}, [2]int{0, 1}},
+		{"line", [2]int{1, 4}, [2]int{1, 0}},
+	} {
+		t.Run(tt.policy, func(t *testing.T) {
+			pages := pageRender(t, footnoteStyle("9px 11px", "span { footnote-policy: "+tt.policy+" }")+`
+        <div>abc<span>f1</span></div>
+        <div style="break-inside: avoid">ab cd ef gh</div>`, 2)
+			for i, page := range pages {
+				lines, notes := 0, 0
+				page.Descendants(func(d *Box) bool {
+					switch d.Kind {
+					case KindFootnoteArea:
+						notes = len(d.Children)
+						return false
+					case KindLine:
+						lines++
+					}
+					return true
+				})
+				if lines != tt.lines[i] || notes != tt.notes[i] {
+					t.Errorf("page %d: got %d lines and %d footnotes, want %d and %d",
+						i+1, lines, notes, tt.lines[i], tt.notes[i])
+				}
+			}
+		})
+	}
+}

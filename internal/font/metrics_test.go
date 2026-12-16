@@ -2,6 +2,7 @@ package font
 
 import (
 	"math"
+	"os"
 	"testing"
 )
 
@@ -101,5 +102,34 @@ func TestNameStyle(t *testing.T) {
 		if bold, italic := NameStyle(test.family); bold != test.bold || italic != test.italic {
 			t.Errorf("%s: expected %t %t, got: %t %t", test.family, test.bold, test.italic, bold, italic)
 		}
+	}
+}
+
+// TestSourceWindowsMetrics checks the metrics that a font file gives, as
+// the table of D111 holds them for a font of the Windows VM.
+func TestSourceWindowsMetrics(t *testing.T) {
+	data, err := os.ReadFile("../../fonts/carlito/Carlito-Regular.ttf")
+	if err != nil {
+		t.Skipf("no fonts module: %v", err)
+	}
+	m, ok := Source{Data: data}.WindowsMetrics()
+	if !ok {
+		t.Fatalf("expected the metrics of Carlito")
+	}
+	calibri, _ := WindowsMetricsOf("Calibri")
+	// Carlito has the Windows metrics of Calibri, and its table hhea
+	// holds them too.
+	if m.UnitsPerEm != calibri.UnitsPerEm || m.WinAscent != calibri.WinAscent || m.WinDescent != calibri.WinDescent ||
+		m.TypoAscender != calibri.TypoAscender || m.Ascender != 1950 || m.Descender != -550 || m.LineGap != 0 {
+		t.Errorf("expected the Windows metrics of Calibri, got: %+v", m)
+	}
+	if r, ok := m.LatinLine(); !ok || math.Abs(r-1.2207) > 0.0001 {
+		t.Errorf("expected a line of 1.2207, got: %v %t", r, ok)
+	}
+	if _, ok := (Source{Data: data[:100]}).WindowsMetrics(); ok {
+		t.Errorf("expected no metrics for a cut font")
+	}
+	if _, ok := (WindowsMetrics{UnitsPerEm: 1000, WinAscent: 800, WinDescent: 200}).LatinLine(); ok {
+		t.Errorf("expected no line for a font without code pages")
 	}
 }

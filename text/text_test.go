@@ -57,12 +57,19 @@ func TestJoin(t *testing.T) {
 	for _, tt := range []struct {
 		name, text, want string
 	}{
-		{"paragraph", "A line that\nwraps,  and\r\nends.\n\nNext", "<p>A line that wraps,  and ends.</p>\n<p>Next</p>\n"},
+		{"paragraph", "A line that\nwraps,  and\r\nends.\n\nNext", "<p>A line that wraps, and ends.</p>\n<p>Next</p>\n"},
 		{"space at the end", "one  \t\ntwo", "<p>one two</p>\n"},
+		{"runs of spaces", "a  b\t\tc\n  d   e", "<p>a b c\n  d e</p>\n"},
+		{"scene break", "a\n\n*   *   *\n\nb", "<p>a</p>\n" + emptyParagraph + "<p>* * *</p>\n" + emptyParagraph + "<p>b</p>\n"},
+		{"scene breaks", "a\n\n* * *\n\n    * *\n\n* * *\n\n\n\nb", "<p>a</p>\n" + emptyParagraph + "<p>* * *</p>\n<p>    * *</p>\n<p>* * *</p>\n" + emptyParagraph + "<p>b</p>\n"},
+		{"scene breaks apart", "a\n\n* * *\n\n\n1.\n\nb", "<p>a</p>\n" + emptyParagraph + "<p>* * *</p>\n" + emptyParagraph + "<p>1.</p>\n" + emptyParagraph + "<p>b</p>\n"},
+		{"scene break at the start", "* * *\n\nb", "<p>* * *</p>\n" + emptyParagraph + "<p>b</p>\n"},
+		{"no scene break", "a\n\n* * *\nb\n\n[*]\n\n@@@@\n\n§\n\nc", "<p>a</p>\n<p>* * * b</p>\n<p>[*]</p>\n<p>@@@@</p>\n<p>§</p>\n<p>c</p>\n"},
+		{"rule line in a paragraph", "a\n\n-----\nb", "<p>a</p>\n<p>-----</p>\n<p>b</p>\n"},
 		{"indented block", "Code:\n    if x {\n\ty()\n    }\n", "<p>Code:\n    if x {\n\ty()\n    }</p>\n"},
 		{"poem", "  Twinkle, twinkle,\n  little star,\n\n", "<p>  Twinkle, twinkle,\n  little star,</p>\n"},
 		{"indented paragraphs", "    It was a dark\nand stormy night.\n    The rain\nfell.", "<p>    It was a dark and stormy night.\n    The rain fell.</p>\n"},
-		{"table of contents", "Contents\n\n CHAPTER I.     Down\n CHAPTER II.    Tears\n", "<p>Contents</p>\n<p> CHAPTER I.     Down\n CHAPTER II.    Tears</p>\n"},
+		{"table of contents", "Contents\n\n CHAPTER I.     Down\n CHAPTER II.    Tears\n", "<p>Contents</p>\n<p> CHAPTER I. Down\n CHAPTER II. Tears</p>\n"},
 		{"chinese", "此開卷第一回也，作者\n自云。\n　　此回中凡用\n“夢”\n", "<p>此開卷第一回也，作者自云。\n　　此回中凡用“夢”</p>\n"},
 		{"japanese and latin", "吾輩は\nCat である\nand dog", "<p>吾輩はCat であるand dog</p>\n"},
 		{"korean", "가나\n다라", "<p>가나 다라</p>\n"},
@@ -113,7 +120,7 @@ func TestText(t *testing.T) {
 	}{
 		{"utf-8", []byte("caf\xc3\xa9"), "<p>café</p>"},
 		{"utf-8 bom", []byte("\xef\xbb\xbfcaf\xc3\xa9"), "<p>café</p>"},
-		{"utf-16le", []byte{0xff, 0xfe, 'h', 0, 'i', 0, '\n', 0, '\n', 0, '<', 0}, "<p>hi</p>\n<p>&lt;</p>"},
+		{"utf-16le", []byte{0xff, 0xfe, 'h', 0, 'i', 0, '\n', 0, '\n', 0, 'a', 0, '<', 0}, "<p>hi</p>\n<p>a&lt;</p>"},
 		{"utf-16be", []byte{0xfe, 0xff, 0, 'h', 0, 'i'}, "<p>hi</p>"},
 		{"windows-1252", []byte("\x93caf\xe9\x94"), "<p>“café”</p>"},
 		{"no language", []byte("text"), "<html>"},

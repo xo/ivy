@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/xo/okage"
+	"github.com/xo/okage/svg"
+	"golang.org/x/image/font/gofont/goregular"
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
@@ -141,6 +143,40 @@ func TestRichTitle(t *testing.T) {
 		a, b := faces[pair[0]], faces[pair[1]]
 		if a == nil || b == nil || a == b {
 			t.Errorf("expected %q and %q in two faces, got the faces %p and %p", pair[0], pair[1], a, b)
+		}
+	}
+}
+
+// strokeRecorder counts the paths that a device strokes.
+type strokeRecorder struct {
+	display.List
+	strokes int
+}
+
+// StrokePath satisfies the display.Device interface.
+func (r *strokeRecorder) StrokePath(p *okage.Path, st okage.Stroke, shader okage.Shader) {
+	r.strokes++
+	r.List.StrokePath(p, st, shader)
+}
+
+// TestSyntheticBold checks that the bold text of a family without a bold
+// face draws in a synthetic bold, as PowerPoint draws the bold labels in
+// Lucida Sans Unicode of page 5 of
+// poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx, and that
+// its regular text does not.
+func TestSyntheticBold(t *testing.T) {
+	db := svg.NewFontDatabase()
+	db.LoadFontData(goregular.TTF)
+	tx := newTexter(db, "Go")
+	for _, tc := range []struct {
+		bold bool
+		want int
+	}{{false, 0}, {true, 1}} {
+		rec := &strokeRecorder{}
+		st := textStyle{size: 10, bold: tc.bold, color: color.NRGBA{A: 255}}
+		tx.draw(rec, block{lines: []string{"80"}, st: st}, 0, 0, alignStart, alignStart, 0)
+		if rec.strokes != tc.want {
+			t.Errorf("bold %v: expected %d strokes, got %d", tc.bold, tc.want, rec.strokes)
 		}
 	}
 }

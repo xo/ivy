@@ -31,6 +31,11 @@ import (
 // height of a line of text on the screen is S of its font, so a row of
 // two lines of the default font prints as 2 × P dots.
 type ExcelRows struct {
+	// Refit makes Fit fit again a row whose height in the file is not a
+	// whole number of pixels, as Excel does when it opens a file of
+	// Office Open XML.
+	Refit bool
+
 	// print and screen are P and S of the default font.
 	print, screen int
 	def           Font
@@ -39,6 +44,15 @@ type ExcelRows struct {
 	digit Digit
 	db    *svg.FontDatabase
 	cache map[rowFont]rowMetrics
+	// faces holds the vertical metrics of the faces, and whether db has
+	// them
+	faces map[rowFont]faceEntry
+}
+
+// faceEntry is an entry of ExcelRows.faces.
+type faceEntry struct {
+	m  fontMetrics
+	ok bool
 }
 
 // rowFont is a font of the cache of ExcelRows: its family in lower case,
@@ -71,6 +85,12 @@ type rowMetrics struct {
 // poi/xls/57925.xls prints, and the formula gives 14. P of Arial of 8
 // points is the P of the formula.
 //
+// Excel 2024 fits a row of Calibri of 14 points to 25 pixels, as the rows
+// of libreoffice/xlsx/tdf148820.xlsx show, and a row of Verdana of 11
+// points to 19 pixels, as the rows of libreoffice/xlsx/tdf130959.xlsx
+// show. The formula gives 24 and 20. P of these fonts is the P of the
+// formula.
+//
 // Excel prints a row of the default height of Aptos Narrow of 11 points,
 // the default font of the theme of Office 2023, 127 dots high, as the
 // exports of repo/xlsx/chart-treemap.xlsx and
@@ -88,6 +108,7 @@ var measuredRows = map[rowFont]rowMetrics{
 	{family: "arial", size: 12}:                {123, 20},
 	{family: "calibri", size: 8}:               {90, 15},
 	{family: "calibri", size: 11}:              {121, 20},
+	{family: "calibri", size: 14}:              {150, 25},
 	{family: "calibri", size: 16}:              {171, 28},
 	{family: "century gothic", size: 9}:        {99, 19},
 	{family: "century gothic", size: 11}:       {119, 22},
@@ -97,6 +118,7 @@ var measuredRows = map[rowFont]rowMetrics{
 	{family: "ｍｓ ｐゴシック", size: 11}:             {102, 18},
 	{family: "times new roman", size: 12}:      {126, 21},
 	{family: "verdana", size: 10}:              {108, 17},
+	{family: "verdana", size: 11}:              {119, 19},
 }
 
 // A row that Excel fits keeps the height of its file when that height is
@@ -179,8 +201,8 @@ func (e *ExcelRows) Line(f Font) float64 {
 // its cells, as Excel fits it when it opens the file: the highest cell, in
 // lines of the screen height of its font. An empty cell takes one line. A
 // row of a small font is lower than the default height. A row without cells
-// keeps its height, and so does a row whose height is close to the estimate
-// (fitSlack). Fit leaves out a merged cell of more than one row, and takes
+// keeps its height, and so does a row whose height is close to the
+// estimate (fitSlack) and, with Refit, a whole number of pixels. Fit leaves out a merged cell of more than one row, and takes
 // one line of a merged cell of one row. styles are the styles of the
 // workbook.
 func (e *ExcelRows) Fit(sh *Sheet, styles []Style) {
@@ -243,10 +265,15 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 			continue
 		}
 		// a height of the file close to the estimate is the height that
-		// Excel fitted with the fonts of Windows when it saved the file
+		// Excel fitted with the fonts of Windows when it saved the file.
+		// Excel gives a row a whole number of pixels, and fits again a
+		// row of another height in a file of Office Open XML (Refit): it
+		// prints the rows of 13.2 and 13.8 points of
+		// libreoffice/xlsx/tdf130959.xlsx 17 and 19 pixels high.
 		if r.Height > 0 {
 			file := r.Height / e.printed(1)
-			if math.Abs(file-px) <= max(fitSlack, px*fitSlackRatio) || grow && px < file {
+			whole := !e.Refit || math.Abs(file-math.Round(file)) < 0.02
+			if whole && math.Abs(file-px) <= max(fitSlack, px*fitSlackRatio) || grow && px < file {
 				continue
 			}
 		}
@@ -455,8 +482,40 @@ func (e *ExcelRows) metrics(f Font) rowMetrics {
 // tmExternalLeading is the line gap of hhea, less the part of the height
 // of OS/2 that is more than the height of hhea.
 func printHeight(db *svg.FontDatabase, f Font, ppem float64) (int, bool) {
-	if db == nil {
+	m, ok := faceMetrics(db, f)
+	if !ok {
 		return 0, false
+	}
+	s := ppem / m.upm
+	height := int(math.Round(m.winAscent*s) + math.Round(m.winDescent*s))
+	if h, ok := vdmxHeight(m.vdmx, int(ppem)); ok {
+		height = h
+	}
+	return height + m.leading(ppem) + 8, true
+}
+
+// fontMetrics are the vertical metrics of a face, in the units of its em:
+// usWinAscent and usWinDescent of OS/2, the ascent, the descent and the
+// line gap of hhea, and its table VDMX.
+type fontMetrics struct {
+	upm                   float64
+	winAscent, winDescent float64
+	ascent, descent, gap  float64
+	vdmx                  []byte
+}
+
+// leading returns tmExternalLeading of the face at ppem pixels per em: the
+// line gap of hhea, less the part of the height of OS/2 that is more than
+// the height of hhea.
+func (m fontMetrics) leading(ppem float64) int {
+	return int(math.Round(max(0, m.gap-((m.winAscent+m.winDescent)-(m.ascent-m.descent))) * ppem / m.upm))
+}
+
+// faceMetrics returns the vertical metrics of the face of db that draws
+// the font f.
+func faceMetrics(db *svg.FontDatabase, f Font) (fontMetrics, bool) {
+	if db == nil {
+		return fontMetrics{}, false
 	}
 	weight := uint16(400)
 	if f.Bold {
@@ -477,43 +536,75 @@ func printHeight(db *svg.FontDatabase, f Font, ppem float64) (int, bool) {
 			Stretch:  svg.DefaultFontStretch(),
 		})
 		if !ok {
-			return 0, false
+			return fontMetrics{}, false
 		}
 	}
 	data, index, ok := db.FaceData(id)
 	if !ok {
-		return 0, false
+		return fontMetrics{}, false
 	}
 	loaders, err := opentype.NewLoaders(opentype.NewSlicedResource(data))
 	if err != nil || int(index) >= len(loaders) {
-		return 0, false
+		return fontMetrics{}, false
 	}
 	ld := loaders[index]
 	head, err1 := ld.RawTable(opentype.MustNewTag("head"))
 	os2, err2 := ld.RawTable(opentype.MustNewTag("OS/2"))
 	hhea, err3 := ld.RawTable(opentype.MustNewTag("hhea"))
 	if err1 != nil || err2 != nil || err3 != nil || len(head) < 20 || len(os2) < 78 || len(hhea) < 10 {
-		return 0, false
+		return fontMetrics{}, false
 	}
-	upm := float64(binary.BigEndian.Uint16(head[18:]))
-	if upm < 16 || upm > 16384 {
-		return 0, false
+	m := fontMetrics{
+		upm:        float64(binary.BigEndian.Uint16(head[18:])),
+		winAscent:  float64(binary.BigEndian.Uint16(os2[74:])),
+		winDescent: float64(binary.BigEndian.Uint16(os2[76:])),
+		ascent:     float64(int16(binary.BigEndian.Uint16(hhea[4:]))),
+		descent:    float64(int16(binary.BigEndian.Uint16(hhea[6:]))),
+		gap:        float64(int16(binary.BigEndian.Uint16(hhea[8:]))),
 	}
-	winAscent := float64(binary.BigEndian.Uint16(os2[74:]))
-	winDescent := float64(binary.BigEndian.Uint16(os2[76:]))
-	ascent := float64(int16(binary.BigEndian.Uint16(hhea[4:])))
-	descent := float64(int16(binary.BigEndian.Uint16(hhea[6:])))
-	gap := float64(int16(binary.BigEndian.Uint16(hhea[8:])))
-	s := ppem / upm
-	height := int(math.Round(winAscent*s) + math.Round(winDescent*s))
-	vdmx, err := ld.RawTable(opentype.MustNewTag("VDMX"))
-	if err == nil {
-		if h, ok := vdmxHeight(vdmx, int(ppem)); ok {
-			height = h
+	if m.upm < 16 || m.upm > 16384 {
+		return fontMetrics{}, false
+	}
+	if vdmx, err := ld.RawTable(opentype.MustNewTag("VDMX")); err == nil {
+		m.vdmx = vdmx
+	}
+	return m, true
+}
+
+// textBox is the box of a line of text, in points. above, lead and below
+// are the box that Excel prints: usWinAscent, the external leading and
+// usWinDescent, each rounded to a dot. ascent and descent are the box that
+// the layout draws, from hhea.
+type textBox struct {
+	above, lead, below float64
+	ascent, descent    float64
+}
+
+// box returns the box of a line of the font f at size points, and false
+// when it does not know the face of the font.
+func (e *ExcelRows) box(f Font, size float64) (textBox, bool) {
+	key := rowFont{family: strings.ToLower(strings.TrimSpace(f.Family)), bold: f.Bold, italic: f.Italic}
+	fe, ok := e.faces[key]
+	if !ok {
+		fe.m, fe.ok = faceMetrics(e.db, f)
+		if e.faces == nil {
+			e.faces = make(map[rowFont]faceEntry)
 		}
+		e.faces[key] = fe
 	}
-	leading := int(math.Round(max(0, gap-((winAscent+winDescent)-(ascent-descent))) * s))
-	return height + leading + 8, true
+	if !fe.ok || !(size > 0) {
+		return textBox{}, false
+	}
+	m := fe.m
+	ppem := math.Round(size * printDPI / 72)
+	dot := 72 / float64(printDPI)
+	return textBox{
+		above:   math.Round(m.winAscent*ppem/m.upm) * dot,
+		lead:    float64(m.leading(ppem)) * dot,
+		below:   math.Round(m.winDescent*ppem/m.upm) * dot,
+		ascent:  m.ascent * size / m.upm,
+		descent: -m.descent * size / m.upm,
+	}, true
 }
 
 // vdmxHeight returns yMax - yMin of the table VDMX for the ratio 1:1 at

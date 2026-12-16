@@ -31,8 +31,12 @@ func (pl *plane) series() {
 	defer cv.dev.Restore()
 	// The lines and the points can go a little past the plot.
 	slack := 6.0
-	if r, ok := okage.RectFromLTRB(float32(pl.in.x0-slack), float32(pl.in.y0-slack), float32(pl.in.x1+slack),
-		float32(pl.in.y1+slack)); ok {
+	clip := pl.in
+	if pl.d3 != nil {
+		clip = pl.d3.scene
+	}
+	if r, ok := okage.RectFromLTRB(float32(clip.x0-slack), float32(clip.y0-slack), float32(clip.x1+slack),
+		float32(clip.y1+slack)); ok {
 		cv.dev.ClipPath(okage.PathFromRect(r), okage.FillRuleWinding)
 	}
 	order := []kind{kindArea, kindBar, kindBox, kindLine, kindScatter}
@@ -251,6 +255,11 @@ func (pl *plane) bars(p *plot) {
 			}
 		}
 	}
+	var boxes []box3D
+	d3 := pl.d3
+	if !p.bar3D {
+		d3 = nil
+	}
 	for k, s := range p.series {
 		gi := k
 		if groups == 1 {
@@ -314,7 +323,11 @@ func (pl *plane) bars(p *plot) {
 			if !(width > 0) {
 				width = outlineWidth
 			}
-			cv.rect(b, fill, cv.outline(s), width)
+			if d3 != nil {
+				boxes = pl.add3D(boxes, b, fill, cv.outline(s), width, p.shape)
+			} else {
+				cv.rect(b, fill, cv.outline(s), width)
+			}
 			if math.IsNaN(v) {
 				continue
 			}
@@ -334,9 +347,20 @@ func (pl *plane) bars(p *plot) {
 						t.pos = "ctr"
 					}
 				}
+				if d3 != nil && !pl.horizontal {
+					// the label of a 3D column goes over the front of
+					// the column, above the depth of the plot, and the
+					// label of a 3D bar by the front of the bar
+					// (poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx
+					// and poi/pptx/libre-office-100610-0.pptx)
+					b = box{b.x0, b.y0 - d3.dy, b.x1, b.y1 - d3.dy}
+				}
 				pl.barLabel(t, b, hi >= lo)
 			}
 		}
+	}
+	if d3 != nil {
+		pl.draw3D(boxes)
 	}
 	for _, s := range p.series {
 		if len(s.trends) > 0 && p.special == "" {

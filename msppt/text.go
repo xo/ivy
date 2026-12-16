@@ -2,6 +2,7 @@ package msppt
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -170,6 +171,24 @@ func spacing(v int) (drawingml.Spacing, bool) {
 		return drawingml.Spacing{Points: true, Pt: float64(-v) / unitsPerPoint}, true
 	}
 	return drawingml.Spacing{}, false
+}
+
+// tabAtStart reports whether the paragraph p without a bullet has a tab
+// stop where its first line starts. PowerPoint places a tab at the start
+// of such a line at that stop, so the tab takes no space: three tabs
+// before the text of page 5 of
+// poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt,
+// with a stop at each half inch from 0, take one inch.
+func tabAtStart(p *pf) bool {
+	if !p.tabs.ok || (p.hasBullet.ok && p.hasBullet.v) {
+		return false
+	}
+	for _, t := range p.tabs.v {
+		if t.pos == p.indent.v {
+			return true
+		}
+	}
+	return false
 }
 
 // tabAligns are the alignments of TabStopTypeEnum of MS-PPT in
@@ -376,7 +395,16 @@ func (b *builder) textBody(t *text, c odraw.Chain, props9 []pf9, box bool) *draw
 				}
 			}
 		}
-		for i := start; i < end; {
+		// the first tab of the paragraph goes to the stop at the start of
+		// its line and takes no space. A line of tabs alone keeps its
+		// tabs, so that it keeps the height of its text (page 16 of
+		// poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt)
+		first := start
+		if first < end && units[first] == '\t' && tabAtStart(&p) &&
+			slices.ContainsFunc(units[start:end], func(u uint16) bool { return u != '\t' }) {
+			first++
+		}
+		for i := first; i < end; {
 			var cc cf
 			runEnd := end
 			if r, e := runAt(chars, charEnds, i); r != nil {

@@ -1588,6 +1588,45 @@ func TestTableSplitCellBorders(t *testing.T) {
 	}
 }
 
+// TestTableRowSplit tests -ivy-row-split. It is not a test of upstream. A
+// row of 30px holds 6 lines of 10px, and a page of 40px splits it after 4
+// lines. With 'auto', the part on the second page takes the height of its
+// 2 lines. With 'height', it takes the whole height of the row, as Word
+// gives it.
+func TestTableRowSplit(t *testing.T) {
+	for _, tt := range []struct {
+		value  string
+		height float64
+	}{
+		{"auto", 20},
+		{"height", 30},
+	} {
+		t.Run(tt.value, func(t *testing.T) {
+			pages := tablePagesN(t, `
+      <style>
+        @page { size: 100px 40px }
+        body { margin: 0 }
+        table { font: 10px/1 weasyprint; border-spacing: 0 }
+        td { padding: 0; orphans: 1; widows: 1 }
+        tr:first-child { height: 30px; -ivy-row-split: `+tt.value+` }
+      </style>
+      <table><tr><td>a<br>b<br>c<br>d<br>e<br>f</td></tr><tr><td>g</td></tr></table>`, 2)
+			var rows []*Box
+			pages[1].Descendants(func(d *Box) bool {
+				if d.Kind == KindTableRow {
+					rows = append(rows, d)
+				}
+				return true
+			})
+			if len(rows) != 2 {
+				t.Fatalf("page 2: got %d rows, want 2", len(rows))
+			}
+			tableEq(t, "page 2: row.height", rows[0].Height, tt.height)
+			tableEq(t, "page 2: row 2 position_y", rows[1].PositionY, tt.height)
+		})
+	}
+}
+
 func TestTableInlineAtomicNowrap(t *testing.T) {
 	// Regression test for #2661.
 	page := tablePage(t, `

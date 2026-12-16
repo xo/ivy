@@ -532,6 +532,9 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 			// Word gives a row of a least height the top and the bottom
 			// margins and borders of its cells on top of that height.
 			h += min(rowMargins(tp, row)+rowBorders(st, table, rows, r, cols), 1584)
+			// Word gives the part of a split row on the next page the
+			// whole height of the row too.
+			s.set("-ivy-row-split", "height")
 		}
 		s.set("height", pt(h))
 	}

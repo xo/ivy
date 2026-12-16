@@ -13,7 +13,9 @@
 // #SYSTEM gives the title, the language, the default topic and the table of
 // contents, and #WINDOWS with #STRINGS gives those that #SYSTEM does not.
 // The documents are the default topic, then the files of the table of
-// contents in its order, then the other HTML files of the help file.
+// contents in its order, then the other HTML files of the help file. As in
+// calibre, a file of the table of contents must have the case of its link
+// there. Another link to a file can differ in case.
 //
 // A help file holds no preview. The layout puts the documents on pages of
 // US Letter, one after the other (D10, D21), and Page lays them out only as
@@ -287,7 +289,13 @@ func (d *Document) source() (src layout.Source, err error) {
 	}
 	contents, toc := d.contents()
 	for _, name := range contents {
-		add(name)
+		// calibre finds a file of the table of contents only in its case,
+		// so a file that the table names in another case comes after the
+		// files of the table, as in calibre. 7zip.chm names fm/menu.htm
+		// as fm/Menu.htm.
+		if clean, ok := d.lookup(name); ok && clean == name {
+			add(name)
+		}
 	}
 	for _, name := range d.archive.files() {
 		if clean, ok := zipdoc.CleanName(name); ok {

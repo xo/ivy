@@ -302,6 +302,7 @@ func textWidthTo(box *Box, k int) float64 {
 // of the leader as the tab holds, which end at the end of the tab, on the
 // baseline y.
 func drawTabLeader(s *stream, textbox *Box, y float64) {
+	const epsilon = 1e-6
 	leader := textbox.extra().tab.leader
 	if leader == "" || textbox.Width <= 0 || textbox.TextLayout == nil {
 		return
@@ -317,8 +318,21 @@ func drawTabLeader(s *stream, textbox *Box, y float64) {
 		return
 	}
 	n = min(n, 4096)
-	layout.SetText(strings.Repeat(leader, n), false)
-	line, _, _ = layout.FirstLine()
+	// A copy of the leader can be wider next to another copy than alone,
+	// as the full stops of Linux Libertine G are in the shaper of ivy. The
+	// leader then has fewer copies, so that it does not go past the start
+	// of the tab.
+	for range 8 {
+		layout.SetText(strings.Repeat(leader, n), false)
+		line, _, _ = layout.FirstLine()
+		if line.Width <= textbox.Width+epsilon || n <= 1 {
+			break
+		}
+		n = max(min(n-1, int(float64(n)*textbox.Width/line.Width)), 1)
+	}
+	if line.Width > textbox.Width+epsilon {
+		return
+	}
 	box := textbox.CopyWithText(layout.Text)
 	box.TextLayout = layout
 	box.isTab = false

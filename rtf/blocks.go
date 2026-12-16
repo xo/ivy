@@ -481,14 +481,22 @@ func (c *converter) lineRatio(f int) (float64, bool) {
 // fontLine returns the height of a single line of the font name, as a
 // multiple of its size, and true: the height of lineRatios, else the line
 // that Word gives a font of the Windows VM of the review
-// (ivyfont.WindowsLine), such as 1.2207 for Corbel. It returns false for
-// another font.
+// (ivyfont.WindowsLine), such as 1.2207 for Corbel, else the line from
+// the metrics of a font of the program that the table of the fonts of
+// Windows does not hold, such as 1.362 for Noto Sans (fontdb.WordLine,
+// D111). It returns false for another font.
 func (c *converter) fontLine(name string) (float64, bool) {
 	name = strings.TrimSpace(name)
 	if r, ok := lineRatios[strings.ToLower(name)]; ok {
 		return r, true
 	}
-	return ivyfont.WindowsLine(name)
+	if r, ok := ivyfont.WindowsLine(name); ok {
+		return r, true
+	}
+	if name == "" || !c.hasFont(name) {
+		return 0, false
+	}
+	return fontdb.WordLine(c.fontDB, name)
 }
 
 // lineMark returns the mark of the height of a single line of the font f

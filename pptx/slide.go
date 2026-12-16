@@ -508,12 +508,13 @@ func (s *slide) drawChart(frame roxmltree.Node, pics *partPictures, m okage.Tran
 			}
 		}
 		ch, err = chart.Parse(buf, chart.Options{
-			Theme:    theme,
-			Config:   s.cfg,
-			Fonts:    fontdb.Of(s.cfg),
-			Pictures: s.p.picturesOf(r.Target),
-			Width:    w,
-			Height:   h,
+			Theme:      theme,
+			Config:     s.cfg,
+			Fonts:      fontdb.Of(s.cfg),
+			Pictures:   s.p.picturesOf(r.Target),
+			Width:      w,
+			Height:     h,
+			Office2007: s.p.office2007,
 		})
 	}
 	if err != nil {

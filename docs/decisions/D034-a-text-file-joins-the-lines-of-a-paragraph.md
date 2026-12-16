@@ -13,3 +13,8 @@ On 2026-11-18 the maintainers decided:
 2. A line that starts with a space or a tab keeps its break, and so do the
    lines of a block of such lines, such as code or a poem with an indent.
 3. A TXTZ file keeps the HTML of its own text.
+
+On 2026-12-16 the maintainers kept point 2. calibre also joins the
+indented lines of a text file, such as a table of contents or a poem, and
+round 16 of the review found that this causes most of the difference of
+`gutenberg/txt/pg11.txt` against calibre.

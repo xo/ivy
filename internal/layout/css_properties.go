@@ -325,6 +325,7 @@ var InitialValues = map[string]Value{
 
 	"trailing_height":  String("auto"),
 	"column_footnotes": String("page"),
+	"row_split":        String("auto"),
 
 	"border_top_lines":    String("none"),
 	"border_right_lines":  String("none"),

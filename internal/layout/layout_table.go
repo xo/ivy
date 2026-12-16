@@ -793,6 +793,14 @@ func tableLayout(lc *layoutContext, table *Box, bottomSpace float64, skip skipSt
 					for _, cell := range endingCells {
 						rowBottomY = max(rowBottomY, cell.PositionY+cell.BorderHeight())
 					}
+					// Port: upstream has no -ivy-row-split. With 'height',
+					// the last part of a split row is at least as high as
+					// the row, as Word gives it the whole least height of
+					// the row.
+					if row.Height != Auto && len(skip) > 0 && len(resumeAt) == 0 &&
+						isStr(row.Style.Get("row_split"), "height") {
+						rowBottomY = max(rowBottomY, row.PositionY+row.Height)
+					}
 					row.Height = max(rowBottomY-row.PositionY, 0)
 				} else {
 					// Port: a cell that spans rows ends in this row with

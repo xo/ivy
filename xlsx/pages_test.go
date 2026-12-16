@@ -80,7 +80,8 @@ func open(t *testing.T, buf []byte, cfg ivy.Config) *Document {
 }
 
 // sourceOf returns the source of the layout of d and the text of each of
-// its documents.
+// its documents, without the spans that move the text of the cells
+// (unshift).
 func sourceOf(t *testing.T, d *Document) (layout.Source, []string) {
 	t.Helper()
 	src, err := d.source(t.Context())
@@ -93,9 +94,51 @@ func sourceOf(t *testing.T, d *Document) (layout.Source, []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		docs = append(docs, string(buf))
+		docs = append(docs, unshift(string(buf)))
 	}
 	return src, docs
+}
+
+// unshift returns the HTML document doc without the spans that move the
+// text of a cell to the baseline of Excel, so that a test compares the
+// cells and their text.
+func unshift(doc string) string {
+	const start = `<span class="t" style="top:`
+	var b strings.Builder
+	for {
+		i := strings.Index(doc, start)
+		if i < 0 {
+			b.WriteString(doc)
+			return b.String()
+		}
+		j := strings.Index(doc[i:], `">`)
+		if j < 0 {
+			b.WriteString(doc)
+			return b.String()
+		}
+		b.WriteString(doc[:i])
+		rest := doc[i+j+2:]
+		// the end tag of the span, after the spans that it holds
+		depth, k := 0, 0
+		for {
+			o, c := strings.Index(rest[k:], "<span"), strings.Index(rest[k:], "</span>")
+			if c < 0 {
+				return b.String() + rest
+			}
+			if o >= 0 && o < c {
+				depth++
+				k += o + len("<span")
+				continue
+			}
+			if depth == 0 {
+				k += c
+				break
+			}
+			depth--
+			k += c + len("</span>")
+		}
+		doc = rest[:k] + rest[k+len("</span>"):]
+	}
 }
 
 // officeFonts returns the folder of the module github.com/xo/ivy/fonts, or
@@ -117,8 +160,8 @@ func TestWorkbookHTML(t *testing.T) {
 	doc := docs[0]
 	for _, want := range []string{
 		// A4 in landscape, with the margins of the sheet, and the inset
-		// of Excel, 0.96 points, in the bottom margin
-		"@page{size:841.89pt 595.28pt;margin:72pt 36pt 72.96pt 36pt;",
+		// of Excel, 0.96 points: 0.54 points at the top and at the left
+		"@page{size:841.89pt 595.28pt;margin:72pt 36.96pt 72.96pt 36pt;",
 		// the header goes 2.52 points under the header margin, as high
 		// as Excel prints a line of Arial of 12 points that wraps
 		`@top-left{content:"Report";vertical-align:top;padding-top:31.32pt;white-space:pre;font-family:"Arial", sans-serif;font-size:12pt;font-weight:bold;}`,
@@ -515,5 +558,48 @@ func TestParse(t *testing.T) {
 	}
 	if got := decodeEscapes("a_x000D_b_x0009_c"); got != "ab\tc" {
 		t.Errorf("unexpected escapes: %q", got)
+	}
+}
+
+// TestTextShift checks that the text of a cell goes to the baseline where
+// Excel prints it: Calibri of 11 points, with the metrics of Carlito, 0.17
+// points up at the bottom of a cell, 1.05 points down at the top, and 0.56
+// points down in the middle, with excelOrigin of 0.54 points in each.
+func TestTextShift(t *testing.T) {
+	if officeFonts() == nil {
+		t.Skip("no module github.com/xo/ivy/fonts")
+	}
+	styles := `<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
+		`<fills count="1"><fill><patternFill patternType="none"/></fill></fills>` +
+		`<borders count="1"><border/></borders>` +
+		`<cellXfs count="3"><xf fontId="0"/>` +
+		`<xf fontId="0" applyAlignment="1"><alignment vertical="top"/></xf>` +
+		`<xf fontId="0" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs>`
+	book := fixture.XLSXBook{Styles: styles, Strings: []string{"bottom", "top", "center"}, Sheets: []fixture.XLSXSheet{{
+		Name: "Shift",
+		Body: `<sheetData><row r="1" ht="45" customHeight="1"><c r="A1" t="s"><v>0</v></c>` +
+			`<c r="B1" s="1" t="s"><v>1</v></c><c r="C1" s="2" t="s"><v>2</v></c></row></sheetData>`,
+	}}}
+	d := open(t, fixture.XLSX(book), ivy.Config{Fonts: officeFonts()})
+	src, err := d.source(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf, err := fs.ReadFile(src.FS, src.Documents[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(buf)
+	for _, want := range []string{
+		`<span class="t" style="top:-0.17pt">bottom</span>`,
+		`<span class="t" style="top:1.05pt">top</span>`,
+		`<span class="t" style="top:0.56pt">center</span>`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("expected %q in the sheet:\n%s", want, doc)
+		}
+	}
+	if got := unshift(doc); !strings.Contains(got, ">bottom</td>") || strings.Contains(got, `class="t"`) {
+		t.Errorf("expected the cells without their spans:\n%s", got)
 	}
 }

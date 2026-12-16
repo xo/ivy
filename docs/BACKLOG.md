@@ -10,7 +10,7 @@ A unit is one package, or one file of a port with its tests. Claim a unit
 here before you start it, with the date. When the change is committed,
 delete the claim.
 
-No unit is in progress on 2026-12-14.
+No unit is in progress on 2026-12-16.
 
 ## Found by the visual review
 
@@ -658,17 +658,83 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review chains 52 to 59, 2026-12-09.
 
+## Left by round 16 of the review
+
+Round 16 of the review, on 2026-12-16, worked on the fonts of Word, the
+layout, the sheets, PowerPoint with the charts and SmartArt, and the
+ebooks.
+
+1. The layout:
+   - A line of mixed fonts in Word takes the largest single line with the
+     largest descent. ivy stacks the line of each font, which gives 1.24 pt
+     too much in `libreoffice/docx/tdf133647-unicode.docx`. Point 8 of D111,
+     the line of a CJK font, needs this first. The patch of that rule is in
+     `/home/ken/.cache/ivy-ci/r16-c83/with-cjk.patch`, outside the
+     repository.
+   - A face that the layout draws through an alias or a substitute must
+     take the vertical metrics of the named font from the table of D111
+     (D110). In `poi/doc/saved-by-table.doc`, Nimbus Sans Narrow has a
+     descent of 0.282 em, where Arial Narrow has 0.212 em. The bullet lines
+     are 18.02 pt apart, where Word gives 17.04 pt. Word gives 19 pages.
+     The place is next to the width scales in `text_fonts.go`, and not for
+     `-ivy-font-fallback: browser`.
+   - `msdoc/table.go` and `rtf/blocks.go` do not set `-ivy-row-split:
+     height` for a row height that means "at least".
+   - `libreoffice/docx/floattable-compat14.docx` got worse on page 2, from
+     5.11 to 5.55. ivy splits its first row where Word does not, and the
+     new rule makes the second part 705 twips high.
+   - The native image of PowerPoint draws the synthetic bold thinner than
+     its PDF does, about a 78th of the size. `poi/ppt/bug55030.ppt` got
+     worse by 0.03, because PowerPoint draws its text with a real bold
+     face.
+   - calibre justifies a book to the whole pixels plus 63/64 px, and lets
+     lines fit in that width, only when a justified line of the book
+     almost fills the width. ivy gives every book that width (D113), so
+     `idpf/epub/accessible-epub-3.epub` (Letter 20.72 to 23.38) and
+     `gutenberg/mobi/pg11-images-kf8.mobi` (4.37 to 10.88) got worse.
+   - When a table row breaks across pages, Chrome splits the description
+     cell and puts two of its lines on the first page. ivy moves the whole
+     cell to the next page (`7zip/chm/7zip.chm`, Letter page 22).
+   - Chrome draws a horizontal scrollbar about 15 px tall under a `pre`
+     with `overflow: auto` whose code runs past the block
+     (`goldmark/md/readme.md`). ivy wraps the code instead.
+2. The fonts of Word:
+   - `poi/docx/stress011.docx` draws its Arabic with Noto Naskh Arabic,
+     whose letters are 0.593 em wide, where Traditional Arabic gives 0.462
+     em. Word gives 27 pages. A scale for a fallback face of a script needs
+     the widths in the table of D111 and a change of the layout.
+3. `internal/sheet`:
+   - Excel prints numbers 3 dots (0.36 pt) nearer the right edge than
+     text. ivy gives both the same padding.
+   - A cell with a fixed line height or a shrunk font gets no shift to the
+     baseline of Excel.
+   - Courier New at the top of a cell is 0.48 pt from the baseline of
+     Excel.
+   - `libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx` (+0.69),
+     `poi/xls/45365-2.xls` (+0.63) and `poi/xls/mr-extra-lines.xls`
+     (+0.43) got worse with the padding and the baseline of Excel.
+4. PowerPoint and the charts:
+   - The horizontal 3D bars of `poi/pptx/libre-office-100610-0.pptx`, page
+     2, have about 4.5% more side margin in PowerPoint. No rule is known,
+     and the maintainers chose not to fit this one file.
+   - The perspective of a 3D chart with `rAngAx` 0 is not drawn.
+   - A tab at the start of a wrapped line takes no width in PowerPoint
+     (`br-com` deck, page 86). Source: the layout.
+   - No rule is known for the wrap around a custom geometry.
+5. The review:
+   - `alignWords` in `test/review/words.go` uses memory of the product of
+     the two word counts: about 6 GB for `idpf/epub/linear-algebra.epub`
+     and 1.5 GB for each of two pages of
+     `idpf/epub/childrens-literature.epub`. Hirschberg's algorithm, which
+     uses linear memory, or an alignment of a band of pages can replace
+     it. ivy itself draws the 530 pages of linear-algebra in 357 MB.
+
 ## Left by round 15 of the review
 
 Round 15 of the review, on 2026-12-14, worked on the drift of long ebooks,
 Word 97 to 2003, Word and OpenDocument text, the sheets and PowerPoint.
 
 1. `msdoc`:
-   - `poi/doc/saved-by-table.doc` puts more text on each page from page 7,
-     and gives 19 pages, where Word gives 21. The bullet lines of Symbol
-     are 24 px apart in the review, where Word gives about 22.75 px. A
-     render with the default configuration gives 17 points, so the cause
-     is likely the Symbol font of the review, not `msdoc`.
    - `poi/doc/53379.doc`: Word wraps the right column of the property list
      on page 4 narrower. Word draws no header rule on pages 25 and 29, and
      a table row continues at the top of page 29.
@@ -679,68 +745,28 @@ Word 97 to 2003, Word and OpenDocument text, the sheets and PowerPoint.
    - `poi/doc/bug50955.doc` needs more than 8 GB in `review render`, even
      with `-j 1`.
 2. `docx`, `odf` and the layout:
-   - A font that the system has, but that is not in the table of D111,
-     gets the line ratio 1.17. Noto Sans gives 1.362 in LibreOffice (hhea)
-     and 1.519 from its usWin metrics. The lines of
-     `libreoffice/docx/tdf134063.docx` and
-     `libreoffice/docx/tdf152983-1-min.docx` are 21.5 px apart, where
-     LibreOffice gives 25 px. Word was not measured, because the VM has no
-     Noto Sans.
-   - `poi/docx/bug65649.docx`: Word puts footnote 2 on page 4 and fills
-     page 3 with 5 more lines of text. ivy keeps the note with its
-     reference and moves 3.7 to page 4. The rule of Word is not known.
-   - `libreoffice/docx/tdf104061-table-section-columns.docx`: Word gives
-     the piece of a split row on the next page the whole minimum height of
-     the row (`trHeight` 828, not exact). The rows after it move down, and
-     the row "Tonight's Meeting" goes to column 2.
-   - `libreoffice/odt/abi11870-2.odt`: with Linux Libertine G from the
-     fonts of the system, the leader dots of the table of contents also
-     show under the text of the entry.
+   - `libreoffice/docx/tdf104061-table-section-columns.docx`: round 16
+     gave the piece of a split row the minimum height of the row
+     (`-ivy-row-split: height`), but ivy no longer splits this row. Word
+     moves "www.clarerotary.org.au" to page 2, because its Tahoma lines
+     are taller.
    - `poi/docx/stress014.docx`: a frame with `framePr vAnchor="page"
      y="12526"` in a section of 2 columns stays at the top of column 1.
      LibreOffice puts it at the bottom of the page. The layout cannot place
      a page float in columns (D60 point 6).
 3. `internal/sheet`:
-   - Excel puts left-aligned text 2.4 pt after the edge of the cell, and
-     right-aligned text ends 2.38 pt before the next edge. ivy uses 1.5 pt
-     on both sides (`cellPadding`), so its lines wrap and spill in other
-     places.
-   - The text of a row sits about 1.28 pt lower than in Excel, the median
-     of 135 documents. The cause is likely half the line gap under
-     `line-height: normal`. When it is fixed, move the inset of Excel from
-     the bottom margin to the top.
-   - `libreoffice/xlsx/tdf58243.xlsx` fits to 2 by 2 pages. ivy prints at a
-     larger scale than Excel and puts one row less on page 1.
-   - `libreoffice/xlsx/tdf130959.xlsx` gives 96 pages, where Excel gives
-     91.
-   - `poi/xlsx/45540-classic-header.xlsx`: page 10 of Excel is a blank band
-     that nothing explains yet, and the footer with the file name (&F) is
-     missing.
-   - Vertical centering (CenterV) ignores the inset of Excel.
+   - `poi/xlsx/45540-classic-header.xlsx` gives 10 pages, where Excel gives
+     11. Page 10 of Excel is a blank band that nothing explains yet, and
+     the footer with the file name (&F) is missing.
+   - `libreoffice/xlsx/tdf58243.xlsx` now fits at 51%, as in Excel. Round
+     15 also saw one row less on page 1. That was not checked again.
 4. PowerPoint:
-   - PowerPoint thickens a face that has no bold about half as much as the
-     layout does (`poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`,
-     page 12). A chart draws no synthetic bold at all
-     (`poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx`, page
-     5). A patch that adds it to the charts made aascu worse.
-   - The boxes of the SmartArt list vList5 must be as tall as their text
-     (`poi/pptx/stress022.pptx`, pages 5, 6, 27 and 28). Source:
-     `internal/smartart`.
    - PowerPoint draws some lines of the text boxes of
      `poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt`
      narrower and wraps them in other places (pages 5 and 86).
 5. Ebooks:
-   - calibre's content box on A4 is 698.0 px wide, where ivy gives 697.71
-     px, and 1026.0 px on A4 landscape, where ivy gives 1026.52 px. Letter
-     and 6x9 match. No general rule is known, and the difference moves the
-     line breaks of `fbreaderj/fb2/testfb2book.fb2`.
    - How calibre rounds the page height of the papers that round 15 did
      not test is not known.
-   - In `idpf/epub/childrens-literature.epub`, pages 81 to 85 are one
-     paragraph off calibre.
-   - The pages of `7zip/chm/7zip.chm` come in another order than in
-     calibre.
-   - A review of `idpf/epub/linear-algebra.epub` needs more than 8 GB.
 
 ## Left by round 14 of the review
 
@@ -1051,8 +1077,9 @@ Each item names a file of the corpus.
    bundle nothing. The maintainers decide whether ivy draws data of the
    service from a file. `libreoffice/xlsx/region-map.xlsx` holds such a
    cache. Source: `internal/chart` (D27).
-2. Draw the depth of a 3D chart. A 3D pie draws as a flat ellipse, and the
-   other 3D charts as their 2D form. Source: `internal/chart`.
+2. Draw the depth of a 3D pie, line and area chart. A 3D pie draws as a
+   flat ellipse, and the other 3D charts as their 2D form. Round 16 of the
+   review drew the depth of 3D bar charts. Source: `internal/chart`.
 3. Find how Excel places the label of a trendline. In
    `repo/xlsx/chart-trendline-labels.xlsx`, Excel puts the right side of the
    label 9.0 points left of the end of the line in the scatter chart, and 15.2
