@@ -221,8 +221,8 @@ func TestMergedWrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(document(t, src, 0), `<div class="wc" style="max-height:30pt">word`) {
-		t.Error("expected the text of the merged cell in a block of 30 points")
+	if !strings.Contains(document(t, src, 0), `<div class="wc" style="height:30pt;margin-bottom:-30pt"><div class="wb" style="max-height:35.43pt;line-height:11.81pt">word`) {
+		t.Error("expected the text of the merged cell in a block of 3 lines")
 	}
 	if n := pageCount(t, src); n != 1 {
 		t.Errorf("expected 1 page, got: %d", n)
@@ -243,6 +243,9 @@ func TestFixedRows(t *testing.T) {
 			// a text that wraps in a row of one line, and in a row of two
 			{Index: 1, Cells: []Cell{{Col: 0, Text: "one\ntwo", Style: 2}}},
 			{Index: 2, Height: 30, Cells: []Cell{{Col: 0, Text: "one\ntwo", Style: 2}}},
+			// a line of 20 points that can go past its cell, which Excel
+			// cuts at the top and the bottom of its row
+			{Index: 3, Cells: []Cell{{Col: 0, Text: "big", Style: 1}}},
 		},
 	}
 	wb.Sheets = []*Sheet{sh}
@@ -253,8 +256,9 @@ func TestFixedRows(t *testing.T) {
 	doc := document(t, src, 0)
 	for _, want := range []string{
 		`<td class="s1 c" style="line-height:12.75pt">big</td><td>small</td>`,
-		`<td class="s2 c" style="white-space:pre;overflow-wrap:normal">one two</td>`,
-		`<tr style="height:30pt"><td class="s2 c"><div class="wc" style="max-height:30pt">one` + "\n" + `two</div></td>`,
+		`<td class="s2 c" style="vertical-align:top"><div class="wc" style="height:12.75pt;margin-bottom:-12.75pt"><div class="wb" style="max-height:11.81pt;line-height:11.81pt">one` + "\n" + `two</div></div></td>`,
+		`<tr style="height:30pt"><td class="s2 c" style="vertical-align:top"><div class="wc" style="height:30pt;margin-bottom:-30pt"><div class="wb" style="max-height:35.43pt;line-height:11.81pt">one` + "\n" + `two</div></div></td>`,
+		`<span class="lc" style="height:12.75pt">big</span>`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected %q in the document:\n%s", want, doc)
@@ -294,6 +298,25 @@ func TestHeaderScale(t *testing.T) {
 		if doc := document(t, src, 0); !strings.Contains(doc, `@top-center{content:"Title";vertical-align:top;padding-top:21.6pt;white-space:pre;font-family:"Calibri", sans-serif;`+test.exp+";}") {
 			t.Errorf("expected the header with %s:\n%s", test.exp, doc)
 		}
+	}
+}
+
+// TestHeaderFileName checks that the field &F of Excel prints the file
+// name of the workbook, and the title stays apart from it (D117).
+func TestHeaderFileName(t *testing.T) {
+	wb := &Workbook{Styles: []Style{{Font: Font{Family: "Calibri", Size: 10}}}, Title: "Title", FileName: "book.xlsx"}
+	sh := &Sheet{
+		Name: "Named", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+		Rows:   []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "x"}}}},
+		Footer: ParseHeaderFooter("&CFile &F"),
+	}
+	wb.Sheets = []*Sheet{sh}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := document(t, src, 0); !strings.Contains(doc, `@bottom-center{content:"File " "book.xlsx";`) {
+		t.Errorf("expected the footer with the file name:\n%s", doc)
 	}
 }
 
@@ -615,7 +638,7 @@ func TestExcelLines(t *testing.T) {
 	doc := document(t, src, 0)
 	for _, want := range []string{
 		// three lines of 14.52 points at half the size
-		`<td class="s1 c" style="line-height:7.26pt">`,
+		`<div class="wb" style="max-height:21.78pt;line-height:7.26pt">one two three</div>`,
 		// the padding of Calibri of 5.5 points, a quarter of a digit of
 		// 23 dots and 4 dots, and the indent of two steps
 		`padding-left:18.21pt;`,

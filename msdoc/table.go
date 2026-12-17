@@ -21,6 +21,7 @@ const (
 	sprmTFCantSplit       = 0x3403
 	sprmTFCantSplit90     = 0x3466
 	sprmTJc               = 0x548A
+	sprmTFBiDi            = 0x560B
 	sprmTDxaLeft          = 0x9601
 	sprmTDxaGapHalf       = 0x9602
 	sprmTDyaRowHeight     = 0x9407
@@ -312,6 +313,9 @@ type tap struct {
 	// header is set for a row that repeats at the top of each page, and
 	// cantSplit for a row that does not break across pages.
 	header, cantSplit bool
+	// bidi is set for a row whose cells run from right to left
+	// (sprmTFBiDi).
+	bidi bool
 	// pcHorz and pcVert are what the position of a table that floats is
 	// from: the column, the margin or the page, and the margin, the page
 	// or the paragraph, from the TPc of sprmTPc. dxaAbs and dyaAbs are its
@@ -470,6 +474,8 @@ func applyTap(t *tap, s sprm) {
 		t.jc = int(s.value())
 	case sprmTTableHeader:
 		t.header = s.byteValue() != 0
+	case sprmTFBiDi:
+		t.bidi = s.value() != 0
 	case sprmTFCantSplit, sprmTFCantSplit90:
 		t.cantSplit = s.byteValue() != 0
 	case sprmTPc:
@@ -729,7 +735,7 @@ func isTableSprm(op uint16) bool {
 		sprmTDefTableShd80, sprmTDefTableShd, sprmTDefTableShd2nd, sprmTDefTableShd3rd,
 		sprmTVertMerge, sprmTVertAlign, sprmTCellPaddingDflt, sprmTCellPadding,
 		sprmTDxaGapHalf, sprmTDyaRowHeight, sprmTJc, sprmTJc90, sprmTTableHeader,
-		sprmTFCantSplit, sprmTFCantSplit90,
+		sprmTFCantSplit, sprmTFCantSplit90, sprmTFBiDi,
 		sprmTPc, sprmTDxaAbs, sprmTDyaAbs, sprmTDxaFromText, sprmTDyaFromText, sprmTDyaFromTextBot,
 		sprmTDxaFromTextRight:
 		return true
@@ -826,7 +832,14 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page, marginTop int) {
 			}
 		}
 	}
-	b.WriteString("<table")
+	if first.bidi {
+		// the cells of the table run from right to left, and keep their
+		// own direction (libreoffice/doc/tdf80635-page-right-rtl.doc)
+		style = append(style, "direction: rtl")
+		b.WriteString(`<table class="rtl"`)
+	} else {
+		b.WriteString("<table")
+	}
 	if len(style) > 0 {
 		b.WriteString(` style="` + strings.Join(style, "; ") + `"`)
 	}

@@ -6,6 +6,8 @@
 //     the line takes more text before it breaks, see shrinkSplit.
 //   - -ivy-line-rule gives each line the exact height of the line height
 //     of its block, see exactLine.
+//   - -ivy-line-grid gives each line as many lines of a grid as its
+//     content needs, see snapLine.
 //   - -ivy-line-break selects the line breaks of Word, see
 //     tailorWordBreaks.
 //   - -ivy-break-justify justifies a line that ends in a forced break, see
@@ -15,6 +17,7 @@ package layout
 
 import (
 	"maps"
+	"math"
 	"unicode"
 )
 
@@ -196,6 +199,25 @@ func skipEqual(a, b skipStack) bool {
 		}
 	}
 	return true
+}
+
+// snapLine returns the top and the bottom of a line on the grid of lines of
+// -ivy-line-grid of style, from the top and the bottom of its content. The
+// line takes as many lines of the grid as its content needs, and its
+// content is in the middle of them, as Word gives a line on a grid as many
+// lines of the grid as its tallest run needs (libreoffice/rtf/cjklist24.rtf).
+// A content that passes a whole number of lines by less than 1% of a line
+// keeps that number. It returns top and bottom as they are without the
+// property, and for a line without height.
+func snapLine(style *Style, top, bottom float64) (float64, float64) {
+	pitch := num(style.Get("line_grid"))
+	h := bottom - top
+	if !(pitch > 0) || !(h > 0) {
+		return top, bottom
+	}
+	grid := max(math.Ceil(h/pitch-0.01), 1) * pitch
+	top -= (grid - h) / 2
+	return top, top + grid
 }
 
 // exactLine reports whether the lines of style have the exact height of

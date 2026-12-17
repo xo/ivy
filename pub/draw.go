@@ -85,6 +85,13 @@ func (d *Document) buildPage(ctx context.Context, n int) (*page, error) {
 			d.faces = &fontFaces{db: d.fonts()}
 		}
 		b.text = &textStyle{q: d.quill, color: d.color, faces: d.faces, page: n + 1}
+		if d.doc.Old98 {
+			b.text.old98 = true
+			b.text.bare = func(v uint32) drawingml.RGBA {
+				c := d.doc.Color98(v)
+				return odraw.RGB(uint8(c), uint8(c>>8), uint8(c>>16))
+			}
+		}
 	}
 	pg := &page{scene: b.scene, w: w / emuPerPoint, h: h / emuPerPoint, n: n}
 	defer func() {
@@ -136,6 +143,16 @@ func (b *builder) addShapes(p *contents.Page) {
 		on[s] = true
 	}
 	lim := b.d.cfg.Limits
+	if old := b.d.escher.old; old != nil {
+		// a publication of Publisher 98 draws its shapes in the order of
+		// the list of the page
+		for _, s := range p.Shapes {
+			if pl, ok := old[s]; ok && b.scene.Len() < lim.MaxObjects {
+				b.addShape(pl.shape, s, pl.box)
+			}
+		}
+		return
+	}
 	for _, dr := range b.d.escher.drawings {
 		if dr.Root == nil {
 			continue
@@ -147,13 +164,14 @@ func (b *builder) addShapes(p *contents.Page) {
 			}
 			if !top.IsGroup() {
 				if r, ok := clientAnchor(top); ok && b.scene.Len() < lim.MaxObjects {
-					b.addShape(top, r)
+					b.addShape(top, seq, r)
 				}
 				continue
 			}
 			odraw.Walk(top, nil, clientAnchor, func(sh *odraw.Shape, t *odraw.Transform) {
 				if sh.HasAnchor && b.scene.Len() < lim.MaxObjects {
-					b.addShape(sh, t.Apply(sh.Anchor))
+					seq, _ := shapeSeq(sh)
+					b.addShape(sh, seq, t.Apply(sh.Anchor))
 				}
 			})
 		}
@@ -166,9 +184,9 @@ func (b *builder) chain(sh *odraw.Shape) odraw.Chain {
 	return odraw.Chain{&sh.Props, &b.d.escher.defaults}
 }
 
-// addShape adds the shape sh in the box r, in EMUs from the center of the
-// page.
-func (b *builder) addShape(sh *odraw.Shape, r odraw.Rect) {
+// addShape adds the shape sh of the chunk seq in the box r, in EMUs from
+// the center of the page.
+func (b *builder) addShape(sh *odraw.Shape, seq int, r odraw.Rect) {
 	c := b.chain(sh)
 	if odraw.Hidden(c) {
 		return
@@ -180,7 +198,6 @@ func (b *builder) addShape(sh *odraw.Shape, r odraw.Rect) {
 		Right:  (r.Right + x) / emuPerPoint,
 		Bottom: (r.Bottom + y) / emuPerPoint,
 	}
-	seq, _ := shapeSeq(sh)
 	cs := b.d.doc.Shapes[seq]
 	if cs != nil && cs.Table != nil {
 		b.addTable(sh, c, cs, box)
@@ -234,6 +251,10 @@ func (b *builder) bodyStyle(bs *drawingml.BodyStyle, cs *contents.Shape, c odraw
 	if n, ok := c.Get(propColumns); ok && n > 1 && n < 64 {
 		bs.Columns.Set(int(n))
 		bs.ColumnGap.Set(float64(int32(c.Value(propColumnGap, 0))) / emuPerPoint)
+		// Publisher fills a column to the bottom of the frame before the
+		// next one, as the columns of "Our Excursion to the Zoo" of
+		// poi/pub/sample-newsletter.pub show
+		bs.FillColumns.Set(true)
 	}
 }
 

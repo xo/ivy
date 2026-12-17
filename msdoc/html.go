@@ -347,6 +347,7 @@ html {
   -ivy-tab-stops: auto;
   -ivy-page-overflow: descent;
   -ivy-page-top-space: discard;
+  -ivy-font-metrics: win;
   -ivy-line-break: word97;%s
   font-kerning: none;
   font-variant-ligatures: none;
@@ -367,6 +368,9 @@ td {
 }
 td p {
   overflow-wrap: normal;
+}
+table.rtl td {
+  direction: ltr;
 }
 .page {
   break-before: page;

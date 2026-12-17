@@ -111,6 +111,18 @@
 //   - -ivy-shadow-transform scales and skews the shadows of text-shadow
 //     about a point of the box of the text, as PowerPoint draws a shadow
 //     of perspective, see shadowTransform (D99).
+//   - -ivy-font-metrics gives a face of a font of the table of the fonts
+//     of Windows its usWinAscent and usWinDescent, as Word sets a line of
+//     several fonts, see FontConfiguration.winExtent (D111).
+//   - -ivy-line-grid gives each line as many lines of a grid as its
+//     content needs, as Word sets the lines of a section with a grid of
+//     lines, see layout_word_rules.go.
+//   - -ivy-advance-grid rounds the advance of each glyph to a multiple of
+//     a length, as PowerPoint rounds it to 1/8 pt before it breaks the
+//     lines, see TextLayout.gridAdvance (D116).
+//
+// It also adds the keyword -ivy-internal-center of text-align, which
+// centers a th as Chromium does, see computeTextAlign.
 
 package layout
 
@@ -166,6 +178,9 @@ var ivyProperties = map[string]bool{
 	"border-bottom-lines": true,
 	"border-left-lines":   true,
 	"shadow-transform":    true,
+	"advance-grid":        true,
+	"font-metrics":        true,
+	"line-grid":           true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -309,6 +324,15 @@ var validateLineBaseline = singleKeyword(func(keyword string) bool {
 // inherited.
 var validateLineNormal = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "browser"
+})
+
+// validateFontMetrics validates -ivy-font-metrics: 'auto' or 'win'. With
+// 'win', the ascent and the descent of a face that draws a Latin font of
+// the table of the fonts of Windows are usWinAscent and usWinDescent of
+// that font, as Word gives a line the largest of each of its fonts. The
+// property is inherited (D111).
+var validateFontMetrics = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "win"
 })
 
 // validateFontFallback validates -ivy-font-fallback: 'auto' or 'browser'.
@@ -671,6 +695,22 @@ func validateTextOutline(tokens []tinycss2.Node, _ string) (Value, error) {
 	return nil, nil
 }
 
+// validateAdvanceGrid validates -ivy-advance-grid: 'none', or a length
+// that is not negative, the step to which the layout rounds the advance of
+// each glyph. A length of 0 is 'none'. The property is inherited (D116).
+func validateAdvanceGrid(tokens []tinycss2.Node, _ string) (Value, error) {
+	if getSingleKeyword(tokens) == "none" {
+		return String("none"), nil
+	}
+	if len(tokens) != 1 {
+		return nil, nil
+	}
+	if d, ok := getLength(tokens[0], false, false).(Dimension); ok {
+		return d, nil
+	}
+	return nil, nil
+}
+
 // validateSpaceShrink validates -ivy-space-shrink: 'none', a percentage of
 // the width of a space, or a number, a multiple of the font size of the
 // text. It is the largest part by which each space of a justified line can
@@ -696,6 +736,22 @@ var validateSpaceShrink = singleToken(func(token tinycss2.Node, _ string) (Value
 var validateLineRule = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "exact"
 })
+
+// validateLineGrid validates -ivy-line-grid: 'none', or the pitch of the
+// grid of lines, a length that is not negative. A pitch of 0 is 'none'.
+// The property is inherited.
+func validateLineGrid(tokens []tinycss2.Node, _ string) (Value, error) {
+	if getSingleKeyword(tokens) == "none" {
+		return String("none"), nil
+	}
+	if len(tokens) != 1 {
+		return nil, nil
+	}
+	if d, ok := getLength(tokens[0], false, false).(Dimension); ok {
+		return d, nil
+	}
+	return nil, nil
+}
 
 // validateLineBreak validates -ivy-line-break: 'auto', 'word' or 'word97'.
 // With 'word', a line can break after a hyphen-minus between a letter or a

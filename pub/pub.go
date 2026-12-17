@@ -16,7 +16,11 @@
 // styles and the fonts (pub/internal/quill). The package draws each page on
 // the display list, with its master page behind it, as msppt draws a slide,
 // and the text of the frames through the layout. A publication of
-// Publisher 98 has no storage Escher, and gives its thumbnail only.
+// Publisher 98 has no drawings in its storage Escher, and its stream
+// Contents gives the places and the looks of the shapes. The package draws
+// its text frames, its tables and its rectangles, and leaves out its other
+// shapes. A file of Publisher 97, without the storage Quill, gives its
+// thumbnail only.
 package pub
 
 import (
@@ -139,6 +143,10 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 	if err != nil {
 		return d, nil
 	}
+	if doc, err := contents.Read98(b, lim.MaxObjects); err == nil {
+		d.open98(f, doc)
+		return d, nil
+	}
 	s, err := contents.Read(b, lim.MaxObjects)
 	if err != nil || s.Version != contents.Version2000 || !msole.Has(f, streamEscher) {
 		return d, nil
@@ -198,7 +206,7 @@ func (d *Document) Describe(ctx context.Context) (ivy.Info, error) {
 }
 
 // PageCount satisfies the ivy.Pager interface. A publication of Publisher
-// 98, or one whose pages cannot be read, has one page with its thumbnail
+// 97, or one whose pages cannot be read, has one page with its thumbnail
 // (D5, D94), or no page if it has no thumbnail.
 func (d *Document) PageCount(ctx context.Context) (int, error) {
 	if err := ctx.Err(); err != nil {

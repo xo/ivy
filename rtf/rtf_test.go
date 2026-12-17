@@ -500,3 +500,38 @@ func TestKerning(t *testing.T) {
 		t.Errorf("expected 1 kerned run, got %d:\n%s", n, html)
 	}
 }
+
+// TestFileNameField checks that the field FILENAME of a header prints the
+// name of ivy.Config without its extension in place of its result, that
+// the field of the body keeps its result, and that a header keeps its
+// result without a name (D117).
+func TestFileNameField(t *testing.T) {
+	doc := []byte(`{\rtf1\ansi\deff0{\fonttbl{\f0\froman Times New Roman;}}` +
+		`{\header\pard Head {\field{\*\fldinst FILENAME \\* Upper }{\fldrslt old.doc}}\par}` +
+		`\pard A {\field{\*\fldinst FILENAME }{\fldrslt old.doc}} B\par}`)
+	for _, tt := range []struct {
+		name string
+		want []string
+	}{
+		{"", []string{"Head old.doc", "A old.doc B"}},
+		{"report.rtf", []string{"Head REPORT", "A old.doc B"}},
+	} {
+		d, err := Open(t.Context(), bytes.NewReader(doc), WithConfig(ivy.Config{Name: tt.name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, err := d.source(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := fs.ReadFile(src.FS, documentName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tt.want {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("name %q: expected %q in the xhtml:\n%s", tt.name, want, data)
+			}
+		}
+	}
+}

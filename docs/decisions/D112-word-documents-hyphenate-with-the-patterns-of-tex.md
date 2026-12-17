@@ -45,3 +45,7 @@ Round 14 of the review built the decision, and the maintainers added on
    MIT, and the file of Russian is under the LPPL. The file of Hungarian
    offers only MPL 1.1, GPL 2.0 or LGPL 2.1, so ivy does not hyphenate
    Hungarian.
+
+On 2026-12-17 the maintainers chose that the text of Publisher also
+hyphenates with these patterns, because Publisher hyphenates its columns.
+It is not built yet.

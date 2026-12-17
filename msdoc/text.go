@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -532,8 +533,7 @@ func (p *parser) paraProps(fc uint32, pieceMods []byte) pap {
 // formatted disk pages, which can be nil, in a paragraph of the style istd,
 // with the modifiers of their piece.
 func (p *parser) charProps(r *fkpRun, istd int, pieceMods []byte) chp {
-	base := defaultChp()
-	base.ftc, base.ftcEA = p.styles.ftc, p.styles.ftcEA
+	base := p.styles.defaultChp()
 	if st := p.styles.resolve(istd, p.lim.MaxDepth); st != nil && st.stk == stkParagraph {
 		base = st.chp
 	}
@@ -689,13 +689,28 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 		return false
 	}
 	// pageField adds the character of the number of the page for the field
-	// f, if it is PAGE or NUMPAGES, at the character c.
+	// f, if it is PAGE or NUMPAGES, at the character c. For the field
+	// FILENAME in a header or a footer, it adds the characters of the file
+	// name of ivy.Config, which Word prints there in place of the result
+	// that the file keeps. Word keeps the result of the field in the body
+	// (poi/doc/bug44431.doc, D117).
 	pageField := func(f *field, c char) bool {
 		code := strings.Fields(strings.ToUpper(f.instr.String()))
 		if len(code) == 0 {
 			return false
 		}
 		switch code[0] {
+		case "FILENAME":
+			if p.cfg.Name == "" || c.cp < hdrStart || c.cp >= hdrEnd {
+				return false
+			}
+			if !hidden() {
+				for _, r := range fieldCase(f.instr.String(), wordFileName(p.cfg.Name)) {
+					c.r = r
+					pending = append(pending, c)
+				}
+			}
+			return true
 		case "PAGE":
 			c.r = runePage
 		case "NUMPAGES", "SECTIONPAGES":
@@ -1113,4 +1128,30 @@ func (p *parser) pair(b1, b2 byte) (rune, bool) {
 	}
 	p.pairs[k] = r
 	return r, r != 0xFFFD
+}
+
+// wordFileName returns the file name name as the field FILENAME of Word
+// prints it in a header or a footer: without its extension, as Word prints
+// it on Windows, which hides the extensions of the known types by default
+// (poi/doc/floating-pictures.doc, D117).
+func wordFileName(name string) string {
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
+// fieldCase returns s in the case of the switch \* Upper or \* Lower of
+// the field instruction instr.
+func fieldCase(instr, s string) string {
+	f := strings.Fields(instr)
+	for i := 0; i+1 < len(f); i++ {
+		if f[i] != `\*` {
+			continue
+		}
+		switch strings.ToLower(f[i+1]) {
+		case "upper":
+			return strings.ToUpper(s)
+		case "lower":
+			return strings.ToLower(s)
+		}
+	}
+	return s
 }

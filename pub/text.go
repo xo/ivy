@@ -397,6 +397,12 @@ type textStyle struct {
 	// page is the number of the page of the text, from 1, or 0 when it is
 	// not known.
 	page int
+	// bare resolves the color that a run of Publisher 98 gives itself,
+	// or is nil. A run of a later version gives the index of a color of
+	// the part PL.
+	bare func(v uint32) drawingml.RGBA
+	// old98 reports the text of a publication of Publisher 98.
+	old98 bool
 }
 
 // font returns the face of the font i of the part FONT, and false for a
@@ -426,7 +432,7 @@ func (ts *textStyle) runFace(props []byte) (fontFace, bool) {
 	if !ok {
 		return fontFace{}, false
 	}
-	i, ok := fontIndex(b)
+	i, ok := ts.fontIndex(b)
 	if !ok {
 		return fontFace{}, false
 	}
@@ -526,7 +532,7 @@ func (ts *textStyle) runStyle(s *drawingml.RunStyle, props []byte) {
 				s.Caps.Set("none")
 			}
 		case charFont:
-			if i, ok := fontIndex(b); ok {
+			if i, ok := ts.fontIndex(b); ok {
 				if fc, ok := ts.font(i); ok && fc.family != "" {
 					s.Latin.Set(fc.family)
 					s.Generic.Set(fc.generic)
@@ -549,6 +555,10 @@ func (ts *textStyle) runStyle(s *drawingml.RunStyle, props []byte) {
 				}
 			}
 		case charBareColor:
+			if ts.bare != nil {
+				s.Paint.Set(drawingml.Solid(ts.bare(b.Value)))
+				break
+			}
 			ts.setColor(s, int(b.Value))
 		}
 	}
@@ -570,14 +580,19 @@ func (ts *textStyle) setColor(s *drawingml.RunStyle, i int) {
 const fontLatin = 0x02
 
 // fontIndex returns the index of the Latin font of a block of fonts: the
-// first block of its list fontLatin.
-func fontIndex(b contents.Block) (int, bool) {
+// first block of its list fontLatin. Publisher 98 gives the index of the
+// font of each script in a block of 2 bytes instead of a list, and its id
+// is the id of the list times 8 (poi/pub/sample98.pub). Only the text of
+// Publisher 98 reads that block.
+func (ts *textStyle) fontIndex(b contents.Block) (int, bool) {
 	for c := range b.Children() {
-		if c.ID != fontLatin {
-			continue
-		}
-		for v := range c.Children() {
-			return int(v.Value), true
+		switch {
+		case c.ID == fontLatin && c.IsContainer():
+			for v := range c.Children() {
+				return int(v.Value), true
+			}
+		case c.ID == fontLatin<<3 && !c.IsContainer() && ts.old98:
+			return int(c.Value), true
 		}
 	}
 	return 0, false

@@ -771,7 +771,9 @@ func readText(ctx context.Context, d *DocReport, e Entry, rows []*PageRow, ds do
 		return
 	}
 	path := e.Path(ropts.Repo, ropts.Cache)
-	doc, _, err := openIvy(ctx, path, d.Kind, ivyConfig(ropts, fonts, d.Password(), d.Paper))
+	cfg := ivyConfig(ropts, fonts, d.Password(), d.Paper)
+	cfg.Name = filepath.Base(e.Name)
+	doc, _, err := openIvy(ctx, path, d.Kind, cfg)
 	if doc != nil && !errors.Is(err, errStuck) {
 		defer doc.close()
 	}

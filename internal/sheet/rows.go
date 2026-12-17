@@ -105,7 +105,14 @@ type rowMetrics struct {
 // exports of repo/xlsx/chart-treemap.xlsx and
 // libreoffice/xlsx/named-sheet-views.xlsx show. The files that Excel saves
 // with it give a default height of 15 points, 20 pixels.
+//
+// Excel 2024 fits the rows 2 and 3 of
+// libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx, of Palatino Linotype
+// of 20 points, to 37 pixels, where the formula gives 38: the heights of
+// usWinAscent and usWinDescent of the face are more than those of hhea. P
+// is that of the formula.
 var measuredRows = map[rowFont]rowMetrics{
+	{family: "palatino linotype", size: 20}:    {233, 37},
 	{family: "aptos narrow", size: 11}:         {127, 20},
 	{family: "arial", size: 8}:                 {85, 15},
 	{family: "arial", size: 9}:                 {93, 16},
@@ -187,6 +194,19 @@ func (e *ExcelRows) Default() float64 {
 // default height of the default font, S.
 func (e *ExcelRows) IsDefault(ht float64) bool {
 	return math.Abs(ht-float64(e.screen)*72/screenDPI) < 0.01
+}
+
+// KeepsRows reports whether Excel keeps the heights of the rows of a sheet
+// whose default height is ht points on the screen, when Excel wrote the
+// file: ht is a whole number of pixels and not more than S. Excel fits
+// again the rows of a sheet of another default height. Excel 2024 fits
+// again the rows of the sheets of 13, 13.2, 14.1, 14.5 and 15.85 points
+// of the corpus, of poi/xls/25695.xls, whose default height is 29 pixels,
+// and of the sheet "Pilot Loans" of poi/xls/42464-exp-ptg-ok.xls. It keeps
+// those of 186 other sheets.
+func (e *ExcelRows) KeepsRows(ht float64) bool {
+	px := ht * screenDPI / 72
+	return math.Abs(px-math.Round(px)) < 0.01 && px <= float64(e.screen)+0.01
 }
 
 // Scale returns the ratio of the height that Excel prints to the height on

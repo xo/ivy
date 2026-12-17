@@ -41,10 +41,13 @@ type refEnv struct {
 	// env is the environment of each program: HOME in a temporary folder,
 	// and the fonts of ivy for fontconfig.
 	env []string
-	// fonts is a short hash of the configuration of fontconfig, which the
-	// names of the conversions in the cache hold, because the fonts change
-	// the pages of a conversion.
-	fonts string
+	// fonts is a short hash of the configuration of fontconfig and of the
+	// font files, which the names of the conversions in the cache hold,
+	// because the fonts change the pages of a conversion. oldFonts are the
+	// hashes of the paths of the font folders that the names held before.
+	// See fontsKeys.
+	fonts    string
+	oldFonts []string
 
 	mu       sync.Mutex
 	keys     map[string]string
@@ -912,22 +915,29 @@ func (j *refJob) prepare(ctx context.Context, r *route, doc string) (*prepared, 
 	if err != nil {
 		return nil, err
 	}
-	name := id + "-" + key + "-" + j.fonts
+	var rest string
 	if r.perDPI {
-		name += fmt.Sprintf("-%ddpi", j.dpi)
+		rest += fmt.Sprintf("-%ddpi", j.dpi)
 	}
 	if r.variant != nil {
 		if v := r.variant(j); v != "" {
 			sum := sha256.Sum256([]byte(v))
-			name += "-v" + hex.EncodeToString(sum[:4])
+			rest += "-v" + hex.EncodeToString(sum[:4])
 		}
 	}
 	if j.password != "" {
 		// a wrong password gives another result
 		sum := sha256.Sum256([]byte(j.password))
-		name += "-pw" + hex.EncodeToString(sum[:4])
+		rest += "-pw" + hex.EncodeToString(sum[:4])
 	}
-	dir := filepath.Join(j.cache, "refs", j.hash[:16], name)
+	dir := filepath.Join(j.cache, "refs", j.hash[:16], id+"-"+key+"-"+j.fonts+rest)
+	var old []string
+	for _, f := range j.oldFonts {
+		old = append(old, id+"-"+key+"-"+f+rest)
+	}
+	if err := adoptOld(dir, old); err != nil {
+		return nil, err
+	}
 	p := &prepared{in: doc, dir: dir, pages: -1}
 	if r.prepare != nil {
 		if msg, err := os.ReadFile(filepath.Join(dir, errorFile)); err == nil && !j.retry {
@@ -959,6 +969,29 @@ func (j *refJob) prepare(ctx context.Context, r *route, doc string) (*prepared, 
 		p.pages = n
 	}
 	return p, nil
+}
+
+// adoptOld links the folder dir of the cache to the first of the folders
+// old next to it that exists, when dir does not exist. The names of old
+// hold the hashes of the paths of the font folders, which the review gave
+// before the hash of the font files, so the conversions of an earlier run
+// stay in use. The link is relative, so the cache can move.
+func adoptOld(dir string, old []string) error {
+	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, name := range old {
+		st, err := os.Stat(filepath.Join(filepath.Dir(dir), name))
+		if err != nil || !st.IsDir() {
+			continue
+		}
+		// another run can link the folder first
+		if err := os.Symlink(name, dir); err != nil && !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("linking the folder of the cache %s: %w", dir, err)
+		}
+		return nil
+	}
+	return nil
 }
 
 // convert runs the conversion of route r on doc in a temporary folder, then

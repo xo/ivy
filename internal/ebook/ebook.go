@@ -46,7 +46,10 @@ import (
 //     Chinese and Japanese.
 //   - A heading can end a page, and a page can break before a list, as in
 //     Chromium (BrowserStyle).
+//   - A header cell is centered only when its row has the initial
+//     alignment, as Chromium centers th (BrowserStyle).
 //   - A word that is wider than the column breaks at any letter.
+//   - A pre element wraps its long lines (PreStyle).
 //   - The code of the generic monospace family is 16/15 of the text, as
 //     Chromium draws it.
 //   - An image is at most as wide as the page area, not as its block, so
@@ -77,7 +80,7 @@ html {
   font-size: ` + strconv.Itoa(BookFontSize) + `px;
   overflow-wrap: break-word;
 }
-` + BrowserStyle + BodyStyle + `pre, code, kbd, samp, tt {
+` + BrowserStyle + BodyStyle + PreStyle + `pre, code, kbd, samp, tt {
   font-size: 1.0667em;
 }
 video {
@@ -179,6 +182,19 @@ const BodyStyle = `body {
 }
 `
 
+// PreStyle wraps the long lines of a pre element, as calibre does with each
+// book and each document that it converts. In calibre, a line of a pre
+// element of EPUB or HTML that is wider than the page breaks at a space,
+// and a pre element with the style white-space: pre does not. So the rule
+// is not important, and a white-space of the book wins. BookStyle holds
+// it. Without it, a long line of a pre element makes the layout shrink the
+// whole document, as Chromium does, and the text of each page is smaller
+// than in calibre.
+const PreStyle = `pre {
+  white-space: pre-wrap;
+}
+`
+
 // BrowserStyle gives the text the line height and the fallback fonts of
 // Chromium, which calibre and the browsers lay out with: the normal height
 // of a line is the ascent, the descent and the line gap of its font, each
@@ -211,6 +227,9 @@ h1, h2, h3, h4, h5, h6 {
 }
 ol, ul {
   break-before: auto;
+}
+th {
+  text-align: -ivy-internal-center;
 }
 `
 

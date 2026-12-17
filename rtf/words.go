@@ -1,6 +1,9 @@
 package rtf
 
-import "strings"
+import (
+	"path"
+	"strings"
+)
 
 // skipped are the destinations that the conversion leaves out with their
 // content.
@@ -211,7 +214,7 @@ func (c *converter) destination(s *state, t token, starred bool) bool {
 		}
 		c.flushBytes(s)
 		s.kind = w
-		s.target = &target{}
+		s.target = &target{margin: true}
 		s.par = c.defaultPara()
 	case w == "footnote":
 		if s.dest != destText || s.target != c.body && s.kind == "" && len(c.stack) > 1 && c.inNote() {
@@ -938,6 +941,32 @@ func (c *converter) special(s *state, t token) {
 	}
 }
 
+// wordFileName returns the file name name as the field FILENAME of Word
+// prints it in a header or a footer: without its extension, as Word prints
+// it on Windows, which hides the extensions of the known types by default
+// (poi/doc/floating-pictures.doc, D117).
+func wordFileName(name string) string {
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
+// fieldCase returns s in the case of the switch \* Upper or \* Lower of
+// the field instruction instr.
+func fieldCase(instr, s string) string {
+	f := strings.Fields(instr)
+	for i := 0; i+1 < len(f); i++ {
+		if f[i] != `\*` {
+			continue
+		}
+		switch strings.ToLower(f[i+1]) {
+		case "upper":
+			return strings.ToUpper(s)
+		case "lower":
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
+
 // inline writes an element into the current paragraph of s.
 func (c *converter) inline(s *state, html string) {
 	c.flushBytes(s)
@@ -962,6 +991,14 @@ func (c *converter) fieldResult(s *state) {
 	case "NUMPAGES", "SECTIONPAGES":
 		c.inline(s, `<span class="pgs"></span>`)
 		s.dest = destSkip
+	case "FILENAME":
+		// In a header or a footer, Word prints the name of the file that
+		// it opened, and not the result that the file keeps (D117)
+		if name := c.d.cfg.Name; name != "" && s.target.margin && !s.chr.hidden {
+			c.flushBytes(s)
+			c.addText(s, fieldCase(s.field.inst.String(), wordFileName(name)))
+			s.dest = destSkip
+		}
 	case "HYPERLINK":
 		for _, a := range f[1:] {
 			if strings.HasPrefix(a, `\`) {

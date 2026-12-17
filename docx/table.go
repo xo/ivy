@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"math"
 	"strconv"
 
 	"github.com/xo/okage/roxmltree"
@@ -187,8 +188,14 @@ func (c *converter) table(t roxmltree.Node) {
 	if total > 0 {
 		s.set("table-layout", "fixed")
 	}
+	// The columns of a table of w:bidiVisual run from right to left, and
+	// its cells keep their own direction (libreoffice/docx/table-rtl.docx)
+	rtl := tp.on("bidiVisual")
+	if rtl {
+		s.set("direction", "rtl")
+	}
 	if !c.floatTable(&s, t, tp, total) {
-		c.alignTable(&s, tp)
+		c.alignTable(&s, tp, rtl, c.tableRoom(t, tp, total))
 	}
 	if v, ok := hexColor(tp["shd"]); ok {
 		s.set("background-color", v)
@@ -196,7 +203,7 @@ func (c *converter) table(t roxmltree.Node) {
 	if c.keepsWithNext(rows[len(rows)-1]) {
 		s.set("break-after", "avoid")
 	}
-	c.w.WriteString(`<table style="` + attrText(s.String()) + `">`)
+	c.w.WriteString(`<table` + pick(rtl, ` class="rtl"`, "") + ` style="` + attrText(s.String()) + `">`)
 	if total > 0 {
 		c.w.WriteString("<colgroup>")
 		for _, w := range grid {
@@ -265,15 +272,44 @@ func (c *converter) keepsWithNext(row *tableRow) bool {
 	return n > 0
 }
 
+// tableRoom returns the width of the column of the body less the width of
+// the table t of the properties tp, whose grid is total points wide, or NaN
+// for a table in a cell, in a header or in a section of columns, or of a
+// width in percent.
+func (c *converter) tableRoom(t roxmltree.Node, tp props, total float64) float64 {
+	if c.margin != "" || !inMainBody(t) || c.section >= len(c.sections) {
+		return math.NaN()
+	}
+	sec := c.sections[c.section]
+	w := total
+	if tw := tp.num("tblW", 0); tp["tblW.type"] == "dxa" && tw > 0 {
+		w = tw / 20
+	}
+	if sec.cols > 1 || tp["tblW.type"] == "pct" || !(w > 0) {
+		return math.NaN()
+	}
+	return sec.width - sec.left - sec.right - sec.gutter - w
+}
+
 // alignTable sets the alignment of a table of the properties tp in its
-// column.
-func (c *converter) alignTable(s *css, tp props) {
+// column. The start of a table whose columns run from right to left, rtl,
+// is at the right, and Word reads left and right of w:jc as start and end,
+// as for a paragraph of w:bidi. Such a table at its start takes the margin
+// at the left of room, the width of the column less the width of the
+// table, so that it ends at the right of the column also when it is wider
+// than the column, as in libreoffice/docx/table-rtl.docx. The margin is
+// auto when room is NaN.
+func (c *converter) alignTable(s *css, tp props, rtl bool, room float64) {
+	start, side := "margin-left", "mar.left"
+	if rtl {
+		start, side = "margin-right", "mar.right"
+	}
 	switch tp["jc"] {
 	case "center":
 		s.set("margin-left", "auto")
 		s.set("margin-right", "auto")
 	case "right", "end":
-		s.set("margin-left", "auto")
+		s.set(start, "auto")
 	default:
 		// Before Word 2013, the text of the first cell lines up with the
 		// text around the table, so the table starts a cell margin to
@@ -281,13 +317,21 @@ func (c *converter) alignTable(s *css, tp props) {
 		// indent.
 		outdent := 0.0
 		if c.compatMode < 15 {
-			outdent = tp.num("mar.left", 108) / 20
+			outdent = tp.num(side, 108) / 20
 		}
 		ind := tp.num("tblInd", 0)/20 - outdent
 		if tp["tblInd.type"] != "dxa" && tp["tblInd.type"] != "" {
 			ind = -outdent
 		}
-		if ind != 0 {
+		switch {
+		case rtl && !math.IsNaN(room):
+			s.set("margin-left", pt(room-ind))
+		case rtl:
+			s.set("margin-left", "auto")
+			if ind != 0 {
+				s.set("margin-right", pt(ind))
+			}
+		case ind != 0:
 			s.set("margin-left", pt(ind))
 		}
 	}

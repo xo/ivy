@@ -21,6 +21,10 @@ type escher struct {
 	defaults odraw.Props
 	store    []odraw.Entry
 	drawings []*odraw.Drawing
+	// old maps the number of the chunk of each shape of a publication of
+	// Publisher 98 to its shape and its box. Such a publication has no
+	// drawings: the stream Contents gives its shapes.
+	old map[int]placed
 }
 
 // readEscher reads the stream Escher/EscherStm. Publisher puts 4 bytes after

@@ -38,3 +38,9 @@ The maintainers decided on 2026-12-14:
    for it: the bold face for a bold font, and the italic face for an
    italic font.
 4. Aptos keeps the scale that D111 gives it, 0.9696 of Liberation Sans.
+
+Round 18 of the review found that the title of
+`poi/pub/sample-newsletter.pub` wraps, because the fallback for Rockwell
+Condensed bold takes the scale of the regular face. On 2026-12-17 the
+maintainers confirmed that point 3 covers a bold condensed fallback: it
+takes the width scale of the bold face. It is not built yet.

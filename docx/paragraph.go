@@ -2,6 +2,7 @@ package docx
 
 import (
 	"math"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -1711,11 +1712,62 @@ func (c *converter) pageField(code string, p, base props) bool {
 	return true
 }
 
+// nameField writes the file name of ivy.Config for the field FILENAME of
+// the instruction instr in a header or a footer, with the properties p of
+// its result over base, and returns false for another field, in the body or without a name
+// (D117). Word prints the name of the file that it opened in a header or a
+// footer, and not the result that the file keeps
+// (libreoffice/docx/floattable-header.docx). It keeps the result in the
+// body (poi/doc/bug44431.doc).
+func (c *converter) nameField(code, instr string, p, base props) bool {
+	if code != "FILENAME" || c.d.cfg.Name == "" || c.margin == "" {
+		return false
+	}
+	c.text(fieldCase(instr, wordFileName(c.d.cfg.Name)), p, base)
+	return true
+}
+
+// wordFileName returns the file name name as the field FILENAME of Word
+// prints it in a header or a footer: without its extension, as Word prints
+// it on Windows, which hides the extensions of the known types by default
+// (poi/doc/floating-pictures.doc, D117).
+func wordFileName(name string) string {
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
+// fieldCase returns s in the case of the switch \* Upper or \* Lower of
+// the field instruction instr.
+func fieldCase(instr, s string) string {
+	f := strings.Fields(instr)
+	for i := 0; i+1 < len(f); i++ {
+		if f[i] != `\*` {
+			continue
+		}
+		switch strings.ToLower(f[i+1]) {
+		case "upper":
+			return strings.ToUpper(s)
+		case "lower":
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
+
 // simpleField converts a w:fldSimple element: a field of the page, or the
 // result of another field.
 func (c *converter) simpleField(n roxmltree.Node, base props) {
-	code, _ := fieldCode(ooxml.Attr(n, "instr"))
-	if !c.fieldHidden() && c.pageField(code, base, base) {
+	instr := ooxml.Attr(n, "instr")
+	code, _ := fieldCode(instr)
+	if c.fieldHidden() {
+		c.inlines(n, base)
+		return
+	}
+	// the name takes the properties of the first run of the result
+	p := base
+	if r, ok := child(n, "r"); ok {
+		p = c.runProps(r, base)
+	}
+	if c.pageField(code, base, base) || c.nameField(code, instr, p, base) {
 		return
 	}
 	c.inlines(n, base)
@@ -1757,7 +1809,7 @@ func (c *converter) fieldChar(e roxmltree.Node, p, base props) {
 		code, arg := fieldCode(f.instr.String())
 		switch {
 		case hidden:
-		case c.pageField(code, p, p):
+		case c.pageField(code, p, p), c.nameField(code, f.instr.String(), p, base):
 			f.hide = true
 		case c.formField(code, f.form, p, base):
 			f.hide = true
@@ -1773,7 +1825,7 @@ func (c *converter) fieldChar(e roxmltree.Node, p, base props) {
 		c.fields = c.fields[:len(c.fields)-1]
 		if !f.result && !c.fieldHidden() {
 			code, _ := fieldCode(f.instr.String())
-			if !c.pageField(code, p, p) {
+			if !c.pageField(code, p, p) && !c.nameField(code, f.instr.String(), p, base) {
 				c.formField(code, f.form, p, base)
 			}
 		}

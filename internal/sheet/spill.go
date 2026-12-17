@@ -77,15 +77,24 @@ func (w *writer) inMerge(r, c int) bool {
 	return false
 }
 
-// spillEnd returns the last column that the text of the cell of the column
-// limit of the row reaches, or -1 when it stays in its cell. Excel prints
-// the columns that a text of the last column of the used range goes into,
-// as page 3 of poi/xls/28772.xls shows. A text of an earlier column does
-// not add columns: the text of the column BI of the sheet EmailXpenC of
-// poi/xls/basic-expense-template-2011.xls is cut at the column BJ.
+// spillEnd returns the last column past the column limit that the last
+// text of the row reaches, or -1 when it stays within limit. Excel prints
+// the columns that a text goes into past the used range, from the last
+// column, as page 3 of poi/xls/28772.xls shows, or from an earlier column:
+// the sheets "S5 spilllast" and "S6 spillearly" of the probe c95-used.xlsx
+// of round 18 of the review print on two pages in Excel 2024, and so does
+// the footnote of the sheet "Hires by Location" of
+// poi/xlsx/45540-classic-header.xlsx. A text stops at the next cell that
+// holds a value (Cell.EmptyValue). The text of a hidden row adds no
+// columns: Excel 2024 prints the sheet "Stammdaten_2" of
+// libreoffice/xls/picture-order.xls without the columns that the formulas
+// of its hidden rows 12 and 27 go into.
 func (w *writer) spillEnd(row *Row, limit int) int {
+	if row.Hidden {
+		return -1
+	}
 	k := len(row.Cells) - 1
-	for k >= 0 && row.Cells[k].Text == "" && len(row.Cells[k].Runs) == 0 {
+	for k >= 0 && !row.Cells[k].holds() {
 		k--
 	}
 	if k < 0 {
@@ -93,7 +102,7 @@ func (w *writer) spillEnd(row *Row, limit int) int {
 	}
 	cell := &row.Cells[k]
 	st := w.style(cell.Style)
-	if cell.Col != limit || !spillsRight(cell, st) {
+	if cell.Col > limit || !spillsRight(cell, st) {
 		return -1
 	}
 	left := w.textWidth(cell, st) - w.colWidth(cell.Col)
@@ -116,11 +125,11 @@ func (w *writer) carry(row *Row, col0, f int) (*Cell, int) {
 	if row == nil || f <= col0 {
 		return nil, 0
 	}
-	if c := row.cell(f); c != nil && (c.Text != "" || len(c.Runs) > 0) {
+	if c := row.cell(f); c != nil && c.holds() {
 		return nil, 0
 	}
 	k := sort.Search(len(row.Cells), func(i int) bool { return row.Cells[i].Col >= f }) - 1
-	for k >= 0 && row.Cells[k].Text == "" && len(row.Cells[k].Runs) == 0 {
+	for k >= 0 && !row.Cells[k].holds() {
 		k--
 	}
 	if k < 0 || row.Cells[k].Col < col0 || f-row.Cells[k].Col > maxSpillCols {
@@ -184,7 +193,7 @@ func (w *writer) writeCarry(cell *Cell, src int, band []int, k int, row *Row) in
 	for k+span < len(band) && left > 0.5 && !w.sh.Gridlines {
 		c := band[k+span]
 		next := row.cell(c)
-		if next != nil && (next.Text != "" || len(next.Runs) > 0 || w.style(next.Style).visible()) {
+		if next != nil && (next.holds() || w.style(next.Style).visible()) {
 			break
 		}
 		if w.inMerge(row.Index, c) || (next == nil && w.style(w.cellStyle(row, nil, c)).visible()) {
@@ -217,7 +226,7 @@ func (w *writer) writeCarry(cell *Cell, src int, band []int, k int, row *Row) in
 // nothing of its own: no text, no style that draws and no image.
 func (w *writer) plain(i int, row *Row, band []int, k int) bool {
 	cell := row.cell(band[k])
-	if cell != nil && (cell.Text != "" || len(cell.Runs) > 0) {
+	if cell != nil && cell.holds() {
 		return false
 	}
 	if w.style(w.cellStyle(row, cell, band[k])).visible() || w.cond[[2]int{i, band[k]}] != nil {

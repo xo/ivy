@@ -26,3 +26,12 @@ The maintainers decided on 2026-12-08:
    Windows VM of the review, which exports the references of vsd and pub.
 
 Questions 34 to 38 are answered.
+
+Round 18 of the review built a reader for the stream Contents of Publisher
+98, which holds no Office Drawing. It reads the pages, the text frames with
+their stories, the linked frames, the tables, the rectangles and the
+colors. `poi/pub/sample98.pub` went from 16.27, with its thumbnail, to 0.90,
+with its 2 pages. On 2026-12-17 the maintainers changed point 4: a file of
+Publisher 98 shows its pages. The pictures, the custom shapes, the
+rotation, the merged cells and the master pages of Publisher 98 are not
+read yet.

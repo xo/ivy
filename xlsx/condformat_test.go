@@ -37,8 +37,11 @@ func TestCondFormats(t *testing.T) {
 	if !s.Page.OverThenDown {
 		t.Error("expected the order over, then down")
 	}
-	if len(s.CondFormats) != 3 || len(s.CondFormats[0].Rules) != 1 {
-		t.Fatalf("expected 3 formats, the first without its rule of a formula, got: %+v", s.CondFormats)
+	if len(s.CondFormats) != 3 || len(s.CondFormats[0].Rules) != 2 {
+		t.Fatalf("expected 3 formats, the first with its rule of a formula, got: %+v", s.CondFormats)
+	}
+	if e := s.CondFormats[0].Rules[1]; e.Kind != "expression" || e.Expr == nil {
+		t.Errorf("expected the rule of the formula MOD(ROW(),2)=0, got: %+v", e)
 	}
 	r := s.CondFormats[0].Rules[0]
 	if r.Operands[0].Number != 4 || r.Diff == nil || r.Diff.Fill != rgb(0xffc7ce) || r.Diff.Color != rgb(0x9c0006) {

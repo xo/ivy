@@ -167,7 +167,7 @@ func (d *Document) odsWorkbook(ctx context.Context) (*sheet.Workbook, error) {
 		r.conds = r.conds || st.family == "table-cell" && len(st.maps) > 0
 	}
 	// LibreOffice prints a sheet without a print area from its cell A1
-	r.wb = &sheet.Workbook{Files: make(map[string][]byte), FromA1: true, Paragraphs: true}
+	r.wb = &sheet.Workbook{Files: make(map[string][]byte), FileName: r.d.cfg.Name, FromA1: true, Paragraphs: true}
 	// The default style of the cells: the default style of the family
 	// with the style Default.
 	defProps := r.styles.props("table-cell", "Default")
@@ -931,8 +931,18 @@ func (r *odsReader) fields(n roxmltree.Node, depth int) []sheet.Field {
 			out = append(out, sheet.Field{Kind: sheet.FieldPage})
 		case "page-count":
 			out = append(out, sheet.Field{Kind: sheet.FieldPages})
-		case "title", "file-name":
+		case "title":
 			out = append(out, sheet.Field{Kind: sheet.FieldTitle})
+		case "file-name":
+			// the name of the file of ivy.Config, without its folder (D117)
+			switch ebook.Attr(c, "display") {
+			case "path":
+			case "name":
+				name := r.d.cfg.Name
+				out = append(out, sheet.Field{Kind: sheet.FieldText, Text: strings.TrimSuffix(name, path.Ext(name))})
+			default:
+				out = append(out, sheet.Field{Kind: sheet.FieldFile})
+			}
 		case "date", "time":
 		case "s":
 			out = append(out, sheet.Field{Kind: sheet.FieldText, Text: strings.Repeat(" ", min(odsRepeat(c, "c"), 64))})

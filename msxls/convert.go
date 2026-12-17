@@ -263,7 +263,7 @@ func (w *workbook) numberFormatOf(xf int) string {
 func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*sheet.Workbook, error) {
 	lim, paper := cfg.Limits, cfg.Paper
 	pics := odraw.NewPictures(w.store, nil, cfg)
-	book := &sheet.Workbook{Title: title, Excel: true}
+	book := &sheet.Workbook{Title: title, FileName: sheet.ExcelFileName(cfg.Name), Excel: true}
 	if len(w.xfs) > 0 {
 		book.Styles = make([]sheet.Style, len(w.xfs))
 		for i, xf := range w.xfs {
@@ -285,6 +285,7 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 		def.Size = 10
 	}
 	rows := sheet.NewExcelRows(fontdb.Of(cfg), def)
+	rows.Refit = true
 	cells := 0
 	book.Files = make(map[string][]byte)
 	look := &chartLookup{ctx: ctx, lim: lim, w: w}
@@ -337,15 +338,20 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 // scale of the default font (sheet.ExcelRows).
 //
 // Excel fits each row without fUnsynced to its cells when it opens the
-// file, unless the sheet has the default height of the default font in the
-// record DEFAULTROWHEIGHT, without fUnsynced. Such a sheet comes from an
-// Excel with the same font, and Excel only makes a row higher for a text
-// that needs more lines (sheet.ExcelRows.Grow). Excel keeps the rows of
-// the sheet "Overview" of libreoffice/xls/pivottable-ext-source-fields.xls
-// and of the sheet "Example 2" of poi/xls/rank.xls higher than their cells.
+// file, unless Excel wrote the file and the record DEFAULTROWHEIGHT,
+// without fUnsynced, gives a height that Excel keeps
+// (sheet.ExcelRows.KeepsRows). Then Excel only makes a row higher for a
+// text that needs more lines (sheet.ExcelRows.Grow). Excel keeps the rows
+// of the sheet "Overview" of
+// libreoffice/xls/pivottable-ext-source-fields.xls, of the sheet "Example
+// 2" of poi/xls/rank.xls and the row 22 of the sheet "Jan" of
+// libreoffice/xls/forum-mso-en4-258437.xls, whose default height is 17
+// pixels and not the 20 of Calibri of 11 points, higher than their cells.
 // It fits the rows of poi/xls/42726.xls, whose default height is 15.85
 // points, and of the sheet "Pilot Loans" of poi/xls/42464-exp-ptg-ok.xls,
 // whose default height is 20 pixels and not the 17 of Arial of 10 points.
+// It also fits the rows of libreoffice/xls/formula-with-macros.xls, which
+// LibreOffice wrote with the default height of Arial of 10 points.
 func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Digit, bookStyles []sheet.Style) *sheet.Sheet {
 	styles := len(bookStyles)
 	sh := &sheet.Sheet{
@@ -415,6 +421,12 @@ func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Dig
 	for _, r := range indexes {
 		info := raw.rows[r]
 		row := sheet.Row{Index: r, Height: rows.Printed(info.height), Hidden: info.hidden, Fit: info.fit, Style: styleOf(info.xf)}
+		if w.other && info.fit {
+			// Excel fits again each row of a file of another program, of
+			// any height: it prints the rows of 18 pixels of Arial of 10
+			// points of libreoffice/xls/forum-en-29552.xls 17 pixels high
+			row.Height = 0
+		}
 		cs := byRow[r]
 		slices.SortStableFunc(cs, func(a, b cell) int { return a.col - b.col })
 		for i, c := range cs {
@@ -426,7 +438,7 @@ func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Dig
 		}
 		sh.Rows = append(sh.Rows, row)
 	}
-	if raw.defHeight > 0 && !raw.defSet && rows.IsDefault(raw.defHeight) {
+	if raw.defHeight > 0 && !raw.defSet && !w.other && rows.KeepsRows(raw.defHeight) {
 		rows.Grow(sh, bookStyles)
 	} else {
 		rows.Fit(sh, bookStyles)
@@ -490,6 +502,7 @@ func (w *workbook) toCell(c cell, style int) sheet.Cell {
 		if len(c.runs) > 0 && out.Text == c.text {
 			out.Runs = w.runs(c.text, c.runs)
 		}
+		out.EmptyValue = out.Text == "" && len(out.Runs) == 0
 	}
 	return out
 }

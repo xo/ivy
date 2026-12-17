@@ -437,6 +437,12 @@ func parseTblPr(n roxmltree.Node) props {
 			}
 		case "tblLook":
 			look(p, c)
+		case "bidiVisual":
+			v := ooxml.Attr(c, "val")
+			if v == "" {
+				v = "1"
+			}
+			p[name] = v
 		}
 	}
 	return p

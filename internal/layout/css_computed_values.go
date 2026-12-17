@@ -340,11 +340,12 @@ func init() {
 	registerComputer(computeBorderImageWidth, "border-image-width", "mask-border-width")
 	registerComputer(computeBorderImageOutset, "border-image-outset", "mask-border-outset")
 	registerComputer(computeBorderImageRepeat, "border-image-repeat", "mask-border-repeat")
-	registerComputer(computeLengthPixelsOnly, "column-width", "outline-offset", "text-outline")
+	registerComputer(computeLengthPixelsOnly, "column-width", "outline-offset", "text-outline", "advance-grid", "line-grid")
 	registerComputer(computeBorderRadius,
 		"border-top-left-radius", "border-top-right-radius",
 		"border-bottom-left-radius", "border-bottom-right-radius")
 	registerComputer(computeGap, "column-gap", "row-gap")
+	registerComputer(computeTextAlign, "text-align-all", "text-align-last")
 	registerComputer(computeBookmarkLabel, "bookmark-label")
 	registerComputer(computeStringSet, "string-set")
 	registerComputer(computeContent, "content")
@@ -741,6 +742,29 @@ func computeBorderImageRepeat(_ *Style, _ string, values Value) Value {
 // weasyprint/css/computed_values.py. It computes a length in pixels.
 func computeLengthPixelsOnly(style *Style, name string, value Value) Value {
 	return computeLength(style, name, value, -1, true)
+}
+
+// internalCenter is the keyword of text-align that centers a table header
+// cell as Chromium does with -internal-center, see computeTextAlign.
+const internalCenter = "-ivy-internal-center"
+
+// computeTextAlign returns the computed value of text-align-all or of
+// text-align-last. The keyword -ivy-internal-center is 'center' when the
+// text-align-all of the parent is 'start', its initial value, and the value
+// of the parent otherwise. The style sheet of Chromium gives it to th, as
+// the HTML Standard centers a th only when its parent has the initial
+// alignment.
+//
+// Port: upstream has no -ivy-internal-center.
+func computeTextAlign(style *Style, name string, value Value) Value {
+	if !isStr(value, internalCenter) {
+		return value
+	}
+	parent := style.ParentStyle
+	if parent == nil || isStr(parent.Get("text_align_all"), "start") {
+		return String("center")
+	}
+	return parent.Get(name)
 }
 
 // computeBorderRadius is border_radius in weasyprint/css/computed_values.py.

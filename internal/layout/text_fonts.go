@@ -739,7 +739,7 @@ var fontKeyProperties = [...]string{
 	"font_variant_caps", "font_variant_numeric",
 	"font_variant_alternates", "font_variant_east_asian",
 	"font_feature_settings", "font_variation_settings",
-	"font_language_override", "lang", "font_fallback",
+	"font_language_override", "lang", "font_fallback", "font_metrics",
 }
 
 // maxFamilies bounds the families of font-family that select the faces.
@@ -786,6 +786,7 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 	// at most maxFamilies of them.
 	names = names[:min(len(names), maxFamilies)]
 	browser := isStr(style.Get("font_fallback"), "browser")
+	win := isStr(style.Get("font_metrics"), "win")
 	for _, name := range names {
 		if browser && browserUnknownFamilies[strings.ToLower(name)] {
 			continue
@@ -845,7 +846,11 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 				// Port: Fontconfig gives an alias the metrics of its own
 				// face. ivy gives it the metrics of the font that the
 				// document names (D110).
-				if e, ok := fc.namedExtent(id, family.Name); ok {
+				e, ok := fc.namedExtent(id, family.Name)
+				if w, found := winExtent(family.Name); win && found {
+					e, ok = w, true
+				}
+				if ok {
 					if extents == nil {
 						extents = map[svg.FontID][3]float64{}
 					}
@@ -915,6 +920,30 @@ func (fc *FontConfiguration) namedExtent(id svg.FontID, name string) ([3]float64
 		return [3]float64{float64(m.Ascender) / upem, -float64(m.Descender) / upem, max(float64(m.LineGap)/upem, 0)}, true
 	}
 	return [3]float64{float64(m.WinAscent) / upem, float64(m.WinDescent) / upem, 0}, true
+}
+
+// winExtent returns the ascent and the descent in em of the font name of
+// the table of the fonts of Windows, usWinAscent and usWinDescent, and the
+// part of the line gap of the table hhea that they do not cover, and true,
+// for -ivy-font-metrics: win. Word gives a line of several fonts the
+// largest usWinAscent plus the largest usWinDescent of its fonts, so the
+// layout places the text of each font of the line with them. It returns
+// false for a font that the Windows VM of the review does not have, and
+// for a font whose lines Word sets by other rules: a font of East Asia, a
+// font without the code page Latin 1 and Cambria Math (ivyfont.WindowsLine,
+// D111).
+func winExtent(name string) ([3]float64, bool) {
+	line, ok := ivyfont.WindowsLine(name)
+	if !ok {
+		return [3]float64{}, false
+	}
+	m, _ := ivyfont.WindowsMetricsOf(name)
+	if _, east := m.EastAsianLine(); east || m.UnitsPerEm == 0 {
+		return [3]float64{}, false
+	}
+	upem := float64(m.UnitsPerEm)
+	ascent, descent := float64(m.WinAscent)/upem, float64(m.WinDescent)/upem
+	return [3]float64{ascent, descent, max(line-ascent-descent, 0)}, true
 }
 
 // queryNarrow returns the best face for q of the narrow substitute of the

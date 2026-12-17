@@ -50,41 +50,119 @@ var chromeRenderer = pageRenderer{id: "chrome", name: "Chrome", tag: "pdfium5", 
 // component extension.
 const chromeViewer = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/"
 
-// chromeBrowser is the one Chrome process of a run. It starts at the first
-// page that Chrome draws, and each page opens a tab of its own.
+// chromeBrowser is the Chrome process of a run. It starts at the first page
+// that Chrome draws, and each page opens a tab of its own. When Chrome
+// stops, or stops answering, the next page starts it again, up to
+// chromeStarts times in a run.
 type chromeBrowser struct {
-	once sync.Once
+	mu sync.Mutex
 	// ctx is the context of the browser, as chromedp makes it. The context of
 	// a tab is a child of it. chromedp keeps the browser in the context, so
-	// the browser keeps the context for the run.
+	// the browser keeps the context while it runs. chromedp cancels it when
+	// the connection to Chrome ends.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// dir holds the profile of Chrome and its temporary files.
-	dir string
+	// dirs hold the profile and the temporary files of each start of
+	// Chrome.
+	dirs []string
+	// starts counts the starts of Chrome.
+	starts int
+	// err is the error of the last start, or of too many starts. The run
+	// keeps it.
 	err error
+	// lost is the reason that the browser of ctx stopped answering, or nil.
+	lost error
+	// probed is the time of the last probe of the browser of ctx that
+	// passed.
+	probed time.Time
+	// probeMu lets one probe run at a time.
+	probeMu sync.Mutex
+	// probeAfter and probeTime are the times of the watch over Chrome, or
+	// 0 for chromeProbeAfter and chromeProbeTime. A test makes them
+	// shorter before the first page.
+	probeAfter, probeTime time.Duration
 }
 
-// browser returns the context of the browser of the run, and starts Chrome
-// the first time.
+// chromeStarts is the most starts of Chrome in a run. When Chrome stops
+// more times, each later page that needs it fails at once.
+const chromeStarts = 4
+
+// The times of the watch over Chrome.
+const (
+	// chromeProbeAfter is the time after which a tab that has not finished
+	// makes the review probe the browser, and the time between two probes.
+	chromeProbeAfter = 30 * time.Second
+	// chromeProbeTime is the time that a probe can take.
+	chromeProbeTime = 30 * time.Second
+)
+
+// times returns the time after which a tab probes the browser, and the
+// time that a probe can take.
+func (c *chromeBrowser) times() (after, probe time.Duration) {
+	after, probe = c.probeAfter, c.probeTime
+	if after <= 0 {
+		after = chromeProbeAfter
+	}
+	if probe <= 0 {
+		probe = chromeProbeTime
+	}
+	return after, probe
+}
+
+// errChromeLost is the cause of the end of a tab whose browser stopped
+// answering.
+var errChromeLost = errors.New("chrome stopped answering")
+
+// browser returns the context of the browser of the run. It starts Chrome
+// the first time, and again after Chrome stopped.
 func (e *refEnv) browser() (context.Context, error) {
 	c := &e.chrome
-	c.once.Do(func() {
-		c.err = c.start(e.env)
-	})
-	return c.ctx, c.err
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return nil, c.err
+	}
+	if c.ctx != nil && c.ctx.Err() == nil && c.lost == nil {
+		return c.ctx, nil
+	}
+	if c.ctx != nil {
+		// the connection to Chrome ended, or a probe failed
+		c.stop()
+		if c.starts >= chromeStarts {
+			c.err = fmt.Errorf("chrome stopped %d times in this run, so the review does not start it again", c.starts)
+			return nil, c.err
+		}
+	}
+	c.starts++
+	if err := c.start(e.env); err != nil {
+		c.err = err
+		return nil, err
+	}
+	return c.ctx, nil
+}
+
+// stop ends the browser of c.ctx. The caller holds c.mu.
+func (c *chromeBrowser) stop() {
+	if c.cancel != nil {
+		c.cancel()
+	}
+	c.ctx, c.cancel, c.lost, c.probed = nil, nil, nil, time.Time{}
 }
 
 // start starts Chrome in headless mode, with the environment env of the
 // programs. Chrome makes its socket in TMPDIR, whose path must be short,
-// so TMPDIR is a new folder in the temporary folder of the system.
+// so TMPDIR is a new folder in the temporary folder of the system. The
+// caller holds c.mu.
 func (c *chromeBrowser) start(env []string) error {
 	path, err := exec.LookPath(chromeProgram)
 	if err != nil {
 		return fmt.Errorf("the program %s is not installed: %w", chromeProgram, err)
 	}
-	if c.dir, err = os.MkdirTemp("", "ivy-chrome-"); err != nil {
+	dir, err := os.MkdirTemp("", "ivy-chrome-")
+	if err != nil {
 		return fmt.Errorf("making the folder of Chrome: %w", err)
 	}
+	c.dirs = append(c.dirs, dir)
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(path),
 		// the headless mode of Chrome itself, which shows a PDF file in its
@@ -93,9 +171,9 @@ func (c *chromeBrowser) start(env []string) error {
 		// the viewer places a page as if it had a scroll bar, so the page must
 		// have one
 		chromedp.Flag("hide-scrollbars", false),
-		chromedp.UserDataDir(filepath.Join(c.dir, "profile")),
+		chromedp.UserDataDir(filepath.Join(dir, "profile")),
 		chromedp.NoInheritEnv,
-		chromedp.Env(slices.Concat(env, []string{"TMPDIR=" + c.dir}, c.fontsEnv(env))...),
+		chromedp.Env(slices.Concat(env, []string{"TMPDIR=" + dir}, chromeFontsEnv(dir, env))...),
 	)
 	actx, acancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	// chromedp logs the events of the frames of the viewer that it does not
@@ -107,9 +185,106 @@ func (c *chromeBrowser) start(env []string) error {
 		acancel()
 	}
 	if err := chromedp.Do(ctx); err != nil {
+		c.stop()
 		return fmt.Errorf("starting Chrome: %w", err)
 	}
 	return nil
+}
+
+// probe reports whether the browser of bctx answers: a new tab must run a
+// script within chromeProbeTime. A probe that passed counts for
+// chromeProbeAfter, so that the tabs of a run share it. When the probe
+// fails, the browser counts as lost, and the next call of browser ends it
+// and starts Chrome again. The browser of bctx is lost too when chromedp canceled
+// bctx.
+func (c *chromeBrowser) probe(bctx context.Context) error {
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	c.mu.Lock()
+	current, lost, probed := c.ctx == bctx, c.lost, c.probed
+	c.mu.Unlock()
+	switch {
+	case !current:
+		// a browser that the run started again
+		return errChromeLost
+	case lost != nil:
+		return lost
+	case bctx.Err() != nil:
+		return fmt.Errorf("%w: %w", errChromeLost, bctx.Err())
+	}
+	after, probeTime := c.times()
+	if time.Since(probed) < after {
+		return nil
+	}
+	tab, cancel := chromedp.NewContext(bctx)
+	defer cancel()
+	ctx, cancelTime := context.WithTimeout(tab, probeTime)
+	defer cancelTime()
+	_, err := chromedp.Run(ctx, chromedp.Evaluate[int]("1 + 1"))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ctx != bctx {
+		return errChromeLost
+	}
+	if err != nil {
+		// the next call of browser ends this browser. The tabs of this
+		// browser end with their next probe.
+		c.lost = fmt.Errorf("%w: a new tab did not run a script in %v: %w", errChromeLost, probeTime, err)
+		return c.lost
+	}
+	c.probed = time.Now()
+	return nil
+}
+
+// tab opens a tab of the browser of the run for the work of ctx, and
+// returns its context and the function that closes it. The tab ends with
+// ctx. While the tab is open, the review probes the browser after each
+// chromeProbeAfter. If the browser does not answer, the tab ends with a
+// cause that wraps errChromeLost, which chromeErr returns.
+func (e *refEnv) tab(ctx context.Context) (context.Context, func(), error) {
+	bctx, err := e.browser()
+	if err != nil {
+		return nil, nil, err
+	}
+	tab, cancel := chromedp.NewContext(bctx)
+	tab, cancelCause := context.WithCancelCause(tab)
+	cancelTime := context.CancelFunc(func() {})
+	if d, ok := ctx.Deadline(); ok {
+		tab, cancelTime = context.WithDeadline(tab, d)
+	}
+	stop := context.AfterFunc(ctx, cancel)
+	after, _ := e.chrome.times()
+	go func() {
+		t := time.NewTicker(after)
+		defer t.Stop()
+		for {
+			select {
+			case <-tab.Done():
+				return
+			case <-t.C:
+			}
+			if err := e.chrome.probe(bctx); err != nil {
+				cancelCause(err)
+				return
+			}
+		}
+	}()
+	return tab, func() {
+		stop()
+		cancelTime()
+		cancelCause(nil)
+		cancel()
+	}, nil
+}
+
+// chromeErr returns the error of the work of a tab that failed with err:
+// the cause of the end of the tab when its browser stopped answering, or
+// err.
+func chromeErr(tab context.Context, err error) error {
+	if cause := context.Cause(tab); errors.Is(cause, errChromeLost) {
+		return fmt.Errorf("the tab of Chrome ended: %w", cause)
+	}
+	return err
 }
 
 // cjkAliases are the CJK families that a PDF file names without embedding
@@ -132,11 +307,11 @@ var cjkAliases = []string{
 	"AdobeMyungjoStd-Medium", "AdobeGothicStd-Bold",
 }
 
-// fontsEnv returns the variable FONTCONFIG_FILE for Chrome, or none. The
-// file that it names includes the configuration of fontconfig in env, and
-// maps cjkAliases to Droid Sans Fallback. A failure leaves Chrome with the
-// configuration of the other references.
-func (c *chromeBrowser) fontsEnv(env []string) []string {
+// chromeFontsEnv returns the variable FONTCONFIG_FILE for Chrome, or none.
+// The file that it names, in the folder dir, includes the configuration of
+// fontconfig in env, and maps cjkAliases to Droid Sans Fallback. A failure
+// leaves Chrome with the configuration of the other references.
+func chromeFontsEnv(dir string, env []string) []string {
 	var base string
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "FONTCONFIG_FILE="); ok {
@@ -157,7 +332,7 @@ func (c *chromeBrowser) fontsEnv(env []string) []string {
 			`</family><prefer><family>Droid Sans Fallback</family></prefer></alias>` + "\n")
 	}
 	b.WriteString("</fontconfig>\n")
-	conf := filepath.Join(c.dir, "fonts.conf")
+	conf := filepath.Join(dir, "fonts.conf")
 	if err := os.WriteFile(conf, []byte(b.String()), 0o644); err != nil {
 		return nil
 	}
@@ -165,15 +340,16 @@ func (c *chromeBrowser) fontsEnv(env []string) []string {
 }
 
 // closeChrome ends the Chrome process of the run, if it started, and
-// removes its folder.
+// removes the folders of each start.
 func (e *refEnv) closeChrome() {
 	c := &e.chrome
-	if c.cancel != nil {
-		c.cancel()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stop()
+	for _, dir := range c.dirs {
+		_ = os.RemoveAll(dir)
 	}
-	if c.dir != "" {
-		_ = os.RemoveAll(c.dir)
-	}
+	c.dirs = nil
 }
 
 // pageBox is the size of a page of a PDF file in points, from pdfinfo: the
@@ -291,25 +467,17 @@ func chromeDraw(ctx context.Context, j *refJob, in string, n int, out string) er
 		return err
 	}
 	size := mupdfSize(w, h, j.dpi)
-	bctx, err := j.browser()
+	tab, closeTab, err := j.tab(ctx)
 	if err != nil {
 		return err
 	}
-	tab, cancel := chromedp.NewContext(bctx)
-	defer cancel()
-	if d, ok := ctx.Deadline(); ok {
-		var cancelTime context.CancelFunc
-		tab, cancelTime = context.WithDeadline(tab, d)
-		defer cancelTime()
-	}
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
+	defer closeTab()
 	img, err := chromeShot(tab, in, n, w, h, float64(j.dpi)/96, j.password)
 	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("the time ended before Chrome drew page %d: %w", n, ctx.Err())
 		}
-		return err
+		return chromeErr(tab, err)
 	}
 	return writePNG(out, fitEdges(img, size))
 }

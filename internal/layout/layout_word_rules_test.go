@@ -199,3 +199,54 @@ func TestTrailingHeight(t *testing.T) {
 		})
 	}
 }
+
+func TestAdvanceGrid(t *testing.T) {
+	// With -ivy-advance-grid, the advance of each glyph of 10.4px rounds
+	// to 10px, so that "aaaaa aaaaa" fits in 112px, as PowerPoint rounds
+	// the advances to 1/8 pt before it breaks the lines (D116). Without
+	// it, the text is 114.4px wide and breaks.
+	for _, tt := range []struct {
+		name, grid string
+		want       []string
+		width      float64
+	}{
+		{"none", "none", []string{"aaaaa", "aaaaa"}, 52},
+		{"zero", "0", []string{"aaaaa", "aaaaa"}, 52},
+		{"grid", "1px", []string{"aaaaa aaaaa"}, 110},
+		{"coarse", "0.75pt", []string{"aaaaa aaaaa"}, 110},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pages := renderPages(t, wordStyle+`<p style="width: 112px; font-size: 10.4px; -ivy-advance-grid: `+tt.grid+`">aaaaa aaaaa</p>`)
+			_, body := pageBody(t, pages[0])
+			p := body.Children[0]
+			if got := lineTexts(p); strings.Join(got, "|") != strings.Join(tt.want, "|") {
+				t.Fatalf("got the lines %q, want %q", got, tt.want)
+			}
+			assertNear(t, "the end of the first line", lineEnd(t, p.Children[0])-p.Children[0].PositionX, tt.width)
+		})
+	}
+}
+
+func TestLineGrid(t *testing.T) {
+	// With -ivy-line-grid, a line takes as many lines of the grid as its
+	// tallest inline box needs, and its content is in the middle of them,
+	// as Word sets a line on a grid of lines (libreoffice/rtf/cjklist24.rtf).
+	for _, tt := range []struct {
+		name, grid, html string
+		height, y        float64
+	}{
+		{"none", "none", `a`, 20, 0},
+		{"one", "30px", `a`, 30, 5},
+		{"two", "30px", `a<span style="line-height: 35px">b</span>`, 60, 20},
+		{"almost", "30px", `a<span style="line-height: 30.2px">b</span>`, 30, 5},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pages := renderPages(t, wordStyle+`<p style="-ivy-line-grid: `+tt.grid+`">`+tt.html+`</p>`)
+			_, body := pageBody(t, pages[0])
+			line := only(t, body.Children[0])
+			assertNear(t, "the height of the line", line.Height, tt.height)
+			text := line.Children[0]
+			assertNear(t, "the top of the text", text.PositionY-line.PositionY, tt.y)
+		})
+	}
+}

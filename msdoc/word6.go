@@ -231,6 +231,13 @@ func (p *parser) readWord6Properties() {
 	p.chpx = p.fkpRuns(pair(word6PlcfBteChpx), false, 2)
 	p.papx = p.fkpRuns(pair(word6PlcfBtePapx), true, 2)
 	p.styles = parseStylesOf(pair(word6Stshf), p.lim.MaxObjects, true)
+	if wIdent := u16(word, 0); wIdent != wIdentWord6 {
+		// Word gives a character of the editions of Word 6 and Word 95
+		// for Chinese, Japanese and Korean 12 points without a size, and
+		// 10 points in the other files of Word 6 and Word 95
+		// (poi/doc/bug51944.doc, wIdent 0xA699)
+		p.styles.hps = 24
+	}
 	p.fonts = parseWord6Fonts(pair(word6SttbfFfn), p.lim.MaxObjects)
 }
 

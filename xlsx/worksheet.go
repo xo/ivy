@@ -469,6 +469,7 @@ func (b *book) setText(c *sheet.Cell, rt richText, format *numfmt.Format) {
 		c.Runs = rt.runs
 	}
 	c.Color = b.styles.paletteColor(res.Color)
+	c.EmptyValue = c.Text == "" && len(c.Runs) == 0
 }
 
 // setNumber sets the text of a cell that holds a number.

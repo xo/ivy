@@ -251,6 +251,14 @@ folder of the temporary folder of the system. Chrome makes a socket in
 `TMPDIR`, and the path of a socket must be short. The cache key of a page
 of Chrome holds the tag `pdfium4` and the key of the program of Chrome.
 
+One Chrome serves the whole run, and each page opens a tab of its own. If a
+tab has not finished after 30 seconds, the command opens a new tab, which
+must run a script within 30 seconds. If that tab fails, Chrome counts as
+stopped. The pages of its tabs fail, and the next page starts a new Chrome.
+The next page also starts a new Chrome when the connection to Chrome ends.
+After four starts, each later page of Chrome fails at once. So the pages
+after a stop of Chrome do not wait until the end of `-timeout`.
+
 ### pdf.js
 
 pdf.js is the PDF engine of Firefox. It runs in a tab of the headless
@@ -442,6 +450,16 @@ that it started and that still runs.
 The name of a conversion in the cache holds a hash of its options, such as
 the options of calibre, the style sheet of WeasyPrint or the page of a CSV
 file. A change of the options converts the files again.
+
+The name of a conversion also holds a hash of the configuration of
+fontconfig and of the font files: the path in each folder, the size and the
+bytes of each font file of the folder `fonts` and of the folders of
+`-font-dirs`. A change of a font converts the files again. The paths of the
+folders do not count, so the worktrees of the repository share the cache.
+Before 2026-12-17, the name held a hash of the paths of the folders. If a
+conversion with the new name is not in the cache, the command links the new
+name to the folder of the old name of the same worktree, or of the main
+worktree when its font files are the same.
 
 ## The rows of the MediaBox
 

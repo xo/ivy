@@ -11,9 +11,9 @@ import (
 // This file evaluates the conditional formats of a sheet: the rules that
 // change the look of a cell from its value, as Excel shows them (ECMA-376
 // Part 1, 18.3.1.10 and 18.3.1.18). A format reads its rules into
-// Sheet.CondFormats, and Source applies them. A rule of a formula of its
-// own, such as the type expression of Excel, needs the formulas, which ivy
-// does not compute: the format leaves it out.
+// Sheet.CondFormats, and Source applies them. A rule of the type
+// expression holds a formula of its own, which expr.go computes. A rule
+// with a formula that ivy does not compute is left out.
 
 // CondFormat is a conditional format: rules over the cells of its ranges.
 type CondFormat struct {
@@ -26,8 +26,8 @@ type CondRule struct {
 	// Kind is the test of the rule, with the names of Excel: cellIs,
 	// top10, aboveAverage, duplicateValues, uniqueValues, containsText,
 	// notContainsText, beginsWith, endsWith, containsBlanks,
-	// notContainsBlanks, containsErrors, notContainsErrors, colorScale,
-	// dataBar or iconSet.
+	// notContainsBlanks, containsErrors, notContainsErrors, expression,
+	// colorScale, dataBar or iconSet.
 	Kind string
 	// Priority orders the rules of a sheet: the rule with the lowest
 	// number wins over the others. StopIfTrue applies no rule after a
@@ -51,6 +51,9 @@ type CondRule struct {
 	// of standard deviations.
 	Below, EqualAverage bool
 	StdDev              int
+	// Expr is the formula of an expression, which matches a cell when it
+	// is true for the cell (ParseExpr).
+	Expr *Expr
 	// Diff is the change of the style of a cell that the rule matches.
 	Diff *Diff
 	// Scale holds the two or three points of a colorScale.
@@ -254,8 +257,9 @@ func (sh *Sheet) evalCond() map[[2]int]*condResult {
 	var rules []condRule
 	for i := range sh.CondFormats {
 		f := &sh.CondFormats[i]
+		// a rule of blanks and an expression test the empty cells too
 		blanks := slices.ContainsFunc(f.Rules, func(r CondRule) bool {
-			return r.Kind == "containsBlanks" || r.Kind == "notContainsBlanks"
+			return r.Kind == "containsBlanks" || r.Kind == "notContainsBlanks" || r.Kind == "expression"
 		})
 		cells := sh.condCells(f.Ranges, blanks, &budget)
 		for j := range f.Rules {
@@ -265,8 +269,16 @@ func (sh *Sheet) evalCond() map[[2]int]*condResult {
 	slices.SortStableFunc(rules, func(a, b condRule) int { return a.rule.Priority - b.rule.Priority })
 	out := map[[2]int]*condResult{}
 	stopped := map[[2]int]bool{}
+	var ev *exprEval
 	for _, cr := range rules {
 		match := cr.rule.matcher(cr.cells)
+		if cr.rule.Kind == "expression" {
+			if ev == nil {
+				ev = newExprEval(sh)
+			}
+			e := cr.rule.Expr
+			match = func(c condCell) bool { return ev.truth(e, c.row, c.col) }
+		}
 		limits := cr.rule.limits(cr.cells)
 		for _, c := range cr.cells {
 			key := [2]int{c.row, c.col}

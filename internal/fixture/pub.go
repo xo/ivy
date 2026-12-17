@@ -22,6 +22,12 @@ type Publication struct {
 	Palette []uint32
 	// Summary is the stream "\x05SummaryInformation", or nil.
 	Summary []byte
+	// V98 writes the stream Contents of Publisher 98, without the storage
+	// Escher: each shape a rectangle, or a text frame of its story. A
+	// rectangle has a solid fill of the color Fill, as 0x00BBGGRR, when
+	// Filled is set, and a black line of 1 point. The palette, the wrap,
+	// the alignment and the columns do not apply.
+	V98 bool
 }
 
 // PubPage is a page of a Publication.
@@ -334,14 +340,104 @@ func (p Publication) quill() []byte {
 
 // Bytes returns the publication as a Compound File.
 func (p Publication) Bytes() []byte {
-	contents, seqs := p.contents()
-	entries := []CFBEntry{
-		{Name: "Contents", Data: contents},
-		{Name: "Escher", Storage: true, Children: []CFBEntry{{Name: "EscherStm", Data: p.escher(seqs)}}},
-		{Name: "Quill", Storage: true, Children: []CFBEntry{{Name: "QuillSub", Storage: true, Children: []CFBEntry{{Name: "CONTENTS", Data: p.quill()}}}}},
+	quill := CFBEntry{Name: "Quill", Storage: true, Children: []CFBEntry{{Name: "QuillSub", Storage: true, Children: []CFBEntry{{Name: "CONTENTS", Data: p.quill()}}}}}
+	var entries []CFBEntry
+	if p.V98 {
+		entries = []CFBEntry{{Name: "Contents", Data: p.contents98()}, quill}
+	} else {
+		contents, seqs := p.contents()
+		entries = []CFBEntry{
+			{Name: "Contents", Data: contents},
+			{Name: "Escher", Storage: true, Children: []CFBEntry{{Name: "EscherStm", Data: p.escher(seqs)}}},
+			quill,
+		}
 	}
 	if p.Summary != nil {
 		entries = append(entries, CFBEntry{Name: "\x05SummaryInformation", Data: p.Summary})
 	}
 	return CFB(entries...)
+}
+
+// contents98 returns the stream Contents of Publisher 98: the chunks of the
+// document, of the pages and of the shapes, then the trailer that lists
+// them. A chunk starts with its type in 2 bytes.
+func (p Publication) contents98() []byte {
+	le := binary.LittleEndian
+	type chunk struct {
+		id, parent int
+		data       []byte
+	}
+	var chunks []chunk
+	add := func(parent, kind, size int) []byte {
+		b := make([]byte, size)
+		le.PutUint16(b, uint16(kind))
+		chunks = append(chunks, chunk{len(chunks) + 1, parent, b})
+		return b
+	}
+	// list writes a list of ids of 2 bytes at the offset at of b: the count
+	// and the capacity, the size of an item, 4 bytes, then the ids.
+	list := func(b []byte, at int, ids []int) {
+		le.PutUint16(b[at:], uint16(len(ids)))
+		le.PutUint16(b[at+2:], uint16(len(ids)))
+		le.PutUint16(b[at+4:], 2)
+		for i, id := range ids {
+			le.PutUint16(b[at+10+2*i:], uint16(id))
+		}
+	}
+	doc := add(0, 0x15, 0xC0+2*len(p.Pages))
+	le.PutUint32(doc[0x14:], uint32(p.W*emuPerPoint))
+	le.PutUint32(doc[0x18:], uint32(p.H*emuPerPoint))
+	pages := make([]int, 0, len(p.Pages))
+	for _, pg := range p.Pages {
+		page := add(1, 0x14, 0x30+2*len(pg.Shapes))
+		id := len(chunks)
+		pages = append(pages, id)
+		var shapes []int
+		for _, sh := range pg.Shapes {
+			kind := 0x05
+			if sh.Story > 0 {
+				kind = 0x08
+			}
+			b := add(id, kind, 0x60)
+			shapes = append(shapes, len(chunks))
+			// the box in EMUs from the center of the page
+			x, y := (sh.X-p.W/2)*emuPerPoint, (sh.Y-p.H/2)*emuPerPoint
+			for i, v := range []float64{x, y, x + sh.W*emuPerPoint, y + sh.H*emuPerPoint} {
+				le.PutUint32(b[0x06+4*i:], uint32(int32(v)))
+			}
+			if sh.Filled {
+				// a color of red, green and blue
+				le.PutUint32(b[0x20:], 0x20000000|sh.Fill&0xFFFFFF)
+				b[0x28] = 2
+			}
+			// the width of the line of each side: 0x81 for none, or 1 point
+			width := byte(1)
+			if kind == 0x08 {
+				width = 0x81
+				le.PutUint16(b[0x58:], uint16(sh.Story))
+			}
+			for _, at := range []int{0x2A, 0x35, 0x3B, 0x41} {
+				b[at] = width
+			}
+		}
+		list(page, 0x1E, shapes)
+	}
+	list(doc, 0xB2, pages)
+	b := make([]byte, 0x20)
+	le.PutUint16(b, 0xACE8)
+	le.PutUint16(b[2:], 0x22)
+	offs := make([]int, len(chunks))
+	for i, c := range chunks {
+		offs[i] = len(b)
+		b = append(b, c.data...)
+	}
+	le.PutUint32(b[0x16:], uint32(len(b)))
+	b = le.AppendUint16(b, uint16(len(chunks)))
+	for i, c := range chunks {
+		b = le.AppendUint16(b, 0)
+		b = le.AppendUint16(b, uint16(c.id))
+		b = le.AppendUint16(b, uint16(c.parent))
+		b = le.AppendUint32(b, uint32(offs[i]))
+	}
+	return b
 }

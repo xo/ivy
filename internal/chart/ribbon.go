@@ -16,6 +16,11 @@ const (
 	ribbonLeft    = 0.35
 	// ribbonThick is the thickness of a ribbon in points.
 	ribbonThick = 1.2
+	// ribbonLabelGap is the space at the right of a point of a ribbon
+	// before its label, in points, past the gap of a label of a flat line
+	// (pointLabel). PowerPoint keeps it as for a marker 7 points wide,
+	// though a ribbon has no markers.
+	ribbonLabelGap = 3.5
 	// The shade of a face is lightAmbient, and the parts of its normal to
 	// the right, up and toward the eye times lightRight, lightUp and
 	// lightFront. So the front of a box has the color of its series, its
@@ -209,6 +214,7 @@ func (pl *plane) lines3D(p *plot) {
 			thick = s.lineWidth
 		}
 		n := min(pl.n, max(len(s.vals), len(s.cats)))
+		lab := labelsOf(p, s)
 		var run [][2]float64
 		flush := func() {
 			for _, i := range d.segments(len(run)) {
@@ -236,6 +242,15 @@ func (pl *plane) lines3D(p *plot) {
 			}
 			x, y := pl.pt(pl.center(i), v, false)
 			run = append(run, [2]float64{x, y})
+			// PowerPoint puts the label of a point at the right of the
+			// point in the middle of the depth of its ribbon
+			t, ok := tagOf(lab, i, func(l labels) string {
+				return labelText(l, seriesName(s), pl.catName(s, i), value(s, i), math.NaN(), s.format)
+			})
+			if ok {
+				at := d.at([2]float64{x, y}, (z0+z1)/2)
+				pl.pointLabel(t, at[0], pl.inside(t, at[1]), ribbonLabelGap)
+			}
 		}
 		flush()
 	}
@@ -266,6 +281,8 @@ func (pl *plane) areas3D(p *plot) {
 		col := s.color
 		top := make([][2]float64, n)
 		bottom := make([][2]float64, n)
+		// mids are the middles of the slab before the box cuts it
+		mids := make([]float64, n)
 		for i := range n {
 			v, b := value(s, i), origin
 			if stacked && k < len(highs) && i < len(highs[k]) {
@@ -279,9 +296,28 @@ func (pl *plane) areas3D(p *plot) {
 			}
 			top[i][0], top[i][1] = pl.pt(pl.center(i), v, false)
 			bottom[i][0], bottom[i][1] = pl.pt(pl.center(i), b, false)
+			mids[i] = (top[i][1] + bottom[i][1]) / 2
 			// Office cuts a slab at the top and the bottom of the box
 			top[i][1] = min(max(top[i][1], pl.in.y0), pl.in.y1)
 			bottom[i][1] = min(max(bottom[i][1], pl.in.y0), pl.in.y1)
+		}
+		// PowerPoint centers the label of a point between the top and the
+		// bottom of the slab, in the middle of its depth, even when the box
+		// cuts the slab
+		if lab := labelsOf(p, s); lab.any() {
+			for i := range n {
+				v := value(s, i)
+				if math.IsNaN(v) {
+					continue
+				}
+				t, ok := tagOf(lab, i, func(l labels) string {
+					return labelText(l, seriesName(s), pl.catName(s, i), v, math.NaN(), s.format)
+				})
+				if ok {
+					at := d.at([2]float64{top[i][0], mids[i]}, (z0+z1)/2)
+					pl.label(t, at[0], pl.inside(t, at[1]), alignCenter, alignCenter)
+				}
+			}
 		}
 		// the end that faces the eye
 		end := n - 1
@@ -341,4 +377,15 @@ func (pl *plane) seriesAxis(p *plot) {
 			pl.cv.t.draw(pl.cv.dev, b, at[0]+off, at[1], alignStart, alignCenter, 0)
 		}
 	}
+}
+
+// inside returns the y of the middle of the label t at y, moved so that
+// the label stays in the chart, as PowerPoint keeps the labels of a 3D line
+// or area plot whose values go past the top of the box.
+func (pl *plane) inside(t tag, y float64) float64 {
+	_, h := pl.cv.t.size(block{lines: t.lines, st: t.st, spans: t.spans})
+	if !(h > 0) || h >= pl.cv.h {
+		return y
+	}
+	return min(max(y, h/2), pl.cv.h-h/2)
 }

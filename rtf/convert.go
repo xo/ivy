@@ -388,6 +388,8 @@ type target struct {
 	levels []*tableLevel
 	// frame is the frame whose element is open in out, or the zero value.
 	frame frameProps
+	// margin is set for the target of a header or a footer.
+	margin bool
 	// floats is the end of the shapes that float at the start of para.
 	floats int
 	// box is the last paragraph of the target, for the box of its

@@ -169,8 +169,11 @@ type FlowBox struct {
 // the box n of boxes. The text that does not fit in a box goes on at the
 // top of the next one. The page n draws at the origin of the box n. The
 // anchor of a box places the text in it. The vertical alignment, the
-// columns and the direction of the body do not apply. It returns false
-// for a body without text or without a box.
+// columns and the direction of the body do not apply. A paragraph can
+// leave one line at the bottom of a box and one at the top of the next,
+// as Publisher leaves "Then, we had to look up" at the bottom of a column
+// of poi/pub/sample-newsletter.pub. It returns false for a body without
+// text or without a box.
 func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 	if tb.Empty() || len(boxes) == 0 {
 		return "", false
@@ -205,7 +208,7 @@ func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 	}
 	fmt.Fprintf(&sb, `
 html, body { margin: 0; padding: 0 }
-p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s%s }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none; orphans: 1; widows: 1%s%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
 </style></head><body><div>`, whiteSpace, kerning(tb.NoKerning), ligatures(tb.NoLigatures), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
 	for i := range tb.Paragraphs {
@@ -235,10 +238,11 @@ func ligatures(off bool) string {
 
 // word97Breaks returns the declaration of CSS of the elements p that breaks
 // the lines as PowerPoint does, or nothing. A tab at the start of a line
-// that the width wrapped takes no width in PowerPoint.
+// that the width wrapped takes no width in PowerPoint, and PowerPoint
+// rounds the advance of each glyph to 1/8 pt (D116).
 func word97Breaks(on bool) string {
 	if on {
-		return "; -ivy-line-break: word97; -ivy-tab-wrap: collapse"
+		return "; -ivy-line-break: word97; -ivy-tab-wrap: collapse; -ivy-advance-grid: 0.125pt"
 	}
 	return ""
 }

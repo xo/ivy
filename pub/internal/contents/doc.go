@@ -72,6 +72,10 @@ type Document struct {
 	// Frames maps the id of a story of Quill to the numbers of the shapes
 	// that its text flows through, in their order.
 	Frames map[int][]int
+	// Old98 reports a publication of Publisher 98, whose colors Color98
+	// resolves. scheme is its 8 colors of the scheme.
+	Old98  bool
+	scheme [8]uint32
 }
 
 // PaletteColor is an entry of the palette.
@@ -115,6 +119,9 @@ type Shape struct {
 	Table *Table
 	// Props are the blocks of the chunk.
 	Props Props
+	// Old98 is the place and the look of a shape of Publisher 98, or nil.
+	// A shape of a later version has them in the storage Escher.
+	Old98 *Old98
 }
 
 // Table is the grid of a table.

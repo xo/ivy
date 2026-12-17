@@ -921,3 +921,58 @@ func TestPageBorders(t *testing.T) {
 		t.Errorf("got borders without borders:\n%s", box)
 	}
 }
+
+// TestFileNameField checks that the field FILENAME of a header prints the
+// name of ivy.Config without its extension in place of its result, that
+// the field of the body keeps its result, and that a header keeps its
+// result without a name (D117).
+func TestFileNameField(t *testing.T) {
+	body := "A \x13 FILENAME \x14old.doc\x15\r"
+	head := "B \x13 FILENAME \\* Upper \x14old.doc\x15 C\x13 FILENAME \x15\r"
+	text := body + head
+	for _, tt := range []struct {
+		name string
+		want []string
+	}{
+		{"", []string{"A old.doc", "B old.doc C"}},
+		{"report.doc", []string{"A old.doc", "B REPORT Creport"}},
+	} {
+		p := testParser(nil, nil)
+		p.cfg.Name = tt.name
+		p.s.word = []byte(text)
+		p.s.fib.ccpText, p.s.fib.ccpHdd = uint32(len(body)), uint32(len(head))
+		p.pieces = []piece{{cpEnd: uint32(len(text)), compressed: true}}
+		for i := range p.ansi {
+			p.ansi[i] = rune(i)
+		}
+		paras, err := p.paragraphsIn(t.Context(), 0, uint32(len(text)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(paras))
+		for _, para := range paras {
+			var b strings.Builder
+			for _, r := range para.runs {
+				b.WriteString(r.text)
+			}
+			got = append(got, b.String())
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("name %q: expected %q, got %q", tt.name, tt.want, got)
+		}
+	}
+}
+
+// TestBidiTable checks that a row of sprmTFBiDi runs its cells from right
+// to left (libreoffice/doc/tdf80635-page-right-rtl.doc).
+func TestBidiTable(t *testing.T) {
+	row := &tap{centers: []int{0, 1440, 2880}, cells: make([]tableCell, 2)}
+	applyTap(row, sprm{op: sprmTFBiDi, operand: []byte{1, 0}})
+	var b strings.Builder
+	writeTable(&b, []tableRow{{cells: []string{"A", "B"}, tap: row}}, page{}, 0)
+	for _, want := range []string{`<table class="rtl"`, `direction: rtl`} {
+		if html := b.String(); !strings.Contains(html, want) {
+			t.Errorf("expected %q in the table:\n%s", want, html)
+		}
+	}
+}

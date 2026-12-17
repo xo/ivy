@@ -1180,6 +1180,27 @@ func (c *odtConverter) inlines(n roxmltree.Node, p, parent odtProps) {
 		case "page-count":
 			c.w.WriteString(`<span class="pgs"></span>`)
 			c.space = false
+		case "file-name":
+			// the name of the file of ivy.Config, without its folder, in
+			// place of the text that the file keeps (D117)
+			name := c.d.cfg.Name
+			if name == "" || odtAttr(e, "fixed") == "true" || p["display"] == "none" {
+				c.inlines(e, p, parent)
+				continue
+			}
+			switch odtAttr(e, "display") {
+			case "path":
+				continue
+			case "name":
+				name = strings.TrimSuffix(name, path.Ext(name))
+			}
+			if style := c.textStyle(p, parent); style != "" {
+				c.w.WriteString(`<span style="` + odtAttrText(style) + `">`)
+				c.text(name, p)
+				c.w.WriteString("</span>")
+			} else {
+				c.text(name, p)
+			}
 		case "frame":
 			if !slices.Contains(c.atTop, e) {
 				c.frame(e)

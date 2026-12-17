@@ -43,10 +43,14 @@ type workbook struct {
 	version  uint16
 	codePage uint16
 	date1904 bool
-	palette  [64]color.NRGBA
-	fonts    []sheet.Font
-	formats  map[int]string
-	xfs      [][]byte
+	// other is set for a workbook of BIFF8 that a program other than Excel
+	// wrote, such as LibreOffice: its BOF has no flags of the history of
+	// the file (bfh).
+	other   bool
+	palette [64]color.NRGBA
+	fonts   []sheet.Font
+	formats map[int]string
+	xfs     [][]byte
 	// xfExts holds the record XFEXT of each XF that has one, without its
 	// FrtHeader: the colors of Excel 2007 that replace the colors of the
 	// palette.
@@ -89,6 +93,9 @@ func readWorkbook(ctx context.Context, wb []byte, cfg ivy.Config) (*workbook, er
 	if le.Uint16(wb[4:]) == biff5 {
 		w.version = biff5
 		w.codePage = 1252
+	}
+	if size := int(le.Uint16(wb[2:])); w.version == biff8 && size >= 16 && len(wb) >= 20 {
+		w.other = le.Uint32(wb[12:]) == 0
 	}
 	count := 0
 	var group, theme []byte

@@ -481,28 +481,38 @@ func FuzzOpen(f *testing.F) {
 }
 
 func TestRowHeightsKept(t *testing.T) {
-	// a sheet whose record DEFAULTROWHEIGHT has the default height of the
-	// default font, 17 pixels of Arial of 10 points, without fUnsynced,
-	// keeps its rows higher than their cells, as Excel keeps the rows of
-	// libreoffice/xls/pivottable-ext-source-fields.xls
+	// a sheet of a file of Excel whose record DEFAULTROWHEIGHT, without
+	// fUnsynced, gives a whole number of pixels, at most the 17 pixels of
+	// Arial of 10 points, keeps its rows higher than their cells, as Excel
+	// keeps the rows of libreoffice/xls/pivottable-ext-source-fields.xls
+	// and of libreoffice/xls/forum-mso-en4-258437.xls. Excel fits the rows
+	// of the other sheets, and of a file of another program, such as
+	// libreoffice/xls/formula-with-macros.xls, whose BOF has no flags of
+	// the history of the file.
 	for _, test := range []struct {
-		name  string
-		flags int
-		want  string
+		name    string
+		history int
+		flags   int
+		height  int
+		want    string
 	}{
-		{"kept", 0, `<tr style="height:29.04pt"><td class="n c">1</td>`},
-		{"fitted", 1, `<tbody><tr><td class="n c">1</td>`},
+		{"kept", 0x100c9, 0, 255, `<tr style="height:29.04pt"><td class="n c">1</td>`},
+		{"lower", 0x100c9, 0, 240, `<tr style="height:29.04pt"><td class="n c">1</td>`},
+		{"fitted", 0x100c9, 1, 255, `<tbody><tr><td class="n c">1</td>`},
+		{"higher", 0x100c9, 0, 300, `<tr style="height:12.36pt"><td class="n c">1</td>`},
+		{"pixels", 0x100c9, 0, 264, `<tr style="height:12.36pt"><td class="n c">1</td>`},
+		{"other", 0, 0, 255, `<tbody><tr><td class="n c">1</td>`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var b biff
-			b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(0, 0))
+			b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(test.history, 0x406))
 			b.record(recFont, u16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 0, 0}, []byte{5, 0}, []byte("Arial"))
 			b.record(recXF, u16(0, 0), make([]byte, 16))
 			pos := b.record(recBoundSheet, u32(0), []byte{0, 0}, []byte{5, 0}, []byte("Heights"))
 			b.record(recEOF)
 			binary.LittleEndian.PutUint32(b.buf[pos+4:], uint32(len(b.buf)))
 			b.record(recBOF, u16(biff8, bofWorksheet, 0, 0), u32(0, 0))
-			b.record(recDefaultRowHeight, u16(test.flags, 255))
+			b.record(recDefaultRowHeight, u16(test.flags, test.height))
 			// a row of 40 pixels without fUnsynced
 			b.record(recRow, u16(0, 0, 1, 600, 0, 0, 0, 15))
 			b.record(recNumber, u16(0, 0, 0), float(1))

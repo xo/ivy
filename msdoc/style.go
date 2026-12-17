@@ -37,11 +37,25 @@ type styleSheet struct {
 	ftc, ftcEA int
 	// word6 is set for the style sheet of Word 6 or Word 95.
 	word6 bool
+	// hps is the size of a character without a size, in half points, or 0
+	// for the 10 points of defaultChp.
+	hps int
 }
 
 // defaultChp returns the properties of a character without a style.
 func defaultChp() chp {
 	return chp{hps: 20, ftc: -1, ftcEA: -1, istd: -1}
+}
+
+// defaultChp returns the properties of a character of the style sheet ss
+// without a style: its default fonts, and its default size.
+func (ss *styleSheet) defaultChp() chp {
+	c := defaultChp()
+	c.ftc, c.ftcEA = ss.ftc, ss.ftcEA
+	if ss.hps > 0 {
+		c.hps = ss.hps
+	}
+	return c
 }
 
 // parseStyles reads the style sheet in buf. It reads what fits, and a
@@ -164,8 +178,7 @@ func (ss *styleSheet) resolve(istd, depth int) *style {
 		return st
 	}
 	st.inWork = true
-	c := defaultChp()
-	c.ftc, c.ftcEA = ss.ftc, ss.ftcEA
+	c := ss.defaultChp()
 	p := pap{istd: istd}
 	if b := ss.resolve(st.base, depth-1); b != nil && b.done && b.stk == st.stk {
 		c, p = b.chp, b.pap

@@ -21,3 +21,14 @@ The maintainers decided on 2026-12-17:
 
 The field and its comment go in `docs/API.md` before the code, as D11
 asks.
+
+Round 18 of the review built it as `ivy.Config.Name`. On 2026-12-17 the
+maintainers added:
+
+4. The field &F of Excel and the field FILENAME of Word print the name
+   without its extension, as Excel and Word print it on Windows, which
+   hides the known extensions. The fields of OpenDocument print the whole
+   name, unless the field asks for the name without the extension.
+5. A field FILENAME in the body of a Word document keeps the result that
+   Word stored in the file. A field in a header or a footer prints the
+   name, as Word does.

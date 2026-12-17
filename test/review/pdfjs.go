@@ -237,25 +237,17 @@ func (t *pdfjsTool) draw(ctx context.Context, j *refJob, in string, n int, out s
 	t.used.Store(true)
 	u, remove := t.add(in)
 	defer remove()
-	bctx, err := j.browser()
+	tab, closeTab, err := j.tab(ctx)
 	if err != nil {
 		return err
 	}
-	tab, cancel := chromedp.NewContext(bctx)
-	defer cancel()
-	if d, ok := ctx.Deadline(); ok {
-		var cancelTime context.CancelFunc
-		tab, cancelTime = context.WithDeadline(tab, d)
-		defer cancelTime()
-	}
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
+	defer closeTab()
 	data, err := pdfjsShot(tab, t.url+"/", pdfjsOptions{URL: u, Page: n, DPI: j.dpi, Password: j.password})
 	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("the time ended before pdf.js drew page %d: %w", n, ctx.Err())
 		}
-		return err
+		return chromeErr(tab, err)
 	}
 	if err := os.WriteFile(out, data, 0o644); err != nil {
 		return fmt.Errorf("writing the page of pdf.js: %w", err)

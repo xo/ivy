@@ -235,6 +235,33 @@ func inlineJustifiedLine1(t *testing.T, line *Box, indent float64) {
 	}
 }
 
+func TestTextAlignInternalCenter(t *testing.T) {
+	// -ivy-internal-center centers the text when the parent has the
+	// initial alignment, and takes the alignment of the parent otherwise,
+	// as Chromium aligns a th.
+	//
+	// Port: upstream has no -ivy-internal-center.
+	for _, tt := range []struct {
+		parent string
+		x      float64
+	}{
+		{"", 80},
+		{"text-align: start", 80},
+		{"text-align: right", 160},
+		{"text-align: left", 0},
+		{"text-align: justify", 0},
+	} {
+		t.Run(tt.parent, func(t *testing.T) {
+			body := inlineBody(t, `
+      <style>@page { size: 200px }</style>
+      <body><div style="`+tt.parent+`"><p style="text-align: -ivy-internal-center"><img src="pattern.png" style="width: 40px"></p></div>`)
+			div := only(t, body)
+			img := only(t, only(t, only(t, div)))
+			inlineEqual(t, "img.position_x", img.PositionX, tt.x)
+		})
+	}
+}
+
 func TestTextAlignJustify(t *testing.T) {
 	body := inlineBody(t, `
       <style>

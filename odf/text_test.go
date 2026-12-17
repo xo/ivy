@@ -793,3 +793,22 @@ func TestTextFooterTable(t *testing.T) {
 		t.Errorf("the margins of a page with a footer of two rows are %s, want more", got)
 	}
 }
+
+// TestFileNameField checks that text:file-name prints the name of
+// ivy.Config in place of the text that the file keeps, unless the field is
+// fixed, and keeps the text without a name (D117).
+func TestFileNameField(t *testing.T) {
+	body := `<text:p text:style-name="Body">A <text:file-name>old.odt</text:file-name> B <text:file-name text:display="name">old</text:file-name>` +
+		` C <text:file-name text:fixed="true">kept.odt</text:file-name></text:p>`
+	for _, tt := range []struct {
+		name, want string
+	}{
+		{"", "A old.odt B old C kept.odt"},
+		{"report.odt", "A report.odt B report C kept.odt"},
+	} {
+		html, _ := odtHTML(t, odtFile(body), WithConfig(ivy.Config{Name: tt.name}))
+		if !strings.Contains(html, tt.want) {
+			t.Errorf("name %q: expected %q in the xhtml:\n%s", tt.name, tt.want, html)
+		}
+	}
+}

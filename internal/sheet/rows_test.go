@@ -169,6 +169,16 @@ func TestGrow(t *testing.T) {
 	if !e.IsDefault(15) || e.IsDefault(15.75) {
 		t.Errorf("expected 15 points and not 15.75 to be the default height")
 	}
+	// Excel keeps the rows of a sheet of a whole number of pixels, up to
+	// the 20 pixels of Calibri of 11 points
+	for _, test := range []struct {
+		ht   float64
+		want bool
+	}{{15, true}, {12.75, true}, {11.25, true}, {13.2, false}, {14.5, false}, {15.75, false}} {
+		if got := e.KeepsRows(test.ht); got != test.want {
+			t.Errorf("expected KeepsRows(%v) to be %v", test.ht, test.want)
+		}
+	}
 	styles := []Style{
 		DefaultStyle,
 		{Font: Font{Family: "Calibri", Size: 11}, Wrap: true},

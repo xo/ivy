@@ -982,6 +982,23 @@ func TestMOBI6Attrs(t *testing.T) {
 	}
 }
 
+func TestMOBI6Spacers(t *testing.T) {
+	tests := []struct {
+		doc, want string
+	}{
+		{`<p>a</p><div height="1em" style="margin-top: 1em"></div><ul>`, `<p>a</p><div height="1em" style="height: 1em"></div><ul>`},
+		{`<div height="1em" width="0pt" style="margin-top: 1em; text-indent: 0pt"> </div>`, `<div height="1em" width="0pt" style="height: 1em; text-indent: 0pt"> </div>`},
+		{`<div height="1em" style="margin-top: 1em">text</div>`, `<div height="1em" style="margin-top: 1em">text</div>`},
+		{`<div height="1em" style="margin-top: 1em"><a id="filepos1"></a></div>`, `<div height="1em" style="margin-top: 1em"><a id="filepos1"></a></div>`},
+		{`<p height="1em" style="margin-top: 1em"></p>`, `<p height="1em" style="margin-top: 1em"></p>`},
+	}
+	for _, tt := range tests {
+		if got := mobi6Spacers(tt.doc); got != tt.want {
+			t.Errorf("mobi6Spacers(%q): expected %q, got: %q", tt.doc, tt.want, got)
+		}
+	}
+}
+
 func TestSVGPageSize(t *testing.T) {
 	doc := `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="100%" height="50%" viewBox="0 0 10 10"><rect width="100%"/></svg>`
 	want := `<svg xmlns="http://www.w3.org/2000/svg" width="360.74pt" height="281.25pt" viewBox="0 0 10 10"><rect width="100%"/></svg>`

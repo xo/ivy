@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -478,5 +479,66 @@ func TestChart(t *testing.T) {
 	// the margin of 72 points.
 	if box := redBox(render(t, d, 0)); box.Empty() || box.Min.X < 72 || box.Max.X > 272 || box.Max.Y > 222 {
 		t.Errorf("expected red columns inside the chart of 200 by 150 points, got: %v", box)
+	}
+}
+
+// TestFileNameField checks that the field FILENAME of a header prints the
+// name of ivy.Config without its extension in place of its result, that
+// the field of the body keeps its result, and that a header keeps its
+// result without a name (D117).
+func TestFileNameField(t *testing.T) {
+	field := `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> FILENAME </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>old.doc</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`
+	header := fixture.WordPart{ID: "rIdH", Type: "header", Name: "word/header1.xml", Data: fixture.WordXML("w:hdr",
+		`<w:p><w:r><w:t xml:space="preserve">Head </w:t></w:r>`+field+`<w:r><w:t xml:space="preserve"> and </w:t></w:r><w:fldSimple w:instr=" FILENAME \* Upper "><w:r><w:t>old</w:t></w:r></w:fldSimple></w:p>`)}
+	body := `<w:p><w:r><w:t xml:space="preserve">Body </w:t></w:r>` + field + `</w:p>` +
+		`<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/></w:sectPr>`
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"", []string{"Head old.doc and old", "Body old.doc"}},
+		{"report.docx", []string{"Head report and REPORT", "Body old.doc"}},
+	} {
+		d, err := Open(t.Context(), bytes.NewReader(fixture.DOCX(body, header)), WithConfig(ivy.Config{Name: tc.name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, err := d.source(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := fs.ReadFile(src.FS, documentName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(string(data), "")
+		for _, want := range tc.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("name %q: expected the text to hold %q, got:\n%s", tc.name, want, text)
+			}
+		}
+	}
+}
+
+// TestBidiVisualTable checks that a table of w:bidiVisual runs its
+// columns from right to left, and that it ends at the right of the column
+// (libreoffice/docx/table-rtl.docx).
+func TestBidiVisualTable(t *testing.T) {
+	body := `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblInd w:w="0" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3000"/></w:tblGrid>` +
+		`<w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>` +
+		`<w:sectPr><w:pgSz w:w="8392" w:h="11907"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360"/></w:sectPr>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	i := strings.Index(html, "<table")
+	if i < 0 {
+		t.Fatalf("expected a table, got:\n%s", html)
+	}
+	table := html[i : i+strings.Index(html[i:], ">")]
+	// The column is 419.6 - 72 = 347.6pt wide and the table 250pt, so
+	// the table starts 97.6pt from the left, less the cell margin at its
+	// start of 5.4pt, which Word 2010 puts outside the column.
+	for _, want := range []string{`class="rtl"`, `direction: rtl`, `margin-left: 103pt`} {
+		if !strings.Contains(table, want) {
+			t.Errorf("expected %q in the table, got %s", want, table)
+		}
 	}
 }

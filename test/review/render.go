@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"image"
 	"io"
 	"io/fs"
@@ -572,28 +571,15 @@ func toolEnv(ctx context.Context, opts RenderOptions, home string) (*refEnv, []s
 		return nil, nil, fmt.Errorf("finding the fonts: %w", err)
 	}
 	conf := filepath.Join(profiles, "fonts.conf")
-	var dirs strings.Builder
+	var dirs []string
 	for _, d := range opts.FontDirs {
 		abs, err := filepath.Abs(d)
 		if err != nil {
 			return nil, nil, fmt.Errorf("finding the font folder %s: %w", d, err)
 		}
-		// the escapes of HTML are those of the text of XML
-		dirs.WriteString("\n  <dir>" + html.EscapeString(abs) + "</dir>")
+		dirs = append(dirs, abs)
 	}
-	data := `<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<fontconfig>
-  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
-  <dir>` + fonts + `</dir>` + dirs.String() + `
-  <!-- ivy draws the generic families with Liberation (D28), so the
-       references do too. fontconfig prefers other fonts by default. -->
-  <alias binding="strong"><family>serif</family><prefer><family>Liberation Serif</family></prefer></alias>
-  <alias binding="strong"><family>sans-serif</family><prefer><family>Liberation Sans</family></prefer></alias>
-  <alias binding="strong"><family>monospace</family><prefer><family>Liberation Mono</family></prefer></alias>
-  <cachedir>` + filepath.Join(home, "fontconfig") + `</cachedir>
-</fontconfig>
-`
+	data := fontsConf(fonts, dirs, filepath.Join(home, "fontconfig"))
 	if err := os.WriteFile(conf, []byte(data), 0o644); err != nil {
 		return nil, nil, fmt.Errorf("writing the configuration of fontconfig: %w", err)
 	}
@@ -613,13 +599,16 @@ func toolEnv(ctx context.Context, opts RenderOptions, home string) (*refEnv, []s
 	env = append(env, "HOME="+home, "FONTCONFIG_FILE="+conf, "TMPDIR="+tmp,
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
 		"XDG_DATA_HOME="+filepath.Join(home, ".local", "share"))
-	sum := sha256.Sum256([]byte(strings.Replace(data, filepath.Join(home, "fontconfig"), "", 1)))
+	key, oldKeys, err := fontsKeys(ctx, opts.Repo, fonts, dirs)
+	if err != nil {
+		return nil, nil, err
+	}
 	script := filepath.Join(home, "unopdf.py")
 	if err := os.WriteFile(script, unoScript, 0o644); err != nil {
 		return nil, nil, fmt.Errorf("writing unopdf.py: %w", err)
 	}
 	e := &refEnv{cache: opts.Cache, dpi: opts.DPI, retry: opts.Retry, unoScript: script, env: env,
-		fonts: hex.EncodeToString(sum[:4]), keys: map[string]string{}, versions: map[string]string{},
+		fonts: key, oldFonts: oldKeys, keys: map[string]string{}, versions: map[string]string{},
 		all: opts.Refs == RefsAll}
 	var notes []string
 	if e.pdfjs, err = findPDFJS(pdfjsFolder(opts.PDFJS, opts.Cache)); err != nil {
@@ -729,6 +718,8 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 	ivyCtx, cancelIvy := context.WithTimeout(ctx, opts.Timeout)
 	defer cancelIvy()
 	cfg := ivyConfig(opts, fonts, e.Password(), jb.paper)
+	// the fields of the file name print the name of the file, as on the VM
+	cfg.Name = filepath.Base(e.Name)
 	doc, openTime, err := openIvy(ivyCtx, path, e.Kind, cfg)
 	d.OpenMS = ms(openTime)
 	stuck := errors.Is(err, errStuck)

@@ -328,6 +328,9 @@ var InitialValues = map[string]Value{
 	"trailing_height":  String("auto"),
 	"column_footnotes": String("page"),
 	"row_split":        String("auto"),
+	"advance_grid":     String("none"),
+	"font_metrics":     String("auto"),
+	"line_grid":        String("none"),
 
 	"border_top_lines":    String("none"),
 	"border_right_lines":  String("none"),
@@ -354,6 +357,7 @@ var knownProperties = func() map[string]bool {
 // text_decoration is not really inherited, see
 // https://www.w3.org/TR/CSS2/text.html#propdef-text-decoration
 var Inherited = map[string]bool{
+	"advance_grid":            true,
 	"block_ellipsis":          true,
 	"border_collapse":         true,
 	"border_spacing":          true,
@@ -364,6 +368,7 @@ var Inherited = map[string]bool{
 	"direction":               true,
 	"empty_cells":             true,
 	"font_fallback":           true,
+	"font_metrics":            true,
 	"font_family":             true,
 	"font_feature_settings":   true,
 	"font_kerning":            true,
@@ -391,6 +396,7 @@ var Inherited = map[string]bool{
 	"line_baseline":           true,
 	"line_break":              true,
 	"line_height":             true,
+	"line_grid":               true,
 	"line_multiple":           true,
 	"line_normal":             true,
 	"line_numbers":            true,

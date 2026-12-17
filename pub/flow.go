@@ -46,6 +46,9 @@ type placed struct {
 // index maps the number of the chunk of each shape of the drawings to the
 // shape and its box.
 func (e *escher) index() map[int]placed {
+	if e.old != nil {
+		return e.old
+	}
 	m := make(map[int]placed)
 	for _, dr := range e.drawings {
 		if dr.Root == nil {

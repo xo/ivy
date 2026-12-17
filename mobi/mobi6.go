@@ -85,6 +85,10 @@ var (
 	styleAttr = regexp.MustCompile(`(?i)\sstyle\s*=`)
 	// length is a length of an attribute of MOBI, such as 3pt or -1.5em.
 	length = regexp.MustCompile(`^-?[0-9]{1,6}(\.[0-9]{1,6})?(pt|em|px|%)$`)
+	// spacer is an empty div element whose attribute height gave it a space
+	// above, as mobi6Attrs writes it, such as
+	// <div height="1em" style="margin-top: 1em"></div>.
+	spacer = regexp.MustCompile(`(<div\b[^>]*\sstyle=")margin-top: ([^";]*)([^"]*"[^>]*>\s*</div\s*>)`)
 )
 
 // fontSizes are the sizes of the font element of MOBI, from size 1 to 7,
@@ -200,7 +204,16 @@ func mobiHTML(text []byte, h *header, res *resources, lim ivy.Limits, targets []
 			return `src="` + name + `"`
 		})
 	})
-	return append([]byte("\uFEFF"), doc...), nil
+	return append([]byte("\uFEFF"), mobi6Spacers(doc)...), nil
+}
+
+// mobi6Spacers returns doc with each empty div element whose attribute
+// height gave it a space above as a block of that height. calibre draws such
+// a div so, and its space does not collapse with the margin of the next
+// block. <div height="1em"></div> before a list gives 2em above the list:
+// 1em of the div and 1em of the margin of the list.
+func mobi6Spacers(doc string) string {
+	return spacer.ReplaceAllString(doc, "${1}height: ${2}${3}")
 }
 
 // addAnchors adds an anchor at each position of the text that a filepos

@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"path"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -203,5 +204,50 @@ func TestHeadingEndsPage(t *testing.T) {
 	}
 	if dark == 0 {
 		t.Error("expected the heading at the bottom of the first page")
+	}
+}
+
+// TestPreWraps checks that a long line of a pre element wraps, as in
+// calibre, and that a white-space of the book wins.
+func TestPreWraps(t *testing.T) {
+	line := strings.Repeat("word ", 60)
+	for _, tt := range []struct {
+		style string
+		lines int
+	}{
+		{"", 3},
+		{` style="white-space: pre"`, 1},
+	} {
+		doc := `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>p</title></head><body>
+<pre` + tt.style + `>` + line + `</pre></body></html>`
+		fsys := fstest.MapFS{"a.xhtml": &fstest.MapFile{Data: []byte(doc)}}
+		src := func(context.Context) (layout.Source, error) {
+			return layout.Source{FS: fsys, Documents: []string{"a.xhtml"}, StyleSheets: []string{BookStyle}}, nil
+		}
+		pages := new(Pages)
+		p, err := pages.Page(t.Context(), src, ivy.Config{}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := ivy.RenderImage(t.Context(), p, 96, color.White)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// count the rows of text: a run of rows with ink
+		lines, ink := 0, false
+		b := img.Bounds()
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			row := false
+			for x := b.Min.X; x < b.Max.X && !row; x++ {
+				row = gray(img.At(x, y)) < 0x8000
+			}
+			if row && !ink {
+				lines++
+			}
+			ink = row
+		}
+		if lines < tt.lines || (tt.lines == 1 && lines != 1) {
+			t.Errorf("%q: expected %d lines, got: %d", tt.style, tt.lines, lines)
+		}
 	}
 }

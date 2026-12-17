@@ -275,25 +275,17 @@ func markdownItPDF(ctx context.Context, j *refJob, doc, dir string) (string, err
 		return "", err
 	}
 	defer remove()
-	bctx, err := j.browser()
+	tab, closeTab, err := j.tab(ctx)
 	if err != nil {
 		return "", err
 	}
-	tab, cancel := chromedp.NewContext(bctx)
-	defer cancel()
-	if d, ok := ctx.Deadline(); ok {
-		var cancelTime context.CancelFunc
-		tab, cancelTime = context.WithDeadline(tab, d)
-		defer cancelTime()
-	}
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
+	defer closeTab()
 	data, err := markdownItPrint(tab, u)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", &toolError{fmt.Errorf("markdown-it did not finish in time: %w", ctx.Err())}
 		}
-		return "", err
+		return "", chromeErr(tab, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "out.pdf"), data, 0o644); err != nil {
 		return "", fmt.Errorf("writing the PDF file: %w", err)

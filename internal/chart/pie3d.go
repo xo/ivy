@@ -462,29 +462,48 @@ func pie3DArea(b box, inner bool, side float64, titled, area box) box {
 // in sizes of the text of the labels. PowerPoint keeps it for the labels
 // at bestFit and outEnd, and not for the labels at ctr, even when they all
 // fit in the pie (page 8 of poi/pptx/libre-office-100610-0.pptx). A flat
-// pie makes room for the labels that it measures instead.
+// pie makes room for the labels that it measures, and in PowerPoint it is
+// smaller by pieRoomScale.
 const (
 	pieRoomX = 2.62
 	pieRoomY = 1.55
 )
 
+// pieRoomScale is the scale of the radius of a flat pie or a doughnut that
+// the file does not place and whose labels can go outside, in PowerPoint
+// (Options.PieRoom). PowerPoint 16 on the Windows VM of the review draws
+// such a pie at 0.86 of the size it draws without the labels, in a wide
+// frame and in a tall one, and for labels of 10 and 18 points or with the
+// names of the categories. It keeps the room even when all the labels fit
+// in the slices, and it does not keep it for the labels at ctr or inEnd.
+const pieRoomScale = 0.862
+
+// roomLabels reports whether the first series of the pie p has labels
+// that can go outside: the labels at bestFit, at outEnd or at the default
+// place.
+func roomLabels(p *plot) bool {
+	if len(p.series) == 0 {
+		return false
+	}
+	l := labelsOf(p, p.series[0])
+	if !l.show() {
+		return false
+	}
+	switch l.position {
+	case "", "bestFit", "outEnd":
+		return true
+	}
+	return false
+}
+
 // pieRoom returns the plot area b of a 3D pie less the room for its
 // labels.
 func (c *Chart) pieRoom(b box, inner bool) box {
 	p := c.plots[0]
-	if inner || p.hole > 0 || len(p.series) == 0 {
+	if inner || p.hole > 0 || !roomLabels(p) {
 		return b
 	}
-	l := labelsOf(p, p.series[0])
-	if !l.show() {
-		return b
-	}
-	switch l.position {
-	case "", "bestFit", "outEnd":
-	default:
-		return b
-	}
-	size := l.text.size
+	size := labelsOf(p, p.series[0]).text.size
 	if !(size > 0) {
 		size = c.text.size
 	}

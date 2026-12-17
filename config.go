@@ -58,6 +58,15 @@ type Config struct {
 	// text file, an HTML file or an ebook. The zero Paper keeps the default
 	// of the format, US Letter in portrait (D32).
 	Paper Paper
+	// Name is the file name of the document, without its folder, such as
+	// report.xlsx. A program that knows the name gives it. A field of a
+	// format that prints the file name, such as the field &F of a header
+	// of Excel or the field FILENAME of a header of Word, prints this name
+	// as the program of the format prints it: Excel and Word leave out the
+	// extension. Without a name, the field prints what it printed before.
+	// ivy does not open a file by this name, and it does not take the type
+	// of the file from it (D8, D117).
+	Name string
 }
 
 // Paper is the size of a page in points, 1/72 inch. The zero Paper is the

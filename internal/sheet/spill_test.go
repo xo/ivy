@@ -65,6 +65,42 @@ func TestSpillColumns(t *testing.T) {
 	}
 }
 
+// TestSpillEarlierColumn checks that the text of a column before the last
+// column of the used range adds the columns that it goes into, as the sheet
+// "S6 spillearly" of the probe c95-used.xlsx shows in Excel 2024, and that
+// a cell with a value of no text stops it, as the formulas of the column
+// BJ of the sheet EmailXpenC of poi/xls/basic-expense-template-2011.xls
+// stop the text of the column BI. The text reaches at least the column E.
+// A hidden row adds no columns, as the sheet "Stammdaten_2" of
+// libreoffice/xls/picture-order.xls shows.
+func TestSpillEarlierColumn(t *testing.T) {
+	long := strings.Repeat("abcdefgh ", 7)
+	for _, test := range []struct {
+		name   string
+		cells  []Cell
+		hidden bool
+		col1   int
+	}{
+		{"spill", []Cell{{Col: 0, Text: long}}, false, 4},
+		{"stopped", []Cell{{Col: 0, Text: long}, {Col: 1, EmptyValue: true}}, false, 1},
+		{"blank", []Cell{{Col: 0, Text: long}, {Col: 1}}, false, 4},
+		{"hidden", []Cell{{Col: 0, Text: long}}, true, 1},
+	} {
+		sh := &Sheet{
+			Name: "Spill", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+			Rows: []Row{
+				{Index: 0, Cells: []Cell{{Col: 0, Text: "x"}, {Col: 1, Text: "y"}}},
+				{Index: 1, Cells: test.cells, Hidden: test.hidden},
+			},
+		}
+		w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: true}, sh, ivy.Limits{}.WithDefaults())
+		r, _ := w.usedRange()
+		if test.col1 > 1 && r.Col1 < test.col1 || test.col1 == 1 && r.Col1 != 1 {
+			t.Errorf("%s: expected the used range to end at the column %d, got: %+v", test.name, test.col1, r)
+		}
+	}
+}
+
 // TestParagraphs checks that a workbook with Paragraphs shows each line of
 // a cell that does not wrap on a line of its own, and spills the text
 // by its longest line, as LibreOffice prints

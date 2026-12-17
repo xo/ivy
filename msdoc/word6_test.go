@@ -162,3 +162,31 @@ func TestParagraphShading(t *testing.T) {
 		t.Errorf("expected a blue shading below the spacing:\n%s", html)
 	}
 }
+
+// TestWord6FarEastSize checks that a character without a size has 12
+// points in a file of Word 95 for East Asia, as Word draws
+// poi/doc/bug51944.doc, and 10 points in another file of Word 6.
+func TestWord6FarEastSize(t *testing.T) {
+	for _, tt := range []struct {
+		wIdent uint16
+		want   int
+	}{
+		{wIdentWord6, 20},
+		{wIdentWord95FarEast, 24},
+	} {
+		// the stream WordDocument of a file of Word 6, with the wIdent
+		d, err := Open(t.Context(), bytes.NewReader(word6Section([]byte{2, 0, 142, 2})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := bytes.Clone(d.streams.word)
+		binary.LittleEndian.PutUint16(w, tt.wIdent)
+		d, err = Open(t.Context(), bytes.NewReader(fixture.CFB(fixture.CFBEntry{Name: "WordDocument", Data: w})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.parser.charProps(nil, -1, nil).hps; got != tt.want {
+			t.Errorf("wIdent %#x: expected a size of %d half points, got %d", tt.wIdent, tt.want, got)
+		}
+	}
+}

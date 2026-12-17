@@ -38,11 +38,13 @@ const documentName = "index.xhtml"
 // their borders, as in LibreOffice
 // (libreoffice/docx/floattable-next-leaf-in-section.docx). The blocks of a
 // section whose columns run from right to left are left to right, unless
-// they set their own direction.
+// they set their own direction, and so are the cells of a table whose
+// columns run from right to left.
 const styleSheet = `html { font-family: serif; font-size: 10pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
 body { margin: 0; counter-reset: note; -ivy-text-autospace: ideograph-alpha ideograph-numeric }
 p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; widows: 2 }
 .rtl > * { direction: ltr }
+table.rtl td { direction: ltr }
 .fit p { white-space: pre }
 table { border-collapse: collapse; border-spacing: 0; box-decoration-break: clone }
 td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone }

@@ -1093,8 +1093,11 @@ func (w *writer) css(b *strings.Builder) {
 		b.WriteString("td.hd{padding:0;text-align:center;overflow:hidden;background-color:transparent;border:" +
 			pt(max(0.5, headingBorder*s)) + " solid #000000}\n")
 	}
-	b.WriteString("div.cl{position:absolute;left:0;top:0;overflow:hidden}\ndiv.wc{overflow:hidden}\n")
+	b.WriteString("div.cl{position:absolute;left:0;top:0;overflow:hidden}\ndiv.wc{overflow:hidden;position:relative}\n")
+	b.WriteString("div.wt,div.wm,div.wb{position:absolute;left:0;right:0;overflow:hidden}\ndiv.wt{top:0}\n")
+	b.WriteString("div.wm{top:50%;transform:translateY(-50%)}\ndiv.wb{bottom:0}\n")
 	b.WriteString("div.db,img.ic{position:absolute}\nspan.t{position:relative}\n")
+	b.WriteString("span.lc{display:inline-block;overflow:hidden;vertical-align:top}\n")
 	b.WriteString("span.r{display:inline-block}\nspan.cr{display:inline-block}\n")
 	b.WriteString("span.sl,span.sb{display:inline-block;width:0}\nspan.sl>span,span.sb>span{display:inline-block}\n")
 	b.WriteString("span.sl>span{transform:translateX(-100%)}\nspan.sb>span{transform:translateX(-50%)}\n")
@@ -1489,6 +1492,8 @@ func (w *writer) marginBoxes(b *strings.Builder, hf HeaderFooter, side string, e
 				content = append(content, quote(w.sh.Name))
 			case FieldTitle:
 				content = append(content, quote(w.wb.Title))
+			case FieldFile:
+				content = append(content, quote(w.wb.FileName))
 			}
 		}
 		b.WriteString("@" + side + "-" + part.name + "{content:" + strings.Join(content, " ") +
@@ -1818,7 +1823,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 		w.rowHeading(i, h)
 		for k, c := range band {
 			text[k] = cover[k] != nil
-			if cell := row.cell(c); cell != nil && (cell.Text != "" || len(cell.Runs) > 0) {
+			if cell := row.cell(c); cell != nil && cell.holds() {
 				text[k] = true
 			}
 		}
@@ -2026,40 +2031,19 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			}
 		}
 		wrap := wraps(st)
-		// clipText is the height of the block that holds a text that
-		// wraps in rows that keep their heights, or 0
-		clipText := 0.0
+		// box is the block of the lines of a text that wraps in rows
+		// that keep their heights, or the zero box
+		var box wrapBox
 		if hasText && w.sh.FixedRows {
-			if wrap && st.Rotation == 0 && w.lines(cell, st, h) < 2 {
-				// Excel shows the first line of a text that wraps in a row
-				// of one line, and the row keeps its height
-				wrap = false
-				inline = append(inline, "white-space:pre", "overflow-wrap:normal")
+			if wrap && st.Rotation == 0 {
+				box = w.wrapBox(cell, st, h)
+				lineH = box.line
+				// the block starts at the top of the cell (wrapped)
+				inline = append(inline, "vertical-align:top")
 			}
 			if lh := w.lineHeight(cell, st, h, wrap); lh > 0 {
 				inline = append(inline, "line-height:"+pt(lh))
 				normal, lineH = false, lh
-			}
-			if wrap && st.Rotation == 0 {
-				// Excel keeps the heights of the rows, and cuts the lines
-				// of a text that wraps that they do not hold: the text
-				// goes in a block of their height, with lines that fit
-				size, avail := w.room(cell, st, h)
-				clipText = avail
-				// the lines are as high as Excel prints them, or else of the
-				// normal height of the font
-				line := w.line(cell, st) * w.scale
-				if line <= 0 {
-					line = size * w.scale * 1.22
-					if eastAsian(cell) {
-						line = size * w.scale * 1.5
-					}
-				}
-				if n := w.lines(cell, st, h); n >= 2 && line*float64(n) > avail {
-					inline = append(inline, "line-height:"+pt(max(0.1, avail/float64(n))))
-				} else if w.sh.Lines != nil {
-					inline = append(inline, "line-height:"+pt(line))
-				}
 			}
 		}
 		if normal && !wrap {
@@ -2091,7 +2075,21 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		if hasText && !marks {
 			shift = round2(w.textShift(cell, st, h, shrunk, lineH))
 		}
-		if shift != 0 && clipText <= 0 {
+		// low is set for a text whose font is larger than its row, in a
+		// cell that does not cut its text: a block of the height of the
+		// row cuts the text at the top and at the bottom, as Excel 2024
+		// cuts it, and lets it go past the cell on the side. A line that
+		// only fills its row keeps its place: the letters of Arial of 10
+		// points fit in a row of 12.75 points.
+		low := hasText && !marks && box.n == 0 && lineH > 0 && (!clipped || len(imgs) > 0)
+		if low {
+			size, avail := w.room(cell, st, h)
+			low = lineH >= avail-0.01 && size*w.scale > avail
+		}
+		if low {
+			b.WriteString(`<span class="lc" style="height:` + pt(lineH) + `">`)
+		}
+		if shift != 0 && box.n == 0 {
 			b.WriteString(`<span class="t" style="top:` + pt(shift) + `">`)
 		}
 		if hasText {
@@ -2111,19 +2109,16 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 				b.WriteString(`<span class="s` + side + `"><span>`)
 				w.content(cell, st, wrap)
 				b.WriteString("</span></span>")
-			case clipText > 0:
-				b.WriteString(`<div class="wc" style="max-height:` + pt(clipText))
-				if shift != 0 {
-					b.WriteString(`;position:relative;top:` + pt(shift))
-				}
-				b.WriteString(`">`)
-				w.content(cell, st, wrap)
-				b.WriteString("</div>")
+			case box.n > 0:
+				w.wrapped(cell, st, box, shift)
 			default:
 				w.content(cell, st, wrap)
 			}
 		}
-		if shift != 0 && clipText <= 0 {
+		if shift != 0 && box.n == 0 {
+			b.WriteString("</span>")
+		}
+		if low {
 			b.WriteString("</span>")
 		}
 		if over {
@@ -2373,24 +2368,81 @@ func (w *writer) room(cell *Cell, st *Style, h float64) (size, avail float64) {
 	return size, h*s - borders
 }
 
-// lines returns the number of lines of the text of a cell that rows of the
-// printed height h hold, with lines as high as Excel prints them
-// (Sheet.Lines). Without Lines, a line is 1.22 times the size of the font, at
-// the scale of the rows (Sheet.RowScale). The borders of the rows do not
-// count: Excel fits 2 lines of MS PGothic of 11 points in a row of 27
-// points, twice its default height. Rows that miss a line by less than a
-// tenth of it hold it: Excel wraps the text of Arial Bold of 10 points of
-// poi/xls/57925.xls into 2 lines in a merged cell of 1.94 lines.
-func (w *writer) lines(cell *Cell, st *Style, h float64) int {
-	if line := w.line(cell, st); line > 0 {
-		return int(h/line + 0.1)
+// wrapBox is the block of the lines of a text that wraps in rows that keep
+// their heights: n lines of the height line, at the scale of the cells, in
+// a cell whose height within its borders is avail.
+type wrapBox struct {
+	n           int
+	line, avail float64
+}
+
+// wrapBox returns the block of the lines of the text of a cell that wraps,
+// in rows of the printed height h. Excel puts the lines of a text that
+// wraps one line apart, as high as it prints them (Sheet.Lines). Without
+// Lines, a line is 1.22 times the size of the font, at the scale of the
+// rows (Sheet.RowScale). Excel takes the first lines of the text that
+// start inside the rows, and puts them at the top, in the middle or at the
+// bottom of the cell, as one block. It cuts the block at the edges of the
+// cell. Excel counts the lines in the pixels of the screen, and the borders
+// of the rows do not count: it prints 2 lines of Calibri of 11 points, of
+// 20 pixels, in the middle and at the bottom of rows of 40 pixels, and 3
+// lines in rows of 44 and 53 pixels. It prints 3 lines of Arial of 10
+// points, of 17 pixels, in rows of 35 pixels, as c95-wrap-cal11.xlsx and
+// c95-wrap-arial10.xlsx of the review show.
+func (w *writer) wrapBox(cell *Cell, st *Style, h float64) wrapBox {
+	size, avail := w.room(cell, st, h)
+	line := w.line(cell, st)
+	if !(line > 0) {
+		scale := w.sh.RowScale
+		if !(scale > 0) {
+			scale = calibriRowScale
+		}
+		line = size * 1.22 * scale
+		if eastAsian(cell) {
+			line = size * 1.5 * scale
+		}
 	}
-	size, _ := w.room(cell, st, h)
-	scale := w.sh.RowScale
-	if !(scale > 0) {
-		scale = calibriRowScale
+	// a guess of the line misses by a tenth of it
+	n := int(math.Ceil(h/line - 0.1))
+	if e := w.sh.Lines; e != nil {
+		// the pixels of the screen, which Excel counts
+		if px := e.printed(1); px > 0 {
+			n = int(math.Ceil(math.Round(h/px) / max(1, math.Round(line/px))))
+		}
 	}
-	return int(h/(size*1.22*scale) + 0.01)
+	return wrapBox{n: min(max(1, n), maxWrapLines), line: line * w.scale, avail: max(0.1, avail)}
+}
+
+// maxWrapLines bounds the lines of a block of wrapped text.
+const maxWrapLines = 4096
+
+// wrapped writes the text of a cell that wraps in the block box. The block
+// keeps the height of the cell within its own borders, from the top of the
+// cell, and cuts what goes past it. Its negative margin keeps it out of the
+// height of the row: the layout draws the thicker border of the next cell,
+// and the rows of the header of the sheet "Pilot Loans" of
+// poi/xls/42464-exp-ptg-ok.xls grew under a block that it counted. The
+// cell cuts the block at its own edges. In the block, the lines go at the
+// top, in the middle or at the bottom, and the block of the lines cuts the
+// lines after the first box.n. shift moves the lines down to the baselines
+// of Excel (textShift).
+func (w *writer) wrapped(cell *Cell, st *Style, box wrapBox, shift float64) {
+	b := &w.body
+	b.WriteString(`<div class="wc" style="height:` + pt(box.avail) + ";margin-bottom:" + pt(-box.avail) + `">`)
+	style := "max-height:" + pt(float64(box.n)*box.line) + ";line-height:" + pt(box.line)
+	class, side := "wb", "bottom:"+pt(-shift)
+	switch st.VAlign {
+	case "top", "justify", "distributed":
+		class, side = "wt", "top:"+pt(shift)
+	case "center":
+		class, side = "wm", "margin-top:"+pt(shift)
+	}
+	if shift != 0 {
+		style += ";" + side
+	}
+	b.WriteString(`<div class="` + class + `" style="` + style + `">`)
+	w.content(cell, st, true)
+	b.WriteString("</div></div>")
 }
 
 // line returns the height that Excel prints for a line of the text of a

@@ -360,10 +360,13 @@ func init() {
 	property("line-baseline", validateLineBaseline)
 	property("line-normal", validateLineNormal)
 	property("font-fallback", validateFontFallback)
+	property("font-metrics", validateFontMetrics)
 	property("orphans-widows", validateOrphansWidowsMode)
 	property("text-outline", validateTextOutline)
+	property("advance-grid", validateAdvanceGrid)
 	property("space-shrink", validateSpaceShrink)
 	property("line-rule", validateLineRule)
+	property("line-grid", validateLineGrid)
 	property("line-break", validateLineBreak)
 	property("break-justify", validateBreakJustify)
 	property("trailing-height", validateTrailingHeight)
@@ -1625,11 +1628,15 @@ var validateTableLayout = singleKeyword(keywordIn("fixed", "auto"))
 
 // validateTextAlignAll is text_align_all in
 // weasyprint/css/validation/properties.py.
-var validateTextAlignAll = singleKeyword(keywordIn("left", "right", "center", "justify", "start", "end"))
+//
+// Port: upstream has no -ivy-internal-center, see computeTextAlign.
+var validateTextAlignAll = singleKeyword(keywordIn("left", "right", "center", "justify", "start", "end", internalCenter))
 
 // validateTextAlignLast is text_align_last in
 // weasyprint/css/validation/properties.py.
-var validateTextAlignLast = singleKeyword(keywordIn("auto", "left", "right", "center", "justify", "start", "end"))
+//
+// Port: upstream has no -ivy-internal-center, see computeTextAlign.
+var validateTextAlignLast = singleKeyword(keywordIn("auto", "left", "right", "center", "justify", "start", "end", internalCenter))
 
 // validateTextDecorationLine is text_decoration_line in
 // weasyprint/css/validation/properties.py.

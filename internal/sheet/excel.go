@@ -2,6 +2,7 @@ package sheet
 
 import (
 	"math"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -175,6 +176,14 @@ func (d Digit) DefaultColumn(base float64) float64 {
 	return px / d.Pixels * d.Print
 }
 
+// ExcelFileName returns the file name name as the field &F of Excel prints
+// it: without its extension, as Excel prints it on Windows, which hides the
+// extensions of the known types by default
+// (poi/xlsx/45540-classic-header.xlsx, D117).
+func ExcelFileName(name string) string {
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
 // ParseHeaderFooter parses the text of a header or a footer of Excel, with
 // its codes, such as "&LPage &P of &N&R&A" (ECMA-376 Part 1, 18.3.1.46). It
 // reads the sections &L, &C and &R, the page &P, the pages &N, the sheet &A
@@ -222,7 +231,7 @@ func ParseHeaderFooter(s string) HeaderFooter {
 		case 'A':
 			field(FieldSheet)
 		case 'F':
-			field(FieldTitle)
+			field(FieldFile)
 		case '"':
 			j := strings.IndexByte(s[i+1:], '"')
 			if j < 0 {

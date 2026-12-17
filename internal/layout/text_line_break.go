@@ -383,6 +383,13 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 					found[ci] = true
 				}
 				advance := float64(g.Advance) / 64 / upem * scale
+				if m.browser && runes[ci] == ' ' && g.RunesCount() <= 1 {
+					// Port: Pango keeps the space in the run of the face
+					// of the text around it.
+					if a, ok := browserSpace(m, faces, item.Face); ok {
+						advance = a
+					}
+				}
 				c.advance += advance
 				c.inkTop = max(c.inkTop, float64(g.YBearing+g.YOffset)/64/upem)
 				glyphs = append(glyphs, shapedGlyph{
@@ -446,6 +453,27 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 		p = newShapedParent(text, s, items)
 	}
 	return s, p
+}
+
+// browserSpace returns the advance in em of a space in a run of the face
+// f, and true, when the text takes the fallback of a browser
+// (-ivy-font-fallback: browser) and f is a fallback face. The advance is
+// the advance of the space of the first face of the text that draws a
+// space. Chromium puts that space between the words of a fallback face: a
+// space of 0.25 em of Liberation Serif between the words of DejaVu Sans,
+// whose space is 0.318 em (idpf/epub/regime-anticancer-arabic.epub). It
+// returns false when f is that face.
+func browserSpace(m *fontmap, faces *runeFaces, f *font.Face) (float64, bool) {
+	sf := faces.ResolveFace(' ')
+	if sf == nil || sf == f {
+		return 0, false
+	}
+	gid, ok := sf.NominalGlyph(' ')
+	upem := float64(sf.Upem())
+	if !ok || upem == 0 {
+		return 0, false
+	}
+	return float64(sf.HorizontalAdvance(gid)) / upem * m.widthScale(m.byFace[sf]), true
 }
 
 // maxScratch bounds the items of a buffer that scratch keeps.
@@ -613,6 +641,8 @@ type TextLayout struct {
 
 	fc       *FontConfiguration
 	fontSize float64
+	// grid is the length of -ivy-advance-grid, in pixels, or 0 for none.
+	grid float64
 	// width is the width of pango_layout_set_width, in units of Pango, or
 	// -1 for no width.
 	width    int64
@@ -641,6 +671,11 @@ func (l *TextLayout) setup(style *Style) {
 	l.FirstLineDirection = 0
 	l.fc = fontConfigOf(style)
 	l.fontSize = num(style.Get("font_size"))
+	l.grid = 0
+	// Port: upstream has no -ivy-advance-grid.
+	if g := style.Get("advance_grid"); !isStr(g, "none") {
+		l.grid = max(num(g), 0)
+	}
 
 	l.HasDecorationMetrics = false
 	if !isStr(style.Get("text_decoration_line"), "none") {
@@ -835,7 +870,18 @@ func (l *TextLayout) advance(i int, x float64, sp textSpacing) float64 {
 		next := (math.Floor(x/l.tabWidth+1e-9) + 1) * l.tabWidth
 		return next - x
 	}
-	return c.advance*l.fontSize + l.clusterSpacing(i, sp)
+	return l.gridAdvance(c.advance*l.fontSize) + l.clusterSpacing(i, sp)
+}
+
+// gridAdvance returns an advance in pixels rounded to the nearest multiple
+// of the length of -ivy-advance-grid, as PowerPoint rounds the advance of
+// each glyph to 1/8 pt before it breaks the lines (D116). It returns the
+// advance as it is without the property.
+func (l *TextLayout) gridAdvance(advance float64) float64 {
+	if l.grid <= 0 {
+		return advance
+	}
+	return math.Round(advance/l.grid) * l.grid
 }
 
 // FirstLine is Layout.get_first_line in weasyprint/text/line_break.py. It
@@ -1091,7 +1137,7 @@ func (line *TextLine) GlyphRuns() []GlyphRun {
 			if gc != lastCluster && lastCluster >= 0 {
 				x += l.clusterSpacing(lastCluster, sp)
 			}
-			advance := g.advance * l.fontSize
+			advance := l.gridAdvance(g.advance * l.fontSize)
 			if c.r == '\t' {
 				advance = l.advance(gc, x, sp)
 			}

@@ -71,9 +71,9 @@ func (s *styles) dxf(n roxmltree.Node) sheet.Diff {
 }
 
 // readCondFormat reads a conditionalFormatting element into sh, and the ids
-// of the extensions of its data bars into bars. The rules
-// of the type expression and timePeriod need formulas, which ivy does not
-// compute, and are left out.
+// of the extensions of its data bars into bars. The rules of the type
+// timePeriod need the date of today, and are left out, as are the rules of
+// the type expression whose formula sheet.ParseExpr does not read.
 func (b *book) readCondFormat(sh *sheet.Sheet, index int, n roxmltree.Node, rules *int, bars map[string]*sheet.DataBar) {
 	var f sheet.CondFormat
 	for _, ref := range strings.Fields(attr(n, "sqref")) {
@@ -84,11 +84,17 @@ func (b *book) readCondFormat(sh *sheet.Sheet, index int, n roxmltree.Node, rule
 	if len(f.Ranges) == 0 {
 		return
 	}
+	// the formulas of the rules are relative to the top left cell of the
+	// ranges, as Excel 2024 computes them for a sqref such as "A5:A6 A2:A3"
+	base := f.Ranges[0]
+	for _, r := range f.Ranges[1:] {
+		base.Row0, base.Col0 = min(base.Row0, r.Row0), min(base.Col0, r.Col0)
+	}
 	for rn := range children(n, "cfRule") {
 		if *rules >= maxCondRules {
 			break
 		}
-		if r, ok := b.condRule(sh, index, rn); ok {
+		if r, ok := b.condRule(sh, index, rn, base.Row0, base.Col0); ok {
 			f.Rules = append(f.Rules, r)
 			*rules++
 			if r.Bar != nil && len(bars) < maxCondRules {
@@ -107,9 +113,10 @@ func (b *book) readCondFormat(sh *sheet.Sheet, index int, n roxmltree.Node, rule
 	}
 }
 
-// condRule reads a cfRule element. It returns false for a rule that ivy
-// cannot evaluate.
-func (b *book) condRule(sh *sheet.Sheet, index int, n roxmltree.Node) (sheet.CondRule, bool) {
+// condRule reads a cfRule element. row and col are the cell that its
+// formulas are relative to. It returns false for a rule that ivy cannot
+// evaluate.
+func (b *book) condRule(sh *sheet.Sheet, index int, n roxmltree.Node, row, col int) (sheet.CondRule, bool) {
 	r := sheet.CondRule{
 		Kind:         attr(n, "type"),
 		Priority:     integer(n, "priority", 0),
@@ -136,6 +143,16 @@ func (b *book) condRule(sh *sheet.Sheet, index int, n roxmltree.Node) (sheet.Con
 			r.Operands = append(r.Operands, o)
 		}
 		return r, len(r.Operands) > 0 && r.Diff != nil
+	case "expression":
+		if r.Diff == nil {
+			return r, false
+		}
+		fn, ok := child(n, "formula")
+		if !ok {
+			return r, false
+		}
+		r.Expr, ok = sheet.ParseExpr(nodeText(fn), row, col)
+		return r, ok
 	case "top10", "aboveAverage", "duplicateValues", "uniqueValues", "containsText", "notContainsText",
 		"beginsWith", "endsWith", "containsBlanks", "notContainsBlanks", "containsErrors", "notContainsErrors":
 		return r, r.Diff != nil

@@ -106,6 +106,9 @@ func (cv *canvas) pie(b box, inner bool) {
 	if !(r0 > 1) {
 		return
 	}
+	if c.flatPieRoom && !inner && roomLabels(p) {
+		r0 *= pieRoomScale
+	}
 	explode := first.explode
 	for _, e := range first.explodes {
 		explode = max(explode, e)
@@ -141,7 +144,7 @@ func (cv *canvas) pie(b box, inner bool) {
 				break
 			}
 			gap := c.text.size * 0.6
-			r = max(min(b.w()/2-mw-gap, b.h()/2-mh-gap)/(1+explode), r0*0.4)
+			r = max(min(b.w()/2-mw-gap, b.h()/2-mh-gap, r0)/(1+explode), r0*0.4)
 		}
 	}
 	width := r

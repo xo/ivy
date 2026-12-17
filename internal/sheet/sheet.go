@@ -51,6 +51,9 @@ type Workbook struct {
 	Styles []Style
 	// Title is the title of the workbook, for the header and the footer.
 	Title string
+	// FileName is the file name of the workbook, from ivy.Config.Name, for
+	// the field FieldFile of the header and the footer (D117).
+	FileName string
 	// Files are the files that the images of the sheets name, such as
 	// "media/image1.png", with their content.
 	Files map[string][]byte
@@ -215,6 +218,18 @@ type Cell struct {
 	// Color is the color of the section of the format code, such as
 	// [Red], or transparent.
 	Color color.NRGBA
+	// EmptyValue is set for a cell that holds a value without text, such
+	// as a formula that gives an empty text. The text of a cell before it
+	// stops at it, as Excel stops the text of the column BI of the sheet
+	// EmailXpenC of poi/xls/basic-expense-template-2011.xls at the
+	// formulas of the column BJ.
+	EmptyValue bool
+}
+
+// holds reports whether the cell holds a value: a text, or a value without
+// text that stops the text of the cells before it.
+func (c *Cell) holds() bool {
+	return c.Text != "" || len(c.Runs) > 0 || c.EmptyValue
 }
 
 // Run is a run of rich text.
@@ -342,6 +357,7 @@ const (
 	FieldPages
 	FieldSheet
 	FieldTitle
+	FieldFile
 )
 
 // Field is a piece of a header or a footer: text, or a field that the page

@@ -337,7 +337,11 @@ database of another one. Give the configuration to
    Calibri. `Substitute` of `internal/font` gives the substitute (D24). The
    names of the families match without regard to case, as in Fontconfig.
 2. A character that no face of the families draws takes the fallback face
-   of okage, `svg.DefaultFallbackSelector`, from the whole database.
+   of okage, `svg.DefaultFallbackSelector`, from the whole database. A
+   space between the words of a fallback face stays in the run of that
+   face, as in Pango. With `-ivy-font-fallback: browser`, the space takes
+   the advance of the space of the first face that draws a space, as
+   Chromium sets it (`browserSpace`).
 3. An `@font-face` rule loads its font with the fetcher of the document.
    `webfont` of okage converts a WOFF, WOFF2 or EOT font. The faces of the
    font get the family of the rule first, and the style, the weight and
@@ -982,6 +986,46 @@ style sheet names each one with the prefix `-ivy-`, such as
     the block. `ebook.BrowserStyle` gives it to the ebooks, CHM, text and
     Markdown, which calibre or Chrome lay out. The property is inherited.
     See `widowsBrowser`.
+21. `-ivy-advance-grid` is `none`, the initial value, or a length that is
+    not negative. With a length, the layout rounds the advance of each
+    glyph to the nearest multiple of the length, before it adds the letter
+    spacing and the word spacing. The line breaks and the drawing both
+    take the rounded advances. A tab keeps its width. A length of 0 is
+    `none`. PowerPoint rounds the advance of each glyph to 1/8 pt before
+    it breaks the lines (D116). The text of `pptx` and `msppt` gives
+    `0.125pt`, through `TextBody.Word97Breaks` of `internal/drawingml`.
+    The property is inherited. See `TextLayout.gridAdvance`.
+22. `-ivy-font-metrics` is `auto`, the initial value, or `win`. With
+    `win`, a face that draws a Latin font of the table of the fonts of
+    Windows (D111) takes the usWinAscent and the usWinDescent of that font
+    as its ascent and its descent. Its line gap is the part of the line
+    gap of the table hhea that they do not cover. This also holds when the
+    face is the font itself. A font of East Asia, a font without the code
+    page Latin 1, Cambria Math and a font that the table does not hold keep
+    their metrics. Word gives a line of several fonts the largest
+    usWinAscent plus the largest usWinDescent of its fonts, and the layout
+    then gives the same line, because each inline box puts its line gap
+    above its text with `-ivy-line-multiple`. The Calibri text and the
+    Symbol bullets of `libreoffice/doc/floattable-then-table.doc` need it.
+    `msdoc` gives it. The property is inherited. See `winExtent`.
+23. `-ivy-line-grid` is `none`, the initial value, or a length that is not
+    negative, the pitch of a grid of lines. With a length, each line takes
+    as many lines of the grid as its content needs, at least one, and its
+    content is in the middle of them. A content that passes a whole number
+    of lines by less than 1% of a line keeps that number. A line of
+    `-ivy-line-rule: exact` keeps its height. Word gives a line on a grid
+    of lines as many lines of the grid as its tallest run needs
+    (`libreoffice/rtf/cjklist24.rtf`). No format gives it yet. The
+    property is inherited. See `snapLine`.
+
+ivy also adds the keyword `-ivy-internal-center` to `text-align`,
+`text-align-all` and `text-align-last`. It computes to `center` when the
+`text-align-all` of the parent is `start`, its initial value. Otherwise it
+computes to the value of the parent. The style sheet of Chromium gives
+`-internal-center` to `th` in this way, because the HTML Standard centers
+a `th` only when its parent has the initial alignment. A style sheet of a
+browser, such as `ebook.BrowserStyle`, can give it to `th`. See
+`computeTextAlign`.
 
 A footnote of `footnote-policy: auto` can go to the next page, so that a
 block that avoids a break inside stays on the page. When such a block does

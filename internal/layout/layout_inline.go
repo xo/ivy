@@ -337,6 +337,9 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 			// of the strut of its block, whatever its inline boxes (D77).
 			top = -line.Baseline
 			bottom = top + line.MarginHeight()
+		} else {
+			// Port: upstream has no -ivy-line-grid.
+			top, bottom = snapLine(line.Style, top, bottom)
 		}
 		line.Baseline = -top
 		line.PositionY = top
