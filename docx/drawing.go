@@ -571,6 +571,22 @@ func floatPosition(relative, align string, y float64) string {
 	return area + pt(y)
 }
 
+// position returns floatPosition of a drawing, a frame or a table in the
+// body. Word measures a position from the margin from the top margin of
+// the section, also when a tall header moves the text below it, as in
+// libreoffice/doc/tdf96277.doc, so such a position is from the page. In a
+// header or a footer, the position stays from the margin box.
+func (c *converter) position(relative, align string, y float64) string {
+	switch align {
+	case "top", "inside", "center", "bottom", "outside":
+	default:
+		if top := c.sections[c.section].top; relative == "margin" && c.margin == "" && top > 0 {
+			return floatPosition("page", "", y+top)
+		}
+	}
+	return floatPosition(relative, align, y)
+}
+
 // pageFloatCSS sets the declarations of a table or a frame of the width w at
 // x points in a column of colWidth points, which floats at position, with
 // the distances dist from the text at the top, the right, the bottom and
@@ -710,7 +726,7 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	}
 	position := ""
 	if c.margin == "" {
-		position = floatPosition(pv.relative, pv.align, pv.offset)
+		position = c.position(pv.relative, pv.align, pv.offset)
 		if pv.offset < 0 && pv.align == "" && wrap != "wrapNone" {
 			switch v := ooxml.Attr(n, "layoutInCell"); {
 			case anchoredInCell(n) && v != "1" && v != "true":

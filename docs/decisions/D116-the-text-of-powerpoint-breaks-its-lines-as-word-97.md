@@ -22,3 +22,10 @@ The maintainers decided on 2026-12-14:
    cells, sets `-ivy-line-break: word97`, as the Word formats do.
 2. The text of DrawingML in a Word document or a sheet keeps the line
    breaks of its format.
+
+Round 17 of the review found that PowerPoint rounds the advance of each
+glyph to 1/8 pt before it breaks the lines. With that rounding, a model
+gives every break of PowerPoint on pages 4, 6 and 7 of
+`poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt`.
+On 2026-12-17 the maintainers approved a property of the layout that rounds
+the advances in this way, which only `pptx` and `msppt` set.

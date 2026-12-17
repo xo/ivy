@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -2470,5 +2471,53 @@ func TestDocumentCancel(t *testing.T) {
 	_, err := d.Count(&pageCountingContext{Context: context.Background(), n: 3})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Count error %v, want context.Canceled", err)
+	}
+}
+
+// TestOrphansWidowsBrowser checks -ivy-orphans-widows. With 'browser', a
+// paragraph whose lines cannot satisfy both orphans and widows keeps the
+// lines that orphans needs on the first page, as Chromium does. With
+// 'css', it goes to the next page whole.
+func TestOrphansWidowsBrowser(t *testing.T) {
+	for _, c := range []struct {
+		name, style, text string
+		// head is the height of the heading before the paragraph
+		head       int
+		lineCounts []int
+	}{
+		{"css 3 lines", "orphans: 2; widows: 2", "one two three", 160, []int{0, 3}},
+		{"browser 3 lines", "orphans: 2; widows: 2; -ivy-orphans-widows: browser", "one two three", 160, []int{2, 1}},
+		{"browser widows", "orphans: 2; widows: 4; -ivy-orphans-widows: browser", "one two three four five six seven", 120, []int{3, 4}},
+		{"css 4 and 4", "orphans: 4; widows: 4", "one two three four five six seven", 120, []int{0, 7}},
+		{"browser 4 and 4", "orphans: 4; widows: 4; -ivy-orphans-widows: browser", "one two three four five six seven", 120, []int{4, 3}},
+		{"browser orphans", "orphans: 5; widows: 2; -ivy-orphans-widows: browser", "one two three four five six seven", 120, []int{0, 7}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pages := pageRender(t, `
+      <style>
+        @page { size: 200px }
+        h1 { height: `+strconv.Itoa(c.head)+`px }
+        p { line-height: 20px;
+            width: 1px; /* line break at each word */
+            `+c.style+` }
+      </style>
+      <h1>Tasty test</h1>
+      <p>`+c.text+`</p>
+    `, len(c.lineCounts))
+			for i, page := range pages {
+				_, body := pageBody(t, page)
+				bodyChildren := body.Children
+				if i == 0 {
+					bodyChildren = bodyChildren[1:] // skip h1
+				}
+				count := 0
+				if len(bodyChildren) > 0 {
+					count = len(bodyChildren[0].Children)
+				}
+				if count != c.lineCounts[i] {
+					t.Errorf("page %d: %d lines, want %d", i, count, c.lineCounts[i])
+				}
+			}
+		})
 	}
 }

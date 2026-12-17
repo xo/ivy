@@ -557,3 +557,44 @@ func TestSheetScaledHeader(t *testing.T) {
 		}
 	}
 }
+
+// TestSheetForm checks the parts of a form that LibreOffice prints as
+// libreoffice/ods/landscape-letter-form.ods and rich-text-cells.ods show
+// them: a print range of a sheet whose quoted name holds a space, a cell
+// of the default style under a column of another style, the paragraphs
+// of a cell on lines of their own, a link in navy with a line under it,
+// and a border of two thin lines.
+func TestSheetForm(t *testing.T) {
+	book := fixture.ODSBook{
+		Styles: `<style:default-style style:family="table-cell"><style:text-properties fo:font-size="10pt"/></style:default-style>` +
+			`<style:style style:name="Default" style:family="table-cell"/>`,
+		ContentStyles: `<style:style style:name="ce1" style:family="table-cell" style:parent-style-name="Default"><style:table-cell-properties fo:border="0.06pt solid #000000"/></style:style>` +
+			`<style:style style:name="ce2" style:family="table-cell" style:parent-style-name="Default"><style:table-cell-properties fo:border-bottom="1.1pt double-thin #000000" style:border-line-width-bottom="0.03pt 0.03pt 0.03pt"/></style:style>`,
+		Body: `<table:table table:name="CCPD Record" table:print-ranges="'CCPD Record'.A1:'CCPD Record'.C3">` +
+			`<table:table-column table:default-cell-style-name="ce1" table:number-columns-repeated="3"/>` +
+			`<table:table-row><table:table-cell table:style-name="Default" office:value-type="string"><text:p>Name</text:p><text:p>Date</text:p></table:table-cell>` +
+			`<table:table-cell table:style-name="Default"/>` +
+			`<table:table-cell table:style-name="ce2" office:value-type="string"><text:p><text:a xlink:href="https://example.com/">site</text:a></text:p></table:table-cell></table:table-row>` +
+			`<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="3"/></table:table-row>` +
+			`<table:table-row><table:table-cell office:value-type="string"><text:p>outside</text:p></table:table-cell></table:table-row></table:table>`,
+	}
+	doc := sheetDocs(t, openSheet(t, fixture.ODS(book), ivy.Config{}))[0]
+	for _, want := range []string{
+		"Name\nDate",
+		"text-decoration:underline;color:#000080;",
+		"td.s2{font-family:\"Liberation Sans\", sans-serif;font-size:10pt;border-bottom:2.25pt double #000000;}",
+		"<tr><td>Name",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("expected %q in the html:\n%s", want, doc)
+		}
+	}
+	if strings.Contains(doc, "outside") {
+		t.Errorf("expected the print range to leave out the fourth row:\n%s", doc)
+	}
+	// the first two cells of the first row have the default style, and the
+	// cells of the next rows take the style of their columns
+	if n := strings.Count(doc, `<td class="s1"></td>`); n != 6 {
+		t.Errorf("expected 6 empty cells of the style of the columns, got %d:\n%s", n, doc)
+	}
+}

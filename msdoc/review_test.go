@@ -232,7 +232,7 @@ func TestCellPadding(t *testing.T) {
 		applyTap(row, s)
 	}
 	var b strings.Builder
-	writeTable(&b, []tableRow{{cells: []string{"A"}, tap: row}}, page{})
+	writeTable(&b, []tableRow{{cells: []string{"A"}, tap: row}}, page{}, 0)
 	if html, want := b.String(), "padding: 0pt 4.9pt 0pt 4.9pt"; !strings.Contains(html, want) {
 		t.Errorf("expected %q in the table:\n%s", want, html)
 	}

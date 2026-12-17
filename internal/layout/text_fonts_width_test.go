@@ -71,7 +71,7 @@ func TestWindowsWidth(t *testing.T) {
 	// the fallback of a browser keeps the width of the face (D90)
 	style := eastAsianStyleOf(fc, "", "Gill Sans MT", "sans-serif")
 	style.Set("font_fallback", String("browser"))
-	if _, scales := fc.scaledChain(style); scales != nil {
+	if _, scales, _ := fc.scaledChain(style); scales != nil {
 		t.Errorf("browser: expected no scale, got %v", scales)
 	}
 }

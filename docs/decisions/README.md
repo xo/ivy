@@ -136,3 +136,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D114 | [The fonts hold DejaVu Sans, and a width comes from the drawn face](D114-the-fonts-hold-dejavu-sans-and-a-width-comes-from-the-drawn-face.md) | Decided. Amends D24. Amends D111 |
 | D115 | [The module fonts holds the IR fonts and Literata](D115-the-module-fonts-holds-the-ir-fonts-and-literata.md) | Decided |
 | D116 | [The text of PowerPoint breaks its lines as Word 97](D116-the-text-of-powerpoint-breaks-its-lines-as-word-97.md) | Decided. Amends D77 |
+| D117 | [The configuration gives the file name of a document](D117-the-configuration-gives-the-file-name-of-a-document.md) | Decided |

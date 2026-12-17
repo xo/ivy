@@ -202,6 +202,15 @@ func (p *parser) sectionPage(i int, paper ivy.Paper) sectionPage {
 			sp.columnGap = v
 		case sprmSVjc:
 			sp.vjc = s.byteValue()
+		case sprmSBrcTop80, sprmSBrcLeft80, sprmSBrcBottom80, sprmSBrcRight80:
+			sp.borders[s.op-sprmSBrcTop80] = brc80(s.operand)
+		case sprmSBrcTop, sprmSBrcLeft, sprmSBrcBottom, sprmSBrcRight:
+			// the size of the operand, then a Brc
+			if len(s.operand) > 0 {
+				sp.borders[s.op-sprmSBrcTop] = brc97(s.operand[1:])
+			}
+		case sprmSPgbProp:
+			sp.pgbProp = v
 		}
 	}
 	// a page must hold some text: a value out of range takes the default
@@ -237,6 +246,12 @@ type sectionPage struct {
 	// section, from sprmSVjc (MS-DOC 2.6.4): 0 for the top, 1 for the
 	// middle, 2 to justify and 3 for the bottom.
 	vjc byte
+	// borders are the borders of the pages at the top, the left, the
+	// bottom and the right, from sprmSBrcTop80 to sprmSBrcRight, and
+	// pgbProp is the SPgbPropOperand of sprmSPgbProp (MS-DOC 2.6.4): the
+	// pages that have them, and where their distances are measured from.
+	borders [4]brc
+	pgbProp int
 }
 
 // lineNumbering is the numbering of the lines of a section (MS-DOC 2.6.4):
@@ -613,6 +628,10 @@ func (p *parser) lineRatio(ftc int) (ratio float64, known bool) {
 		if r, ok := p.fontLine(p.fonts[ftc].name); ok {
 			return r, true
 		}
+		if word, ok := fontdb.WordEastAsian(p.fonts[ftc].name); ok {
+			// the line of the East Asian font that Word draws
+			return p.fontLine(word)
+		}
 		if r, ok := p.fontLine(p.substitute(ftc)); ok {
 			return r, true
 		}
@@ -631,6 +650,10 @@ func tightLine(name string) (float64, bool) {
 		return 0, false
 	}
 	m, _ := ivyfont.WindowsMetricsOf(name)
+	if _, ok := m.EastAsianLine(); ok {
+		// Word sets the line of a font of East Asia by its own rule
+		return 0, false
+	}
 	win := int(m.WinAscent) + int(m.WinDescent)
 	if m.UnitsPerEm == 0 || win <= 0 {
 		return 0, false
@@ -664,6 +687,40 @@ func (p *parser) fontLine(name string) (float64, bool) {
 // lineRatios. mult is 0 for lines of a height in points.
 type lineSpacing struct {
 	mult, ratio float64
+	// eastAsian is true for the line of a font of East Asia (eastAsianFont)
+	eastAsian bool
+}
+
+// eastAsianFont reports whether the font ftc, or the font that Word draws
+// for it (fontdb.WordEastAsian, substitute), is a font of East Asia of the Windows VM of the
+// review, whose line ivyfont.WindowsMetrics.EastAsianLine gives. Word puts
+// about half of the space of such a line that the font does not cover
+// above its text, and the rest below, as CSS does (D111).
+func (p *parser) eastAsianFont(ftc int) bool {
+	if ftc < 0 || ftc >= len(p.fonts) {
+		return false
+	}
+	word, _ := fontdb.WordEastAsian(p.fonts[ftc].name)
+	for _, name := range []string{p.fonts[ftc].name, word, p.substitute(ftc)} {
+		if name == "" || !ivyfont.WindowsHas(name) {
+			continue
+		}
+		if m, ok := ivyfont.WindowsMetricsOf(name); ok {
+			if _, ok := m.EastAsianLine(); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lineMultiple returns the value of -ivy-line-multiple of the multiple v,
+// with 'center' for the line of a font of East Asia.
+func lineMultiple(v string, eastAsian bool) string {
+	if eastAsian {
+		v += " center"
+	}
+	return v
 }
 
 // runLineHeight returns the line-height of a run of the font ftc in the
@@ -737,7 +794,7 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 			rows = append(rows, tableRow{cells: cells})
 			cells = nil
 		}
-		writeTable(&b, rows, p.page)
+		writeTable(&b, rows, p.page, p.marginTop())
 		rows = nil
 	}
 	closeFrame := func() {
@@ -1104,13 +1161,13 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	if line.hps > 0 {
 		size = float64(line.hps) / 2
 	}
-	spacing := lineSpacing{mult: 1, ratio: ratio}
+	spacing := lineSpacing{mult: 1, ratio: ratio, eastAsian: p.eastAsianFont(line.ftc)}
 	switch pp := para.pap; {
 	case pp.lineMult > 0:
 		style = append(style, "line-height: "+strconv.FormatFloat(ratio*pp.lineMult, 'f', 3, 64))
 		// Word puts the line gap of a single line above its text, and
 		// the extra space of the lines below it
-		style = append(style, "-ivy-line-multiple: "+strconv.FormatFloat(pp.lineMult, 'f', 3, 64))
+		style = append(style, "-ivy-line-multiple: "+lineMultiple(strconv.FormatFloat(pp.lineMult, 'f', 3, 64), spacing.eastAsian))
 		spacing.mult = pp.lineMult
 	case pp.lineExact > 0:
 		// the runs of a line of an exact height do not change it (D77)
@@ -1121,7 +1178,7 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 		spacing.mult = 0
 	case known:
 		style = append(style, "line-height: "+strconv.FormatFloat(ratio, 'f', 4, 64))
-		style = append(style, "-ivy-line-multiple: 1")
+		style = append(style, "-ivy-line-multiple: "+lineMultiple("1", spacing.eastAsian))
 	default:
 		spacing.ratio = 0
 	}
@@ -1355,6 +1412,9 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 		if v != "" {
 			style = append(style, "line-height: "+v)
 		}
+		if sp := p.spacing; sp.mult > 0 && sp.ratio != 0 && p.eastAsianFont(c.ftc) != sp.eastAsian {
+			style = append(style, "-ivy-line-multiple: "+lineMultiple(strconv.FormatFloat(sp.mult, 'f', 3, 64), !sp.eastAsian))
+		}
 	}
 	if c.hpsPos != 0 && c.iss != 1 && c.iss != 2 {
 		// the text of sprmCHpsPos goes up or down from the baseline
@@ -1385,8 +1445,13 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 	if r.noteMark {
 		text = p.mark
 	}
+	color := "#000000"
+	if c.hasColor {
+		color = fmt.Sprintf("#%06x", c.color)
+	}
 	text = strings.NewReplacer("\n", "<br>", string(runePage), `<span class="pg"></span>`,
-		string(runePages), `<span class="pgs"></span>`, string(notdefRune), notdefBox).Replace(text)
+		string(runePages), `<span class="pgs"></span>`, string(notdefRune), notdefBox,
+		string(runeBox), checkBoxSVG(color, false), string(runeBoxChecked), checkBoxSVG(color, true)).Replace(text)
 	// the East Asian language selects the font of the East Asian text,
 	// as in the package docx
 	lang := ""
@@ -1441,6 +1506,18 @@ func (p *parser) borderStyle(c chp) []string {
 		style = append(style, "border-right: none", "padding-right: 0")
 	}
 	return style
+}
+
+// checkBoxSVG returns the check box of a form field in the color color:
+// Word draws a square of the size of the text, with a cross in it when
+// the box is checked, as in the package docx.
+func checkBoxSVG(color string, checked bool) string {
+	s := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" style="width: 0.9em; height: 0.9em; vertical-align: -0.1em">` +
+		`<rect x="0.3" y="0.3" width="9.4" height="9.4" fill="none" stroke="` + color + `" stroke-width="0.6"/>`
+	if checked {
+		s += `<path d="M0.3 0.3L9.7 9.7M9.7 0.3L0.3 9.7" stroke="` + color + `" stroke-width="0.6"/>`
+	}
+	return s + "</svg>"
 }
 
 // borderLineHeight returns the line-height of a run of the characters c
@@ -1511,6 +1588,11 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 	switch f.by {
 	case 0:
 		position = "-ivy-float-position: margin " + num(y) + "pt"
+		if top := p.marginTop(); top > 0 {
+			// Word measures from the top margin of the section, also
+			// below a tall header (floatPosition)
+			position = "-ivy-float-position: page " + num(y+float64(top)/20) + "pt"
+		}
 	case 1:
 		position = "-ivy-float-position: page " + num(float64(f.top)/20) + "pt"
 	case 2:
@@ -1551,8 +1633,13 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 		default:
 			style = append(style, "top: "+num(y)+"pt")
 		}
-		if f.behind {
+		switch {
+		case f.behind:
 			style = append(style, "z-index: -1")
+		case f.z > 0 && p.headerTop == 0:
+			// Word draws the shapes in the order of their drawing, and
+			// not in the order of their anchors (libreoffice/doc/tdf96277.doc)
+			style = append(style, "z-index: "+strconv.Itoa(f.z))
 		}
 	default:
 		if x+w/2 > col/2 {

@@ -69,15 +69,39 @@ func samePixels(a, b image.Image) bool {
 	return true
 }
 
+// inkBox returns the bounds of the pixels of img that are not white.
+func inkBox(img image.Image) image.Rectangle {
+	var box image.Rectangle
+	r := img.Bounds()
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if r, g, b, _ := img.At(x, y).RGBA(); r != 0xffff || g != 0xffff || b != 0xffff {
+				box = box.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return box
+}
+
+// sameInk reports whether the pixels of two images that are not white
+// have the same width and, within a pixel, the same height: the same
+// glyphs at another height on the page.
+func sameInk(a, b image.Image) bool {
+	ra, rb := inkBox(a), inkBox(b)
+	dy := ra.Dy() - rb.Dy()
+	return ra.Min.X == rb.Min.X && ra.Dx() == rb.Dx() && dy >= -1 && dy <= 1
+}
+
 // TestBookFontFilesSubstitute checks that a book with the fonts of
 // github.com/xo/ivy/fonts draws the family Calibri with Carlito, and Arial
 // with Liberation Sans, and that a book without them draws Calibri with the
-// Go fonts.
+// Go fonts. Calibri takes the ascent of its own font, so its text is lower
+// than the text of Carlito (D110).
 func TestBookFontFilesSubstitute(t *testing.T) {
 	fonts := officeFonts(t)
 	with := BookOptions{FontFiles: fonts}
 	calibri := renderFamily(t, "Calibri", with)
-	if !samePixels(calibri, renderFamily(t, "Carlito", with)) {
+	if !sameInk(calibri, renderFamily(t, "Carlito", with)) {
 		t.Error("Calibri is not drawn with Carlito")
 	}
 	if samePixels(calibri, renderFamily(t, "Calibri", BookOptions{})) {

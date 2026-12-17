@@ -73,5 +73,9 @@ The maintainers added on 2026-12-16:
    the baseline and 0.27 em below it. Round 16 measured it on the Windows
    VM for 13 fonts: MS Gothic and SimSun give 1.3 em, Yu Gothic 1.67 em
    and Malgun Gothic 1.73 em. The maintainers approved it on 2026-12-16.
-   It needs a change of the layout before it is built: a line of mixed
-   fonts in Word takes the largest single line with the largest descent.
+   Round 17 built it without that change of the layout. The fonts that
+   ivy uses in place of the East Asian fonts of Word take the lines of the
+   fonts that the cached PDFs of Word embed: Yu Gothic for Japanese,
+   Microsoft JhengHei for Traditional Chinese, Microsoft YaHei for
+   Simplified Chinese and Malgun Gothic for Korean. The maintainers
+   confirmed this source on 2026-12-17.

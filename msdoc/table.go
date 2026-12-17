@@ -530,33 +530,55 @@ func paragraphTop(dyaAbs int) int {
 
 // floatPosition returns the declaration of -ivy-float-position of a table
 // or a frame at dyaAbs from the margin or from the page, as pcVert says
-// (D60). The special values put it at the top, the center or the bottom of
-// the margin or of the page. The package puts inside at the top and
-// outside at the bottom, which is not measured.
-func floatPosition(pcVert, dyaAbs int) string {
+// (D60). top is the top margin of the page in twips, or 0 to measure from
+// the margin box. The special values
+// put it at the top, the center or the bottom of the margin or of the
+// page. The package puts inside at the top and outside at the bottom,
+// which is not measured.
+func floatPosition(pcVert, dyaAbs, top int) string {
 	area := "margin "
 	if pcVert == pcVertPage {
 		area = "page "
 	}
-	position := pt(max(min(dyaAbs, 31680), -31680))
 	switch dyaAbs {
 	case dyaAbsTop, dyaAbsInside:
-		position = "top"
+		return "-ivy-float-position: " + area + "top"
 	case dyaAbsCenter:
-		position = "center"
+		return "-ivy-float-position: " + area + "center"
 	case dyaAbsBottom, dyaAbsOutside:
-		position = "bottom"
+		return "-ivy-float-position: " + area + "bottom"
 	}
-	return "-ivy-float-position: " + area + position
+	if pcVert != pcVertPage && top > 0 {
+		// Word measures a position from the top margin of the section,
+		// also when a tall header moves the text below it, as the table
+		// of libreoffice/doc/tdf96277.doc shows
+		area, dyaAbs = "page ", dyaAbs+top
+	}
+	return "-ivy-float-position: " + area + pt(max(min(dyaAbs, 31680), -31680))
+}
+
+// marginTop returns the top margin of the page of the body in twips, from
+// which Word measures a position from the margin, or 0 in a header or a
+// footer, whose floats keep the margin box of the layout.
+func (p *parser) marginTop() int {
+	if p.headerTop > 0 {
+		return 0
+	}
+	pg := p.page
+	if pg.width == 0 {
+		pg = letter
+	}
+	return abs(pg.top)
 }
 
 // pageFloat returns the style of a table or a frame that floats at its
-// position dyaAbs from the margin or from the page, as pcVert says. The
-// arguments up to col are those of floatBlock. The text wraps around the
+// position dyaAbs from the margin or from the page, as pcVert says, on a
+// page of the top margin top. The arguments up to col are those of
+// floatBlock. The text wraps around the
 // block, wrap, when floatBlock gives a float. Else the block floats at the
 // left with a margin to the right side of the column, so that no line fits
 // beside it (D60).
-func pageFloat(fromText [4]int, jc, x, width, col, pcVert, dyaAbs int, wrap bool) []string {
+func pageFloat(fromText [4]int, jc, x, width, col, pcVert, dyaAbs, top int, wrap bool) []string {
 	var style []string
 	if wrap {
 		style = floatBlock(fromText, jc, x, width, col, fromText[0])
@@ -571,7 +593,7 @@ func pageFloat(fromText [4]int, jc, x, width, col, pcVert, dyaAbs int, wrap bool
 		style = []string{"float: left", "margin: " + pt(fromText[0]) + " " + pt(min(max(col-x-width, 0), 14400)) + " " +
 			pt(fromText[2]) + " " + pt(max(min(x, 14400), -14400))}
 	}
-	return append(style, floatPosition(pcVert, dyaAbs))
+	return append(style, floatPosition(pcVert, dyaAbs, top))
 }
 
 // The wrapping of the text around a frame that the package reads, the wr
@@ -662,7 +684,7 @@ func (p *parser) writeFrame(b *strings.Builder, pp pap, inner string) {
 			jc, x, width = 0, 0, col
 			style = append(style, "width: "+pt(col))
 		}
-		style = append(style, pageFloat(fromText, jc, x, width, col, pp.pcVert, pp.dyaAbs, pp.wr != wrTopBottom)...)
+		style = append(style, pageFloat(fromText, jc, x, width, col, pp.pcVert, pp.dyaAbs, p.marginTop(), pp.wr != wrTopBottom)...)
 	default:
 		top := paragraphTop(pp.dyaAbs)
 		if width > 0 && pp.wr != wrTopBottom {
@@ -732,10 +754,11 @@ type tableRow struct {
 // start. A table that floats is at its position from the column, the
 // margin or the page, and from the top of its paragraph, the margin or the
 // page, on the page pg. A table at a position from the margin or from the
-// page floats there, see pageFloat. At its paragraph, the text wraps
+// page floats there, see pageFloat, below the top margin marginTop in
+// twips. At its paragraph, the text wraps
 // around a table that leaves half an inch of the column beside it, which
 // floats to the side of the column where it is. A wider table is a block.
-func writeTable(b *strings.Builder, rows []tableRow, pg page) {
+func writeTable(b *strings.Builder, rows []tableRow, pg page, marginTop int) {
 	if len(rows) == 0 {
 		return
 	}
@@ -757,10 +780,17 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 				pg = letter
 			}
 			switch first.dxaAbs {
-			case dxaAbsCenter:
+			case dxaAbsCenter, dxaAbsRight, dxaAbsOutside:
 				jc = 1
-			case dxaAbsRight, dxaAbsOutside:
-				jc = 2
+				if first.dxaAbs != dxaAbsCenter {
+					jc = 2
+				}
+				if first.pcHorz == pcHorzPage {
+					// at the center or at the right of the page, as the
+					// table of libreoffice/doc/tdf80635-page-right-rtl.doc
+					// is in Word
+					jc, x = 0, (pg.width-width)*jc/2-pg.left
+				}
 			case dxaAbsInside:
 			default:
 				x += first.dxaAbs
@@ -773,7 +803,7 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 			if first.pcVert != pcVertParagraph {
 				// The table keeps on its page the rows that fit below
 				// its anchor (D102).
-				style = append(style, pageFloat(first.fromText, jc, x, width, col, first.pcVert, first.dyaAbs, true)...)
+				style = append(style, pageFloat(first.fromText, jc, x, width, col, first.pcVert, first.dyaAbs, marginTop, true)...)
 				style = append(style, "-ivy-float-break: anchor")
 				jc, x = 0, 0
 			} else if f := floatBlock(first.fromText, jc, x, width, col, top); f != nil {
@@ -838,8 +868,10 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page) {
 		borders := rowBorders(rows, r)
 		switch h := abs(t.rowHeight); {
 		case t.rowHeight > 0 && h < 31680:
-			// Word holds a row of a least height between its borders
-			rowStyle = append(rowStyle, "height: "+num(float64(h)/20+borders)+"pt")
+			// Word holds a row of a least height between its borders, and
+			// gives the part of a split row on the next page the whole
+			// height of the row too.
+			rowStyle = append(rowStyle, "height: "+num(float64(h)/20+borders)+"pt", "-ivy-row-split: height")
 		case h > 0 && h < 31680:
 			rowStyle = append(rowStyle, "height: "+pt(h))
 		}

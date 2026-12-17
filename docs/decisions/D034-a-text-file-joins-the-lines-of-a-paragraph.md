@@ -18,3 +18,9 @@ On 2026-12-16 the maintainers kept point 2. calibre also joins the
 indented lines of a text file, such as a table of contents or a poem, and
 round 16 of the review found that this causes most of the difference of
 `gutenberg/txt/pg11.txt` against calibre.
+
+A text file of Project Gutenberg names its language in its header, such as
+Chinese in `gutenberg/txt/pg24264.txt`. calibre gives the book the language
+"en", so Chrome draws its CJK text with MS Gothic and gives fewer pages. On
+2026-12-17 the maintainers chose that `text` keeps the language of the
+header, because it picks the right font for the text (D5).

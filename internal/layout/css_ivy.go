@@ -4,6 +4,9 @@
 //
 //   - -ivy-tab-stops places the tabs of a text at the tab stops of a
 //     paragraph, see layout_tabs.go.
+//   - -ivy-tab-wrap gives no width to a tab at the start of a line that
+//     the width wrapped, at a tab stop at the start of the line, as
+//     PowerPoint places it, see placeTab.
 //   - -ivy-margin-box-fit grows the margins of a page to hold its margin
 //     boxes, see layout_page_fit.go.
 //   - -ivy-static-top places an absolutely positioned box of a line from
@@ -91,6 +94,9 @@
 //     with a font of the generic family sans-serif, as Chromium does, see
 //     fontmap.browserFallback. It also gives the synthetic bold the width
 //     of Chromium, see syntheticBoldWidth.
+//   - -ivy-orphans-widows breaks a block that cannot satisfy both orphans
+//     and widows after the lines that orphans needs, as Chromium does,
+//     see widowsBrowser.
 //   - -ivy-trailing-height leaves the spaces and the tabs at the end of a
 //     line out of the height of the line, as Word sets the line, see
 //     trailingExtent.
@@ -122,6 +128,7 @@ const ivyPrefix = "-ivy-"
 // kebab case. They are only known with the prefix -ivy-.
 var ivyProperties = map[string]bool{
 	"tab-stops":      true,
+	"tab-wrap":       true,
 	"margin-box-fit": true,
 	"static-top":     true,
 	"text-autospace": true,
@@ -148,6 +155,7 @@ var ivyProperties = map[string]bool{
 	"text-stroke":    true,
 	"line-normal":    true,
 	"font-fallback":  true,
+	"orphans-widows": true,
 
 	"trailing-height":  true,
 	"column-footnotes": true,
@@ -253,16 +261,18 @@ func computeLineNumbers(style *Style, name string, value Value) Value {
 
 // validateLineMultiple validates -ivy-line-multiple: 'none' or a number
 // that is not negative, the multiple of a single line that the line height
-// of a word processor is. The keyword 'last' can follow the number. With
-// it, the last line of a page, and the last line of each part of a table
-// cell, has no extra space below its text, as in LibreOffice. The value is
-// the number, or a tuple of the number and 'last'. The property is
-// inherited.
+// of a word processor is. The keywords 'last' and 'center' can follow the
+// number, in any order. With 'last', the last line of a page, and the last
+// line of each part of a table cell, has no extra space below its text, as
+// in LibreOffice. With 'center', half of the line gap of the single line
+// goes above the text and half below it, as Word sets a font of East Asia.
+// The value is the number, or a tuple of the number and the keywords. The
+// property is inherited.
 func validateLineMultiple(tokens []tinycss2.Node, _ string) (Value, error) {
 	if getSingleKeyword(tokens) == "none" {
 		return String("none"), nil
 	}
-	if len(tokens) < 1 || len(tokens) > 2 {
+	if len(tokens) < 1 || len(tokens) > 3 {
 		return nil, nil
 	}
 	n, ok := getNumber(tokens[0], false, false).(Dimension)
@@ -272,10 +282,15 @@ func validateLineMultiple(tokens []tinycss2.Node, _ string) (Value, error) {
 	if len(tokens) == 1 {
 		return Float(n.Value), nil
 	}
-	if getKeyword(tokens[1]) != "last" {
-		return nil, nil
+	value := Tuple{Float(n.Value)}
+	for _, token := range tokens[1:] {
+		keyword := getKeyword(token)
+		if keyword != "last" && keyword != "center" || slices.Contains(value[1:], Value(String(keyword))) {
+			return nil, nil
+		}
+		value = append(value, String(keyword))
 	}
-	return Tuple{Float(n.Value), String("last")}, nil
+	return value, nil
 }
 
 // validateLineBaseline validates -ivy-line-baseline: 'normal' or 'win'.
@@ -305,6 +320,17 @@ var validateLineNormal = singleKeyword(func(keyword string) bool {
 // see syntheticBoldWidth. The property is inherited.
 var validateFontFallback = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "browser"
+})
+
+// validateOrphansWidowsMode validates -ivy-orphans-widows: 'css' or
+// 'browser'. With 'browser', a block whose lines cannot satisfy both
+// orphans and widows at a page break keeps the lines that orphans needs
+// on the page, and the next page takes the rest, as Chromium breaks a
+// paragraph of 3 lines with 2 lines on the page. With 'css', the whole
+// block goes to the next page, as in WeasyPrint. The property is
+// inherited.
+var validateOrphansWidowsMode = singleKeyword(func(keyword string) bool {
+	return keyword == "css" || keyword == "browser"
 })
 
 // validatePageTopSpace validates -ivy-page-top-space: 'keep', 'browser'
@@ -694,6 +720,15 @@ var validateBreakJustify = singleKeyword(func(keyword string) bool {
 // the line, as Word sets the line. The property is inherited.
 var validateTrailingHeight = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "none"
+})
+
+// validateTabWrap validates -ivy-tab-wrap: 'auto' or 'collapse'. With
+// 'collapse', the first tab at the start of a line that the width wrapped
+// takes no width when a tab stop is at the start of the line, as
+// PowerPoint places it. A tab after a forced line break or after a line
+// that ends in a tab keeps its width. The property is inherited.
+var validateTabWrap = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "collapse"
 })
 
 // validatePageAlign validates -ivy-page-align: 'top', 'center', 'bottom'

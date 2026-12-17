@@ -717,8 +717,8 @@ import the module of the fonts.
 
 ## The properties of ivy
 
-`css_ivy.go` is not a port. It adds fifteen properties for the formats of
-the word processors, such as `docx` and `odf`. Upstream does not have them. A
+`css_ivy.go` is not a port. It adds properties for the formats of the
+word processors, such as `docx` and `odf`. Upstream does not have them. A
 style sheet names each one with the prefix `-ivy-`, such as
 `-ivy-tab-stops`, and the validation ignores the name without the prefix.
 
@@ -834,10 +834,15 @@ style sheet names each one with the prefix `-ivy-`, such as
    The property is inherited. `docx`, `msdoc`, `odf` and `rtf` set it on a
    paragraph with a single or a multiple line spacing, as Word and
    LibreOffice put the line gap above the text and the extra space below
-   it. The keyword `last` can follow the number. With `last`, the last line
-   of a page can pass the bottom of the page by its extra space, and it
-   then loses that space. The last line of each part of a table cell loses
-   it too. `odf` gives `last` as LibreOffice does.
+   it. The keywords `last` and `center` can follow the number, in any
+   order. With `last`, the last line of a page can pass the bottom of the
+   page by its extra space, and it then loses that space. The last line of
+   each part of a table cell loses it too. `odf` gives `last` as
+   LibreOffice does. With `center`, half of the line gap of the single
+   line goes above the text, and half goes below it. `docx`, `msdoc` and
+   `rtf` give `center` to the text of an East Asian font, as Word puts
+   about 1.03 em of its single line above the baseline and 0.27 em below
+   it (D111).
 8. `-ivy-page-top-space` is `keep`, the initial value, or `discard`. With
    `discard`, a block of the flow of the root box that starts a page
    other than the first, after a break that is not forced, has no space
@@ -954,7 +959,29 @@ style sheet names each one with the prefix `-ivy-`, such as
     last part of the row, on a later page, is at least as high as the
     row, as Word gives the part of a split row of a least height the whole
     height of the row. `docx` gives it to a row of `w:trHeight` that is not
-    exact. The property is not inherited.
+    exact, and `msdoc` and `rtf` give it to a row of a least height. The
+    property is not inherited.
+19. `-ivy-tab-wrap` is `auto`, the initial value, or `collapse`. With
+    `collapse`, the first tab of `-ivy-tab-stops` at the start of a line
+    that the width wrapped takes no width when a tab stop is at the start
+    of the line. A tab after a forced line break, or after a line that
+    ends in a tab, keeps its width. PowerPoint places the tab in this way
+    (page 86 of
+    `poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt`).
+    Without a stop at the start of the line, the tab goes to the next stop
+    (page 1 of `poi/ppt/54332b.ppt`).
+    The text of `pptx` and `msppt` gives it, through
+    `TextBody.Word97Breaks` of `internal/drawingml`. The property is
+    inherited. See `placeTab`.
+20. `-ivy-orphans-widows` is `css`, the initial value, or `browser`. It
+    applies when a page break falls in a block whose lines cannot satisfy
+    both `orphans` and `widows`, such as a paragraph of 3 lines with 2 of
+    them on the page. With `css`, the whole block goes to the next page,
+    as upstream does. With `browser`, the page keeps the lines that
+    `orphans` needs, and the next page takes the rest, as Chromium breaks
+    the block. `ebook.BrowserStyle` gives it to the ebooks, CHM, text and
+    Markdown, which calibre or Chrome lay out. The property is inherited.
+    See `widowsBrowser`.
 
 A footnote of `footnote-policy: auto` can go to the next page, so that a
 block that avoids a break inside stays on the page. When such a block does

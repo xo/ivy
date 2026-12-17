@@ -54,7 +54,16 @@ func (w *writer) textWidth(cell *Cell, st *Style) float64 {
 	if family == "" {
 		family = w.style(0).Font.Family
 	}
-	return widthFunc(family)(text, size) + st.Indent + 2*cellPadding
+	width := widthFunc(family)
+	if !w.wb.Paragraphs {
+		return width(text, size) + st.Indent + 2*cellPadding
+	}
+	// each paragraph has a line of its own
+	longest := 0.0
+	for line := range strings.Lines(text) {
+		longest = max(longest, width(strings.TrimRight(line, "\r\n"), size))
+	}
+	return longest + st.Indent + 2*cellPadding
 }
 
 // inMerge reports whether a merged cell of the sheet holds the cell of the

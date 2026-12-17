@@ -71,3 +71,35 @@ func WordLine(db *svg.FontDatabase, name string) (float64, bool) {
 	wordLines.Unlock()
 	return r, r > 0
 }
+
+// wordEastAsian are the fonts that Word on the Windows VM of the review
+// draws for an East Asian font that the VM does not have, by the language
+// of the font. They are the fonts that the PDF files of Word of the review
+// embed: Yu Gothic for MS Mincho (libreoffice/docx/tdf49073.docx and
+// poi/doc/bug34898.doc), Microsoft JhengHei for PMingLiU
+// (libreoffice/rtf/cjklist16.rtf), Microsoft YaHei for DengXian
+// (aspose/docx/asian-typography.docx) and Malgun Gothic for the Korean text
+// of libreoffice/rtf/cjklist24.rtf.
+var wordEastAsian = map[Lang]string{
+	Japanese:           "Yu Gothic",
+	SimplifiedChinese:  "Microsoft YaHei",
+	TraditionalChinese: "Microsoft JhengHei",
+	Korean:             "Malgun Gothic",
+}
+
+// WordEastAsian returns the font of the Windows VM of the review that Word
+// draws for the East Asian font name, and true, when the VM does not have
+// name (font.WindowsHas). The language of the font gives the font
+// (ClassifyName). It returns false for a font that the VM has, for a font
+// that is not East Asian, and for a font without a language.
+func WordEastAsian(name string) (string, bool) {
+	if name == "" || font.WindowsHas(name) {
+		return "", false
+	}
+	_, lang, ok := ClassifyName(name)
+	if !ok {
+		return "", false
+	}
+	sub, ok := wordEastAsian[lang]
+	return sub, ok
+}

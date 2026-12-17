@@ -230,7 +230,7 @@ func TestTextbox(t *testing.T) {
 	html := b.String()
 	// without a line, the bleed is 1 point, which the padding holds
 	for _, want := range []string{
-		`<div style="float: left; margin-left: 0pt; margin-right: 9pt; -ivy-float-position: margin -1pt; -ivy-wrap-flow: both 9pt; width: 146pt; height: 38pt;`,
+		`<div style="float: left; margin-left: 0pt; margin-right: 9pt; -ivy-float-position: page 71pt; -ivy-wrap-flow: both 9pt; width: 146pt; height: 38pt;`,
 		`padding: 4.6pt 8.2pt 4.6pt 8.2pt; background: url(ivy-object:shape1) no-repeat; background-size: 100% 100%">`,
 		"Box text</span></p>",
 	} {
@@ -271,7 +271,7 @@ func TestGroupText(t *testing.T) {
 	p.writeParagraph(&b, paragraph{runs: []run{{drawn: d}, {text: "After"}}})
 	html := b.String()
 	for _, want := range []string{
-		`<div style="position: absolute; left: -2pt; top: -2pt; width: 148pt; height: 76pt">`,
+		`<div style="position: absolute; left: -2pt; top: -2pt; z-index: 2; width: 148pt; height: 76pt">`,
 		`display: block; width: 148pt; height: 76pt`,
 		`position: absolute; left: 74pt; top: 2pt; width: 72pt; height: 72pt`, "Box text</span></p>",
 	} {
@@ -361,13 +361,13 @@ func TestPageFloatShape(t *testing.T) {
 		want string
 	}{
 		{"margin", floating{wr: 2, by: 0, left: 1440, top: 2880}, 144,
-			"float: left; margin-left: 72pt; margin-right: 9pt; -ivy-float-position: margin 144pt; -ivy-wrap-flow: both 9pt; width: 144pt; height: 20pt"},
+			"float: left; margin-left: 72pt; margin-right: 9pt; -ivy-float-position: page 216pt; -ivy-wrap-flow: both 9pt; width: 144pt; height: 20pt"},
 		{"page", floating{wr: 2, by: 1, left: 1440, top: 2880}, 144,
 			"float: left; margin-left: 72pt; margin-right: 9pt; -ivy-float-position: page 144pt; -ivy-wrap-flow: both 9pt; width: 144pt; height: 20pt"},
 		{"right", floating{wr: 4, by: 0, left: 5760, top: 0}, 144,
-			"float: right; margin-right: 0pt; margin-left: 9pt; -ivy-float-position: margin 0pt; -ivy-wrap-flow: both 9pt; width: 144pt; height: 20pt"},
+			"float: right; margin-right: 0pt; margin-left: 9pt; -ivy-float-position: page 72pt; -ivy-wrap-flow: both 9pt; width: 144pt; height: 20pt"},
 		{"top and bottom", floating{wr: 1, by: 0, left: 1440, top: 720}, 144,
-			"float: left; margin-left: 72pt; margin-right: 216pt; -ivy-float-position: margin 36pt; width: 144pt; height: 20pt"},
+			"float: left; margin-left: 72pt; margin-right: 216pt; -ivy-float-position: page 108pt; width: 144pt; height: 20pt"},
 		// an object that leaves less than half an inch beside it puts the
 		// text below it
 		{"full width", floating{wr: 2, by: 1, top: 1440}, col - 10,
@@ -411,7 +411,7 @@ func TestColumnFloatShape(t *testing.T) {
 			"float: left; margin-left: 20pt; margin-right: 10pt; -ivy-float-position: line -10pt; width: 90pt; height: 20pt"},
 		// an object from the margin keeps its position
 		{"margin", floating{wr: 1, by: 0, left: 400, top: 1440},
-			"float: left; margin-left: 20pt; margin-right: 10pt; -ivy-float-position: margin 72pt; width: 90pt; height: 20pt"},
+			"float: left; margin-left: 20pt; margin-right: 10pt; -ivy-float-position: page 144pt; width: 90pt; height: 20pt"},
 		// an object with text around it floats in its column
 		{"square", floating{wr: 2, by: 2, left: 1200, top: 200},
 			"float: right; margin-right: 0pt; margin-left: 9pt; margin-top: 10pt; -ivy-wrap-flow: both 9pt; width: 60pt; height: 20pt"},

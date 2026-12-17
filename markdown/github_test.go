@@ -109,6 +109,14 @@ func TestHTMLAlign(t *testing.T) {
 			left: 358, right: 458,
 		},
 		"td center": {text: `<table><tr><td align="center" width="400">` + img + `</td></tr></table>`, left: 86 + 150, right: 86 + 250},
+		// a header cell centers its text as in Chrome, unless an element
+		// around it or the cell itself gives an alignment
+		"th":       {text: `<table><tr><th width="400">` + img + `</th></tr></table>`, left: 86 + 150, right: 86 + 250},
+		"th right": {text: `<table><tr><th align="right" width="400">` + img + `</th></tr></table>`, left: 86 + 300, right: 86 + 400},
+		"div left th": {
+			text: `<div align="left"><table><tr><th width="400">` + img + `</th></tr></table></div>`,
+			left: 86, right: 186,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, b := count(renderReadme(t, tc.text), blue)

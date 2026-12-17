@@ -299,3 +299,23 @@ func TestStyleSheetText(t *testing.T) {
 		t.Errorf("expected the body:\n%s", html)
 	}
 }
+
+// TestRowSplitHeight checks that a row of a least height, a positive
+// \trrh, gives -ivy-row-split: height, so that the part of the row on the
+// next page keeps the height of the row, and that an exact row does not.
+func TestRowSplitHeight(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi{\fonttbl{\f0 Arial;}}
+\trowd\trrh400\cellx2000\pard\intbl a\cell\row
+\trowd\trrh-400\cellx2000\pard\intbl b\cell\row
+\pard c\par}`))
+	rows := strings.Split(html, "<tr")[1:]
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows, want 2:\n%s", len(rows), html)
+	}
+	for i, want := range []bool{true, false} {
+		row, _, _ := strings.Cut(rows[i], ">")
+		if got := strings.Contains(row, "-ivy-row-split: height"); got != want || !strings.Contains(row, "height: 20pt") {
+			t.Errorf("row %d: got -ivy-row-split %t, want %t:\n%s", i, got, want, row)
+		}
+	}
+}

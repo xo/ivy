@@ -126,9 +126,9 @@ func (tb *TextBody) html(theme *Theme, w, h, page float64) string {
 html, body { margin: 0; padding: 0 }
 table { border-collapse: collapse; border-spacing: 0; table-layout: fixed; width: 100%% }
 td { padding: 0; overflow-wrap: break-word }
-p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
-</style></head><body>`, num(w), num(page), whiteSpace, kerning(tb.NoKerning), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
+</style></head><body>`, num(w), num(page), whiteSpace, kerning(tb.NoKerning), ligatures(tb.NoLigatures), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
 	align := "top"
 	switch b.Anchor.Or("t") {
 	case "ctr":
@@ -205,9 +205,9 @@ func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 	}
 	fmt.Fprintf(&sb, `
 html, body { margin: 0; padding: 0 }
-p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
-</style></head><body><div>`, whiteSpace, kerning(tb.NoKerning), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
+</style></head><body><div>`, whiteSpace, kerning(tb.NoKerning), ligatures(tb.NoLigatures), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
 	for i := range tb.Paragraphs {
 		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1, tb)
 	}
@@ -224,11 +224,21 @@ func kerning(off bool) string {
 	return ""
 }
 
+// ligatures returns the declaration of CSS of the elements p that turns
+// the common ligatures off, or nothing.
+func ligatures(off bool) string {
+	if off {
+		return "; font-variant-ligatures: no-common-ligatures"
+	}
+	return ""
+}
+
 // word97Breaks returns the declaration of CSS of the elements p that breaks
-// the lines as PowerPoint does, or nothing.
+// the lines as PowerPoint does, or nothing. A tab at the start of a line
+// that the width wrapped takes no width in PowerPoint.
 func word97Breaks(on bool) string {
 	if on {
-		return "; -ivy-line-break: word97"
+		return "; -ivy-line-break: word97; -ivy-tab-wrap: collapse"
 	}
 	return ""
 }
@@ -267,8 +277,9 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 		}
 	}
 	size := scaledSize(run.Size.Or(defaultSize), scale)
+	strut, strutFamily := strutSize(p, size, scale), fontFamily(run.Latin.Or(""), run.Generic.Or(""), theme)
 	sb.WriteString(`<p style="`)
-	fmt.Fprintf(sb, "font-size:%spt;font-family:%s;", num(strutSize(p, size, scale)), fontFamily(run.Latin.Or(""), run.Generic.Or(""), theme))
+	fmt.Fprintf(sb, "font-size:%spt;font-family:%s;", num(strut), strutFamily)
 	if v := s.MarL.Or(0); v != 0 {
 		fmt.Fprintf(sb, "padding-left:%spt;", num(max(v, 0)))
 	}
@@ -372,6 +383,16 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 		}
 		sb.WriteString(` style="`)
 		writeRunStyle(sb, &r.Style, theme, scale)
+		if !tb.FontLines && r.Style.Baseline.Or(0) == 0 && scaledSize(r.Style.Size.Or(defaultSize), scale) <= strut &&
+			fontFamily(r.Style.Latin.Or(""), r.Style.Generic.Or(""), theme) != strutFamily {
+			// PowerPoint makes a line 1.2 times as high as its text,
+			// whatever its fonts. A run of another font, such as Courier
+			// New in a line of Tahoma, has another ascent and descent, and
+			// its line would make the line of the layout higher (page 20
+			// of poi/ppt/npe.ppt). A line height of 0 keeps it out of the
+			// line, and the strut of the paragraph is as high.
+			sb.WriteString("line-height:0;")
+		}
 		sb.WriteString(`">`)
 		sb.WriteString(escapeText(r.Text, &r.Style))
 		sb.WriteString("</span>")

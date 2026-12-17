@@ -29,7 +29,9 @@ func TestListNumbers(t *testing.T) {
 \pard\ls3 g\par
 \pard\ls0 h\par}`))
 	for _, want := range []string{
-		`PMingLiU&quot;, serif; font-size: 12pt">가.</span>	<span`,
+		// The number of PMingLiU has the line of Microsoft JhengHei, which
+		// Word draws for it (D111).
+		`PMingLiU&quot;, serif; font-size: 12pt; line-height: 1.7291; -ivy-line-multiple: 1 center">가.</span>	<span`,
 		`">나.</span>	<span`,
 		`">나-1)</span> <span`,
 		`">다.</span>	<span`,

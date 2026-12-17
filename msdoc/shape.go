@@ -64,6 +64,9 @@ const shapeScale = 2
 type drawing struct {
 	shapes map[uint32]*odraw.Shape
 	pics   *odraw.Pictures
+	// order is the place of each shape at the top of its drawing, from 1,
+	// by its id: Word draws a later shape over an earlier one.
+	order map[uint32]int
 }
 
 // readDrawing reads the OfficeArtContent of the document (MS-DOC
@@ -72,7 +75,7 @@ type drawing struct {
 // which. The pictures of the store are in the stream WordDocument, or in
 // their entries.
 func (p *parser) readDrawing() *drawing {
-	d := &drawing{shapes: map[uint32]*odraw.Shape{}}
+	d := &drawing{shapes: map[uint32]*odraw.Shape{}, order: map[uint32]int{}}
 	var store []odraw.Entry
 	b := p.s.part(fcDggInfo)
 	if p.s.word6 {
@@ -97,6 +100,11 @@ func (p *parser) readDrawing() *drawing {
 		case odraw.RecDgContainer:
 			if dr := odraw.ReadDrawing(body, p.lim.MaxObjects, p.lim.MaxDepth); dr.Root != nil {
 				d.add(dr.Root, p.lim.MaxDepth)
+				for i, c := range dr.Root.Children {
+					if _, ok := d.order[c.SPID]; !ok {
+						d.order[c.SPID] = i + 1
+					}
+				}
 			}
 		}
 		b = b[8+h.Size:]
@@ -186,6 +194,9 @@ type floating struct {
 	// the left side, 2 the right side and 3 the largest side.
 	wrk    int
 	behind bool
+	// z is the place of the shape in the order of its drawing, from 1, or
+	// 0 when it is not known.
+	z int
 	// line is set for a place from the line of the anchor, which by gives
 	// as the paragraph.
 	line bool
@@ -280,6 +291,7 @@ func (p *parser) drawnAt(ctx context.Context, cp uint32, header bool) (*drawn, e
 			left: left, top: top,
 			bx: int(flags >> 1 & 3), by: int(flags >> 3 & 3), wr: int(flags >> 5 & 0xF), wrk: int(flags >> 9 & 0xF),
 			behind: flags&0x4000 != 0 || c.Flag(odraw.PropGroupBools, behindDocument, useBehindDocument, false),
+			z:      p.drawing.order[s.SPID],
 		},
 		shape: s,
 		posH:  int(c.Value(propPosH, 0)),

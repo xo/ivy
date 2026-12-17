@@ -349,14 +349,18 @@ func TestPie3D(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pm := render(t, c, 300, 300)
-	// The pie is an ellipse of half the height of its width, at the
-	// angle of view of 30 degrees.
+	pm := render(t, c, 400, 300)
+	// The pie is an ellipse of about half the height of its width, at
+	// the angle of view of 30 degrees, and it is a little above the
+	// middle of the chart.
 	red := color.NRGBA{255, 0, 0, 255}
-	if n := count(pm, red, 0, 0, 300, 75); n > 0 {
+	if n := count(pm, red, 0, 0, 400, 25); n > 0 {
 		t.Errorf("expected nothing at the top, got %d pixels of red", n)
 	}
-	if n := count(pm, red, 0, 0, 300, 300); n < 1000 {
+	if n := count(pm, red, 0, 265, 400, 300); n > 0 {
+		t.Errorf("expected nothing at the bottom, got %d pixels of red", n)
+	}
+	if n := count(pm, red, 0, 0, 400, 300); n < 1000 {
 		t.Errorf("expected the first slice, got %d pixels", n)
 	}
 }
@@ -375,12 +379,23 @@ func TestPie3DSide(t *testing.T) {
 	}
 	pm := render(t, c, 300, 300)
 	// the first slice is the right half of the pie, at the angle of view
-	// of 30 degrees, and its side is below the right half of the ellipse
-	side := darker(color.NRGBA{255, 0, 0, 255})
-	if n := count(pm, side, 150, 150, 300, 300); n < 300 {
+	// of 30 degrees, and its side is below the right half of the ellipse,
+	// shaded from the light at the left
+	side := func(x0, y0, x1, y1 int) int {
+		n := 0
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				if c := at(pm, x, y); c.R > 60 && c.R < 230 && c.G < 20 && c.B < 20 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if n := side(150, 150, 300, 300); n < 300 {
 		t.Errorf("expected the side of the first slice, got %d pixels", n)
 	}
-	if n := count(pm, side, 0, 0, 300, 120); n > 0 {
+	if n := side(0, 0, 300, 120); n > 0 {
 		t.Errorf("expected no side at the back of the pie, got %d pixels", n)
 	}
 	green := color.NRGBA{0, 255, 0, 255}

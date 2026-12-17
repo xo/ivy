@@ -262,7 +262,7 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 		sh.DefaultRowHeight = 15
 	}
 	for _, r := range sh.Rows {
-		if sh.rowHeight(&r) == 0 {
+		if w.rowHeight(&r) == 0 {
 			w.hidden = append(w.hidden, r.Index)
 		}
 	}
@@ -343,8 +343,9 @@ func (w *writer) usedRange() (Range, bool) {
 	for i, img := range w.images {
 		add(img.Row, img.Col, w.ends[i][0], w.ends[i][1])
 	}
-	if w.wb.Excel && r.Row1 >= 0 {
-		// Excel prints the columns that a text goes into past its cell
+	if (w.wb.Excel || w.wb.FromA1) && r.Row1 >= 0 {
+		// Excel and LibreOffice print the columns that a text goes into
+		// past its cell
 		for i := range w.sh.Rows {
 			if c := w.spillEnd(&w.sh.Rows[i], r.Col1); c > r.Col1 {
 				r.Col1 = c
@@ -371,7 +372,7 @@ func (w *writer) imageEnd(img Image) (int, int) {
 	}
 	row, y := img.Row, img.DY+img.Height
 	for range 4096 {
-		rh := w.sh.rowHeight(w.sh.row(row))
+		rh := w.rowHeight(w.sh.row(row))
 		if y < rh-1e-6 || row >= MaxRows-1 {
 			break
 		}
@@ -689,7 +690,7 @@ func (w *writer) rowPages(r Range, breaks bool) []Range {
 	avail := full
 	if t := sh.TitleRows; t != nil {
 		for i := max(0, t.First); i <= min(t.Last, MaxRows-1) && i-t.First < 4096; i++ {
-			avail -= sh.rowHeight(sh.row(i))
+			avail -= w.rowHeight(sh.row(i))
 		}
 	}
 	full, avail = max(full, 1), max(avail, 1)
@@ -706,7 +707,7 @@ func (w *writer) rowPages(r Range, breaks bool) []Range {
 		if ri < len(sh.Rows) && sh.Rows[ri].Index == i {
 			row = &sh.Rows[ri]
 		}
-		h := sh.rowHeight(row)
+		h := w.rowHeight(row)
 		if w.isTitle(i) && !inPlace {
 			h = 0
 		}
@@ -793,6 +794,8 @@ func (w *writer) lastRow(r Range, band []int) int {
 // scaleFor returns the scale of the cells of the range r, whose printed
 // columns are width points wide.
 func (w *writer) scaleFor(r Range, width float64) (s float64) {
+	// the heights of the rows without the rounding of a scale
+	w.scale = 0
 	p := w.sh.Page
 	if !p.Fit {
 		s := p.Scale
@@ -875,9 +878,9 @@ func (w *writer) height(r Range) float64 {
 			continue
 		}
 		n--
-		h += sh.rowHeight(row)
+		h += w.rowHeight(row)
 	}
-	return h + float64(n)*sh.grid(sh.DefaultRowHeight)
+	return h + float64(n)*w.rowHeight(nil)
 }
 
 // fitHeight returns the height of the rows of r that Excel fits to n
@@ -1069,7 +1072,7 @@ func (w *writer) css(b *strings.Builder) {
 	}
 	b.WriteString("}\n")
 	b.WriteString("table.sh+table.sh{break-before:page}\n")
-	b.WriteString("tr{break-inside:avoid;height:" + pt(w.sh.grid(w.sh.DefaultRowHeight)*s) + "}\n")
+	b.WriteString("tr{break-inside:avoid;height:" + pt(w.rowHeight(nil)*s) + "}\n")
 	b.WriteString("tr.pb{break-before:page}\n")
 	// a cell of Excel takes its padding from its style (styleCSS)
 	pad := "0 " + pt(w.padding(def, s))
@@ -1204,9 +1207,13 @@ const excelTextTop = 3.5 * 72 / printDPI
 
 // textShift returns how far the text of a cell of the style st goes down
 // from where the layout puts it, in points at the scale of the cells, so
-// that its baseline is where Excel 2024 prints it, or 0. The layout puts a
+// that its baseline is where Excel 2024 prints it, or 0. height is the
+// height of the cell, in points without the scale. shrunk is the size of
+// a font that shrinks to fit the cell, and lineH the height of the line
+// that the cell sets, at the scale of the cells, or 0. The layout puts a
 // line of a font of the normal height in the box of the ascent and the
-// descent of hhea of the font. Excel puts it in the box of usWinAscent and
+// descent of hhea of the font, and a line of the height lineH around the
+// middle of that box. Excel puts it in the box of usWinAscent and
 // usWinDescent of OS/2, with the external leading over usWinAscent, at
 // the size of the font on the printer:
 //
@@ -1218,13 +1225,22 @@ const excelTextTop = 3.5 * 72 / printDPI
 //     usWinDescent, ends 5.5 dots above the middle of the gridline at
 //     100%, 1.5 dots at 50% and 15.5 dots at 200%. A font that is lower
 //     than the default font of the workbook takes the box of the default
-//     font under its baseline.
+//     font under its baseline. In a row that holds the box of the font
+//     and the gap, but not the box of the default font, the box, with
+//     usWinAscent, starts at the middle of the gridline at the top, and
+//     Excel cuts the bottom of the text: the rows of 102 dots of Arial of
+//     10 points under Calibri of 11 points of poi/xls/mr-extra-lines.xls
+//     and poi/xls/45365-2.xls print so. A text in a row lower than its box
+//     and the gap keeps its place at the bottom, and Excel cuts its top,
+//     as the rows of 72 to 115 dots of Calibri of 11 points of
+//     c90-scale.xlsx and the rows of 6 to 10 points of c90-low.xlsx of the
+//     review show.
 //
 // The rules put the baselines of Calibri, Cambria, Arial, Verdana and Times
 // New Roman of 8 to 22 points within 0.25 points of Excel, at 50%, 100%
 // and 200%. They move Calibri of 11 points at the bottom 0.66 points up,
 // and at the top 2.48 points down. Then the text goes down by excelOrigin.
-func (w *writer) textShift(cell *Cell, st *Style) float64 {
+func (w *writer) textShift(cell *Cell, st *Style, height, shrunk, lineH float64) float64 {
 	if !w.wb.Excel || w.sh.Lines == nil || st.Rotation != 0 {
 		return 0
 	}
@@ -1253,10 +1269,23 @@ func (w *writer) textShift(cell *Cell, st *Style) float64 {
 			size = r.Font.Size
 		}
 	}
+	if shrunk > 0 {
+		size = shrunk / s
+	}
 	bx, ok := w.sh.Lines.box(f, min(409, size)*s)
 	if !ok {
 		return 0
 	}
+	// extra is the leading that Excel gives the font past its face, which
+	// goes under the text
+	extra := measuredLead(f, size, math.Round(min(409, size)*s*printDPI/72)) * 72 / printDPI
+	// half is the half of the line box of the layout, and up the part of
+	// the line from its middle to its baseline
+	half := (bx.ascent + bx.descent) / 2
+	if lineH > 0 {
+		half = lineH / 2
+	}
+	up := (bx.ascent - bx.descent) / 2
 	// inside returns the part of the gridline or the border of the side
 	// k of the cell inside the cell
 	inside := func(k int) float64 {
@@ -1270,12 +1299,14 @@ func (w *writer) textShift(cell *Cell, st *Style) float64 {
 	}
 	switch st.VAlign {
 	case "top":
-		return excelOrigin + bx.above + bx.lead + excelTextTop - (inside(0) + bx.ascent)
+		return excelOrigin + bx.above + bx.lead + excelTextTop - (inside(0) + half + up)
 	case "center":
 		return excelOrigin + ((bx.above-bx.below)-(bx.ascent-bx.descent))/2
 	case "", "bottom":
-		below := bx.below + bx.lead
-		if db, ok := w.sh.Lines.box(def, defSize*s); ok {
+		below := bx.below + bx.lead + extra
+		db, ok := w.sh.Lines.box(def, defSize*s)
+		db.lead += measuredLead(def, defSize, math.Round(defSize*s*printDPI/72)) * 72 / printDPI
+		if ok {
 			below = max(below, db.below+db.lead)
 		}
 		// the gap of 1.5, 5.5 and 15.5 dots at 50%, 100% and 200%
@@ -1284,7 +1315,14 @@ func (w *writer) textShift(cell *Cell, st *Style) float64 {
 			gap = 10*s - 4.5
 		}
 		gap = max(0, gap) * 72 / printDPI
-		return excelOrigin + inside(2) + bx.descent - (below + gap)
+		shift := excelOrigin + inside(2) + half - up - (below + gap)
+		if height*s >= bx.winAbove+bx.lead+bx.below+extra+gap {
+			// the baseline of the box at the top of the cell, less the
+			// baseline that the layout gives the text at the bottom
+			top := excelOrigin + bx.winAbove + bx.lead - (height*s - inside(2) - half + up)
+			shift = max(shift, top)
+		}
+		return shift
 	}
 	return 0
 }
@@ -1631,6 +1669,20 @@ func (w *writer) centerTop(r Range) float64 {
 	return top
 }
 
+// rowHeight returns the height of the row r, or of a row that the sheet
+// does not hold for nil, in points without the scale of the cells. With
+// RowDots, Excel prints a row of d dots at the scale s as d × s dots,
+// rounded half up: the rows of 109 dots of c90-scale.xlsx of the review
+// print as 55 dots at 50%, and the rows of 115 dots as 81 dots at 70%.
+func (w *writer) rowHeight(r *Row) float64 {
+	h := w.sh.rowHeight(r)
+	s := w.scale
+	if !w.sh.RowDots || !(h > 0) || !(s > 0) || s == 1 {
+		return h
+	}
+	return math.Floor(h*printDPI/72*s+0.5+1e-6) * 72 / printDPI / s
+}
+
 // isTitle reports whether the row i is a row of the print titles.
 func (w *writer) isTitle(i int) bool {
 	t := w.sh.TitleRows
@@ -1718,7 +1770,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 		if ri < len(sh.Rows) && sh.Rows[ri].Index == i {
 			row = &sh.Rows[ri]
 		}
-		h := sh.rowHeight(row)
+		h := w.rowHeight(row)
 		if h == 0 || (skipTitles && w.isTitle(i)) {
 			continue
 		}
@@ -1758,7 +1810,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 		if w.rowBreaks[i] && !firstRow {
 			w.body.WriteString(` class="pb"`)
 		}
-		if h != sh.grid(sh.DefaultRowHeight) {
+		if h != w.rowHeight(nil) {
 			w.body.WriteString(` style="height:` + pt(h*w.scale) + `"`)
 		}
 		w.body.WriteString(">")
@@ -1947,16 +1999,30 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		// normal is set while the lines of the text of the cell have the
 		// normal height of their fonts
 		normal := hasText && rowspan == 1 && !marks && st.Rotation == 0
-		// fixed is set when the cell sets the size of its font or the
-		// height of its lines
-		fixed := false
+		// shrunk is the size of a font that shrinks, and lineH the height
+		// that the cell sets for its line of text, at the scale of the
+		// cells, or 0
+		shrunk, lineH := 0.0, 0.0
+		// h is the height of the cell. The rows of a merged cell keep
+		// their heights in the layout, so a line can take the height of
+		// them all
+		h := w.rowHeight(srcRowp)
+		if rowspan > 1 {
+			h = w.spanHeight(i, m.m.Row1, skipTitles)
+		}
 		if hasText && cell.Color.A != 0 {
 			inline = append(inline, "color:"+hex(cell.Color))
 		}
 		if hasText && st.Shrink && !st.Wrap {
-			if f := w.shrink(cell, st, band[k:k+colspan]); f > 0 {
+			if f := w.shrink(cell, st, band[k:k+colspan], h); f > 0 {
 				inline = append(inline, "font-size:"+pt(f))
-				normal, fixed = false, true
+				normal, shrunk = false, f
+				if w.wb.Excel {
+					// the padding of Excel is of the font it prints
+					small := *st
+					small.Font.Size = f / w.scale
+					inline = append(inline, "padding-left:"+pt(w.sidePadding(&small, 3)), "padding-right:"+pt(w.sidePadding(&small, 1)))
+				}
 			}
 		}
 		wrap := wraps(st)
@@ -1964,12 +2030,6 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		// wraps in rows that keep their heights, or 0
 		clipText := 0.0
 		if hasText && w.sh.FixedRows {
-			h := w.sh.rowHeight(srcRowp)
-			if rowspan > 1 {
-				// the rows of a merged cell keep their heights in the
-				// layout, so a line can take the height of them all
-				h = w.spanHeight(i, m.m.Row1, skipTitles)
-			}
 			if wrap && st.Rotation == 0 && w.lines(cell, st, h) < 2 {
 				// Excel shows the first line of a text that wraps in a row
 				// of one line, and the row keeps its height
@@ -1978,7 +2038,7 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			}
 			if lh := w.lineHeight(cell, st, h, wrap); lh > 0 {
 				inline = append(inline, "line-height:"+pt(lh))
-				normal, fixed = false, true
+				normal, lineH = false, lh
 			}
 			if wrap && st.Rotation == 0 {
 				// Excel keeps the heights of the rows, and cuts the lines
@@ -2011,7 +2071,7 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		b.WriteString(">")
 		over := false
 		if marks {
-			markHeight := w.sh.rowHeight(srcRowp)
+			markHeight := w.rowHeight(srcRowp)
 			if rowspan > 1 {
 				markHeight = w.spanHeight(i, m.m.Row1, skipTitles)
 			}
@@ -2028,8 +2088,8 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			}
 		}
 		shift := 0.0
-		if hasText && !marks && !fixed {
-			shift = round2(w.textShift(cell, st))
+		if hasText && !marks {
+			shift = round2(w.textShift(cell, st, h, shrunk, lineH))
 		}
 		if shift != 0 && clipText <= 0 {
 			b.WriteString(`<span class="t" style="top:` + pt(shift) + `">`)
@@ -2389,7 +2449,7 @@ func (w *writer) spanHeight(row0, row1 int, skipTitles bool) float64 {
 		if skipTitles && w.isTitle(i) {
 			continue
 		}
-		h += w.sh.rowHeight(w.sh.row(i))
+		h += w.rowHeight(w.sh.row(i))
 	}
 	return h
 }
@@ -2436,12 +2496,12 @@ func (w *writer) imagesAt(i, k int, band []int, m *mergeState) []placed {
 			out = append(out, placed{img: img, dx: img.DX, dy: img.DY})
 		case m == nil && i >= img.Row && i <= row1 && row1-img.Row < maxSliceRows &&
 			c >= img.Col && c <= col1 && (k == 0 || band[k-1] < img.Col):
-			p := placed{img: img, dx: img.DX, dy: img.DY, slice: true, clipH: w.sh.rowHeight(w.sh.row(i))}
+			p := placed{img: img, dx: img.DX, dy: img.DY, slice: true, clipH: w.rowHeight(w.sh.row(i))}
 			for cc := img.Col; cc < c && cc-img.Col < 1024; cc++ {
 				p.dx -= w.colWidth(cc)
 			}
 			for rr := img.Row; rr < i; rr++ {
-				p.dy -= w.sh.rowHeight(w.sh.row(rr))
+				p.dy -= w.rowHeight(w.sh.row(rr))
 			}
 			for j := k; j < len(band) && band[j] <= col1; j++ {
 				p.clipW += w.colWidth(band[j])
@@ -2457,7 +2517,7 @@ func (w *writer) imagesAt(i, k int, band []int, m *mergeState) []placed {
 				dx += w.colWidth(cc)
 			}
 			for rr := i; rr < img.Row && rr-i < 4096; rr++ {
-				dy += w.sh.rowHeight(w.sh.row(rr))
+				dy += w.rowHeight(w.sh.row(rr))
 			}
 			out = append(out, placed{img: img, dx: dx, dy: dy})
 		}
@@ -2559,8 +2619,14 @@ func (w *writer) imageTag(img Image, pos string) {
 
 // shrink returns the size of the font of a cell whose style shrinks its
 // text to fit its columns, or 0 when the text fits. It guesses the width of
-// the text from the size of the font.
-func (w *writer) shrink(cell *Cell, st *Style, cols []int) float64 {
+// the text from the size of the font, or measures it with the faces of
+// the fonts in a sheet of Excel, where the font takes a whole number of
+// dots to the em: Excel prints "Hxg shrink this long text" of Calibri of
+// 11 points at 5.28 points in a column of 10 characters, in
+// c90-low.xlsx of the review. A text turned by 90 degrees fits the height
+// of the cell, height, instead. With Paragraphs, the longest line of the
+// text must fit.
+func (w *writer) shrink(cell *Cell, st *Style, cols []int, height float64) float64 {
 	size := st.Font.Size
 	if size <= 0 {
 		size = w.style(0).Font.Size
@@ -2572,8 +2638,32 @@ func (w *writer) shrink(cell *Cell, st *Style, cols []int) float64 {
 	for _, c := range cols {
 		width += w.colWidth(c)
 	}
+	if st.Rotation == 90 || st.Rotation == -90 {
+		width = height
+	}
 	width -= 2 * w.padding(st, 1)
+	if w.wb.Excel && width > 0 {
+		f := st.Font
+		if f.Family == "" {
+			def := w.style(0).Font
+			f.Family, f.Generic = def.Family, def.Generic
+		}
+		if need, ok := w.sh.Lines.textWidth(f, cell.Text, size); ok && need > 0 {
+			if need <= width {
+				return 0
+			}
+			// Excel prints the font at a whole number of dots to the em
+			dots := math.Floor(size*width/need*w.scale*printDPI/72 + 1e-6)
+			return max(1, dots) * 72 / printDPI
+		}
+	}
 	n := utf8.RuneCountInString(cell.Text)
+	if w.wb.Paragraphs {
+		n = 0
+		for line := range strings.Lines(cell.Text) {
+			n = max(n, utf8.RuneCountInString(strings.TrimRight(line, "\r\n")))
+		}
+	}
 	need := float64(n) * size * 0.5
 	if need <= width || need <= 0 || width <= 0 {
 		return 0
@@ -2646,7 +2736,7 @@ func (w *writer) overflow(cell *Cell, st *Style, cols []int) string {
 func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 	b := &w.body
 	text := func(s string) string {
-		if !st.Wrap || !wrap {
+		if (!st.Wrap || !wrap) && !w.wb.Paragraphs {
 			s = strings.ReplaceAll(s, "\r\n", " ")
 			s = strings.ReplaceAll(s, "\n", " ")
 		}

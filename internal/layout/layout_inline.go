@@ -142,12 +142,19 @@ func iterLineBoxes(lc *layoutContext, box *Box, positionY, bottomSpace float64, 
 		// float can leave a room at its height, and the next line goes
 		// there, as a part of the same row (D63).
 		var row *lineRow
+		// keepTabs is true when the last line ends in a forced line break
+		// or in a tab, for -ivy-tab-wrap: the tab at the start of the next
+		// line then keeps its width.
+		keepTabs := false
 		for {
 			lc.spend(1)
 			lc.lineRow, lc.nextRow = row, nil
+			wrapped := lc.wrapped
+			lc.wrapped = skip != nil && !keepTabs
 			line, resumeAt := layoutLine(
 				lc, box, positionY, bottomSpace, skip, containingBlock,
 				absoluteBoxes, fixedBoxes, firstLetterStyle, firstLineStyle)
+			lc.wrapped, keepTabs = wrapped, lc.lineForced || endsInTab(line)
 			next := lc.nextRow
 			lc.lineRow, lc.nextRow = nil, nil
 			firstLineStyle = nil
@@ -229,8 +236,9 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 
 	// Port: upstream has no tab stops. They are measured from the start
 	// edge of the margin box of the block container of the line.
-	defer func(origin float64) { lc.tabOrigin = origin }(lc.tabOrigin)
+	defer func(origin, start float64) { lc.tabOrigin, lc.wrapStart = origin, start }(lc.tabOrigin, lc.wrapStart)
 	lc.tabOrigin = containingBlock.PositionX
+	wrapped := lc.wrapped
 
 	var line *Box
 	var resumeAt skipStack
@@ -248,6 +256,10 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 			roomStart, roomEnd = positionX-availableWidth, positionX
 		}
 		positionX += linebox.textIndent
+		lc.wrapStart = math.NaN()
+		if wrapped {
+			lc.wrapStart = positionX
+		}
 
 		linePlaceholders, waitingFloats = nil, nil
 		lineAbsolutes, lineFixed = nil, nil
@@ -259,6 +271,7 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 			&waitingFloats, &lineChildren, firstLetterStyle, firstLineStyle)
 		line, resumeAt = split.box, split.resumeAt
 		preservedLineBreak := split.preservedLineBreak
+		lc.lineForced = preservedLineBreak
 		// Port: upstream has no -ivy-wrap-flow. A float of -ivy-wrap-flow
 		// that the line placed cuts the line in rooms, as a float before
 		// the line does. So the line is laid out again next to it, with
@@ -289,6 +302,7 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 			}
 			if s, lists, ok := lc.shrinkSplit(split, maxX, resplit); ok {
 				line, resumeAt, preservedLineBreak = s.box, s.resumeAt, s.preservedLineBreak
+				lc.lineForced = preservedLineBreak
 				lineAbsolutes, lineFixed, linePlaceholders, waitingFloats = lists[0], lists[1], lists[2], lists[3]
 			}
 		}
@@ -796,7 +810,11 @@ func splitInlineLevel(lc *layoutContext, box *Box, positionX, maxX, bottomSpace 
 			lc, box, maxX-positionX, skipBytes, isLineStart)
 		if newBox != nil && newBox.isTab {
 			// Port: upstream has no tab stops.
-			lc.placeTab(newBox, positionX)
+			var before []lineChild
+			if lineChildren != nil {
+				before = *lineChildren
+			}
+			lc.placeTab(newBox, positionX, before)
 		}
 		result.box = newBox
 		result.preservedLineBreak = preservedLineBreak

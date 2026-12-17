@@ -350,6 +350,10 @@ type TextBody struct {
 	// PowerPoint draws its slides, except the runs that RunStyle.Kern
 	// kerns.
 	NoKerning bool
+	// NoLigatures draws the text without the common ligatures of its
+	// fonts, such as "ti" of Calibri, as PowerPoint draws its slides (page
+	// 5 of poi/pptx/custom-geometry.pptx).
+	NoLigatures bool
 	// WinBaseline puts the baseline of each line where PowerPoint puts it,
 	// from the Windows ascent and descent of its font, and not where CSS
 	// puts it (D71).
@@ -357,7 +361,8 @@ type TextBody struct {
 	// Word97Breaks breaks the lines as PowerPoint does, with
 	// -ivy-line-break 'word97' of the layout: a line does not break after
 	// "/" before a character that is not a space (page 20 of
-	// poi/ppt/npe.ppt), and it can break after "-" before a digit.
+	// poi/ppt/npe.ppt), and it can break after "-" before a digit. A tab
+	// at the start of a wrapped line takes no width (-ivy-tab-wrap).
 	Word97Breaks bool
 	// TightBullets puts the text of a paragraph without a hanging indent
 	// right after its bullet, as PowerPoint draws it. ParseTextBody sets
@@ -732,7 +737,7 @@ func ParseBodyStyle(n roxmltree.Node) BodyStyle {
 // list style of n goes over both, and the styles of the paragraphs and the
 // runs come from them.
 func (c *Colors) ParseTextBody(n roxmltree.Node, list *ListStyle, run *RunStyle, body BodyStyle, fields Fields) *TextBody {
-	tb := &TextBody{Body: body, NoKerning: true, WinBaseline: true, TightBullets: true}
+	tb := &TextBody{Body: body, NoKerning: true, NoLigatures: true, WinBaseline: true, TightBullets: true}
 	styles := *list
 	if run != nil {
 		for i := range styles {

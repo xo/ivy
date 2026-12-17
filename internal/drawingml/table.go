@@ -440,10 +440,11 @@ func (tab *Table) html(w, h float64, theme *Theme) (string, float64, float64) {
 	}
 	pageW := max(tableW, w, 1)
 	page := max(h*overflowLines, h+720)
-	noKerning, win, word97 := false, false, false
+	noKerning, noLigatures, win, word97 := false, false, false, false
 	for _, r := range tab.Rows {
 		for _, c := range r.Cells {
 			noKerning = noKerning || c.Text != nil && c.Text.NoKerning
+			noLigatures = noLigatures || c.Text != nil && c.Text.NoLigatures
 			win = win || c.Text != nil && c.Text.WinBaseline
 			word97 = word97 || c.Text != nil && c.Text.Word97Breaks
 		}
@@ -454,9 +455,9 @@ func (tab *Table) html(w, h float64, theme *Theme) (string, float64, float64) {
 html, body { margin: 0; padding: 0 }
 table { border-collapse: collapse; border-spacing: 0; table-layout: fixed }
 td { overflow-wrap: break-word; padding: 0; direction: ltr }
-p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; hyphens: none%s%s%s }
+p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; hyphens: none%s%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
-</style></head><body><table style="width:%spt`, num(pageW), num(page), kerning(noKerning), winBaseline(win), word97Breaks(word97), num(tableW))
+</style></head><body><table style="width:%spt`, num(pageW), num(page), kerning(noKerning), ligatures(noLigatures), winBaseline(win), word97Breaks(word97), num(tableW))
 	// the collapsed borders of CSS put half of the outer borders out of the
 	// grid, and PowerPoint draws the grid at the place of the frame
 	if left, top := outerBorders(tab); left > 0 || top > 0 {

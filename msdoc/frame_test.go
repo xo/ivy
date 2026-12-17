@@ -118,7 +118,7 @@ func TestFramePosition(t *testing.T) {
 			`<div style="width: 144pt; float: right; margin: 0pt 0pt 0pt 0pt">`},
 		// 2 inches below the top of the margin: a page float (D60)
 		{"margin", frame(0, 0, 0, 2880, 2880, 0),
-			`<div style="width: 144pt; float: left; margin: 0pt 0pt 0pt 0pt; -ivy-float-position: margin 144pt">`},
+			`<div style="width: 144pt; float: left; margin: 0pt 0pt 0pt 0pt; -ivy-float-position: page 216pt">`},
 		// 3 inches below the top of the page
 		{"page top", frame(0, pcVertPage, 0, 4320, 2880, 0),
 			`<div style="width: 144pt; float: left; margin: 0pt 0pt 0pt 0pt; -ivy-float-position: page 216pt">`},
@@ -137,13 +137,13 @@ func TestFramePosition(t *testing.T) {
 		// float with a margin to the right side of the column of 6
 		// inches
 		{"margin top and bottom", frame(0, 0, 1440, 2880, 2880, wrTopBottom),
-			`<div style="width: 144pt; float: left; margin: 0pt 216pt 0pt 72pt; -ivy-float-position: margin 144pt">`},
+			`<div style="width: 144pt; float: left; margin: 0pt 216pt 0pt 72pt; -ivy-float-position: page 216pt">`},
 		// at the center of the column
 		{"margin center", frame(0, 0, dxaAbsCenter, 2880, 2880, 0),
-			`<div style="width: 144pt; float: left; margin: 0pt 144pt 0pt 144pt; -ivy-float-position: margin 144pt">`},
+			`<div style="width: 144pt; float: left; margin: 0pt 144pt 0pt 144pt; -ivy-float-position: page 216pt">`},
 		// of the width of its text: the width of the column
 		{"margin auto", frame(0, 0, 0, 2880, 0, 0),
-			`<div style="width: 432pt; float: left; margin: 0pt 0pt 0pt 0pt; -ivy-float-position: margin 144pt">`},
+			`<div style="width: 432pt; float: left; margin: 0pt 0pt 0pt 0pt; -ivy-float-position: page 216pt">`},
 		// no text beside the frame: a block at its position
 		{"top and bottom", frame(0, pcVertParagraph, 1440, 200, 2880, wrTopBottom),
 			`<div style="height: 10pt"></div><div style="width: 144pt; margin-left: 72pt">`},
@@ -188,7 +188,7 @@ func TestFrameParagraphs(t *testing.T) {
 	if n := strings.Count(html, "<div"); n != 1 {
 		t.Errorf("got %d blocks, want 1:\n%s", n, html)
 	}
-	if want := "-ivy-float-position: margin 72pt"; !strings.Contains(html, want) {
+	if want := "-ivy-float-position: page 144pt"; !strings.Contains(html, want) {
 		t.Errorf("expected %q:\n%s", want, html)
 	}
 }
@@ -205,15 +205,15 @@ func TestPageFloatFiles(t *testing.T) {
 	}{
 		// The table is 9 points from the text at its right, and keeps the
 		// rows that fit below its anchor (D102).
-		{"t-late", []string{"margin: 0pt 9pt 0pt -5.65pt; -ivy-float-position: margin 72pt; -ivy-float-break: anchor"}},
-		{"t-page2", []string{"-ivy-float-position: margin 72pt"}},
-		{"f-late", []string{"-ivy-float-position: margin 70.25pt"}},
-		{"s-late", []string{"-ivy-float-position: margin 72pt"}},
-		{"f-bottom", []string{"-ivy-float-position: margin 502.55pt"}},
+		{"t-late", []string{"margin: 0pt 9pt 0pt -5.65pt; -ivy-float-position: page 144pt; -ivy-float-break: anchor"}},
+		{"t-page2", []string{"-ivy-float-position: page 144pt"}},
+		{"f-late", []string{"-ivy-float-position: page 142.25pt"}},
+		{"s-late", []string{"-ivy-float-position: page 144pt"}},
+		{"f-bottom", []string{"-ivy-float-position: page 574.55pt"}},
 		{"t-bottom", []string{"-ivy-float-position: margin bottom"}},
-		{"t-two", []string{"-ivy-float-position: margin 72pt", "-ivy-float-position: margin 72pt"}},
-		{"t-loop3", []string{"-ivy-float-position: margin 0pt"}},
-		{"t-loop2", []string{"-ivy-float-position: margin 0pt"}},
+		{"t-two", []string{"-ivy-float-position: page 144pt", "-ivy-float-position: page 144pt"}},
+		{"t-loop3", []string{"-ivy-float-position: page 72pt"}},
+		{"t-loop2", []string{"-ivy-float-position: page 72pt"}},
 		{"t-nofit", []string{"-ivy-float-position: page 684pt"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

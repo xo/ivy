@@ -53,10 +53,42 @@ func TestSpillColumns(t *testing.T) {
 	if n := strings.Count(doc, "<table "); n < 3 || strings.Count(doc, `<span class="cr"`) != n-1 {
 		t.Errorf("expected the rest of the text in each band after the first, got %d tables:\n%s", n, doc)
 	}
-	// a sheet that is not of Excel keeps its used range
+	// LibreOffice prints the columns of the text too
+	w = newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, FromA1: true}, sh, ivy.Limits{}.WithDefaults())
+	if r, _ := w.usedRange(); r.Col1 < 4 {
+		t.Errorf("expected the used range of LibreOffice to reach column E, got: %+v", r)
+	}
+	// a sheet of another program keeps its used range
 	w = newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}}, sh, ivy.Limits{}.WithDefaults())
 	if r, _ := w.usedRange(); r.Col1 != 0 {
 		t.Errorf("expected the used range to end at column A, got: %+v", r)
+	}
+}
+
+// TestParagraphs checks that a workbook with Paragraphs shows each line of
+// a cell that does not wrap on a line of its own, and spills the text
+// by its longest line, as LibreOffice prints
+// libreoffice/ods/rich-text-cells.ods.
+func TestParagraphs(t *testing.T) {
+	text := "one\n" + strings.Repeat("abcdefgh ", 7) + "\nthree"
+	for _, para := range []bool{false, true} {
+		sh := &Sheet{
+			Name: "Lines", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+			Rows: []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: text}}}},
+		}
+		wb := &Workbook{Sheets: []*Sheet{sh}, FromA1: true, Paragraphs: para}
+		w := newWriter(t.Context(), wb, sh, ivy.Limits{}.WithDefaults())
+		if r, _ := w.usedRange(); r.Col1 < 3 {
+			t.Errorf("paragraphs %t: expected the longest line to reach column D, got: %+v", para, r)
+		}
+		src, err := wb.Source(t.Context(), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := document(t, src, 0)
+		if got := strings.Contains(doc, "one\nabcdefgh"); got != para {
+			t.Errorf("paragraphs %t: expected the lines kept %t:\n%s", para, para, doc)
+		}
 	}
 }
 

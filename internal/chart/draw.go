@@ -169,6 +169,7 @@ func (cv *canvas) draw() {
 	side, _ := c.gaps()
 	area := box{side, side, cv.w - side, cv.h - side}
 	area = cv.title(area)
+	titled := area
 	area = cv.legend(area)
 	plotBox, inner := area, false
 	if b := c.plotAt; !math.IsNaN(b[0]) && !math.IsNaN(b[2]) {
@@ -183,6 +184,8 @@ func (cv *canvas) draw() {
 	switch {
 	case c.unsupported != "" || len(c.plots) == 0:
 		cv.frame(plotBox)
+	case c.plots[0].kind == kindPie && c.plots[0].flat3D:
+		cv.pie3D(c.pieRoom(pie3DArea(plotBox, inner, side, titled, area), inner))
 	case c.plots[0].kind == kindPie:
 		cv.pie(plotBox, inner)
 	case c.plots[0].special == "treemap":
@@ -318,7 +321,8 @@ func (cv *canvas) entries() []entry {
 				name = "Series " + strconv.Itoa(s.index+1)
 			}
 			e := entry{text: name, fill: s.color, noFill: s.noFill, stroke: cv.outline(s), p: p, s: s}
-			if p.kind == kindLine || p.kind == kindScatter && !p.bubbles || p.kind == kindRadar && !p.filled {
+			// the key of a ribbon of a 3D line is a box, as the key of a bar
+			if p.kind == kindLine && !p.ribbon3D || p.kind == kindScatter && !p.bubbles || p.kind == kindRadar && !p.filled {
 				e.line = cv.drawsLine(p, s)
 				e.stroke, e.lineWidth, e.dash = s.color, s.lineWidth, s.dash
 				e.marker = cv.markerOf(p, s)

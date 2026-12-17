@@ -603,3 +603,40 @@ func TestTextShift(t *testing.T) {
 		t.Errorf("expected the cells without their spans:\n%s", got)
 	}
 }
+
+// TestCroppedPicture checks that a picture whose a:srcRect cuts its image
+// draws as a shape, which crops it, and that the offset of its anchor in a
+// row of a fixed height takes the scale of the rows, as Excel prints the
+// logo of libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx.
+func TestCroppedPicture(t *testing.T) {
+	drawing := `<?xml version="1.0" encoding="UTF-8"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ` +
+		`xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+		`<xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>254000</xdr:rowOff></xdr:from>` +
+		`<xdr:to><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>508000</xdr:rowOff></xdr:to>` +
+		`<xdr:pic><xdr:blipFill><a:blip r:embed="rId1"/><a:srcRect t="50000"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>` +
+		`<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>` +
+		`<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`
+	book := fixture.XLSXBook{
+		Sheets: []fixture.XLSXSheet{{
+			Name: "Logo",
+			Body: `<sheetData><row r="1" ht="60" customHeight="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row></sheetData><drawing r:id="rId1"/>`,
+			Rels: `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>`,
+		}},
+		Extra: []fixture.Entry{
+			{Name: "xl/drawings/drawing1.xml", Data: []byte(drawing)},
+			{Name: "xl/drawings/_rels/drawing1.xml.rels", Data: []byte(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+				`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>`)},
+			{Name: "xl/media/image1.png", Data: fixture.PNG(4, 2, color.NRGBA{0, 0, 255, 255})},
+		},
+	}
+	d := open(t, fixture.XLSX(book), ivy.Config{Fonts: officeFonts()})
+	_, docs := sourceOf(t, d)
+	doc := docs[0]
+	// the picture draws as an object of the scene, 20 points into the row
+	// of 60 points at the scale of 0.968 of the rows of Calibri
+	for _, want := range []string{"ivy-object:shape", "top:19.36pt"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("expected %q in the sheet:\n%s", want, doc)
+		}
+	}
+}

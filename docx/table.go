@@ -315,7 +315,7 @@ func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64
 	}
 	sec := c.sections[c.section]
 	y := number(attrOf(pp, "tblpY"), 0) / 20
-	position := floatPosition(attrOf(pp, "vertAnchor"), attrOf(pp, "tblpYSpec"), y)
+	position := c.position(attrOf(pp, "vertAnchor"), attrOf(pp, "tblpYSpec"), y)
 	if c.anchoring && attrOf(pp, "vertAnchor") == "text" {
 		position = "line " + pt(min(max(y, -maxDrawingSize), maxDrawingSize))
 	}

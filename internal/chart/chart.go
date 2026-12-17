@@ -156,6 +156,8 @@ type Chart struct {
 	// cat is the axis of x.
 	cat, val   axis
 	cat2, val2 axis
+	// ser is the axis of the series of a 3D chart, c:serAx.
+	ser axis
 	// legend is the position of the legend: right, left, top, bottom or
 	// top-right. It is empty for no legend.
 	legend     string
@@ -274,6 +276,10 @@ type plot struct {
 	bar3D    bool
 	gapDepth float64
 	shape    string
+	// ribbon3D says that the plot is a 3D line chart, c:line3DChart, whose
+	// lines draw as ribbons, or a 3D area chart, c:area3DChart, whose
+	// areas draw as slabs.
+	ribbon3D bool
 	// secondary draws the plot on the secondary axes.
 	secondary bool
 	// hiLow draws the lines from the highest to the lowest value of each
@@ -575,7 +581,7 @@ func newChart(opts Options) *Chart {
 		cat: newAxis(), val: newAxis(), cat2: newAxis(), val2: newAxis(),
 		blanks:   "gap",
 		rotX:     30,
-		view:     view3D{rotX: math.NaN(), rotY: math.NaN(), depth: 100, height: math.NaN()},
+		view:     view3D{rotX: math.NaN(), rotY: math.NaN(), depth: 100, height: math.NaN(), perspective: math.NaN()},
 		text:     textStyle{size: 10},
 		titleAt:  [2]float64{math.NaN(), math.NaN()},
 		legendAt: nan4(),

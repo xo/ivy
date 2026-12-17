@@ -3,6 +3,7 @@ package docx
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/xo/okage/roxmltree"
 	"github.com/xo/okage/svg"
@@ -215,9 +216,15 @@ func (c *converter) family(p props) string {
 // Latin font that neither the program nor that VM has takes the line of
 // the font that Word draws for it (wordSubstitute), else the line of the
 // generic family, which is Liberation Serif, Liberation Sans or Liberation
-// Mono (D28). Without a Latin font, the East Asian font gives the height.
+// Mono (D28). Without a Latin font, the East Asian font gives the height,
+// and so does it for a run of East Asian text (eastAsianLine).
 func (c *converter) lineRatio(p props) float64 {
 	latin := c.font(p["font"])
+	if p[lineEastAsian] != "" {
+		if r, ok := c.eastAsianLine(c.font(p["font.ea"])); ok {
+			return r
+		}
+	}
 	names := []string{latin}
 	if latin == "" {
 		names = append(names, c.font(p["font.ea"]))
@@ -229,7 +236,7 @@ func (c *converter) lineRatio(p props) float64 {
 		if r, ok := lineRatios[strings.ToLower(name)]; ok {
 			return r
 		}
-		if r, ok := ivyfont.WindowsLine(name); ok && name == latin {
+		if r, ok := ivyfont.WindowsLine(name); ok {
 			return r
 		}
 		if c.hasFont(name) {
@@ -253,6 +260,99 @@ func (c *converter) lineRatio(p props) float64 {
 		return lineRatios["liberation mono"]
 	}
 	return lineRatios["liberation serif"]
+}
+
+// lineEastAsian is the key of the properties of a run, or of the line of
+// a paragraph, whose text is mostly East Asian (eastAsianText).
+const lineEastAsian = "line.ea"
+
+// eastAsianText returns the properties p of a run of the text s, with
+// lineEastAsian when more than half of the bytes of s are East Asian.
+func eastAsianText(p props, s string) props {
+	n := 0
+	for _, r := range s {
+		if fontdb.IsCJK(r) {
+			n += utf8.RuneLen(r)
+		}
+	}
+	if 2*n > len(s) && p["font.ea"] != "" {
+		return p.over(props{lineEastAsian: "1"})
+	}
+	return p
+}
+
+// eastAsianLine returns the height of a single line of the East Asian font
+// name, and true, when it is a font of East Asia of the Windows VM of the
+// review (ivyfont.WindowsMetrics.EastAsianLine), or when Word draws such a
+// font for it (wordSubstitute, fontdb.WordEastAsian). It returns false for
+// another font, whose text takes the line of the Latin font.
+func (c *converter) eastAsianLine(name string) (float64, bool) {
+	if name == "" {
+		return 0, false
+	}
+	word, _ := fontdb.WordEastAsian(name)
+	for _, n := range [...]string{name, c.substitutes[strings.ToLower(name)], word} {
+		if n == "" || !ivyfont.WindowsHas(n) {
+			continue
+		}
+		if m, ok := ivyfont.WindowsMetricsOf(n); ok {
+			if r, ok := m.EastAsianLine(); ok {
+				return r, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// eastAsianLead reports whether the line of the properties p is the line
+// of a font of East Asia (eastAsianLine). Word puts about half of the
+// space of such a line that the font does not cover above its text, and
+// the rest below, as CSS does: the East Asian text of 11 points of MS
+// Gothic in libreoffice/docx/tdf133647-unicode.docx has 1.02 em of its line
+// of 1.3 em above its baseline, and 0.28 em below it (D111).
+func (c *converter) eastAsianLead(p props) bool {
+	name := c.font(p["font"])
+	if p[lineEastAsian] != "" || name == "" {
+		name = c.font(p["font.ea"])
+	}
+	_, ok := c.eastAsianLine(name)
+	return ok
+}
+
+// lineMultipleValue returns the value of -ivy-line-multiple of the
+// multiple m of a single line for a run or a line of the properties p,
+// with 'center' for the line of a font of East Asia (eastAsianLead).
+func (c *converter) lineMultipleValue(m string, p props) string {
+	if c.eastAsianLead(p) {
+		return m + " center"
+	}
+	return m
+}
+
+// runLineMultiple returns the multiple of a single line that the lines of
+// a paragraph with the properties ppr are, when the font of its line has
+// the properties line, or 0 for lines of a height in points: lines of an
+// exact height, lines of a least height above a single line, and lines on
+// a grid of lines (lineHeight).
+func (c *converter) runLineMultiple(ppr, line props) float64 {
+	n := ppr.num("spacing.line", 240)
+	switch ppr["spacing.lineRule"] {
+	case "", "auto":
+	case "atLeast":
+		if n/20 > c.lineRatio(line)*fontSize(line) {
+			return 0
+		}
+		return 1
+	default:
+		return 0
+	}
+	if c.gridPitch(ppr) > 0 {
+		return 0
+	}
+	if n <= 0 {
+		n = 240
+	}
+	return min(n/240, 10)
 }
 
 // hasFont reports whether the fonts of the program hold the font name.
@@ -545,6 +645,18 @@ func (c *converter) runStyle(p, parent props) string {
 	for _, d := range c.inherited(p) {
 		if have[d.name] != d.value {
 			s.set(d.name, d.value)
+		}
+	}
+	if c.lineParent != nil && c.lineMult > 0 {
+		// Word gives a line the largest single line of its fonts, so a
+		// run of another font has the line of its own font, times the
+		// multiple of the paragraph, as in the packages msdoc and rtf
+		// (-ivy-line-fonts of the layout)
+		if r := c.lineRatio(p); r != c.lineRatio(c.lineParent) {
+			s.set("line-height", num(r*c.lineMult))
+		}
+		if lead := c.eastAsianLead(p); lead != c.eastAsianLead(c.lineParent) {
+			s.set("-ivy-line-multiple", c.lineMultipleValue(num(c.lineMult), p))
 		}
 	}
 	for _, d := range own(p) {

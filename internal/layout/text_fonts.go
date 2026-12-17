@@ -111,6 +111,12 @@ type FontConfiguration struct {
 	// for Arial Narrow, by the key of chains (D110). A chain without such
 	// a face has no entry.
 	widthScales map[string]map[svg.FontID]float64
+	// namedExtents holds the ascent, the descent and the line gap in em of
+	// each face of a chain that draws a font of the table of the fonts of
+	// Windows through an alias or a substitute, such as Nimbus Sans Narrow
+	// for Arial Narrow, by the key of chains (D110, D111). A chain without
+	// such a face has no entry.
+	namedExtents map[string]map[svg.FontID][3]float64
 	// fallbacks holds the fallback faces of a character, by the first face
 	// of a chain and the character. A missing face is -1.
 	fallbacks map[fallbackKey]int
@@ -403,6 +409,7 @@ func (fc *FontConfiguration) AddFontFace(ruleDescriptors map[string]Value, urlFe
 		// The new faces change the faces of the families.
 		clear(fc.chains)
 		clear(fc.widthScales)
+		clear(fc.namedExtents)
 		clear(fc.fallbacks)
 		fc.clearShaped()
 		clear(fc.parents)
@@ -748,7 +755,7 @@ const maxFamilies = 64
 // does. The query looks for each family in the faces in the order of
 // FontConfiguration.query.
 func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
-	ids, _ := fc.scaledChain(style)
+	ids, _, _ := fc.scaledChain(style)
 	return ids
 }
 
@@ -759,10 +766,16 @@ func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
 // after Gill Sans MT, draws that font at its width, when the font is
 // narrower (fontdb.WidthScale, D111). A style with the fallback of a
 // browser keeps the width of the face.
-func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.FontID]float64) {
+//
+// It also returns the ascent, the descent and the line gap in em of each
+// face of the chain that draws a family of the table of the fonts of
+// Windows through an alias or a substitute, or nil when the chain has none
+// (namedExtent). A style with the fallback of a browser keeps the metrics
+// of the face.
+func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.FontID]float64, map[svg.FontID][3]float64) {
 	key := fontStyleCacheKey(style, false)
 	if ids, ok := fc.chains[key]; ok {
-		return ids, fc.widthScales[key]
+		return ids, fc.widthScales[key], fc.namedExtents[key]
 	}
 	weight := uint16(fontWeight(style.Get("font_weight")))
 	fstyle := fontStyle(str(style.Get("font_style")))
@@ -787,6 +800,7 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 	families = append(families, svg.FontFamily{Kind: svg.FontFamilySerif})
 	var ids []svg.FontID
 	var scales map[svg.FontID]float64
+	var extents map[svg.FontID][3]float64
 	// missing is the first family of the table of the fonts of Windows
 	// that the chain lacks. The face of the next generic family draws it,
 	// at its width (D111).
@@ -827,6 +841,17 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 				}
 				scales[id] = scale
 			}
+			if family.Kind == svg.FontFamilyNamed && !browser {
+				// Port: Fontconfig gives an alias the metrics of its own
+				// face. ivy gives it the metrics of the font that the
+				// document names (D110).
+				if e, ok := fc.namedExtent(id, family.Name); ok {
+					if extents == nil {
+						extents = map[svg.FontID][3]float64{}
+					}
+					extents[id] = e
+				}
+			}
 		}
 	}
 	if len(ids) == 0 {
@@ -843,7 +868,53 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 		}
 		fc.widthScales[key] = scales
 	}
-	return ids, scales
+	if extents != nil {
+		if fc.namedExtents == nil {
+			fc.namedExtents = map[string]map[svg.FontID][3]float64{}
+		}
+		fc.namedExtents[key] = extents
+	}
+	return ids, scales, extents
+}
+
+// namedExtent returns the ascent, the descent and the line gap in em of
+// the font of the table of the fonts of Windows that the face id draws in
+// place of the family name, and true, when the face is not a face of that
+// family: an alias of fontdb.Alias, such as Nimbus Sans Narrow for Arial
+// Narrow, a substitute of ivyfont.Substitute or of
+// ivyfont.NarrowSubstitute, or an East Asian substitute. The lines of the
+// text then take the height of the font that the document names, as on the
+// Windows VM of the review (D110, D111). The values are those that go-text
+// reads from a font: the typographic values of the OS/2 table with
+// USE_TYPO_METRICS, else the values of the table hhea, else usWinAscent and
+// usWinDescent for a font of the table without them. It returns false for
+// a face of the family, and for a family that the table does not hold.
+func (fc *FontConfiguration) namedExtent(id svg.FontID, name string) ([3]float64, bool) {
+	m, ok := ivyfont.WindowsMetricsOf(name)
+	if !ok || m.UnitsPerEm == 0 {
+		return [3]float64{}, false
+	}
+	face, ok := fc.db.Face(id)
+	if !ok || slices.ContainsFunc(face.Families, func(f svg.FontFamilyName) bool {
+		return strings.EqualFold(f.Name, name)
+	}) {
+		return [3]float64{}, false
+	}
+	if base, _, ok := fontdb.WeightFamily(name); ok && slices.ContainsFunc(face.Families, func(f svg.FontFamilyName) bool {
+		return strings.EqualFold(f.Name, base)
+	}) {
+		// a face of the family at a weight, such as Calibri for Calibri
+		// Light
+		return [3]float64{}, false
+	}
+	upem := float64(m.UnitsPerEm)
+	switch {
+	case m.UseTypo:
+		return [3]float64{float64(m.TypoAscender) / upem, -float64(m.TypoDescender) / upem, max(float64(m.TypoLineGap)/upem, 0)}, true
+	case m.Ascender != 0 || m.Descender != 0:
+		return [3]float64{float64(m.Ascender) / upem, -float64(m.Descender) / upem, max(float64(m.LineGap)/upem, 0)}, true
+	}
+	return [3]float64{float64(m.WinAscent) / upem, float64(m.WinDescent) / upem, 0}, true
 }
 
 // queryNarrow returns the best face for q of the narrow substitute of the
@@ -1335,6 +1406,10 @@ type fontmap struct {
 	// scales holds the scale of the width of the faces of the chain that
 	// draw their family at a share of its width, or is nil (D110).
 	scales map[svg.FontID]float64
+	// extents holds the ascent, the descent and the line gap in em of the
+	// faces of the chain that draw a font of the table of the fonts of
+	// Windows through an alias or a substitute, or is nil (namedExtent).
+	extents map[svg.FontID][3]float64
 	// kind and lang are the kind and the language of the East Asian text
 	// of the style (eastAsianStyle).
 	kind fontdb.Kind
@@ -1360,7 +1435,7 @@ type fontmapFace struct {
 // newFontmap returns the fontmap of a style.
 func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
 	m := &fontmap{fc: fc, style: style, byFace: map[*font.Face]svg.FontID{}}
-	m.chain, m.scales = fc.scaledChain(style)
+	m.chain, m.scales, m.extents = fc.scaledChain(style)
 	m.kind, m.lang = eastAsianStyle(style)
 	if isStr(style.Get("font_fallback"), "browser") {
 		// Port: Chromium asks Fontconfig for a font of the character
@@ -1382,6 +1457,18 @@ func (m *fontmap) widthScale(id svg.FontID) float64 {
 		return s
 	}
 	return 1
+}
+
+// faceExtents returns the ascent, the descent and the line gap of the face
+// f of the font id in the text of the fontmap, in em: the metrics of the
+// font that the face draws through an alias or a substitute (namedExtent),
+// else the metrics of the face (faceExtents and faceLineGap).
+func (m *fontmap) faceExtents(id svg.FontID, f *font.Face) (ascent, descent, gap float64) {
+	if e, ok := m.extents[id]; ok {
+		return e[0], e[1], e[2]
+	}
+	ascent, descent = faceExtents(f)
+	return ascent, descent, faceLineGap(f)
 }
 
 // face returns the face of a font with the variations of the style of the
@@ -1559,6 +1646,10 @@ func (m *fontmap) browserFallback(r rune) (svg.FontID, bool) {
 func (m *fontmap) primary() (*font.Face, svg.FontID) {
 	for _, id := range m.chain {
 		if f := m.face(id); f != nil {
+			// The shaper gives the primary face to the runs of the
+			// characters that it does not resolve, such as a space, and
+			// their font is the font of the face (D110).
+			m.byFace[f] = id
 			return f, id
 		}
 	}

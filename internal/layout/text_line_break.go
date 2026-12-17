@@ -273,8 +273,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 		}
 		return s, nil
 	}
-	s.ascent, s.descent = faceExtents(primary)
-	s.gap = faceLineGap(primary)
+	s.ascent, s.descent, s.gap = m.faceExtents(primaryID, primary)
 	if len(runes) == 0 {
 		return s, nil
 	}
@@ -359,11 +358,11 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 			if cap(out.Glyphs) <= maxScratch {
 				fc.shapeGlyphs = out.Glyphs[:0]
 			}
-			ascent, descent := faceExtents(item.Face)
+			ascent, descent, gap := m.faceExtents(id, item.Face)
 			// scale is the scale of the width of the face, which the
 			// advances and the offsets take (D110).
 			scale := m.widthScale(id)
-			run := shapedRun{id: id, hasID: true, widthScale: scale, ascent: ascent, descent: descent, gap: faceLineGap(item.Face)}
+			run := shapedRun{id: id, hasID: true, widthScale: scale, ascent: ascent, descent: descent, gap: gap}
 			if cap(glyphs)-len(glyphs) < len(out.Glyphs) {
 				glyphs = make([]shapedGlyph, 0, max(len(out.Glyphs), len(runes)-input.RunStart))
 			}
@@ -649,9 +648,9 @@ func (l *TextLayout) setup(style *Style) {
 		l.Ascent, l.UnderlinePosition, l.StrikethroughPosition = 0.9*l.fontSize, -0.1*l.fontSize, 0.3*l.fontSize
 		l.UnderlineThickness, l.StrikethroughThickness = 0.05*l.fontSize, 0.05*l.fontSize
 		m, _ := l.fc.styleFontmap(style)
-		if f, _ := m.primary(); f != nil {
+		if f, id := m.primary(); f != nil {
 			if upem := float64(f.Upem()); upem > 0 {
-				ascent, _ := faceExtents(f)
+				ascent, _, _ := m.faceExtents(id, f)
 				l.Ascent = ascent * l.fontSize
 				scale := l.fontSize / upem
 				l.UnderlinePosition = float64(f.LineMetric(font.UnderlinePosition)) * scale

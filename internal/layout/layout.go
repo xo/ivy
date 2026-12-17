@@ -1041,6 +1041,15 @@ type layoutContext struct {
 	// of the line that the layout places, from which the tab stops of
 	// -ivy-tab-stops are measured. Upstream has no tab stops.
 	tabOrigin float64
+	// wrapped is true while the layout places a line that follows a line
+	// that the width broke, and not a forced line break or a tab. wrapStart is the
+	// start of such a line, where a tab of -ivy-tab-wrap 'collapse' takes
+	// no width, or NaN. lineForced is true when the last line that the
+	// layout placed ends in a forced line break. Upstream has no tab
+	// stops.
+	wrapped    bool
+	wrapStart  float64
+	lineForced bool
 
 	// lines is the state of the layout of the lines that the port adds:
 	// the lines at a height of 0 and the galley (D57).
@@ -1103,6 +1112,7 @@ func newLayoutContext(styleFor *StyleFor, b *builder, fontConfig *FontConfigurat
 		stringSet:           map[string]map[int][]string{},
 		runningElements:     map[string]map[int][]*Box{},
 		tables:              map[*Box]*tablePreferredWidths{},
+		wrapStart:           math.NaN(),
 		// Port: upstream has no bound on the work. A page costs at most 64
 		// times Limits.MaxObjects units of work.
 		maxWork: 64 * limits.MaxObjects,

@@ -198,6 +198,10 @@ type converter struct {
 	// conversion is in, with the font of its largest run, which its
 	// element has. It is nil out of a paragraph.
 	lineParent props
+	// lineMult is the multiple of a single line that the lines of the
+	// paragraph of lineParent are, or 0 for lines of a height in points
+	// (runLineMultiple).
+	lineMult float64
 
 	// fields is the stack of the complex fields that are open.
 	fields []*field

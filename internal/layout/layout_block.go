@@ -455,8 +455,15 @@ func breakLine(lc *layoutContext, box, line *Box, newChildren *[]*Box, needed in
 	// -1 for the current line.
 	if needed > overOrphans && !pageIsEmpty {
 		// Total number of lines < orphans + widows
-		removePlaceholders(lc, line.Children, absoluteBoxes, fixedBoxes)
-		return true, false, resumeAt
+		if !widowsBrowser(box.Style) {
+			removePlaceholders(lc, line.Children, absoluteBoxes, fixedBoxes)
+			return true, false, resumeAt
+		}
+		// Port: upstream has no -ivy-orphans-widows. With 'browser', the
+		// page keeps
+		// the lines that orphans needs, and the next page takes fewer
+		// lines than widows needs, as in Chromium.
+		needed = overOrphans
 	}
 	if needed > 0 && needed <= overOrphans {
 		// Remove lines to keep them for the next page
@@ -1738,4 +1745,14 @@ func forcePageBreak(pageBreak string, lc *layoutContext) bool {
 		return lc.inColumn
 	}
 	return false
+}
+
+// widowsBrowser reports whether -ivy-orphans-widows of a style is
+// 'browser': a
+// block whose lines cannot satisfy both orphans and widows at a page break
+// keeps the lines that orphans needs on the page, and gives the next page
+// fewer lines than widows needs, as Chromium does. With 'css', the initial
+// value, the whole block goes to the next page, as in WeasyPrint.
+func widowsBrowser(style *Style) bool {
+	return isStr(style.Get("orphans_widows"), "browser")
 }

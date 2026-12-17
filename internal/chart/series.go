@@ -46,16 +46,20 @@ func (pl *plane) series() {
 				if p.kind != k || p.secondary != secondary {
 					continue
 				}
-				switch k {
-				case kindArea:
+				switch {
+				case p.ribbon3D && pl.d3 != nil && pl.d3.rows > 0 && k == kindArea:
+					pl.areas3D(p)
+				case p.ribbon3D && pl.d3 != nil && pl.d3.rows > 0 && k == kindLine:
+					pl.lines3D(p)
+				case k == kindArea:
 					pl.areas(p)
-				case kindBar:
+				case k == kindBar:
 					pl.bars(p)
-				case kindBox:
+				case k == kindBox:
 					pl.boxes(p)
-				case kindLine:
+				case k == kindLine:
 					pl.lines(p)
-				case kindScatter:
+				case k == kindScatter:
 					pl.scatterPlot(p)
 				}
 			}

@@ -3,6 +3,7 @@ package odf
 import (
 	"context"
 	"fmt"
+	"image/color"
 	"math"
 	"path"
 	"strconv"
@@ -130,6 +131,8 @@ type odsReader struct {
 	// be nil. shapes draws their shapes, from the first shape.
 	content, stylesDoc *roxmltree.Document
 	shapes             *drawpage.Shapes
+	// links counts the links that hold the text that text reads
+	links int
 }
 
 // odsParse reads and parses the entry name.
@@ -164,7 +167,7 @@ func (d *Document) odsWorkbook(ctx context.Context) (*sheet.Workbook, error) {
 		r.conds = r.conds || st.family == "table-cell" && len(st.maps) > 0
 	}
 	// LibreOffice prints a sheet without a print area from its cell A1
-	r.wb = &sheet.Workbook{Files: make(map[string][]byte), FromA1: true}
+	r.wb = &sheet.Workbook{Files: make(map[string][]byte), FromA1: true, Paragraphs: true}
 	// The default style of the cells: the default style of the family
 	// with the style Default.
 	defProps := r.styles.props("table-cell", "Default")
@@ -281,7 +284,7 @@ func (r *odsReader) table(t roxmltree.Node) (*sheet.Sheet, bool) {
 		}
 	}
 	sh.TitleRows, sh.TitleCols = ts.titleRows, ts.titleCols
-	for _, p := range strings.Fields(ebook.Attr(t, "print-ranges")) {
+	for _, p := range odsAddresses(ebook.Attr(t, "print-ranges")) {
 		if rg, ok := odsRange(p); ok {
 			sh.PrintAreas = append(sh.PrintAreas, rg)
 		}
@@ -492,6 +495,9 @@ func (r *odsReader) cells(ts *odsTable, rn roxmltree.Node, rowStyle string) ([]s
 			value = odsCellValue(cell, func(name string) string { return ebook.Attr(cn, name) })
 		}
 		name := ebook.Attr(cn, "style-name")
+		// own is set when the cell names its style or its row names one.
+		// Else each cell of a repeat takes the style of its column
+		own := name != "" || rowStyle != ""
 		switch {
 		case name != "":
 			cell.Style = r.styleIndex(name)
@@ -531,7 +537,12 @@ func (r *odsReader) cells(ts *odsTable, rn roxmltree.Node, rowStyle string) ([]s
 			if col >= sheet.MaxCols {
 				break
 			}
-			if hasText || cell.Style != 0 {
+			if !own {
+				cell.Style = ts.colStyle(col)
+			}
+			// a cell of the default style under a column of another style
+			// keeps the default style, as LibreOffice prints it
+			if hasText || cell.Style != 0 || own && ts.colStyle(col) != 0 {
 				if r.nCells >= r.d.lim.MaxObjects {
 					ts.sh.Note = "The workbook holds more cells than the limit of ivy. The sheet stops at the limit."
 					ts.stop = true
@@ -654,13 +665,45 @@ func (r *odsReader) text(n roxmltree.Node, b *strings.Builder, runs *[]sheet.Run
 				f = &sf
 				*rich = true
 			}
+			link := odsLocal(c) == "a"
+			if link {
+				r.links++
+			}
+			if r.links > 0 {
+				f = linkFont(f)
+				*rich = true
+			}
 			r.text(c, b, runs, rich, f, depth+1)
+			if link {
+				r.links--
+			}
 		case "annotation", "note":
 			// the comments are left out
 		default:
 			r.text(c, b, runs, rich, font, depth+1)
 		}
 	}
+}
+
+// linkColor is the color of the text of a link in a cell, as LibreOffice
+// prints it.
+var linkColor = color.NRGBA{0, 0, 0x80, 255}
+
+// linkFont returns a copy of the font f of the text of a link, nil for the
+// font of the cell, with the color and the underline of a link of
+// LibreOffice where f sets none.
+func linkFont(f *sheet.Font) *sheet.Font {
+	var lf sheet.Font
+	if f != nil {
+		lf = *f
+	}
+	if lf.Color.A == 0 {
+		lf.Color = linkColor
+	}
+	if lf.Underline == 0 {
+		lf.Underline = 1
+	}
+	return &lf
 }
 
 // odsRange parses a cell range of OpenDocument, such as "Sheet1.A1:Sheet1.D20"

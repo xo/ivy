@@ -234,6 +234,9 @@ func odsBorder(s string) sheet.Border {
 			return sheet.Border{}
 		case "solid", "dashed", "dotted", "double":
 			b.Line = f
+		case "double-thin":
+			// two thin lines, which border-line-width sizes
+			b.Line = "double"
 		case "dash-dot", "dash-dot-dot", "long-dash":
 			b.Line = "dashed"
 		case "fine-dashed":

@@ -250,18 +250,25 @@ func numberLine(line, section *Box, value lineNumbers, n int, rightPage bool) *B
 // line, of the height lineHeight / m, above the text, and add the rest of
 // the line below the text. CSS puts half of the leading above the text and
 // half below. So the top of the text moves from (lineHeight - textHeight) /
-// 2 to lineHeight/m - textHeight. It stays between the top of the line and
-// the place where the text ends at the bottom of the line. A single line,
-// of the multiple 1, has its whole leading above the text. A multiple
-// below 1, and a line that is not higher than its text, keep the rule of
-// CSS. The shift is negative when the text moves down.
+// 2 to lineHeight/m - textHeight. With 'center', half of the line gap of
+// the single line goes above the text, as Word sets a font of East Asia,
+// so the top of the text moves to (lineHeight/m - textHeight) / 2. It stays
+// between the top of the line and the place where the text ends at the
+// bottom of the line. A single line, of the multiple 1, has its whole
+// leading above the text, or half of it with 'center'. A multiple below 1,
+// and a line that is not higher than its text, keep the rule of CSS. The
+// shift is negative when the text moves down.
 func leadingShift(style *Style, lineHeight, textHeight float64) float64 {
 	m, _, ok := lineMultipleOf(style)
 	if !ok || m < 1 || lineHeight <= textHeight {
 		return 0
 	}
 	leading := lineHeight - textHeight
-	return leading/2 - min(max(lineHeight/m-textHeight, 0), leading)
+	above := lineHeight/m - textHeight
+	if lineMultipleHas(style, "center") {
+		above /= 2
+	}
+	return leading/2 - min(max(above, 0), leading)
 }
 
 // lineMultipleOf returns the multiple of -ivy-line-multiple of a style,
@@ -271,13 +278,28 @@ func lineMultipleOf(style *Style) (m float64, last, ok bool) {
 	case Float:
 		return float64(v), false, true
 	case Tuple:
-		if len(v) == 2 {
+		if len(v) >= 2 {
 			if m, ok := v[0].(Float); ok {
-				return float64(m), isStr(v[1], "last"), true
+				return float64(m), lineMultipleHas(style, "last"), true
 			}
 		}
 	}
 	return 0, false, false
+}
+
+// lineMultipleHas reports whether the value of -ivy-line-multiple of a
+// style has the keyword.
+func lineMultipleHas(style *Style, keyword string) bool {
+	v, ok := style.Get("line_multiple").(Tuple)
+	if !ok || len(v) < 2 {
+		return false
+	}
+	for _, k := range v[1:] {
+		if isStr(k, keyword) {
+			return true
+		}
+	}
+	return false
 }
 
 // lastLineSpace returns the extra space below the text of the line box

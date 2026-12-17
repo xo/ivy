@@ -421,7 +421,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 		s.set("line-height", num(min(float64(p.line)/240, 10)*ratio))
 		// Word puts the line gap of a single line above its text, and
 		// the extra space of the lines below it
-		s.set("-ivy-line-multiple", num(min(float64(p.line)/240, 10)))
+		s.set("-ivy-line-multiple", lineMultiple(min(float64(p.line)/240, 10), eastAsianName(name)))
 	case p.line > 0 && float64(p.line)/20 > ratio*size:
 		s.set("line-height", pt(p.line))
 	case p.line < 0:
@@ -430,7 +430,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 		s.set("-ivy-line-rule", "exact")
 	default:
 		s.set("line-height", num(ratio))
-		s.set("-ivy-line-multiple", "1")
+		s.set("-ivy-line-multiple", lineMultiple(1, eastAsianName(name)))
 	}
 	switch p.align {
 	case 'c':
@@ -472,6 +472,10 @@ func (c *converter) lineRatio(f int) (float64, bool) {
 		return 0, false
 	}
 	ratio, ok := c.fontLine(e.name)
+	if word, east := fontdb.WordEastAsian(e.name); !ok && east {
+		// the line of the East Asian font that Word draws
+		return c.fontLine(word)
+	}
 	if !ok {
 		ratio, ok = c.fontLine(c.substitute(e))
 	}
@@ -499,15 +503,59 @@ func (c *converter) fontLine(name string) (float64, bool) {
 	return fontdb.WordLine(c.fontDB, name)
 }
 
+// eastAsianName reports whether the font name is a font of East Asia of
+// the Windows VM of the review, whose line ivyfont.WindowsMetrics
+// .EastAsianLine gives. Word puts about half of the space of such a line
+// that the font does not cover above its text, and the rest below, as CSS
+// does (D111).
+func eastAsianName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" || !ivyfont.WindowsHas(name) {
+		return false
+	}
+	m, ok := ivyfont.WindowsMetricsOf(name)
+	if !ok {
+		return false
+	}
+	_, ok = m.EastAsianLine()
+	return ok
+}
+
+// eastAsianLine reports whether the font f, or the font that Word draws
+// for it (fontdb.WordEastAsian, substitute), is a font of East Asia
+// (eastAsianName).
+func (c *converter) eastAsianLine(f int) bool {
+	e, ok := c.fonts[f]
+	if !ok {
+		return false
+	}
+	word, _ := fontdb.WordEastAsian(e.name)
+	return eastAsianName(e.name) || eastAsianName(word) || eastAsianName(c.substitute(e))
+}
+
+// lineMultiple returns the value of -ivy-line-multiple of the multiple
+// mult, with 'center' for the line of a font of East Asia.
+func lineMultiple(mult float64, eastAsian bool) string {
+	if eastAsian {
+		return num(mult) + " center"
+	}
+	return num(mult)
+}
+
 // lineMark returns the mark of the height of a single line of the font f
 // for the style of a run, or "". The properties of the paragraph of the
-// run are known only at its end, where runLines replaces the mark.
+// run are known only at its end, where runLines replaces the mark. The
+// mark of a font of East Asia ends with "c" (eastAsianLine).
 func (c *converter) lineMark(f int) string {
 	ratio, ok := c.lineRatio(f)
 	if !ok {
 		return ""
 	}
-	return lineMarkSep + strconv.FormatFloat(ratio, 'f', 4, 64) + lineMarkSep
+	mark := strconv.FormatFloat(ratio, 'f', 4, 64)
+	if c.eastAsianLine(f) {
+		mark += "c"
+	}
+	return lineMarkSep + mark + lineMarkSep
 }
 
 // runLines replaces the marks of lineMark in the HTML of a paragraph with
@@ -530,6 +578,7 @@ func (c *converter) runLines(para string, p paraProps, ch charProps) string {
 	if !ok {
 		own = 1.15
 	}
+	ownEastAsian := c.eastAsianLine(ch.font)
 	var b strings.Builder
 	for {
 		start := strings.Index(para, lineMarkSep)
@@ -542,8 +591,15 @@ func (c *converter) runLines(para string, p paraProps, ch charProps) string {
 		}
 		end += start + 1
 		b.WriteString(para[:start])
-		if ratio, err := strconv.ParseFloat(para[start+1:end], 64); err == nil && mult > 0 && ratio != own {
+		mark, eastAsian := strings.CutSuffix(para[start+1:end], "c")
+		if ratio, err := strconv.ParseFloat(mark, 64); err == nil && mult > 0 && ratio != own {
 			b.WriteString("; line-height: " + strconv.FormatFloat(ratio*mult, 'f', 4, 64))
+		}
+		if mult > 0 && eastAsian != ownEastAsian {
+			// a run of a font of East Asia has half of the line gap of
+			// its single line above its text, and a run of another font
+			// has all of it
+			b.WriteString("; -ivy-line-multiple: " + lineMultiple(mult, eastAsian))
 		}
 		para = para[end+1:]
 	}
@@ -1102,6 +1158,10 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 		h := r.height
 		if h < 0 {
 			h = -h
+		} else {
+			// \trrh of a least height: Word gives the part of a split row
+			// on the next page the whole height of the row too.
+			rs.set("-ivy-row-split", "height")
 		}
 		rs.set("height", pt(h))
 	}

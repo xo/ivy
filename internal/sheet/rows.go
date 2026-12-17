@@ -9,6 +9,7 @@ import (
 	"github.com/xo/okage/svg"
 	"github.com/xo/okage/typesetting/font/opentype"
 
+	"github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/fontdb"
 )
 
@@ -47,6 +48,8 @@ type ExcelRows struct {
 	// faces holds the vertical metrics of the faces, and whether db has
 	// them
 	faces map[rowFont]faceEntry
+	// shapes holds the faces that measure the width of a text
+	shapes map[svg.FontID]*font.Face
 }
 
 // faceEntry is an entry of ExcelRows.faces.
@@ -91,6 +94,12 @@ type rowMetrics struct {
 // show. The formula gives 24 and 20. P of these fonts is the P of the
 // formula.
 //
+// The probes c90-cal10.xlsx, c90-arial9.xlsx and c90-malgun11.xlsx of round
+// 17 of the review, which Excel 2024 printed to PDF on 2026-12-17, give S
+// of Calibri of 10 points, 17 pixels, and of Arial of 9 points, 16 pixels,
+// where the formula gives 18 and 15, and P and S of Malgun Gothic of 11
+// points, 139 dots and 22 pixels, where the formula gives 131 and 21.
+//
 // Excel prints a row of the default height of Aptos Narrow of 11 points,
 // the default font of the theme of Office 2023, 127 dots high, as the
 // exports of repo/xlsx/chart-treemap.xlsx and
@@ -99,6 +108,10 @@ type rowMetrics struct {
 var measuredRows = map[rowFont]rowMetrics{
 	{family: "aptos narrow", size: 11}:         {127, 20},
 	{family: "arial", size: 8}:                 {85, 15},
+	{family: "arial", size: 9}:                 {93, 16},
+	{family: "calibri", size: 10}:              {109, 17},
+	{family: "malgun gothic", size: 11}:        {139, 22},
+	{family: "맑은 고딕", size: 11}:                {139, 22},
 	{family: "courier", size: 9.5}:             {98, 17},
 	{family: "ms sans serif", size: 10}:        {103, 17},
 	{family: "microsoft sans serif", size: 10}: {103, 17},
@@ -476,6 +489,25 @@ func (e *ExcelRows) metrics(f Font) rowMetrics {
 	return m
 }
 
+// measuredLeads are the dots of leading that Excel gives a font past the
+// leading of its face, under its text. Excel prints a row of Malgun Gothic
+// of 11 points 139 dots high, 8 dots more than its face gives, and its text
+// 8 dots higher in the row, as c90-malgun11.xlsx of the review shows.
+var measuredLeads = map[rowFont]float64{
+	{family: "malgun gothic", size: 11}: 8,
+	{family: "맑은 고딕", size: 11}:         8,
+}
+
+// measuredLead returns the dots of measuredLeads of the font f of size
+// points at ppem pixels per em.
+func measuredLead(f Font, size, ppem float64) float64 {
+	lead, ok := measuredLeads[rowFont{family: strings.ToLower(strings.TrimSpace(f.Family)), size: size}]
+	if !ok {
+		return 0
+	}
+	return math.Round(lead * ppem / math.Round(size*printDPI/72))
+}
+
 // printHeight returns tmHeight + tmExternalLeading + 8 of the face of db
 // that draws the font f, at ppem pixels per em, as GDI gives them. tmHeight
 // comes from the table VDMX, or from usWinAscent and usWinDescent of OS/2.
@@ -511,33 +543,38 @@ func (m fontMetrics) leading(ppem float64) int {
 	return int(math.Round(max(0, m.gap-((m.winAscent+m.winDescent)-(m.ascent-m.descent))) * ppem / m.upm))
 }
 
-// faceMetrics returns the vertical metrics of the face of db that draws
-// the font f.
-func faceMetrics(db *svg.FontDatabase, f Font) (fontMetrics, bool) {
+// findFace returns the face of db that draws the font f.
+func findFace(db *svg.FontDatabase, f Font) (svg.FontID, bool) {
 	if db == nil {
-		return fontMetrics{}, false
+		return 0, false
 	}
 	weight := uint16(400)
 	if f.Bold {
 		weight = 700
 	}
-	id, ok := fontdb.Find(db, f.Family, weight, f.Italic)
+	if id, ok := fontdb.Find(db, f.Family, weight, f.Italic); ok {
+		return id, true
+	}
+	kind := svg.FontFamilySansSerif
+	switch f.Generic {
+	case "serif":
+		kind = svg.FontFamilySerif
+	case "monospace":
+		kind = svg.FontFamilyMonospace
+	}
+	return db.Query(svg.FontQuery{
+		Families: []svg.FontFamily{{Kind: kind}},
+		Weight:   weight,
+		Stretch:  svg.DefaultFontStretch(),
+	})
+}
+
+// faceMetrics returns the vertical metrics of the face of db that draws
+// the font f.
+func faceMetrics(db *svg.FontDatabase, f Font) (fontMetrics, bool) {
+	id, ok := findFace(db, f)
 	if !ok {
-		kind := svg.FontFamilySansSerif
-		switch f.Generic {
-		case "serif":
-			kind = svg.FontFamilySerif
-		case "monospace":
-			kind = svg.FontFamilyMonospace
-		}
-		id, ok = db.Query(svg.FontQuery{
-			Families: []svg.FontFamily{{Kind: kind}},
-			Weight:   weight,
-			Stretch:  svg.DefaultFontStretch(),
-		})
-		if !ok {
-			return fontMetrics{}, false
-		}
+		return fontMetrics{}, false
 	}
 	data, index, ok := db.FaceData(id)
 	if !ok {
@@ -571,13 +608,45 @@ func faceMetrics(db *svg.FontDatabase, f Font) (fontMetrics, bool) {
 	return m, true
 }
 
+// textWidth returns the width of the text s in the font f at size
+// points, with the advances of the face of the font database, and false
+// when the database has no face for f.
+func (e *ExcelRows) textWidth(f Font, s string, size float64) (float64, bool) {
+	if e == nil {
+		return 0, false
+	}
+	id, ok := findFace(e.db, f)
+	if !ok {
+		return 0, false
+	}
+	face, ok := e.shapes[id]
+	if !ok {
+		if e.shapes == nil {
+			e.shapes = make(map[svg.FontID]*font.Face)
+		}
+		face = fontdb.NewFace(e.db, id, nil)
+		e.shapes[id] = face
+	}
+	if face == nil {
+		return 0, false
+	}
+	em := 0.0
+	for _, r := range s {
+		if g, ok := face.Glyph(r); ok {
+			em += float64(face.Advance(g))
+		}
+	}
+	return em * size, true
+}
+
 // textBox is the box of a line of text, in points. above, lead and below
-// are the box that Excel prints: usWinAscent, the external leading and
-// usWinDescent, each rounded to a dot. ascent and descent are the box that
-// the layout draws, from hhea.
+// are the box that Excel prints: the ascent, the external leading and
+// usWinDescent, each rounded to a dot. above is the ascent of the table
+// VDMX at the size, if it has one, and winAbove is usWinAscent. ascent and
+// descent are the box that the layout draws, from hhea.
 type textBox struct {
-	above, lead, below float64
-	ascent, descent    float64
+	above, winAbove, lead, below float64
+	ascent, descent              float64
 }
 
 // box returns the box of a line of the font f at size points, and false
@@ -598,18 +667,35 @@ func (e *ExcelRows) box(f Font, size float64) (textBox, bool) {
 	m := fe.m
 	ppem := math.Round(size * printDPI / 72)
 	dot := 72 / float64(printDPI)
+	// Excel takes the ascent of the table VDMX where it has the size, at
+	// the top and in the middle of a cell: it prints Courier New of 10
+	// points 4 dots higher than usWinAscent puts it, and Times New Roman
+	// of 12 points 1 dot lower. The descent of VDMX does not fit Excel.
+	winAbove := math.Round(m.winAscent * ppem / m.upm)
+	above := winAbove
+	if yMax, _, ok := vdmxRecord(m.vdmx, int(ppem)); ok && yMax > 0 {
+		above = float64(yMax)
+	}
 	return textBox{
-		above:   math.Round(m.winAscent*ppem/m.upm) * dot,
-		lead:    float64(m.leading(ppem)) * dot,
-		below:   math.Round(m.winDescent*ppem/m.upm) * dot,
-		ascent:  m.ascent * size / m.upm,
-		descent: -m.descent * size / m.upm,
+		above:    above * dot,
+		winAbove: winAbove * dot,
+		lead:     float64(m.leading(ppem)) * dot,
+		below:    math.Round(m.winDescent*ppem/m.upm) * dot,
+		ascent:   m.ascent * size / m.upm,
+		descent:  -m.descent * size / m.upm,
 	}, true
 }
 
 // vdmxHeight returns yMax - yMin of the table VDMX for the ratio 1:1 at
 // ppem pixels per em, if the table gives it.
 func vdmxHeight(b []byte, ppem int) (int, bool) {
+	yMax, yMin, ok := vdmxRecord(b, ppem)
+	return yMax - yMin, ok
+}
+
+// vdmxRecord returns yMax and yMin of the table VDMX for the ratio 1:1 at
+// ppem pixels per em, if the table gives them.
+func vdmxRecord(b []byte, ppem int) (int, int, bool) {
 	u16 := func(o int) (int, bool) {
 		if o < 0 || o+2 > len(b) {
 			return 0, false
@@ -618,12 +704,12 @@ func vdmxHeight(b []byte, ppem int) (int, bool) {
 	}
 	n, ok := u16(4)
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	for i := range n {
 		r := 6 + 4*i
 		if r+4 > len(b) {
-			return 0, false
+			return 0, 0, false
 		}
 		x, y0, y1 := b[r+1], b[r+2], b[r+3]
 		// the ratio 0:0 matches any ratio
@@ -632,11 +718,11 @@ func vdmxHeight(b []byte, ppem int) (int, bool) {
 		}
 		off, ok := u16(6 + 4*n + 2*i)
 		if !ok {
-			return 0, false
+			return 0, 0, false
 		}
 		recs, ok := u16(off)
 		if !ok {
-			return 0, false
+			return 0, 0, false
 		}
 		for k := range recs {
 			e := off + 4 + 6*k
@@ -644,13 +730,13 @@ func vdmxHeight(b []byte, ppem int) (int, bool) {
 			yMax, ok2 := u16(e + 2)
 			yMin, ok3 := u16(e + 4)
 			if !ok1 || !ok2 || !ok3 {
-				return 0, false
+				return 0, 0, false
 			}
 			if h == ppem {
-				return int(int16(yMax)) - int(int16(yMin)), true
+				return int(int16(yMax)), int(int16(yMin)), true
 			}
 		}
-		return 0, false
+		return 0, 0, false
 	}
-	return 0, false
+	return 0, 0, false
 }

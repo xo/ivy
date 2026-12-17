@@ -159,12 +159,54 @@ func TestNarrowSubstituteDraw(t *testing.T) {
 func TestNarrowSubstituteOthers(t *testing.T) {
 	fc := eastAsianConfig(t, true)
 	for _, family := range []string{"SimHei", "Arial", "Comic Sans MS"} {
-		if _, scales := fc.scaledChain(eastAsianStyleOf(fc, "", family)); scales != nil {
+		if _, scales, _ := fc.scaledChain(eastAsianStyleOf(fc, "", family)); scales != nil {
 			t.Errorf("%s: expected no scale, got %v", family, scales)
 		}
 	}
 	runs := narrowRuns(t, fc, "SimHei", "家家业务")
 	if w := runsWidth(runs); w != 80 {
 		t.Errorf("SimHei: expected a width of 80, got %g", w)
+	}
+}
+
+// TestNamedExtents checks that a face that draws a font of the table of
+// D111 in its place, through the narrow substitute or an alias, gives the
+// line the ascent and the descent of the named font, and that a face of
+// the family and the fallback of a browser keep the metrics of the face
+// (D110). Arial Narrow has an ascent of 1916 and a descent of 434 in 2048
+// units of the em, where Liberation Sans has 1854 and 434.
+func TestNamedExtents(t *testing.T) {
+	db, first := fontdb.Load(officeFonts(t), false, ivy.Limits{}.WithDefaults(), testLogger())
+	db = db.Clone()
+	var sans *svg.FaceInfo
+	for face := range db.Faces() {
+		if face.PostScriptName == "LiberationSans" {
+			sans = face
+		}
+	}
+	if sans == nil {
+		t.Fatal("no Liberation Sans")
+	}
+	info := *sans
+	info.Families = []svg.FontFamilyName{{Name: "Nimbus Sans Narrow", Language: 0x0409}}
+	db.PushFaceInfo(info)
+	fc := NewFontConfiguration(db, FontConfigurationOptions{FirstFaces: first})
+	for _, tt := range []struct {
+		family, fallback string
+		ascent           float64
+	}{
+		{"Arial Narrow", "auto", 1916},
+		{"Nimbus Sans Narrow", "auto", 1854},
+		{"Liberation Sans", "auto", 1854},
+		{"Arial Narrow", "browser", 1854},
+	} {
+		style := eastAsianStyleOf(fc, "", tt.family)
+		style.Set("font_size", Float(2048))
+		style.Set("font_fallback", String(tt.fallback))
+		line, _, _ := CreateLayout("Arial", style, nil, 0).FirstLine()
+		if math.Abs(line.Ascent-tt.ascent) > 1e-6 || math.Abs(line.Height-tt.ascent-434) > 1e-6 {
+			t.Errorf("%s, %s: expected an ascent of %g and a height of %g, got %g and %g",
+				tt.family, tt.fallback, tt.ascent, tt.ascent+434, line.Ascent, line.Height)
+		}
 	}
 }

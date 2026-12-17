@@ -125,16 +125,14 @@ func WindowsMetricsOf(family string) (WindowsMetrics, bool) {
 }
 
 // WindowsLine returns the height of a single line of the font family in
-// Word on the Windows VM of the review, for a size of 1, and true
-// (WindowsMetrics.WordLine). It returns false when the VM does not have the
-// family (WindowsHas), or when the table of D111 does not hold it. The case
-// of family does not matter.
+// Word on the Windows VM of the review, for a size of 1, and true. It
+// returns false when the VM does not have the family (WindowsHas), or when
+// the table of D111 does not hold it. The case of family does not matter.
 //
-// WindowsLine returns false for a font without the code page Latin 1, such
-// as Symbol, and for a font of East Asia, whose lines Word sets by other
-// rules: a line of MS Gothic of 11 points is 15.4 points high in
-// libreoffice/docx/tdf133647-unicode.docx, where its TEXTMETRIC gives 11
-// points. It returns false for Cambria Math too. A document draws it in
+// A font of East Asia takes WindowsMetrics.EastAsianLine, and another font
+// with the code page Latin 1 takes WindowsMetrics.WordLine. WindowsLine
+// returns false for a font without the code page Latin 1, such as Symbol.
+// It returns false for Cambria Math too. A document draws it in
 // equations, which Word sets with the table MATH of the font, and its
 // usWinAscent and usWinDescent give 5.58 em (aspose/docx/office-math.docx).
 func WindowsLine(family string) (float64, bool) {
@@ -145,7 +143,35 @@ func WindowsLine(family string) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
+	if r, ok := m.EastAsianLine(); ok {
+		return r, true
+	}
 	return m.LatinLine()
+}
+
+// eastAsianLine is the height of a single line of a font of East Asia in
+// Word, as a multiple of usWinAscent plus usWinDescent (D111).
+const eastAsianLine = 1.3
+
+// EastAsianLine returns the height of a single line of a font of East Asia
+// in Word, for a size of 1, and true: 1.3 times usWinAscent plus
+// usWinDescent (D111). A font of East Asia has a code page of Japanese,
+// Chinese or Korean. Word 2024 on the Windows VM gives a line of MS Gothic,
+// SimSun, MingLiU-ExtB and the other fonts of 1 em the height 1.3 em, and a
+// line of Malgun Gothic, Microsoft YaHei and Yu Gothic 1.3 times their
+// usWinAscent plus usWinDescent, for the Latin text and for the East Asian
+// text of the font alike. It leaves out the line gap of the table hhea.
+// EastAsianLine returns false for another font, and for a font without
+// units of the em or without a height.
+func (m WindowsMetrics) EastAsianLine() (float64, bool) {
+	if m.CodePages&codePageEastAsia == 0 || m.UnitsPerEm == 0 {
+		return 0, false
+	}
+	win := int(m.WinAscent) + int(m.WinDescent)
+	if win <= 0 {
+		return 0, false
+	}
+	return eastAsianLine * float64(win) / float64(m.UnitsPerEm), true
 }
 
 // boldWords are the words of a family name that give a weight of 600 or

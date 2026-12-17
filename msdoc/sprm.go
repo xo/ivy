@@ -113,6 +113,15 @@ const (
 	sprmSDxaLeft      = 0xB021
 	sprmSDxaRight     = 0xB022
 	sprmSVjc          = 0x301A
+	sprmSBrcTop80     = 0x702B
+	sprmSBrcLeft80    = 0x702C
+	sprmSBrcBottom80  = 0x702D
+	sprmSBrcRight80   = 0x702E
+	sprmSPgbProp      = 0x522F
+	sprmSBrcTop       = 0xD234
+	sprmSBrcLeft      = 0xD235
+	sprmSBrcBottom    = 0xD236
+	sprmSBrcRight     = 0xD237
 )
 
 // sprm is one property modifier and its operand.

@@ -186,13 +186,66 @@ func splitTabs(box *Box) {
 // position x of the page, for the breaking of the line: the width to its
 // stop for a stop that aligns left, and no width for another stop.
 // alignTabs gives the tabs their final widths.
-func (lc *layoutContext) placeTab(box *Box, x float64) {
+//
+// With -ivy-tab-wrap 'collapse', the first tab of a line that the width
+// wrapped takes no width when it starts the line and a tab stop of
+// -ivy-tab-stops is at the start of the line. PowerPoint places the tab at
+// the stop of 0pt in this way (page 86 of
+// poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt),
+// and at the next stop when no stop is at the start of the line (page 1
+// of poi/ppt/54332b.ppt). The tabs after it go to their stops. A line
+// after a line that ends in a tab keeps the width of its first tab, so a
+// run of tabs that wraps takes as many lines as in PowerPoint (page 28 of
+// poi/ppt/bug61881.ppt). before holds the boxes that the line placed
+// before the tab.
+func (lc *layoutContext) placeTab(box *Box, x float64, before []lineChild) {
+	if lc.wrapped && math.Abs(x-lc.wrapStart) < 1e-6 && isStr(box.Style.Get("tab_wrap"), "collapse") &&
+		slices.ContainsFunc(tabStopsOf(box.Style), func(s tabStop) bool { return math.Abs(lc.tabOrigin+s.pos-x) < 1e-6 }) &&
+		!slices.ContainsFunc(before, func(c lineChild) bool { return hasTab(c.box) }) {
+		box.ownExtra().tabCollapsed = true
+		box.Width = 0
+		return
+	}
 	stop := nextTabStop(box.Style, x-lc.tabOrigin)
 	box.ownExtra().tab = stop
 	box.Width = 0
 	if stop.align == "left" {
 		box.Width = max(lc.tabOrigin+stop.pos-x, 0)
 	}
+}
+
+// hasTab reports whether the box or one of its descendants is a tab.
+func hasTab(box *Box) bool {
+	found := false
+	box.Descendants(func(d *Box) bool {
+		found = d.isTab
+		return !found
+	})
+	return found
+}
+
+// endsInTab reports whether the last box in the normal flow of the line is
+// a tab. A line that the width broke after a run of tabs ends in a tab.
+func endsInTab(line *Box) bool {
+	for line != nil {
+		var last *Box
+		for _, child := range line.Children {
+			if child.IsInNormalFlow() {
+				last = child
+			}
+		}
+		if last == nil {
+			return false
+		}
+		if last.isTab {
+			return true
+		}
+		if !last.IsParent() || last.IsAtomicInlineLevel() {
+			return false
+		}
+		line = last
+	}
+	return false
 }
 
 // alignTabs gives each tab of a line its final width, from left to right,
@@ -229,7 +282,7 @@ func alignTabs(line *Box, origin float64) {
 		return
 	}
 	for i, tab := range leaves {
-		if !tab.isTab {
+		if !tab.isTab || tab.extra().tabCollapsed {
 			continue
 		}
 		stop := nextTabStop(tab.Style, tab.PositionX-origin)

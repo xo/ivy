@@ -136,7 +136,7 @@ func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 		return "", ""
 	}
 	sec := c.sections[c.section]
-	position := floatPosition(attr("vAnchor"), attr("yAlign"), number(attr("y"), 0)/20)
+	position := c.position(attr("vAnchor"), attr("yAlign"), number(attr("y"), 0)/20)
 	if position == "" || sec.cols > 1 {
 		return "", ""
 	}
@@ -485,9 +485,9 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	// take their properties from rpr, and write the font of their own when
 	// it is not the font of the paragraph.
 	line := c.lineFont(p, rpr)
-	lineParent := c.lineParent
-	c.lineParent = line
-	defer func() { c.lineParent = lineParent }()
+	lineParent, lineMult := c.lineParent, c.lineMult
+	c.lineParent, c.lineMult = line, c.runLineMultiple(ppr, line)
+	defer func() { c.lineParent, c.lineMult = lineParent, lineMult }()
 
 	style, before := c.paragraphStyle(p, ppr, line)
 	if v := clearOnly(p); v != "" && c.floatSeq > 0 && c.paraSeq+1-c.floatSeq <= 3 {
@@ -682,10 +682,13 @@ func (c *converter) endPageBreak(p roxmltree.Node) (roxmltree.Node, bool) {
 // something. Word gives the lines of such a paragraph the height of that
 // font, as on page 9 of poi/docx/drawing.docx. A run of complex script
 // counts with its font cs and its size w:szCs, which draw it, as the Arabic
-// text of poi/docx/stress011.docx shows.
+// text of poi/docx/stress011.docx shows. A run of mostly East Asian text
+// gives the line the line of its East Asian font (lineEastAsian).
 func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 	type font struct {
 		font, ea, sz string
+		// eastAsian is true for a run of mostly East Asian text
+		eastAsian bool
 		// cs is the font and the size of a run of complex script, which
 		// draws with them
 		cs string
@@ -703,6 +706,7 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 			break
 		}
 		chars, shows, blank := 0, false, true
+		var text strings.Builder
 		for t := range d.Children() {
 			if !t.IsElement() {
 				continue
@@ -712,6 +716,7 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 			case "t":
 				v, _ := t.Text()
 				chars += len(v)
+				text.WriteString(v)
 				blank = blank && strings.Trim(v, wordSpaces) == ""
 			case "tab", "ptab":
 			default:
@@ -747,7 +752,10 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 			first = run
 			continue
 		}
-		k := font{font: run["font"], ea: run["font.ea"], sz: run["sz"]}
+		// Word gives a line of East Asian text the line of the East Asian
+		// font that draws it (lineRatio)
+		run = eastAsianText(run, text.String())
+		k := font{font: run["font"], ea: run["font.ea"], sz: run["sz"], eastAsian: run[lineEastAsian] != ""}
 		if complexScript(run) {
 			k.cs = run["font.cs"] + "/" + run["szCs"]
 		}
@@ -766,7 +774,7 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 		return rpr
 	}
 	out := rpr.over(props{})
-	for _, k := range [...]string{"font", "font.ea", "sz", "font.cs", "szCs", "rtl", "cs"} {
+	for _, k := range [...]string{"font", "font.ea", "sz", "font.cs", "szCs", "rtl", "cs", lineEastAsian} {
 		if v, ok := best[k]; ok {
 			out[k] = v
 		} else {
@@ -1034,7 +1042,7 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 	if m := c.lineMultiple(ppr); m != "" {
 		// Word puts the line gap of a single line above its text, and the
 		// extra space of the lines below it
-		s.set("-ivy-line-multiple", m)
+		s.set("-ivy-line-multiple", c.lineMultipleValue(m, rpr))
 	}
 	if ppr.on("suppressLineNumbers") {
 		s.set("-ivy-line-numbers", "none")
@@ -1364,7 +1372,7 @@ func (c *converter) text(s string, p, base props) {
 		return
 	}
 	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
-	style := c.runStyle(p, base)
+	style := c.runStyle(eastAsianText(p, s), base)
 	// The East Asian language selects the font of the East Asian text.
 	lang := c.hyphenationLang(p["lang"], c.paraLang)
 	if v := p["lang.ea"]; v != "" && strings.ContainsFunc(s, fontdb.IsCJK) {

@@ -40,7 +40,7 @@ type plane struct {
 	// labels of the trendlines, which draw after them.
 	labels []placed
 	rich   []richLabel
-	// d3 is the depth of a 3D bar chart, or nil. Its inner box is the
+	// d3 is the depth of a 3D bar, line or area chart, or nil. Its inner box is the
 	// front of the plot.
 	d3 *depth
 }
@@ -88,6 +88,9 @@ func (cv *canvas) plane(b box, inner bool) {
 	pl.back()
 	pl.series()
 	pl.axes()
+	if p := c.ribbon(); p != nil && pl.d3 != nil {
+		pl.seriesAxis(p)
+	}
 	for _, l := range pl.labels {
 		cv.t.draw(cv.dev, l.b, l.x, l.y, l.ha, l.va, 0)
 	}
@@ -198,14 +201,19 @@ func (pl *plane) layout(b box, inner bool) {
 	pl.layout3D()
 }
 
-// layout3D gives a 3D bar chart its depth in the plot area that layout
-// placed, and measures the axes again for the front of the plot.
+// layout3D gives a 3D bar, line or area chart its depth in the plot area
+// that layout placed, and measures the axes again for the front of the plot.
 func (pl *plane) layout3D() {
-	p := pl.c.bar3D()
-	if p == nil || pl.scatter {
+	if pl.scatter {
 		return
 	}
-	pl.depth3D(p, pl.in)
+	if p := pl.c.bar3D(); p != nil {
+		pl.depth3D(p, pl.in)
+	} else if p := pl.c.ribbon(); p != nil {
+		pl.ribbonDepth(p, pl.in)
+	} else {
+		return
+	}
 	pl.scales()
 	pl.catL = pl.categoryLabels()
 }

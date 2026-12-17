@@ -5,6 +5,7 @@ import (
 	"math"
 	"path"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -115,6 +116,19 @@ func (b *book) readDrawing(sh *sheet.Sheet, part string) {
 		if !prints || (len(objs) == 0 && !hasShape) {
 			continue
 		}
+		// Excel prints the offset of an anchor in a row of a fixed height at
+		// the scale of the rows: the logo of
+		// libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx starts 52.5
+		// points into a row of 117 points of Arial of 10 points, and prints
+		// 50.9 points into it
+		if k := sh.RowScale; k > 0 {
+			if fixedRow(sh, from.row) {
+				from.dy *= k
+			}
+			if fixedRow(sh, to.row) {
+				to.dy *= k
+			}
+		}
 		img := sheet.Image{Row: from.row, Col: from.col, DX: from.dx, DY: from.dy, Width: cx, Height: cy}
 		if hasTo {
 			img.Width, img.Height = b.span(sh, from, to)
@@ -128,13 +142,20 @@ func (b *book) readDrawing(sh *sheet.Sheet, part string) {
 		// is the last one.
 		shown := false
 		if len(objs) == 0 {
-			shown = b.shape(&img, n, shape)
+			shown = b.shape(&img, n, shape, part)
 		}
 		for i, obj := range objs {
 			try := img
 			switch local(obj) {
 			case "pic":
-				shown = b.picture(&try, obj, part)
+				// the scene of a shape crops a picture, as the layout
+				// cannot
+				if cropped(obj) {
+					shown = b.shape(&try, n, obj, part)
+				}
+				if !shown {
+					shown = b.picture(&try, obj, part)
+				}
 			case "graphicFrame":
 				if isDiagram(obj) {
 					shown = b.diagram(&try, obj, part)
@@ -356,11 +377,35 @@ func (b *book) picture(img *sheet.Image, pic roxmltree.Node, part string) bool {
 	return true
 }
 
-// shape reads the shape, the group or the connector of the anchor n into
-// img, as an object that internal/drawingml draws as it draws the shapes
-// of a slide. The box of the shape fills the box of its anchor. It returns
-// false for a shape that draws nothing.
-func (b *book) shape(img *sheet.Image, anchor, shape roxmltree.Node) bool {
+// fixedRow reports whether the row i of the sorted sheet sh has a height
+// of its own, which Excel does not fit to its cells.
+func fixedRow(sh *sheet.Sheet, i int) bool {
+	k := sort.Search(len(sh.Rows), func(j int) bool { return sh.Rows[j].Index >= i })
+	return k < len(sh.Rows) && sh.Rows[k].Index == i && !sh.Rows[k].Fit && sh.Rows[k].Height > 0
+}
+
+// cropped reports whether the picture pic shows a part of its image: its
+// a:srcRect cuts a side.
+func cropped(pic roxmltree.Node) bool {
+	for d := range pic.Descendants() {
+		if local(d) != "srcRect" {
+			continue
+		}
+		for _, k := range []string{"l", "t", "r", "b"} {
+			if number(d, k, 0) != 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// shape reads the shape, the group, the connector or the picture of the
+// anchor n into img, as an object that internal/drawingml draws as it
+// draws the shapes of a slide, with the pictures of the drawing part. The
+// box of the shape fills the box of its anchor. It returns false for a
+// shape that draws nothing.
+func (b *book) shape(img *sheet.Image, anchor, shape roxmltree.Node, part string) bool {
 	var box drawingml.Xfrm
 	for d := range shape.Descendants() {
 		if local(d) == "xfrm" {
@@ -378,6 +423,7 @@ func (b *book) shape(img *sheet.Image, anchor, shape roxmltree.Node) bool {
 		Scene:  scene,
 		Colors: &drawingml.Colors{Theme: b.theme},
 	}
+	tree.Pictures = b.pictures(part)
 	sx, sy := img.Width/box.W, img.Height/box.H
 	tree.Draw(anchor, okage.TransformFromRow(float32(sx), 0, 0, float32(sy), float32(-box.X*sx), float32(-box.Y*sy)))
 	if scene.Len() == 0 {

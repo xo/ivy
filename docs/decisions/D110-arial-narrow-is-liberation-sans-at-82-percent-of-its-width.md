@@ -35,3 +35,8 @@ Narrow has 0.212 em. The bullet lines of `poi/doc/saved-by-table.doc` are
 18.02 pt apart, where Word gives 17.04 pt. On 2026-12-16 the maintainers
 kept the alias. The layout must take the vertical metrics of Arial Narrow
 from the table of D111 when it draws the alias.
+
+Round 17 of the review built it: a face that the layout draws through an
+alias or a substitute takes the ascent, the descent and the line gap of the
+named font from the table of D111, except under `-ivy-font-fallback:
+browser`. `poi/doc/saved-by-table.doc` went from 19.22 to 5.51.

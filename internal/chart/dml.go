@@ -180,6 +180,10 @@ func (p *dmlParser) view3D(n roxmltree.Node) {
 			if f >= 5 && f <= 500 {
 				v.height = f
 			}
+		case "perspective":
+			if f >= 0 && f <= 240 {
+				v.perspective = f
+			}
 		}
 	}
 }
@@ -585,6 +589,9 @@ func (p *dmlParser) plotArea(n roxmltree.Node) {
 	}
 	if a, b, ok := pair(first); ok {
 		c.cat, c.val = a, b
+		if len(first) > 2 {
+			c.ser = axes[first[2]]
+		}
 	}
 	for e := range elements(n) {
 		pl, unsupported := p.plot(e)
@@ -771,6 +778,9 @@ func (p *dmlParser) plot(n roxmltree.Node) (*plot, string) {
 		pl.bar3D, pl.gapDepth, pl.shape = true, 150, "box"
 	case "line3DChart":
 		pl.markers = false
+		pl.grouping, pl.ribbon3D, pl.gapDepth = "standard", true, 150
+	case "area3DChart":
+		pl.grouping, pl.ribbon3D, pl.gapDepth = "standard", true, 150
 	case "doughnutChart":
 		pl.hole = 0.5
 	case "pie3DChart":
@@ -968,7 +978,7 @@ func (p *dmlParser) pointLabel(n roxmltree.Node) (int, *pointLabel) {
 func (p *dmlParser) series(n roxmltree.Node, pl *plot) *series {
 	s := &series{index: -1}
 	var markerFill color.NRGBA
-	hasMarker := false
+	hasMarker, filled := false, false
 	for e := range elements(n) {
 		switch e.TagName().Name() {
 		case "idx":
@@ -981,7 +991,7 @@ func (p *dmlParser) series(n roxmltree.Node, pl *plot) *series {
 			c, ok, none := fillColor(e, p.colors)
 			s.noFill = none
 			if ok {
-				s.color, s.hasColor = c, true
+				s.color, s.hasColor, filled = c, true, true
 			}
 			s.line, s.hasLine, s.noLine, s.lineWidth, s.dash = p.lineOf(e)
 		case "marker":
@@ -1048,7 +1058,9 @@ func (p *dmlParser) series(n roxmltree.Node, pl *plot) *series {
 		s.index = len(pl.series)
 	}
 	lined := pl.kind == kindLine || pl.kind == kindScatter || (pl.kind == kindRadar && !pl.filled)
-	if lined && s.hasLine {
+	// the ribbon of a 3D line takes the fill of the series, and its line
+	// when it has no fill
+	if lined && s.hasLine && (!pl.ribbon3D || !filled) {
 		s.color, s.hasColor = s.line, true
 	}
 	if !s.hasColor && hasMarker {

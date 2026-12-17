@@ -258,7 +258,7 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 	// paragraph floats at its paragraph, in its column. A shape above and
 	// below the text of a column floats from the top of the part of its
 	// paragraph in the column, as Word and LibreOffice place it.
-	position := floatPosition(st["mso-position-vertical-relative"], st["mso-position-vertical"], y)
+	position := c.position(st["mso-position-vertical-relative"], st["mso-position-vertical"], y)
 	if position == "" && sec.cols > 1 && wrap == "topAndBottom" && st["mso-position-vertical"] == "" {
 		switch st["mso-position-vertical-relative"] {
 		case "", "text":

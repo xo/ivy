@@ -236,6 +236,10 @@ func TestLineMultiple(t *testing.T) {
 		// A single line puts its whole leading above the text.
 		{"single", "25px", "1", 5},
 		{"one", "40px", "1", 20},
+		// With 'center', half of the gap goes above the text, as Word
+		// sets an East Asian font. The order of the keywords is free.
+		{"center", "50px", "2 center", 2.5},
+		{"center last", "50px", "2 last center", 2.5},
 		// A multiple below 1 keeps the rule of CSS.
 		{"half", "40px", "0.5", 10},
 		{"invalid", "40px", "-2", 10},

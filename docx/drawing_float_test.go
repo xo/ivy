@@ -19,16 +19,16 @@ func TestPageFloatFiles(t *testing.T) {
 		name string
 		want []string
 	}{
-		{"t-late", []string{"float: left; margin: 0pt 9pt 0pt -5.4pt; -ivy-float-position: margin 72pt; -ivy-float-break: anchor"}},
-		{"t-page2", []string{"-ivy-float-position: margin 72pt"}},
-		{"f-late", []string{"width: 216pt; height: 144pt; float: left; margin: 0pt 9pt 0pt 0pt; -ivy-float-position: margin 72pt"}},
-		{"s-late", []string{"float: left; margin-left: 0pt; margin-right: 9pt; margin-bottom: 0pt; margin-top: 0pt; -ivy-float-position: margin 72pt"}},
+		{"t-late", []string{"float: left; margin: 0pt 9pt 0pt -5.4pt; -ivy-float-position: page 144pt; -ivy-float-break: anchor"}},
+		{"t-page2", []string{"-ivy-float-position: page 144pt"}},
+		{"f-late", []string{"width: 216pt; height: 144pt; float: left; margin: 0pt 9pt 0pt 0pt; -ivy-float-position: page 144pt"}},
+		{"s-late", []string{"float: left; margin-left: 0pt; margin-right: 9pt; margin-bottom: 0pt; margin-top: 0pt; -ivy-float-position: page 144pt"}},
 		{"f-bottom", []string{"-ivy-float-position: margin bottom"}},
 		{"t-bottom", []string{"-ivy-float-position: margin bottom"}},
-		{"t-two", []string{"-ivy-float-position: margin 72pt", "-ivy-float-position: margin 72pt"}},
-		{"t-never", []string{"-ivy-float-position: margin 72pt", "-ivy-float-position: margin 72pt"}},
-		{"t-loop3", []string{"-ivy-float-position: margin 0pt"}},
-		{"t-loop2", []string{"-ivy-float-position: margin 0pt"}},
+		{"t-two", []string{"-ivy-float-position: page 144pt", "-ivy-float-position: page 144pt"}},
+		{"t-never", []string{"-ivy-float-position: page 144pt", "-ivy-float-position: page 144pt"}},
+		{"t-loop3", []string{"-ivy-float-position: page 72pt"}},
+		{"t-loop2", []string{"-ivy-float-position: page 72pt"}},
 		{"t-nofit", []string{"-ivy-float-position: page 684pt"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -184,7 +184,7 @@ func TestColumnFloat(t *testing.T) {
 		{"vml across", vml("270pt", "text", "tight"), "float: left; margin-left: 270pt; margin-right: 9pt; margin-top: 72pt; -ivy-wrap-flow: both 9pt", ""},
 		{"vml in its column", vml("-20pt", "text", "square"), "float: left; margin-left: 0pt; margin-right: 9pt; margin-top: 72pt; -ivy-wrap-flow: both 9pt", ""},
 		// A position from the margin or from the page is kept in a column.
-		{"vml from the margin", vml("270pt", "margin", "square"), "float: left; margin-left: 270pt; margin-right: 9pt; -ivy-float-position: margin 72pt; -ivy-wrap-flow: both 9pt", "margin 72pt"},
+		{"vml from the margin", vml("270pt", "margin", "square"), "float: left; margin-left: 270pt; margin-right: 9pt; -ivy-float-position: page 144pt; -ivy-wrap-flow: both 9pt", "page 144pt"},
 		// A shape above and below the text floats from the top of the part
 		// of its paragraph in the column, with no room beside it.
 		{"vml above and below", vml("20pt", "text", "topAndBottom"), "float: left; margin-left: 20pt; margin-right: 0pt; -ivy-float-position: block 72pt", "block 72pt"},

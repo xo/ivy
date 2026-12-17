@@ -132,6 +132,60 @@ func writeRunning(b *strings.Builder, sec docSection, running map[string]string)
 		}
 		b.WriteString(`<div style="position: running(` + name + `); display: flow-root">` + html + "</div>\n")
 	}
+	b.WriteString(pageBorders(sec))
+}
+
+// bordersName returns the name of the running element of the borders of
+// the pages of the section s.
+func bordersName(s docSection) string {
+	return "pb-" + s.name
+}
+
+// pageBorders returns the HTML of the running element of the borders of
+// the pages of the section s, or "" when its pages have no borders. The
+// element is a box at the distance of each border from the edge of the
+// page, or from the text when pgbOffsetFrom, bits 5 to 7 of pgbProp, is
+// 0, as docx does for w:pgBorders. The box is in the margin box at the top
+// left corner of the page, which is at the corner of the paper.
+func pageBorders(s docSection) string {
+	pg := s.page
+	var size, space [4]float64
+	drawn := false
+	for i, br := range pg.borders {
+		if br.none() {
+			continue
+		}
+		drawn = true
+		size[i], space[i] = br.paraWidth(), float64(br.space)
+	}
+	if !drawn {
+		return ""
+	}
+	// the sides are top, left, bottom and right
+	left, top := space[1], space[0]
+	right, bottom := float64(pg.width)/20-space[3], float64(pg.height)/20-space[2]
+	if pg.pgbProp>>5&7 == 0 {
+		// the distance is from the text to the inside of the border
+		left, top = float64(pg.left)/20-space[1]-size[1], float64(pg.top)/20-space[0]-size[0]
+		right, bottom = float64(pg.width-pg.right)/20+space[3]+size[3], float64(pg.height-pg.bottom)/20+space[2]+size[2]
+	}
+	if right-left < 1 || bottom-top < 1 {
+		return ""
+	}
+	style := "position: absolute; left: " + num(left) + "pt; top: " + num(top) + "pt; width: " + num(right-left) +
+		"pt; height: " + num(bottom-top) + "pt; box-sizing: border-box"
+	for i, side := range [...]string{"top", "left", "bottom", "right"} {
+		br := pg.borders[i]
+		if br.none() {
+			continue
+		}
+		style += "; border-" + side + ": " + br.cssOf(br.paraWidth())
+		if v, _ := br.lines(); v != "" {
+			style += "; -ivy-border-" + side + "-lines: " + v
+		}
+	}
+	return `<div style="position: running(` + bordersName(s) + `)"><div style="position: relative; height: 0"><div style="` +
+		style + `"></div></div></div>` + "\n"
 }
 
 // shapesKey ends the key of the HTML of the shapes that a footer puts into
@@ -238,13 +292,32 @@ func (p *parser) sectionCSS(secs []docSection) string {
 		// height of the header, and the same holds for the footer at the
 		// bottom. The layout makes the margins of a page larger when its
 		// header or its footer needs it.
-		fmt.Fprintf(&b, "@page %s { size: %s; margin: %s %s %s %s; -ivy-margin-box-fit: grow;%s %s }\n", s.name, pg.size(),
-			pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), pageAlign(pg.vjc), rules(storyOddHeader, storyOddFooter, 0, 0))
+		// pgbApplyTo, the first 3 bits of pgbProp, puts the borders of the
+		// pages on all the pages of the section, on its first page only,
+		// or on all its pages but the first
+		borders, firstBorders := "", ""
+		if pageBorders(s) != "" {
+			box := " @top-left-corner { content: element(" + bordersName(s) + "); vertical-align: top; text-align: left; padding: 0 }"
+			switch pg.pgbProp & 7 {
+			case 1:
+				firstBorders = box
+			case 2:
+				borders, firstBorders = box, " @top-left-corner { content: none }"
+			default:
+				borders = box
+			}
+		}
+		fmt.Fprintf(&b, "@page %s { size: %s; margin: %s %s %s %s; -ivy-margin-box-fit: grow;%s %s%s }\n", s.name, pg.size(),
+			pt(pg.top), pt(pg.right), pt(pg.bottom), pt(pg.left), pageAlign(pg.vjc), rules(storyOddHeader, storyOddFooter, 0, 0), borders)
 		if p.facingPages() {
 			fmt.Fprintf(&b, "@page %s:left { %s }\n", s.name, rules(storyEvenHeader, storyEvenFooter, 0, 0))
 		}
-		if s.page.titlePage {
-			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { %s }\n", s.name, s.name, rules(storyFirstHeader, storyFirstFooter, 0, 0))
+		if s.page.titlePage || firstBorders != "" {
+			first := rules(storyOddHeader, storyOddFooter, 0, 0)
+			if s.page.titlePage {
+				first = rules(storyFirstHeader, storyFirstFooter, 0, 0)
+			}
+			fmt.Fprintf(&b, "@page %s:nth(1 of %s) { %s%s }\n", s.name, s.name, first, firstBorders)
 		}
 		if s.first > 0 && s.first <= len(secs) {
 			// the first page has the margins, the header and the footer of

@@ -78,6 +78,13 @@ const maxLangScan = 64 << 10
 //     the summary has a size of 0, so that it does not show. An open
 //     details element shows a triangle that points down.
 //
+// The style sheet also holds a rule of the default style sheet of Chrome,
+// which the layout does not have: a header cell of a table centers its
+// text, unless an element around it gives an alignment, which the cell
+// then takes. Chrome centers the cell only when its row has the initial
+// alignment, so the rule takes the alignment of an element with the
+// attribute align or a style for text-align.
+//
 // The layout reads the attributes of HTML, such as align and width, as
 // presentational hints.
 const styleSheet = `html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif,
@@ -128,6 +135,8 @@ kbd { display: inline-block; padding: 0.25rem; font-size: 11px; line-height: 10p
 table { border-spacing: 0; border-collapse: collapse; max-width: 100%; }
 td, th { padding: 6px 13px; border: 1px solid #d1d9e0; }
 th { font-weight: 600; }
+th:not([align]) { text-align: center; }
+:is(:not(table)[align], [style*="text-align" i]) th:not([align]) { text-align: inherit; }
 td > :last-child { margin-bottom: 0; }
 tr { background-color: #ffffff; border-top: 1px solid #d1d9e0b3; }
 tr:nth-child(2n) { background-color: #f6f8fa; }

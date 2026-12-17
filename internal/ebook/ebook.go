@@ -188,6 +188,10 @@ const BodyStyle = `body {
 // page that does not fit below the top margin of its block goes to the
 // next page, and leaves that page blank (-ivy-page-top-space: browser), as
 // Chromium does with an image of the height of the page in a figure. A
+// block whose lines cannot satisfy both orphans and widows at a page
+// break keeps the lines that orphans needs on the page, as Chromium breaks
+// a paragraph of 3 lines with 2 lines on the page, and does not go to the
+// next page whole (-ivy-orphans-widows: browser). A
 // heading can end a page, and it can break over two pages: the default
 // style sheet of Chromium does not keep it with the next block, as the one
 // of WeasyPrint does. A page can break before a list too, as in Chromium:
@@ -199,6 +203,7 @@ const BrowserStyle = `html {
   -ivy-line-normal: browser;
   -ivy-font-fallback: browser;
   -ivy-page-top-space: browser;
+  -ivy-orphans-widows: browser;
 }
 h1, h2, h3, h4, h5, h6 {
   break-after: auto;

@@ -31,6 +31,9 @@ type view3D struct {
 	// and height the height of the plot in percent of its width,
 	// c:hPercent, or NaN for the height of the plot area.
 	depth, height float64
+	// perspective is the field of view of a chart with perspective in
+	// half degrees, c:perspective, or NaN when the file does not give it.
+	perspective float64
 }
 
 // wall is c:floor, c:sideWall or c:backWall: a plane behind the bars.
@@ -75,7 +78,7 @@ func Office2007(ctx context.Context, doc *ooxml.Document) bool {
 	return len(f) >= 2 && f[0] == "Microsoft" && strings.HasPrefix(f[len(f)-1], "12.")
 }
 
-// depth is the layout of the depth of a 3D bar chart.
+// depth is the layout of the depth of a 3D bar, line or area chart.
 type depth struct {
 	// dx and dy are the slant of the whole depth of the plot: its back is
 	// dx to the right of its front and dy above it.
@@ -85,6 +88,10 @@ type depth struct {
 	front, bar float64
 	// scene is the box of the plot with its depth.
 	scene box
+	// rows is the number of rows of a 3D line or area plot, and sx and sy
+	// are the sines of the angles of its view about x and about y.
+	rows   int
+	sx, sy float64
 }
 
 // bar3D returns the first plot of 3D bars of the chart, or nil.

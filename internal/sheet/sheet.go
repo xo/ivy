@@ -65,6 +65,11 @@ type Workbook struct {
 	// LibreOffice prints it, without the other changes of Excel. Without it
 	// or Excel, such a sheet prints its used range.
 	FromA1 bool
+	// Paragraphs shows each line of the text of a cell on a line of its
+	// own, also in a cell that does not wrap its text, as LibreOffice shows
+	// the paragraphs of a cell. Without it, a cell that does not wrap shows
+	// its text on one line, as Excel does.
+	Paragraphs bool
 }
 
 // Sheet is one sheet. The indexes of the rows and the columns count from 0.

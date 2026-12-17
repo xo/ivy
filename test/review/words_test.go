@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,94 @@ func TestAlignWords(t *testing.T) {
 	if got := alignWords(nil, b); slices.ContainsFunc(got, func(i int) bool { return i >= 0 }) {
 		t.Errorf("expected no match without words, got: %v", got)
 	}
+}
+
+// TestAlignWordsTable compares alignWords with the alignment of the whole
+// table of directions, on random words with many ties.
+func TestAlignWordsTable(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 300 {
+		a, b := randomWords(r, r.IntN(60)), randomWords(r, r.IntN(60))
+		if got, want := alignWords(a, b), alignWordsTable(a, b); !slices.Equal(got, want) {
+			t.Fatalf("expected the matches %v, got: %v", want, got)
+		}
+	}
+}
+
+// randomWords returns n words of a few letters, some with an empty key.
+func randomWords(r *rand.Rand, n int) []Word {
+	out := make([]Word, n)
+	for i := range out {
+		out[i].Text = string(rune("abcd,"[r.IntN(5)]))
+	}
+	return out
+}
+
+// alignWordsTable is the alignWords of round 16 of the review, which
+// keeps the table of the directions of all the cells.
+func alignWordsTable(a, b []Word) []int {
+	ka, kb := make([]string, len(a)), make([]string, len(b))
+	for i, w := range a {
+		ka[i] = w.key()
+	}
+	for i, w := range b {
+		kb[i] = w.key()
+	}
+	n, m := len(a), len(b)
+	match := make([]int, m)
+	for j := range match {
+		match[j] = -1
+	}
+	if n == 0 || m == 0 {
+		return match
+	}
+	const (
+		diag = iota
+		up
+		left
+	)
+	from := make([]uint8, (n+1)*(m+1))
+	prev := make([]int32, m+1)
+	cur := make([]int32, m+1)
+	for j := 1; j <= m; j++ {
+		prev[j] = -int32(j)
+		from[j] = left
+	}
+	for i := 1; i <= n; i++ {
+		cur[0] = -int32(i)
+		from[i*(m+1)] = up
+		for j := 1; j <= m; j++ {
+			s := int32(-1)
+			if ka[i-1] != "" && ka[i-1] == kb[j-1] {
+				s = 2
+			}
+			best, dir := prev[j-1]+s, uint8(diag)
+			if v := prev[j] - 1; v > best {
+				best, dir = v, up
+			}
+			if v := cur[j-1] - 1; v > best {
+				best, dir = v, left
+			}
+			cur[j] = best
+			from[i*(m+1)+j] = dir
+		}
+		prev, cur = cur, prev
+	}
+	for i, j := n, m; i > 0 && j > 0; {
+		switch from[i*(m+1)+j] {
+		case diag:
+			if ka[i-1] != "" && ka[i-1] == kb[j-1] {
+				match[j-1] = i - 1
+			}
+			i--
+			j--
+		case up:
+			i--
+		default:
+			j--
+		}
+	}
+	return match
 }
 
 func TestSetLines(t *testing.T) {

@@ -342,6 +342,9 @@ type boxExtra struct {
 
 	// tab is the stop of the text box of a tab. See Box.isTab.
 	tab tabStop
+	// tabCollapsed is set on the text box of a tab that takes no width,
+	// by -ivy-tab-wrap. See placeTab.
+	tabCollapsed bool
 
 	// pageOverflow is the descent of the last line of a page when that
 	// line passes the bottom of the page, by -ivy-page-overflow. The

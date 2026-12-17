@@ -422,3 +422,46 @@ func TestWord97Breaks(t *testing.T) {
 		t.Error("expected no break after the hyphen without Word97Breaks")
 	}
 }
+
+// TestNoLigatures checks that a text body and a table with NoLigatures
+// turn the common ligatures off, as PowerPoint draws "ti" of Calibri on
+// page 5 of poi/pptx/custom-geometry.pptx, and that a text body without it
+// keeps them.
+func TestNoLigatures(t *testing.T) {
+	const decl = "font-variant-ligatures: no-common-ligatures"
+	tb := &TextBody{Paragraphs: []Paragraph{{Runs: []Run{{Text: "education"}}}}, NoLigatures: true}
+	if box, _ := tb.Box(testTheme, 300, 200); !strings.Contains(box.HTML, decl) {
+		t.Errorf("expected %q:\n%s", decl, box.HTML)
+	}
+	if doc, _ := tb.FlowHTML(testTheme, []FlowBox{{W: 300, H: 200}}); !strings.Contains(doc, decl) {
+		t.Errorf("expected %q in the flow:\n%s", decl, doc)
+	}
+	tab := &Table{Cols: []float64{100}, Rows: []TableRow{{Height: 20, Cells: []TableCell{{Text: tb}}}}}
+	if doc, _, _ := tab.html(100, 20, testTheme); !strings.Contains(doc, decl) {
+		t.Errorf("expected %q in the table:\n%s", decl, doc)
+	}
+	tb.NoLigatures = false
+	if box, _ := tb.Box(testTheme, 300, 200); strings.Contains(box.HTML, "font-variant-ligatures") {
+		t.Errorf("expected the ligatures:\n%s", box.HTML)
+	}
+}
+
+// TestMixedFontLine checks that a run of another font in a line of
+// PowerPoint does not make the line higher, as PowerPoint draws the lines
+// of Courier New in Tahoma on page 20 of poi/ppt/npe.ppt: a line is 1.2
+// times as high as its text, whatever its fonts.
+func TestMixedFontLine(t *testing.T) {
+	var tahoma, courier RunStyle
+	tahoma.Latin.Set("Tahoma")
+	courier.Latin.Set("Courier New")
+	p := Paragraph{Runs: []Run{{Text: "a", Style: tahoma}, {Text: "b", Style: courier}}}
+	tb := &TextBody{Paragraphs: []Paragraph{p}}
+	box, _ := tb.Box(testTheme, 300, 200)
+	if n := strings.Count(box.HTML, "line-height:0;"); n != 1 {
+		t.Errorf("expected the run of Courier New without a height of its own, got %d:\n%s", n, box.HTML)
+	}
+	tb.FontLines = true
+	if box, _ := tb.Box(testTheme, 300, 200); strings.Contains(box.HTML, "line-height:0;") {
+		t.Errorf("expected the lines of the fonts:\n%s", box.HTML)
+	}
+}

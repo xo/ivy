@@ -343,21 +343,22 @@ func parseTSV(out string) ([]Word, error) {
 }
 
 // maxPageWords bounds the words of a page that the alignment reads, so
-// that the table of Needleman-Wunsch stays small.
+// that the time of Needleman-Wunsch stays short.
 const maxPageWords = 1500
 
 // alignWords aligns the words a with the words b with the algorithm of
 // Needleman-Wunsch: a match of two equal keys scores 2, and a mismatch and
 // a gap score -1. It returns, for each word of b, the index of its match in
 // a, or -1. A word with an empty key matches nothing.
+//
+// A table of the directions of all the cells takes len(a)×len(b) bytes,
+// which is gigabytes for a long book. alignWords keeps instead the scores
+// of one row of the table in each band of rows, and computes the
+// directions of one band at a time again when it traces the path back, from
+// the last band to the first. The path is the path of the whole table, and
+// the memory grows as the square root of len(a), times len(b).
 func alignWords(a, b []Word) []int {
-	ka, kb := make([]string, len(a)), make([]string, len(b))
-	for i, w := range a {
-		ka[i] = w.key()
-	}
-	for i, w := range b {
-		kb[i] = w.key()
-	}
+	ka, kb := alignKeys(a, b)
 	n, m := len(a), len(b)
 	match := make([]int, m)
 	for j := range match {
@@ -366,51 +367,116 @@ func alignWords(a, b []Word) []int {
 	if n == 0 || m == 0 {
 		return match
 	}
-	const (
-		diag = iota
-		up   // a gap in b: a word of a alone
-		left // a gap in a: a word of b alone
-	)
-	from := make([]uint8, (n+1)*(m+1))
-	prev := make([]int32, m+1)
-	cur := make([]int32, m+1)
+	// band is the number of rows of a band: about the square root of 4n,
+	// so that the checkpoints of 4 bytes a cell and the directions of a
+	// band of 1 byte a cell take about the same memory.
+	band := 1
+	for band*band < 4*n {
+		band++
+	}
+	bands := (n + band - 1) / band
+	// check holds the row of the scores before the first row of each band:
+	// row 0 of the table for the first band.
+	check := make([]int32, bands*(m+1))
+	row := make([]int32, m+1)
+	next := make([]int32, m+1)
 	for j := 1; j <= m; j++ {
-		prev[j] = -int32(j)
-		from[j] = left
+		row[j] = -int32(j)
 	}
 	for i := 1; i <= n; i++ {
-		cur[0] = -int32(i)
-		from[i*(m+1)] = up
-		for j := 1; j <= m; j++ {
-			s := int32(-1)
-			if ka[i-1] != "" && ka[i-1] == kb[j-1] {
-				s = 2
-			}
-			best, dir := prev[j-1]+s, uint8(diag)
-			if v := prev[j] - 1; v > best {
-				best, dir = v, up
-			}
-			if v := cur[j-1] - 1; v > best {
-				best, dir = v, left
-			}
-			cur[j] = best
-			from[i*(m+1)+j] = dir
+		if (i-1)%band == 0 {
+			copy(check[(i-1)/band*(m+1):], row)
 		}
-		prev, cur = cur, prev
+		alignRow(ka[i-1], kb, i, row, next, nil)
+		row, next = next, row
 	}
-	for i, j := n, m; i > 0 && j > 0; {
-		switch from[i*(m+1)+j] {
-		case diag:
-			if ka[i-1] != "" && ka[i-1] == kb[j-1] {
-				match[j-1] = i - 1
+	from := make([]uint8, band*m)
+	i, j := n, m
+	for k := bands - 1; k >= 0 && i > 0 && j > 0; k-- {
+		// the rows first+1 to last of the table are the band k
+		first := k * band
+		last := min(first+band, n)
+		copy(row, check[k*(m+1):(k+1)*(m+1)])
+		for r := first + 1; r <= last; r++ {
+			alignRow(ka[r-1], kb, r, row, next, from[(r-first-1)*m:(r-first)*m])
+			row, next = next, row
+		}
+		for i > first && j > 0 {
+			switch from[(i-first-1)*m+j-1] {
+			case alignDiag:
+				if ka[i-1] == kb[j-1] {
+					match[j-1] = i - 1
+				}
+				i--
+				j--
+			case alignUp:
+				i--
+			default:
+				j--
 			}
-			i--
-			j--
-		case up:
-			i--
-		default:
-			j--
 		}
 	}
 	return match
+}
+
+// The directions of a cell of the table of alignWords.
+const (
+	alignDiag = iota
+	alignUp   // a gap in b: a word of a alone
+	alignLeft // a gap in a: a word of b alone
+)
+
+// alignKeys returns the keys of the words a and b as numbers: two words
+// have the same number when they have the same key. A word with an empty
+// key takes -1 in a and -2 in b, so that it matches nothing.
+func alignKeys(a, b []Word) ([]int32, []int32) {
+	ids := map[string]int32{}
+	keys := func(words []Word, empty int32) []int32 {
+		out := make([]int32, len(words))
+		for i, w := range words {
+			k := w.key()
+			if k == "" {
+				out[i] = empty
+				continue
+			}
+			id, ok := ids[k]
+			if !ok {
+				id = int32(len(ids))
+				ids[k] = id
+			}
+			out[i] = id
+		}
+		return out
+	}
+	return keys(a, -1), keys(b, -2)
+}
+
+// alignRow computes row i of the table of alignWords into cur, from the
+// row before it in prev, for the key ka of word i-1 of a and the keys kb of
+// b. When from is not nil, it takes the direction of each cell of the row
+// from column 1.
+func alignRow(ka int32, kb []int32, i int, prev, cur []int32, from []uint8) {
+	prev, cur = prev[:len(kb)+1], cur[:len(kb)+1]
+	// diag is the cell above and to the left, and left the cell to the left
+	left := -int32(i)
+	cur[0] = left
+	diag := prev[0]
+	for j, k := range kb {
+		up := prev[j+1]
+		best, dir := diag-1, uint8(alignDiag)
+		if ka == k {
+			best = diag + 2
+		}
+		if up-1 > best {
+			best, dir = up-1, alignUp
+		}
+		if left-1 > best {
+			best, dir = left-1, alignLeft
+		}
+		cur[j+1] = best
+		if from != nil {
+			from[j] = dir
+		}
+		left, diag = best, up
+	}
 }

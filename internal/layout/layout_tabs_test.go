@@ -177,3 +177,54 @@ func TestTabStopsWrap(t *testing.T) {
 	checkTabs(t, lines[1], []string{"\t", "\t", "\t"}, []float64{0, 40, 80})
 	checkTabs(t, lines[2], []string{"b"}, []float64{0})
 }
+
+func TestTabWrapCollapse(t *testing.T) {
+	// With -ivy-tab-wrap 'collapse', a tab at the start of a line that the
+	// width wrapped takes no width at the stop at the start of the line, as
+	// on page 86 of
+	// poi/ppt/br-com-diversas-palestras-nelson-20-20-temas-20-diversos-20-.ppt.
+	// A tab after a forced line break keeps its width.
+	body := inlineBody(t, tabsStyle+`
+      <p style="width: 95px; tab-size: 40px; -ivy-tab-stops: 0px, 40px, 80px, 120px; -ivy-tab-wrap: collapse">aaaa bbbb `+"\t"+`cc`+"\n\t"+`dd</p>`)
+	lines := unpack(t, only(t, body), 3)
+	checkTabs(t, lines[1], []string{"\t", "cc"}, []float64{0, 0})
+	checkTabs(t, lines[2], []string{"\t", "dd"}, []float64{0, 40})
+}
+
+func TestTabWrapCollapseFirst(t *testing.T) {
+	// Only the first tab of the wrapped line takes no width. The second
+	// goes to its stop, so a run of tabs still takes room, as on page 28
+	// of poi/ppt/bug61881.ppt.
+	body := inlineBody(t, tabsStyle+`
+      <p style="width: 95px; tab-size: 40px; -ivy-tab-stops: 0px, 40px, 80px, 120px; -ivy-tab-wrap: collapse">aaaa bbbb `+"\t\t"+`cc</p>`)
+	lines := unpack(t, only(t, body), 2)
+	checkTabs(t, lines[1], []string{"\t", "\t", "cc"}, []float64{0, 0, 40})
+}
+
+func TestTabWrapAfterTab(t *testing.T) {
+	// A line after a line that ends in a tab keeps the width of its first
+	// tab, as the run of tabs on page 28 of poi/ppt/bug61881.ppt.
+	body := inlineBody(t, tabsStyle+`
+      <p style="width: 135px; tab-size: 40px; -ivy-tab-stops: 0px, 40px, 80px, 120px; -ivy-tab-wrap: collapse">aaaa`+"\t\t\t"+`cc</p>`)
+	lines := unpack(t, only(t, body), 2)
+	checkTabs(t, lines[1], []string{"\t", "cc"}, []float64{0, 40})
+}
+
+func TestTabWrapNoStop(t *testing.T) {
+	// Without a stop at the start of the line, the tab at the start of the
+	// wrapped line goes to the next stop, as on page 1 of
+	// poi/ppt/54332b.ppt.
+	body := inlineBody(t, tabsStyle+`
+      <p style="width: 95px; -ivy-tab-stops: 20px; -ivy-tab-wrap: collapse">aaaa bbbb `+"\t"+`cc</p>`)
+	lines := unpack(t, only(t, body), 2)
+	checkTabs(t, lines[1], []string{"\t", "cc"}, []float64{0, 20})
+}
+
+func TestTabWrapAuto(t *testing.T) {
+	// Without -ivy-tab-wrap, the tab at the start of the wrapped line goes
+	// to its stop.
+	body := inlineBody(t, tabsStyle+`
+      <p style="width: 95px; tab-size: 40px; -ivy-tab-stops: auto">aaaa bbbb `+"\t"+`cc</p>`)
+	lines := unpack(t, only(t, body), 2)
+	checkTabs(t, lines[1], []string{"\t", "cc"}, []float64{0, 40})
+}

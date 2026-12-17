@@ -75,11 +75,27 @@ func TestWordLine(t *testing.T) {
 	} else if r, ok := m.WordLine(); !ok || math.Abs(r-2322.0/2048) > 0.0001 {
 		t.Errorf("expected the line of usWinAscent and usWinDescent, got: %v %t", r, ok)
 	}
-	// Word sets the lines of a font of East Asia and of the equations of
-	// Cambria Math by other rules.
-	for _, family := range []string{"MS Gothic", "SimSun", "Cambria Math"} {
+	// Word sets the lines of the equations of Cambria Math by other rules,
+	// and gives Symbol no line of its own.
+	for _, family := range []string{"Cambria Math", "Symbol"} {
 		if r, ok := WindowsLine(family); ok {
 			t.Errorf("%s: expected no line of Word, got: %v", family, r)
+		}
+	}
+	// A line of a font of East Asia is 1.3 times usWinAscent plus
+	// usWinDescent, as Word 2024 gives it (D111).
+	for _, test := range []struct {
+		family string
+		exp    float64
+	}{
+		{"MS Gothic", 1.3},
+		{"SimSun", 1.3},
+		{"PMingLiU-ExtB", 1.3},
+		{"Malgun Gothic", 1.3 * 2724 / 2048},
+		{"Yu Gothic", 1.3 * 2636 / 2048},
+	} {
+		if r, ok := WindowsLine(test.family); !ok || math.Abs(r-test.exp) > 0.0001 {
+			t.Errorf("%s: expected %v, got: %v %t", test.family, test.exp, r, ok)
 		}
 	}
 	if _, ok := (WindowsMetrics{}).WordLine(); ok {

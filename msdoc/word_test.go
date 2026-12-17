@@ -66,7 +66,7 @@ func TestTableRows(t *testing.T) {
 	applyTap(first, sprm{op: sprmTDefTableShd80, operand: append([]byte{4}, u16s(0, 1<<10|1)...)})
 	applyTap(first, sprm{op: sprmTDxaGapHalf, operand: u16s(108)})
 	var b strings.Builder
-	writeTable(&b, []tableRow{{cells: []string{"A1", "B1"}, tap: first}, {cells: []string{"A2", "B2"}, tap: second}}, page{})
+	writeTable(&b, []tableRow{{cells: []string{"A1", "B1"}, tap: first}, {cells: []string{"A2", "B2"}, tap: second}}, page{}, 0)
 	html := b.String()
 	for _, want := range []string{
 		`margin-left: -5.4pt`, `<col style="width: 144pt"/>`, `<col style="width: 216pt"/>`,
@@ -116,7 +116,7 @@ func TestMergeOtherCells(t *testing.T) {
 	applyTap(first, defTable([]uint16{0, 2880, 5760}, 0, vertMergeRestart<<5))
 	applyTap(second, defTable([]uint16{0, 1440, 2880, 5760}, 0, 0, vertMergeContinue<<5))
 	var b strings.Builder
-	writeTable(&b, []tableRow{{cells: []string{"A1", "B1"}, tap: first}, {cells: []string{"A2", "B2", "C2"}, tap: second}}, page{})
+	writeTable(&b, []tableRow{{cells: []string{"A1", "B1"}, tap: first}, {cells: []string{"A2", "B2", "C2"}, tap: second}}, page{}, 0)
 	html := b.String()
 	if !strings.Contains(html, `rowspan="2"`) || strings.Contains(html, "C2") {
 		t.Errorf("expected B1 to merge with C2:\n%s", html)
@@ -351,7 +351,7 @@ func TestExactRowHeight(t *testing.T) {
 	applyTap(exact, sprm{op: sprmTDyaRowHeight, operand: u16s(0xFEAC)}) // -340
 	applyTap(least, sprm{op: sprmTDyaRowHeight, operand: u16s(340)})
 	var b strings.Builder
-	writeTable(&b, []tableRow{{cells: []string{"<p>Jan 2009</p><p><br></p>"}, tap: exact}, {cells: []string{"B"}, tap: least}}, page{})
+	writeTable(&b, []tableRow{{cells: []string{"<p>Jan 2009</p><p><br></p>"}, tap: exact}, {cells: []string{"B"}, tap: least}}, page{}, 0)
 	html := b.String()
 	if !strings.Contains(html, `<div style="display: flow-root; height: 17pt"><p>Jan 2009</p><p><br></p></div>`) {
 		t.Errorf("expected the cell of the exact row in a block of its height:\n%s", html)
@@ -387,12 +387,12 @@ func TestRowBorders(t *testing.T) {
 		{cells: []string{"A"}, tap: row(4, 0xFEAC)},
 		{cells: []string{"B"}, tap: row(4, 340)},
 		{cells: []string{"C"}, tap: row(16, 340)},
-	}, page{})
+	}, page{}, 0)
 	html := b.String()
 	for _, want := range []string{
 		`<tr style="height: 17pt"><td style="border-top: 0.5pt solid #000000; border-left: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-right: 0.5pt solid #000000; padding: 0pt 0pt 0pt 0pt"><div style="display: flow-root; height: 16.5pt">A</div>`,
-		`<tr style="height: 18.25pt"><td style="border-top: 0.5pt solid #000000; border-left: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-right: 0.5pt solid #000000; padding: 0pt 0pt 0pt 0pt">B</td>`,
-		`<tr style="height: 19pt"><td`,
+		`<tr style="height: 18.25pt; -ivy-row-split: height"><td style="border-top: 0.5pt solid #000000; border-left: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-right: 0.5pt solid #000000; padding: 0pt 0pt 0pt 0pt">B</td>`,
+		`<tr style="height: 19pt; -ivy-row-split: height"><td`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the table:\n%s", want, html)
@@ -511,7 +511,7 @@ func TestFloatingTable(t *testing.T) {
 	}
 	// the table leaves less than half an inch beside it, and is a block
 	var w strings.Builder
-	writeTable(&w, []tableRow{{cells: []string{"A1"}, tap: row}}, page{width: 2835 + 3000 + 1134, left: 2835, right: 1134})
+	writeTable(&w, []tableRow{{cells: []string{"A1"}, tap: row}}, page{width: 2835 + 3000 + 1134, left: 2835, right: 1134}, 0)
 	html := w.String()
 	for _, want := range []string{`<div style="height: 11.1pt"></div>`, `margin-left: -83.85pt`} {
 		if !strings.Contains(html, want) {
@@ -522,7 +522,7 @@ func TestFloatingTable(t *testing.T) {
 	// its distance from the text
 	applyTap(row, sprm{op: sprmTDxaFromTextRight, operand: u16s(141)})
 	w.Reset()
-	writeTable(&w, []tableRow{{cells: []string{"A1"}, tap: row}}, page{width: 11906, left: 2835, right: 1134})
+	writeTable(&w, []tableRow{{cells: []string{"A1"}, tap: row}}, page{width: 11906, left: 2835, right: 1134}, 0)
 	html = w.String()
 	if want := `float: left; margin: 11.1pt 7.05pt 0pt -83.85pt`; !strings.Contains(html, want) || strings.Contains(html, "<div") {
 		t.Errorf("expected %q in the table:\n%s", want, html)
@@ -566,7 +566,7 @@ func TestPageFloatTable(t *testing.T) {
 				applyTap(row, s)
 			}
 			var w strings.Builder
-			writeTable(&w, []tableRow{{cells: []string{"A1"}, tap: row}}, page{width: tt.width, left: 2835, right: 1134})
+			writeTable(&w, []tableRow{{cells: []string{"A1"}, tap: row}}, page{width: tt.width, left: 2835, right: 1134}, 0)
 			if html := w.String(); !strings.Contains(html, tt.want) || strings.Contains(html, "<div") {
 				t.Errorf("expected %q in the table:\n%s", tt.want, html)
 			}
@@ -732,7 +732,7 @@ func TestCantSplit(t *testing.T) {
 	tp := &tap{}
 	applyTap(tp, sprm{op: sprmTFCantSplit, operand: []byte{1}})
 	var b strings.Builder
-	writeTable(&b, []tableRow{{cells: []string{"A1"}, tap: tp}}, page{})
+	writeTable(&b, []tableRow{{cells: []string{"A1"}, tap: tp}}, page{}, 0)
 	if html := b.String(); !strings.Contains(html, "break-inside: avoid") {
 		t.Errorf("expected a row that does not break:\n%s", html)
 	}
@@ -813,5 +813,111 @@ func TestWideRune(t *testing.T) {
 		if got := p.wideRune(tt.u); got != tt.exp {
 			t.Errorf("%#04x: expected %q, got %q", tt.u, tt.exp, got)
 		}
+	}
+}
+
+// TestCheckBox checks the state of a check box from its FFData in the
+// stream Data: checked, not checked, or its default state (iRes 25).
+func TestCheckBox(t *testing.T) {
+	ffData := func(bits, def uint16) []byte {
+		ff := u16s(0xFFFF, 0xFFFF, bits, 0, 20, 2, 'c', 'b', 0, def)
+		b := binary.LittleEndian.AppendUint32(nil, uint32(0x44+len(ff)))
+		b = binary.LittleEndian.AppendUint16(b, 0x44)
+		b = append(b, make([]byte, 0x44-6)...)
+		return append(b, ff...)
+	}
+	for _, tt := range []struct {
+		name        string
+		ff          []byte
+		checked, ok bool
+	}{
+		{"checked", ffData(1|1<<2, 0), true, true},
+		{"not checked", ffData(1, 1), false, true},
+		{"default checked", ffData(1|25<<2, 1), true, true},
+		{"default not checked", ffData(1|25<<2, 0), false, true},
+		{"text", ffData(0, 0), false, false},
+		{"short", ffData(1, 0)[:0x44], false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := testParser(nil, append([]byte{0, 0}, tt.ff...))
+			if checked, ok := p.checkBox(3); checked != tt.checked || ok != tt.ok {
+				t.Errorf("got %t, %t, want %t, %t", checked, ok, tt.checked, tt.ok)
+			}
+		})
+	}
+}
+
+// TestPageRightTable checks that a floating table at the right or at the
+// center of the page is there, and not at the right or at the center of
+// the column (libreoffice/doc/tdf80635-page-right-rtl.doc).
+func TestPageRightTable(t *testing.T) {
+	def := append(u16s(0), 1)
+	def = append(def, u16s(0, 2880)...)
+	binary.LittleEndian.PutUint16(def, uint16(len(def)-1))
+	for _, tt := range []struct {
+		name   string
+		pc     byte
+		dxaAbs uint16
+		want   string
+	}{
+		// a page of 12000 twips, with margins of 3000 and 1000 twips: the
+		// table goes into the margin at the right
+		{"page right", 0x90, 0xFFF8, "float: right; margin: 0pt -50pt 0pt 0pt"},
+		{"page center", 0x90, 0xFFFC, "float: left; margin: 0pt 0pt 0pt 78pt"},
+		{"margin right", 0x50, 0xFFF8, "float: right; margin: 0pt 0pt 0pt 0pt"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			row := &tap{}
+			for _, s := range []sprm{
+				{op: sprmTDefTable, operand: def},
+				{op: sprmTPc, operand: []byte{tt.pc}},
+				{op: sprmTDxaAbs, operand: u16s(tt.dxaAbs)},
+				{op: sprmTDyaAbs, operand: u16s(1440)},
+			} {
+				applyTap(row, s)
+			}
+			var w strings.Builder
+			writeTable(&w, []tableRow{{cells: []string{"A1"}, tap: row}}, page{width: 12000, left: 3000, right: 1000}, 0)
+			if html := w.String(); !strings.Contains(html, tt.want) {
+				t.Errorf("expected %q in the table:\n%s", tt.want, html)
+			}
+		})
+	}
+}
+
+// TestPageBorders checks the box of the borders of the pages of a section,
+// from the edge of the page or from the text, and the pages that show it
+// (libreoffice/doc/page-border.doc).
+func TestPageBorders(t *testing.T) {
+	line := brc80([]byte{0x30, 1, 0, 24})
+	for _, tt := range []struct {
+		name    string
+		pgbProp int
+		box     string
+		rules   []string
+	}{
+		{"page", 0x20, "left: 24pt; top: 24pt; width: 564pt; height: 744pt", []string{"@page s1 { size: 612pt 792pt; margin: 72pt 90pt 72pt 90pt; -ivy-margin-box-fit: grow;", "@top-left-corner { content: element(pb-s1)"}},
+		{"text", 0, "left: 60pt; top: 42pt; width: 492pt; height: 708pt", nil},
+		{"first page", 1, "", []string{"@page s1:nth(1 of s1) {", "@top-left-corner { content: element(pb-s1)"}},
+		{"not first page", 2, "", []string{"@page s1:nth(1 of s1) {", "@top-left-corner { content: none }"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sec := docSection{name: "s1", page: sectionPage{page: letter, borders: [4]brc{line, line, line, line}}}
+			sec.page.pgbProp = tt.pgbProp
+			box := pageBorders(sec)
+			if !strings.Contains(box, "position: running(pb-s1)") || !strings.Contains(box, tt.box) || !strings.Contains(box, "border-left: 6pt solid #000000") {
+				t.Errorf("expected %q in the borders:\n%s", tt.box, box)
+			}
+			p := testParser(nil, nil)
+			css := p.sectionCSS([]docSection{sec})
+			for _, want := range tt.rules {
+				if !strings.Contains(css, want) {
+					t.Errorf("expected %q in the rules:\n%s", want, css)
+				}
+			}
+		})
+	}
+	if box := pageBorders(docSection{name: "s1", page: sectionPage{page: letter}}); box != "" {
+		t.Errorf("got borders without borders:\n%s", box)
 	}
 }

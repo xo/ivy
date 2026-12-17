@@ -53,10 +53,12 @@ type run struct {
 
 // The characters of the private use area that stand for the result of a
 // field that the layout writes: the number of the page and the number of
-// the pages.
+// the pages, and the check box of a form field, empty or checked.
 const (
-	runePage  = '\uE001'
-	runePages = '\uE002'
+	runePage       = '\uE001'
+	runePages      = '\uE002'
+	runeBox        = '\uE003'
+	runeBoxChecked = '\uE004'
 )
 
 // field is a field of the text, from its character 0x13 to its character
@@ -68,6 +70,9 @@ type field struct {
 	instr strings.Builder
 	// skip drops the result of the field, which the layout writes itself.
 	skip bool
+	// data is the place in the stream Data of the FFData of a form field,
+	// plus 1, or 0 for another field.
+	data uint32
 }
 
 // paragraph is a paragraph of the main document.
@@ -695,6 +700,15 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 			c.r = runePage
 		case "NUMPAGES", "SECTIONPAGES":
 			c.r = runePages
+		case "FORMCHECKBOX":
+			checked, ok := p.checkBox(f.data)
+			if !ok {
+				return false
+			}
+			c.r = runeBox
+			if checked {
+				c.r = runeBoxChecked
+			}
 		default:
 			return false
 		}
@@ -903,6 +917,14 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 				mark.r = 0x0D
 				mark.cp++
 				endPara(mark)
+			case secs.starts(c.cp) && secs.starts(c.cp+1):
+				// a section that holds only its break, before a section
+				// on a new page, takes a page of its own with an empty
+				// line, as the first page of libreoffice/doc/tdf112118.doc
+				// shows the borders of its section in Word
+				mark := c
+				mark.r = 0x0D
+				endPara(mark)
 			}
 			if !secs.continuous(c.cp + 1) {
 				cur.pageBreak = true
@@ -924,6 +946,12 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 		}
 		if len(fields) > 0 {
 			if f := fields[len(fields)-1]; f.code {
+				if c.r == 0x01 && f.data == 0 {
+					// the FFData of a form field
+					if cp := p.charProps(find(p.chpx, c.fc), 0, p.pieceGrpprl(p.pieces[c.piece].prm)); cp.data {
+						f.data = cp.picLocation + 1
+					}
+				}
 				if f.instr.Len() < 256 {
 					f.instr.WriteRune(c.r)
 				}
@@ -979,6 +1007,41 @@ func visible(r rune) (string, bool) {
 		return "", false
 	}
 	return string(r), true
+}
+
+// checkBox reads the FFData of a check box at data-1 in the stream Data,
+// after the header of a NilPICFAndBinData (MS-DOC 2.9.75, 2.9.169). It
+// reports whether the box is checked, and false for a field that is not a
+// check box or whose FFData is missing.
+func (p *parser) checkBox(data uint32) (checked, ok bool) {
+	d := p.s.data
+	if data == 0 || p.s.word6 || uint64(data)-1+6 > uint64(len(d)) {
+		return false, false
+	}
+	off := int(data - 1)
+	lcb, cbHeader := int(le.Uint32(d[off:])), int(le.Uint16(d[off+4:]))
+	ff := off + cbHeader
+	if cbHeader != 0x44 || lcb < cbHeader+12 || off+lcb > len(d) || le.Uint32(d[ff:]) != 0xFFFFFFFF {
+		return false, false
+	}
+	bits := le.Uint16(d[ff+4:])
+	if bits&3 != 1 {
+		return false, false
+	}
+	switch res := bits >> 2 & 0x1F; res {
+	case 0, 1:
+		return res == 1, true
+	}
+	// iRes 25 takes the default state, wDef, after the name of the field
+	name := ff + 10
+	if name+2 > off+lcb {
+		return false, true
+	}
+	def := name + 2 + 2*int(le.Uint16(d[name:])) + 2
+	if def+2 > off+lcb {
+		return false, true
+	}
+	return le.Uint16(d[def:]) == 1, true
 }
 
 // isDBCS reports whether the code page of the label has characters of two
