@@ -359,7 +359,9 @@ func TestTableGrid(t *testing.T) {
 // TestEastAsianFont checks that a run gives the font of \dbch\af after its
 // font, when that font has the \fcharset of an East Asian font, and the
 // language of \langfe or of the \fcharset on its East Asian text
-// (libreoffice/rtf/chart-outline.rtf).
+// (libreoffice/rtf/chart-outline.rtf). A run of East Asian text takes the
+// line of that font, with the lead of a font of East Asia (D111). PMingLiU
+// takes the line of 1.3 em that Word gives it.
 func TestEastAsianFont(t *testing.T) {
 	doc := `{\rtf1\ansi\deff0{\fonttbl{\f0\froman\fcharset0 Times New Roman;}{\f1\fswiss\fcharset0 Arial;}` +
 		`{\f14\froman\fcharset136 PMingLiU;}{\f15\fmodern\fcharset128 MS Mincho;}}` +
@@ -368,9 +370,9 @@ func TestEastAsianFont(t *testing.T) {
 		`\pard\plain\f1\dbch\af15 \u12354?\par}`
 	html, _ := convertHTML(t, []byte(doc))
 	for _, want := range []string{
-		`<span lang="zh-TW" style="font-family: &quot;Arial&quot;, &quot;PMingLiU&quot;, sans-serif; font-size: 12pt">標題 text</span>`,
+		`<span lang="zh-TW" style="font-family: &quot;Arial&quot;, &quot;PMingLiU&quot;, sans-serif; font-size: 12pt; line-height: 1.3000; -ivy-line-multiple: 1 center">標題 text</span>`,
 		`<span style="font-family: &quot;Arial&quot;, sans-serif; font-size: 12pt">Latin only</span>`,
-		`<span lang="ja" style="font-family: &quot;Arial&quot;, &quot;MS Mincho&quot;, sans-serif; font-size: 12pt">あ</span>`,
+		`<span lang="ja" style="font-family: &quot;Arial&quot;, &quot;MS Mincho&quot;, sans-serif; font-size: 12pt; line-height: 1.6732; -ivy-line-multiple: 1 center">あ</span>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)

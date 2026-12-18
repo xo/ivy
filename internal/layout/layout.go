@@ -1000,6 +1000,9 @@ type layoutContext struct {
 	footnoteColumn  *footnoteColumn
 	footnoteColumns map[*Box]footnoteColumn
 	pageBottom      float64
+	// pageEdge is the bottom edge of the current page, below its margin.
+	// Upstream has no such field. See wholeRowRoom.
+	pageEdge float64
 	// pageTop is the top of the page area of the current page, and
 	// pageStartPushed the number of the last page whose first line or
 	// image went to the next page by -ivy-page-top-space: browser, or 0.

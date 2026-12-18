@@ -51,6 +51,15 @@ func TestExpr(t *testing.T) {
 		{`"b">5`, 1, 1, true},
 		{"1/0", 1, 1, false},
 		{"NOT(B2)", 1, 1, false},
+		{`NOT(ISERROR(SEARCH("rai",A2)))`, 1, 1, true},
+		{`NOT(ISERROR(SEARCH("rai",A2)))`, 2, 1, false},
+		{`SEARCH("G?a*n",A2)=1`, 1, 1, true},
+		{`SEARCH("a*x",A2)`, 1, 1, false},
+		{`SEARCH("~*","a*b")=2`, 1, 1, true},
+		{`SEARCH("b","abcb",3)=4`, 1, 1, true},
+		{`FIND("g",A2)`, 1, 1, false},
+		{`FIND("G",A2)=1`, 1, 1, true},
+		{`FIND("a","abc",9)`, 1, 1, false},
 	} {
 		e, ok := ParseExpr(test.formula, 1, 1)
 		if !ok {

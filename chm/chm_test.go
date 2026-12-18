@@ -236,6 +236,27 @@ func TestWithCharset(t *testing.T) {
 	}
 }
 
+func TestWithoutCellSpacing(t *testing.T) {
+	for _, tt := range []struct {
+		name, doc, want string
+	}{
+		{"none", "<table border=1><tr><td>a", "<table border=1><tr><td>a"},
+		{"7zip", `<TABLE cellspacing ="2" cellpadding ="6"><tr>`, `<TABLE><tr>`},
+		{"others kept", `<table border="1" cellpadding="3" cellspacing="0" width=90%>`, `<table border="1" width=90%>`},
+		{"unquoted", "<table\ncellpadding=4\tclass='x'>", "<table\tclass='x'>"},
+		{"single quotes with >", `<table cellpadding='a>b' id=t>`, `<table id=t>`},
+		{"no value", "<table cellspacing><td cellpadding=3>", "<table><td cellpadding=3>"},
+		{"not a table", `<tablex cellpadding=3><thead cellpadding=3>`, `<tablex cellpadding=3><thead cellpadding=3>`},
+		{"slash in an unquoted value", `<table cellpadding=3/>`, `<table>`},
+		{"two tables", `<table cellpadding=1></table><Table CellSpacing="5">`, `<table></table><Table>`},
+		{"end of document", `<table cellpadding="3`, `<table`},
+	} {
+		if got := string(withoutCellSpacing([]byte(tt.doc))); got != tt.want {
+			t.Errorf("%s: expected %q, got: %q", tt.name, tt.want, got)
+		}
+	}
+}
+
 func TestFormat(t *testing.T) {
 	if Format.Name != "chm" || !slices.Contains(Format.Mimes, "application/vnd.ms-htmlhelp") || !slices.Contains(Format.Exts, "chm") {
 		t.Errorf("expected the format of chm, got: %+v", Format)

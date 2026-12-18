@@ -935,8 +935,11 @@ style sheet names each one with the prefix `-ivy-`, such as
     the height of the border box. The property applies to a float
     with `-ivy-wrap-flow`. The text wraps around the polygon in place of
     the border box, as Word wraps the text around the wrap polygon of a
-    picture with tight wrap (D63). `msdoc`, `docx` and `rtf` give it. The
-    property is not inherited.
+    picture with tight wrap (D63). The polygon cuts a line of
+    `-ivy-line-multiple: 1` only next to its text, and not next to the
+    extra space above the text, as Word keeps a line of at least a height
+    in `libreoffice/docx/tdf97090.docx`. `msdoc`, `docx` and `rtf` give it.
+    The property is not inherited.
 16. `-ivy-float-page` is `auto`, the initial value, or an integer of 1 or
     more, such as `3`. It applies to a float of `-ivy-float-position`. When
     the flow meets the float on a page before the page of that number, the
@@ -955,8 +958,14 @@ style sheet names each one with the prefix `-ivy-`, such as
     table were there. When the rows change because the text before the
     anchor wraps around the table, the page is made again, and a table
     can go to the place of its anchor, as Word breaks a floating table
-    (D102). `docx` and `msdoc` give it. The property is not inherited,
-    and a table gives it to its wrapper. See `layout_page_float.go`.
+    (D102). `docx` and `msdoc` give it. The value `anchor-overflow` also
+    keeps whole on the page the row that starts above the bottom of the
+    page area and ends below it, when the row ends above the bottom edge
+    of the page. The row passes the bottom of the page area, as Word keeps
+    the row of a floating table of compatibility mode 14
+    (`libreoffice/docx/floattable-compat14.docx`). `docx` gives it in that
+    mode. The property is not inherited, and a table gives it to its
+    wrapper. See `layout_page_float.go` and `wholeRowRoom`.
 18. `-ivy-row-split` is `auto`, the initial value, or `height`. It applies
     to a table row with a `height`. With `auto`, each part of a row that a
     page break splits takes the height of its content. With `height`, the
@@ -1015,8 +1024,9 @@ style sheet names each one with the prefix `-ivy-`, such as
     of lines by less than 1% of a line keeps that number. A line of
     `-ivy-line-rule: exact` keeps its height. Word gives a line on a grid
     of lines as many lines of the grid as its tallest run needs
-    (`libreoffice/rtf/cjklist24.rtf`). No format gives it yet. The
-    property is inherited. See `snapLine`.
+    (`libreoffice/rtf/cjklist24.rtf`). `rtf` gives it to a paragraph of
+    single spacing in a section with a grid of lines. The property is
+    inherited. See `snapLine`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the

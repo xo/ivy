@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/xo/okage/svg"
 
@@ -137,8 +138,9 @@ type paraProps struct {
 	list, level int
 	// noSnap is set for a paragraph whose lines do not snap to the grid
 	// of lines of the section, and grid for a paragraph whose lines snap
-	// to it. The end of the paragraph sets grid.
-	noSnap, grid bool
+	// to it. The end of the paragraph sets grid, and flow for a paragraph
+	// of the body out of a table, a frame and a note.
+	noSnap, grid, flow bool
 	// frame holds the properties of the frame of the paragraph.
 	frame frameProps
 	// tabs holds the tab stops of the paragraph, in the order of the
@@ -692,6 +694,11 @@ func (c *converter) text(s *state, b []byte) {
 			s.font.name += str
 		}
 		if end {
+			// The bytes of a name such as 新細明體 are in the code page of
+			// its font. A name that is UTF-8 already stays as it is.
+			if !utf8.ValidString(s.font.name) {
+				s.font.name = c.decodeName([]byte(s.font.name), s.font)
+			}
 			// Windows draws a font such as Times New Roman Cyr with its
 			// font, Times New Roman
 			s.font.name = ivyfont.WindowsFamily(s.font.name)
@@ -826,6 +833,11 @@ func (c *converter) fontCodePage(f int) string {
 	if !ok {
 		return c.codePage
 	}
+	return c.entryCodePage(e)
+}
+
+// entryCodePage returns the label of the encoding of the font entry e.
+func (c *converter) entryCodePage(e *fontEntry) string {
 	if e.cpg > 0 {
 		if l := codePageLabel(e.cpg); l != "" {
 			return l
@@ -876,6 +888,21 @@ func codePageLabel(cp int) string {
 	return ""
 }
 
+// decodeName decodes the bytes of the name of the font entry e in the
+// code page of e. The name of a symbol font takes the code page of the
+// file.
+func (c *converter) decodeName(b []byte, e *fontEntry) string {
+	label := c.entryCodePage(e)
+	if label == "symbol" {
+		label = c.codePage
+	}
+	name, ok := charset.Decode(b, label)
+	if !ok {
+		name, _ = charset.Decode(b, "windows-1252")
+	}
+	return name
+}
+
 // decode decodes bytes of text in the code page of the font of s.
 func (c *converter) decode(b []byte, s *state) string {
 	label := c.fontCodePage(s.chr.font)
@@ -910,7 +937,7 @@ func (c *converter) flushRun(t *target) {
 	if style != "" || lang != "" {
 		t.para.WriteString(`<span` + lang)
 		if style != "" {
-			t.para.WriteString(` style="` + attrText(style) + c.lineMark(t.runProps.font) + `"`)
+			t.para.WriteString(` style="` + attrText(style) + c.lineMark(c.lineFont(t.runProps, t.run.String()), t.run.String()) + `"`)
 		}
 		t.para.WriteString(">")
 	}
@@ -919,6 +946,30 @@ func (c *converter) flushRun(t *target) {
 		t.para.WriteString("</span>")
 	}
 	t.run.Reset()
+}
+
+// lineFont returns the font whose line a run of the text s with the
+// properties p takes. Word draws East Asian text with the East Asian font
+// of \dbch\af, so a run whose text is mostly East Asian takes the line of
+// that font when it is a font of East Asia (eastAsianLine), as in the
+// package docx. Another run takes the line of its font.
+func (c *converter) lineFont(p charProps, s string) int {
+	if c.eastAsianFont(p) && eastAsianText(s) && c.eastAsianLine(p.fontEA) {
+		return p.fontEA
+	}
+	return p.font
+}
+
+// eastAsianText reports whether more than half of the bytes of s are East
+// Asian characters, as in the package docx.
+func eastAsianText(s string) bool {
+	n := 0
+	for _, r := range s {
+		if fontdb.IsCJK(r) {
+			n += utf8.RuneLen(r)
+		}
+	}
+	return 2*n > len(s)
 }
 
 // closeGroup ends the current group.

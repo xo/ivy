@@ -179,6 +179,23 @@ func TestWrapFlow(t *testing.T) {
 			`<p>aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii</p>`,
 		"aaaa@50,50 bbbb@160,50 cccc@50,70 dddd@170,70 eeee@50,90 ffff@170,90 gggg@50,110 hhhh@160,110 iiii@50,130",
 	}, {
+		// A line of -ivy-line-multiple 1 has its extra space above its
+		// text. When only that space is next to the polygon, the line
+		// takes the whole width, as Word keeps the line of
+		// libreoffice/docx/tdf97090.docx. The polygon is 10px high, and
+		// the text of the first line of 40px is below it.
+		"polygon beside the extra space",
+		float("both", "margin-left: 80px; height: 10px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 10px, 0 10px)") +
+			`<p style="line-height: 40px; -ivy-line-multiple: 1">aaaa bbbb cccc</p>`,
+		"aaaa bbbb@50,50 cccc@50,90",
+	}, {
+		// The same line without -ivy-line-multiple has its text in the
+		// middle, next to the polygon.
+		"polygon beside the text",
+		float("both", "margin-left: 80px; height: 10px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 10px, 0 10px)") +
+			`<p style="line-height: 40px">aaaa bbbb cccc</p>`,
+		"aaaa@50,50 bbbb@170,50 cccc@50,90",
+	}, {
 		// The same diamond in percentages of the border box.
 		"polygon percentages",
 		float("both", "margin-left: 80px; height: 80px; -ivy-wrap-shape: polygon(50% 0, 100% 50%, 50% 100%, 0 50%)") +

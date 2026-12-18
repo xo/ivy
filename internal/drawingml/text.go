@@ -373,6 +373,17 @@ type TextBody struct {
 	// and not 1.2 times the size of its text, as PowerPoint draws it
 	// (libreoffice/odg/two-columns.odg).
 	FontLines bool
+	// Hyphenate hyphenates the lines with the patterns of TeX for Lang,
+	// as Publisher hyphenates the text of its frames (D112). The text
+	// of a language without patterns is not hyphenated.
+	Hyphenate bool
+	// HyphenZone is the hyphenation zone in points: a line does not
+	// hyphenate its next word when the space at its end is narrower than
+	// the zone. 0 hyphenates every line that it can.
+	HyphenZone float64
+	// Lang is the language of the text as a tag of BCP 47, such as
+	// en-US, for the hyphenation.
+	Lang string
 }
 
 // Number counts the numbers of the paragraphs with automatic bullets, for

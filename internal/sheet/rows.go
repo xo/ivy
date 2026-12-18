@@ -111,7 +111,14 @@ type rowMetrics struct {
 // of 20 points, to 37 pixels, where the formula gives 38: the heights of
 // usWinAscent and usWinDescent of the face are more than those of hhea. P
 // is that of the formula.
+//
+// Excel 2024 prints the rows of 12.5 points of
+// poi/xls/landscape-a4-drawing.xls, whose default font is Dotum of 11
+// points and whose default height is 19 pixels, 106 dots high: P of 121
+// dots fits them.
 var measuredRows = map[rowFont]rowMetrics{
+	{family: "dotum", size: 11}:                {121, 19},
+	{family: "돋움", size: 11}:                   {121, 19},
 	{family: "palatino linotype", size: 20}:    {233, 37},
 	{family: "aptos narrow", size: 11}:         {127, 20},
 	{family: "arial", size: 8}:                 {85, 15},

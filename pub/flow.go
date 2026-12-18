@@ -149,7 +149,8 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 			}
 		}
 	}
-	tb := &drawingml.TextBody{Paragraphs: paras, WinBaseline: true}
+	h := b.text.storyHyphenation(cs.Story)
+	tb := &drawingml.TextBody{Paragraphs: paras, WinBaseline: true, Hyphenate: h.on, HyphenZone: h.zone, Lang: b.text.storyLang(cs.Story)}
 	tb.Number()
 	doc, ok := tb.FlowHTML(nil, boxes)
 	if !ok {

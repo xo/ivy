@@ -3,6 +3,7 @@ package vsdx
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -516,6 +517,12 @@ func drawArrow(dev display.Device, kind, size int, tip, from pt, w float64, sh o
 	ux, uy := d.x/l, d.y/l
 	al := arrowLength[min(max(size, 0), len(arrowLength)-1)] * max(1, w/1.5)
 	aw := al * 0.8
+	if kind == 4 {
+		// the triangle of the line end 4 is as wide as it is long: 12 by
+		// 12 pixels at 96 dpi in Visio, on the lines of 2 points of
+		// poi/vsd/44501e.vsd
+		aw = al
+	}
 	at := func(along, across float64) (float32, float32) {
 		return float32(tip.x - ux*along - uy*across), float32(tip.y - uy*along + ux*across)
 	}
@@ -568,6 +575,77 @@ func drawArrow(dev display.Device, kind, size int, tip, from pt, w float64, sh o
 	st.Width = float32(max(w, 0.75))
 	st.LineJoin = okage.LineJoinMiter
 	dev.StrokePath(p, st, sh)
+}
+
+// solidArrow reports an arrow of the kind that drawArrow fills with no
+// hole at its tip, such as a triangle. An open arrow of two lines and a
+// circle are not.
+func solidArrow(kind int) bool {
+	switch kind {
+	case 1, 8, 12, 15, 10, 20, 21, 41, 42:
+		return false
+	}
+	return kind > 0
+}
+
+// trimArrows returns the subpaths subs of a line with the arrows a, with
+// the line cut back from the tip of each solid arrow by half the length of
+// the arrow, as Visio draws it: the line of the width w points does not
+// show past the narrow tip of the arrow, as on the short lines of
+// poi/vsd/44501e.vsd that carry only an arrow. m maps the coordinates of
+// the shape onto points. Only a first or a last segment that is a straight
+// line, and longer than the cut, is cut. subs is not changed.
+func trimArrows(subs []subpath, a arrows, m affine, w float64) []subpath {
+	cut := func(kind, size int) float64 {
+		if !solidArrow(kind) {
+			return 0
+		}
+		return arrowLength[min(max(size, 0), len(arrowLength)-1)] * max(1, w/1.5) / 2
+	}
+	begin, end := cut(a.begin, a.beginSize), cut(a.end, a.endSize)
+	if begin == 0 && end == 0 {
+		return subs
+	}
+	first, last := -1, -1
+	for i := range subs {
+		if len(subs[i].segs) > 0 {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 || subs[first].closed && subs[last].closed {
+		return subs
+	}
+	out := slices.Clone(subs)
+	// toward returns the point of the line from p to q at the distance d
+	// in points from q, and false when the line is not longer than d
+	toward := func(p, q pt, d float64) (pt, bool) {
+		pp, qq := m.apply(p), m.apply(q)
+		l := math.Hypot(qq.x-pp.x, qq.y-pp.y)
+		if l <= d {
+			return pt{}, false
+		}
+		t := d / l
+		return pt{q.x + (p.x-q.x)*t, q.y + (p.y-q.y)*t}, true
+	}
+	if sp := &out[first]; begin > 0 && sp.segs[0].op == opLine {
+		if np, ok := toward(sp.segs[0].p[0], sp.start, begin); ok {
+			sp.start = np
+		}
+	}
+	if sp := &out[last]; end > 0 && sp.segs[len(sp.segs)-1].op == opLine {
+		from := sp.start
+		if n := len(sp.segs); n > 1 {
+			from = sp.segs[n-2].end()
+		}
+		if np, ok := toward(from, sp.segs[len(sp.segs)-1].p[0], end); ok {
+			sp.segs = slices.Clone(sp.segs)
+			sp.segs[len(sp.segs)-1].p[0] = np
+		}
+	}
+	return out
 }
 
 // addArrows adds the arrows of a line to the scene. m maps the coordinates

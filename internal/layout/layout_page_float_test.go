@@ -867,6 +867,7 @@ func TestFloatBreakValidation(t *testing.T) {
 	}{
 		{"area", String("area")},
 		{"anchor", String("anchor")},
+		{"anchor-overflow", String("anchor-overflow")},
 		{"page", String("area")},
 		{"anchor anchor", String("area")},
 	} {
@@ -950,6 +951,33 @@ func TestPageFloatBreaksAtAnchor(t *testing.T) {
 			}
 			if got := describePages(pages); !strings.Contains(got, tt.want) {
 				t.Errorf("pages = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPageFloatBreaksWholeRow(t *testing.T) {
+	// A table of -ivy-float-break: anchor-overflow keeps whole the row
+	// that passes the bottom of its room, as Word keeps the first row of
+	// floattable-compat14.docx. The anchor leaves room for 3 rows, 60px,
+	// and the third row of two lines passes it by 20px, in the bottom
+	// margin of 50px. A third row of five lines passes the bottom edge of
+	// the page, so it splits, as in floattable-table-row-keep.docx.
+	rows := `<table class=f style="height: auto; -ivy-float-position: margin 120px; -ivy-float-break: %s">` +
+		`<tr><td style='padding: 0'>R1</td></tr><tr><td style='padding: 0'>R2</td></tr>` +
+		`<tr><td style='padding: 0'>%s</td></tr><tr><td style='padding: 0'>R4</td></tr>` +
+		`<tr><td style='padding: 0'>R5</td></tr><tr><td style='padding: 0'>R6</td></tr></table>`
+	for _, tt := range []struct {
+		value, row, rows string
+	}{
+		{"anchor-overflow", "R3<br>R3b", "R1-R3b R4-R6"},
+		{"anchor", "R3<br>R3b", "R1-R3 R3b-R6"},
+		{"anchor-overflow", "R3<br>R3b<br>R3c<br>R3d<br>R3e", "R1-R3 R3b-R6"},
+	} {
+		t.Run(tt.value, func(t *testing.T) {
+			pages, _ := renderPageFloats(t, pageFloatStyle+paragraphs(1, 7)+fmt.Sprintf(rows, tt.value, tt.row)+paragraphs(8, 1))
+			if got := rowPages(pages); got != tt.rows {
+				t.Errorf("rows on the pages = %s, want %s", got, tt.rows)
 			}
 		})
 	}

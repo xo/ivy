@@ -663,6 +663,10 @@ func (lc *layoutContext) breakPageFloat(box, containingBlock, newBox *Box, absol
 	if !newBox.IsTableWrapper || page == nil || top >= lc.pageBottom || top+newBox.BorderHeight() <= lc.pageBottom+1e-6 {
 		return newBox, nil
 	}
+	limit := wholeRowRoom(newBox, lc.pageBottom-top, lc.pageEdge-top)
+	if limit >= newBox.BorderHeight()-1e-6 {
+		return newBox, nil
+	}
 	lc.enter()
 	defer lc.leave()
 	// The table is laid out again at its place, so that the rows that fit
@@ -670,8 +674,9 @@ func (lc *layoutContext) breakPageFloat(box, containingBlock, newBox *Box, absol
 	removePlaceholders(lc, []*Box{newBox}, absoluteBoxes, fixedBoxes)
 	x, y := newBox.PositionX, newBox.PositionY
 	box.PositionY = y
-	brokenBox, resumeAt := floatBoxLayout(lc, box, containingBlock, absoluteBoxes, fixedBoxes, 0, nil, false)
-	if row := firstBodyRow(brokenBox); len(resumeAt) > 0 && newBox.BorderHeight() <= page.Height && (row == nil || row.BorderBoxY()+row.BorderHeight() > lc.pageBottom+1e-6) {
+	brokenBox, resumeAt := floatBoxLayout(lc, box, containingBlock, absoluteBoxes, fixedBoxes, min(lc.pageBottom-top-limit, 0), nil, false)
+	if row := firstBodyRow(brokenBox); len(resumeAt) > 0 && newBox.BorderHeight() <= page.Height && limit <= lc.pageBottom-top+1e-6 &&
+		(row == nil || row.BorderBoxY()+row.BorderHeight() > lc.pageBottom+1e-6) {
 		removePlaceholders(lc, []*Box{brokenBox}, absoluteBoxes, fixedBoxes)
 		y += min(lc.pageBottom-newBox.BorderHeight()-top, 0)
 		box.PositionY = y
@@ -686,7 +691,7 @@ func (lc *layoutContext) breakPageFloat(box, containingBlock, newBox *Box, absol
 // -ivy-float-break: anchor at a position from the page or from the page
 // area, whose page keeps the rows that fit below its anchor (D102).
 func (lc *layoutContext) splitsAtAnchor(box *Box) bool {
-	if !box.IsTableWrapper || lc.pageFloats.page == nil || !isStr(box.Style.Get("float_break"), "anchor") {
+	if !box.IsTableWrapper || lc.pageFloats.page == nil || isStr(box.Style.Get("float_break"), "area") {
 		return false
 	}
 	t, _ := box.Style.Get("float_position").(Tuple)
@@ -736,12 +741,41 @@ func (lc *layoutContext) breakAtAnchor(box, containingBlock, newBox *Box, room f
 	x, y := newBox.PositionX, newBox.PositionY
 	box.PositionY = y
 	bottomSpace := max(lc.pageBottom-top-room, 0)
+	if limit := wholeRowRoom(newBox, lc.pageBottom-top-bottomSpace, lc.pageEdge-top); limit > lc.pageBottom-top-bottomSpace {
+		bottomSpace = lc.pageBottom - top - limit
+	}
 	brokenBox, resumeAt := floatBoxLayout(lc, box, containingBlock, absoluteBoxes, fixedBoxes, bottomSpace, nil, false)
 	brokenBox.Translate(x-brokenBox.PositionX, y-brokenBox.PositionY, false)
 	if bottom := brokenBox.BorderBoxY() + brokenBox.BorderHeight(); len(resumeAt) > 0 && wrapBottom > bottom {
 		brokenBox.MarginBottom += wrapBottom - bottom
 	}
 	return brokenBox, resumeAt
+}
+
+// wholeRowRoom returns the space below the top of the laid out table
+// newBox that its page keeps, for the space room: room, or the bottom of
+// the row of the body that starts in room and ends below it, when the
+// table has -ivy-float-break: anchor-overflow and that row ends above edge,
+// the space to the bottom edge of the page. Word keeps such a row of a
+// floating table of compatibility mode 14 whole, and lets it pass the
+// bottom of the page area into the margin
+// (libreoffice/docx/floattable-compat14.docx). It splits a row that is
+// longer (libreoffice/docx/floattable-table-row-keep.docx).
+func wholeRowRoom(newBox *Box, room, edge float64) float64 {
+	if !isStr(newBox.Style.Get("float_break"), "anchor-overflow") {
+		return room
+	}
+	top := 0.0
+	for _, bottom := range rowBottoms(newBox) {
+		if bottom > room+1e-6 {
+			if top < room-1e-6 && bottom <= edge+1e-6 {
+				return bottom
+			}
+			break
+		}
+		top = bottom
+	}
+	return room
 }
 
 // rowBottoms returns the bottom of each row of the body of the laid out

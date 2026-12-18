@@ -775,7 +775,7 @@ func (b *builder) figure(s *shape, m affine, w, h float64, shapes, text bool) {
 		if p := path(fillSubs, frame, func(sp *subpath) bool { return sp.closed }); p != nil && f.Fill.Visible() {
 			f.Paths = append(f.Paths, drawingml.Path{Path: p, Fill: drawingml.FillNorm})
 		}
-		if p := path(lineSubs, frame, func(*subpath) bool { return true }); p != nil && l.Visible() {
+		if p := path(trimArrows(lineSubs, a, frame, l.Width), frame, func(*subpath) bool { return true }); p != nil && l.Visible() {
 			f.Paths = append(f.Paths, drawingml.Path{Path: p, Fill: drawingml.FillNone, Stroke: true})
 		}
 		if len(f.Paths) > 0 {

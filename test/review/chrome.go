@@ -444,9 +444,9 @@ const (
 })()`
 	chromeRectJS = `(() => {
   const vp = document.querySelector('pdf-viewer').viewport_;
-  if (vp.getZoom() !== 1) vp.setZoom(1);
-  vp.goToPage(%d);
-  const r = vp.getPageScreenRect(%d);
+  if (vp.getZoom() !== %[1]g) vp.setZoom(%[1]g);
+  vp.goToPage(%[2]d);
+  const r = vp.getPageScreenRect(%[2]d);
   const s = vp.size;
   return {x: r.x, y: r.y, width: r.width, height: r.height, zoom: vp.getZoom(), viewWidth: s.width, viewHeight: s.height};
 })()`
@@ -457,10 +457,16 @@ const (
 const chromeMargin = 40
 
 // chromeDraw draws page n, from 1, of the PDF file in with Chrome. Chrome
-// opens the file in a tab at the zoom 100%, which gives a point 4/3 CSS
-// pixels, with a scale of the device of dpi/96. The picture is the page
-// alone, cut from the screen of the viewer without its shadow and its
-// background, at the size of the CropBox that MuPDF draws.
+// opens the file in a tab with a scale of the device of 1, and the viewer
+// shows the page at the zoom dpi/96. The zoom 100% gives a point 4/3 CSS
+// pixels, so a point is dpi/72 pixels. The picture is the page alone, cut
+// from the screen of the viewer without its shadow and its background, at
+// the size of the CropBox that MuPDF draws.
+//
+// The tab does not take a scale of the device of dpi/96. Chrome 159 gives
+// the frame of the viewer the size of the tab in device pixels and not in
+// CSS pixels, so at another scale the viewer is smaller or larger than the
+// tab, and shows the page in part or off its center.
 func chromeDraw(ctx context.Context, j *refJob, in string, n int, out string) error {
 	w, h, err := pageBox(ctx, j, in, n)
 	if err != nil {
@@ -509,18 +515,18 @@ func fitEdges(img image.Image, size image.Point) *image.RGBA {
 }
 
 // chromeShot opens the PDF file in in the tab of ctx, and returns the
-// picture of page n, from 1, of w by h points, at the scale scale of the
-// device. If the viewer asks for a password, it gives password.
-func chromeShot(ctx context.Context, in string, n int, w, h, scale float64, password string) (image.Image, error) {
+// picture of page n, from 1, of w by h points, at the zoom zoom of the
+// viewer. If the viewer asks for a password, it gives password.
+func chromeShot(ctx context.Context, in string, n int, w, h, zoom float64, password string) (image.Image, error) {
 	if err := chromedp.Do(ctx); err != nil {
 		return nil, fmt.Errorf("opening a tab of Chrome: %w", err)
 	}
-	// the tab gets the size of the page with its margins before the viewer
-	// opens the file. The viewer does not draw the page again when the size
-	// of the tab changes later.
-	tw, th := math.Ceil(w*4/3+2*chromeMargin), math.Ceil(h*4/3+2*chromeMargin)
+	// the tab gets the size of the page at the zoom with its margins
+	// before the viewer opens the file. The viewer does not draw the page
+	// again when the size of the tab changes later.
+	tw, th := math.Ceil(w*4/3*zoom+2*chromeMargin), math.Ceil(h*4/3*zoom+2*chromeMargin)
 	_, err := chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
-		Width: int64(tw), Height: int64(th), DeviceScaleFactor: scale, ScreenWidth: int64(tw), ScreenHeight: int64(th),
+		Width: int64(tw), Height: int64(th), DeviceScaleFactor: 1, ScreenWidth: int64(tw), ScreenHeight: int64(th),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("setting the size of the tab: %w", err)
@@ -577,7 +583,7 @@ func chromeShot(ctx context.Context, in string, n int, w, h, scale float64, pass
 		if err := sleep(ctx, 100*time.Millisecond); err != nil {
 			return nil, err
 		}
-		r, err = chromedp.Run(viewer, chromedp.Evaluate[chromeRect](fmt.Sprintf(chromeRectJS, n-1, n-1)))
+		r, err = chromedp.Run(viewer, chromedp.Evaluate[chromeRect](fmt.Sprintf(chromeRectJS, zoom, n-1)))
 		if err != nil {
 			return nil, fmt.Errorf("finding the page in the viewer of Chrome: %w", err)
 		}
@@ -586,17 +592,16 @@ func chromeShot(ctx context.Context, in string, n int, w, h, scale float64, pass
 		}
 		prev = r
 	}
-	if r.Zoom != 1 || r.Width <= 0 || r.Height <= 0 {
+	if math.Abs(r.Zoom-zoom) > 1e-6 || r.Width <= 0 || r.Height <= 0 {
 		return nil, &toolError{fmt.Errorf("the viewer of Chrome shows page %d at the zoom %g, at %gx%g", n, r.Zoom, r.Width, r.Height)}
 	}
 	// the whole page must be on the screen of the viewer
 	if r.X < 0 || r.Y < 0 || r.X+r.Width > r.ViewWidth || r.Y+r.Height > r.ViewHeight {
 		return nil, &toolError{fmt.Errorf("the viewer of Chrome, of %gx%g, shows page %d in part, at %g,%g", r.ViewWidth, r.ViewHeight, n, r.X, r.Y)}
 	}
-	// the viewer can place a page at half a CSS pixel, and Chrome draws it
-	// from the whole device pixel before that place
-	snap := func(v float64) float64 { return math.Floor(v*scale) / scale }
-	return chromeStable(ctx, &cdppage.Viewport{X: snap(r.X), Y: snap(r.Y), Width: r.Width, Height: r.Height, Scale: 1})
+	// the viewer can place a page at half a pixel, and Chrome draws it from
+	// the whole pixel before that place
+	return chromeStable(ctx, &cdppage.Viewport{X: math.Floor(r.X), Y: math.Floor(r.Y), Width: r.Width, Height: r.Height, Scale: 1})
 }
 
 // chromeViewerFrame returns a context of the frame of the PDF viewer of the

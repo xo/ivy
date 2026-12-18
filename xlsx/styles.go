@@ -214,10 +214,19 @@ func (s *styles) format(i int) *numfmt.Format {
 }
 
 // font reads a font element, or the properties rPr of a run of rich text.
+// A font of the scheme of the theme, minor or major, takes the Latin font
+// of the theme, as Excel draws it on Windows in English: the cells of
+// MS PGothic of the minor font of poi/xlsx/50299.xlsx print in Calibri,
+// with rows of the height of Calibri, and those of 宋体 of
+// poi/xlsx/decimal-format.xlsx too. The font of the file draws the
+// characters that the font of the theme does not have.
 func (s *styles) font(n roxmltree.Node) sheet.Font {
 	var f sheet.Font
+	scheme := ""
 	for c := range n.Children() {
 		switch local(c) {
+		case "scheme":
+			scheme = attr(c, "val")
 		case "name", "rFont":
 			// Windows draws a font of the name of a character set, such
 			// as Arial Cyr, with its font
@@ -255,6 +264,19 @@ func (s *styles) font(n roxmltree.Node) sheet.Font {
 			case "3":
 				f.Generic = "monospace"
 			}
+		}
+	}
+	if s.theme != nil && f.Family != "" {
+		latin := ""
+		switch scheme {
+		case "minor":
+			latin = s.theme.Minor.Latin
+		case "major":
+			latin = s.theme.Major.Latin
+		}
+		if latin != "" && !strings.EqualFold(latin, f.Family) {
+			// the generic family of the file is that of its font
+			f.Fallback, f.Family, f.Generic = f.Family, latin, ""
 		}
 	}
 	return f

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/ebook"
@@ -323,7 +324,8 @@ func pt(twips int) string {
 // wrapping when the Dop asks for it. Word keeps the width of the spaces of
 // a justified line of such a file (poi/doc/bug50955.doc). Word draws no
 // ligature, and breaks a word longer than the line at the end of the line
-// (poi/doc/bug46610-2.doc), but not in a table.
+// (poi/doc/bug46610-2.doc). In a table, it breaks such a word only when
+// the columns do not fit their content, see cellStyle.
 func (p *parser) css(pg page) string {
 	breakJustify := ""
 	if p.expandBreaks() {
@@ -365,9 +367,10 @@ table {
 td {
   padding: 0;
   vertical-align: top;
-}
-td p {
   overflow-wrap: normal;
+}
+td p, td h1, td h2, td h3, td h4, td h5, td h6 {
+  overflow-wrap: inherit;
 }
 table.rtl td {
   direction: ltr;
@@ -473,24 +476,51 @@ func (p *parser) lineNumberFont() string {
 // docx does the same. A superscript, a subscript, hidden text and tabs do
 // not count: a line of tabs has the height of the font of its mark, as the
 // paragraph of two tabs of 10 points with a mark of 7 points between the
-// tables of poi/doc/bug51834.doc shows (tabLine).
-func lineFont(para paragraph) chp {
-	type font struct {
+// tables of poi/doc/bug51834.doc shows (tabLine). eastAsian is true when
+// most of the text of the runs of the best font is East Asian
+// (eastAsianText), so that the line takes the line of its East Asian font.
+func lineFont(para paragraph) (best chp, eastAsian bool) {
+	type key struct {
 		ftc, ftcEA, hps int
+		eastAsian       bool
 	}
-	count := map[font]int{}
+	count := map[key]int{}
 	best, most := para.mark, 0
 	for _, r := range para.runs {
 		if r.text == "" || r.chp.hidden || r.chp.deleted || r.chp.iss != 0 || onlyTabs(r.text) {
 			continue
 		}
-		k := font{r.chp.ftc, r.chp.ftcEA, r.chp.hps}
+		k := key{r.chp.ftc, r.chp.ftcEA, r.chp.hps, eastAsianText(r.text)}
 		count[k] += len(r.text)
 		if count[k] > most {
-			best, most = r.chp, count[k]
+			best, eastAsian, most = r.chp, k.eastAsian, count[k]
 		}
 	}
-	return best
+	return best, eastAsian
+}
+
+// eastAsianText reports whether more than half of the bytes of s are East
+// Asian characters, as in the package docx.
+func eastAsianText(s string) bool {
+	n := 0
+	for _, r := range s {
+		if fontdb.IsCJK(r) {
+			n += utf8.RuneLen(r)
+		}
+	}
+	return 2*n > len(s)
+}
+
+// lineFtc returns the font whose line a run of the properties c takes.
+// Word draws East Asian text with the East Asian font ftcEA, so a run of
+// mostly East Asian text (eastAsian) takes the line of that font when it
+// is a font of East Asia (eastAsianFont), as in the package docx. Another
+// run takes the line of its font ftc.
+func (p *parser) lineFtc(c chp, eastAsian bool) int {
+	if eastAsian && c.ftcEA >= 0 && c.ftcEA != c.ftc && p.eastAsianFont(c.ftcEA) {
+		return c.ftcEA
+	}
+	return c.ftc
 }
 
 // onlyTabs reports whether s holds tabs and nothing else.
@@ -823,7 +853,9 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 			closeTable()
 			if !para.pap.framed {
 				closeFrame()
+				p.flow = section != nil
 				p.writeParagraph(&b, para)
+				p.flow = false
 				continue
 			}
 			// the paragraphs of the same frame properties share a frame
@@ -1084,6 +1116,9 @@ func (p *parser) joinBoxes(paras []paragraph) {
 
 // writeParagraph writes one paragraph: its tag, its style and its runs.
 func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
+	// the notes and the text boxes of the paragraph are not in the flow
+	flow := p.flow
+	p.flow = false
 	tag := "p"
 	if level := p.styles.heading(para.pap.istd); level > 0 {
 		tag = "h" + strconv.Itoa(min(level, 6))
@@ -1159,19 +1194,27 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	// a single line of Word has the ascent, the descent and the line gap
 	// of the font of the line (lineFont). The layout leaves out the line
 	// gap
-	line := lineFont(para)
-	ratio, known := p.lineRatio(line.ftc)
+	line, lineEA := lineFont(para)
+	lineFtc := p.lineFtc(line, lineEA)
+	ratio, known := p.lineRatio(lineFtc)
 	size := 10.0
 	if line.hps > 0 {
 		size = float64(line.hps) / 2
 	}
-	spacing := lineSpacing{mult: 1, ratio: ratio, eastAsian: p.eastAsianFont(line.ftc)}
+	spacing := lineSpacing{mult: 1, ratio: ratio, eastAsian: p.eastAsianFont(lineFtc)}
 	switch pp := para.pap; {
 	case pp.lineMult > 0:
 		style = append(style, "line-height: "+strconv.FormatFloat(ratio*pp.lineMult, 'f', 3, 64))
 		// Word puts the line gap of a single line above its text, and
 		// the extra space of the lines below it
-		style = append(style, "-ivy-line-multiple: "+lineMultiple(strconv.FormatFloat(pp.lineMult, 'f', 3, 64), spacing.eastAsian))
+		multiple := lineMultiple(strconv.FormatFloat(pp.lineMult, 'f', 3, 64), spacing.eastAsian)
+		if flow && pp.lineMult > 1 {
+			// the last line of a page of the main document can pass the
+			// bottom of the page by that extra space, as in the package
+			// docx
+			multiple += " last"
+		}
+		style = append(style, "-ivy-line-multiple: "+multiple)
 		spacing.mult = pp.lineMult
 	case pp.lineExact > 0:
 		// the runs of a line of an exact height do not change it (D77)
@@ -1409,14 +1452,15 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 			style = append(style, "line-height: 0")
 			break
 		}
+		ftc := p.lineFtc(c, eastAsianText(r.text))
 		v := p.borderLineHeight(c)
 		if v == "" {
-			v = p.runLineHeight(c.ftc)
+			v = p.runLineHeight(ftc)
 		}
 		if v != "" {
 			style = append(style, "line-height: "+v)
 		}
-		if sp := p.spacing; sp.mult > 0 && sp.ratio != 0 && p.eastAsianFont(c.ftc) != sp.eastAsian {
+		if sp := p.spacing; sp.mult > 0 && sp.ratio != 0 && p.eastAsianFont(ftc) != sp.eastAsian {
 			style = append(style, "-ivy-line-multiple: "+lineMultiple(strconv.FormatFloat(sp.mult, 'f', 3, 64), !sp.eastAsian))
 		}
 	}

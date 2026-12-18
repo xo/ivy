@@ -172,6 +172,11 @@ type writer struct {
 	// moreBands is set while the writer writes a band of columns that
 	// another band follows, which cuts a text at its right edge.
 	moreBands bool
+	// dataEnd is the last column of the used range of Excel, or -1: the
+	// cells that hold a value or a style, without the columns that their
+	// texts go into. Excel shows the rest of a text in the next band of
+	// columns only when the text goes past it (carry).
+	dataEnd int
 	// nodes counts the elements and the texts of the document, and max
 	// bounds them.
 	nodes, max int
@@ -253,6 +258,7 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 		max:       max(64, lim.MaxObjects/4),
 		rowBreaks: make(map[int]bool),
 		colBreaks: make(map[int]bool),
+		dataEnd:   -1,
 	}
 	w.cutText = limitText(sh, lim.MaxMemory/textShare)
 	if sh.DefaultColWidth <= 0 {
@@ -344,6 +350,9 @@ func (w *writer) usedRange() (Range, bool) {
 		add(img.Row, img.Col, w.ends[i][0], w.ends[i][1])
 	}
 	if (w.wb.Excel || w.wb.FromA1) && r.Row1 >= 0 {
+		if w.wb.Excel {
+			w.dataEnd = w.dataCols()
+		}
 		// Excel and LibreOffice print the columns that a text goes into
 		// past its cell
 		for i := range w.sh.Rows {
@@ -353,6 +362,30 @@ func (w *writer) usedRange() (Range, bool) {
 		}
 	}
 	return r, r.Row1 >= 0
+}
+
+// dataCols returns the last column of the cells of the sheet that hold a
+// value or a style of their own, or of the merged cells, or -1. A cell
+// with a style that draws nothing counts too, as the cells F31 to I45 of
+// the sheet "Hires by Location" of poi/xlsx/45540-classic-header.xlsx do
+// in the used range of Excel.
+func (w *writer) dataCols() int {
+	col1 := -1
+	for _, row := range w.sh.Rows {
+		for _, c := range slices.Backward(row.Cells) {
+			if c.Col <= col1 {
+				break
+			}
+			if c.holds() || c.Style != 0 {
+				col1 = c.Col
+				break
+			}
+		}
+	}
+	for _, m := range w.sh.Merges {
+		col1 = max(col1, m.Col1)
+	}
+	return col1
 }
 
 // imageEnd returns the cell of the bottom right corner of an image. An
@@ -977,6 +1010,13 @@ func fontFamily(f Font, def Font) string {
 	family, generic := families(f, def)
 	if family == "" {
 		return generic
+	}
+	fallback := f.Fallback
+	if f.Family == "" {
+		fallback = def.Fallback
+	}
+	if fallback != "" && fallback != family {
+		return quote(family) + ", " + quote(fallback) + ", " + generic
 	}
 	return quote(family) + ", " + generic
 }
@@ -2830,7 +2870,7 @@ func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 		// that it does not set.
 		f := *r.Font
 		if f.Family == "" {
-			f.Family, f.Generic = st.Font.Family, st.Font.Generic
+			f.Family, f.Generic, f.Fallback = st.Font.Family, st.Font.Generic, st.Font.Fallback
 		}
 		if f.Size <= 0 {
 			f.Size = st.Font.Size

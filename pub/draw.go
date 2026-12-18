@@ -231,7 +231,8 @@ func (b *builder) textBody(cs *contents.Shape, c odraw.Chain) *drawingml.TextBod
 	if !ok || len(paras) == 0 {
 		return nil
 	}
-	tb := &drawingml.TextBody{Body: odraw.BodyStyle(c), Paragraphs: paras, WinBaseline: true}
+	h := b.text.storyHyphenation(cs.Story)
+	tb := &drawingml.TextBody{Body: odraw.BodyStyle(c), Paragraphs: paras, WinBaseline: true, Hyphenate: h.on, HyphenZone: h.zone, Lang: b.text.storyLang(cs.Story)}
 	tb.Number()
 	b.bodyStyle(&tb.Body, cs, c)
 	return tb

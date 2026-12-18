@@ -50,10 +50,11 @@ func TestListNumbers(t *testing.T) {
 }
 
 // TestLineGrid checks that the lines of a section with a grid of lines
-// snap to it, as Word draws libreoffice/rtf/cjklist16.rtf: a line takes as
-// many lines of the grid as its font needs, and the fonts of its runs do
-// not change it. A paragraph with \nosnaplinegrid, and a section without
-// \sectspecifyl, keep their lines.
+// snap to it, as Word draws libreoffice/rtf/cjklist16.rtf: a line of
+// single spacing takes as many lines of the grid as its tallest run needs
+// (-ivy-line-grid), and a line of a multiple spacing takes as many as its
+// font needs, times the multiple. A paragraph with \nosnaplinegrid, and a
+// section without \sectspecifyl, keep their lines.
 func TestLineGrid(t *testing.T) {
 	html, _ := convertHTML(t, []byte(`{\rtf1\ansi\deff0{\fonttbl{\f0 Calibri;}}
 \sectd\sectlinegrid360\sectspecifyl
@@ -69,14 +70,35 @@ func TestLineGrid(t *testing.T) {
 	// the paragraph that \sect ends is empty
 	paras = append(paras[:4], paras[5])
 	for i, want := range []string{
-		"line-height: 18pt; -ivy-line-rule: exact",
-		"line-height: 36pt; -ivy-line-rule: exact",
+		"line-height: 1.22; -ivy-line-grid: 18pt",
+		"line-height: 1.22; -ivy-line-grid: 18pt",
 		"line-height: 36pt; -ivy-line-rule: exact; -ivy-line-multiple: 2",
 		"line-height: 1.22",
 		"line-height: 1.22",
 	} {
 		if !strings.Contains(paras[i], want) {
 			t.Errorf("paragraph %d: expected %q in\n%s", i, want, paras[i])
+		}
+	}
+}
+
+// TestEastAsianFontName checks that the name of a font of a code page of
+// East Asia decodes in that code page, and that the text of 新細明體 takes
+// the line of PMingLiU-ExtB, 1.3, as Word gives it, where its Hangul takes
+// the line of Malgun Gothic (libreoffice/rtf/cjklist16.rtf and
+// cjklist24.rtf).
+func TestEastAsianFontName(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi\ansicpg950\deff0{\fonttbl{\f0 Calibri;}`+
+		`{\f1\fcharset136 \'b7\'73\'b2\'d3\'a9\'fa\'c5\'e9{\*\falt PMingLiU};}}
+\pard {\f1\uc1≷7?}x\par
+\pard {\f1\uc1\u-21504?}x\par}`))
+	paras := strings.Split(html, "<p ")[1:]
+	if len(paras) != 2 {
+		t.Fatalf("got %d paragraphs, want 2:\n%s", len(paras), html)
+	}
+	for i, want := range []string{"line-height: 1.3000", "line-height: 1.7291"} {
+		if !strings.Contains(paras[i], `font-family: &quot;新細明體&quot;`) || !strings.Contains(paras[i], want) {
+			t.Errorf("paragraph %d: expected 新細明體 and %q in\n%s", i, want, paras[i])
 		}
 	}
 }

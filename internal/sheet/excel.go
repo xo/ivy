@@ -79,8 +79,11 @@ var digitWidths = map[string]float64{
 	"mingliu": 0.5, "細明體": 0.5, "pmingliu": 0.4697, "新細明體": 0.4697,
 	"malgun gothic": 0.5508, "맑은 고딕": 0.5508,
 	// Windows 10 and later do not install Gulim and Dotum by default, and
-	// Excel measures them in Malgun Gothic, the font that replaces them
-	"gulim": 0.5508, "굴림": 0.5508, "dotum": 0.5508, "돋움": 0.5508,
+	// Excel measures them in Malgun Gothic, the font that replaces them.
+	// Excel 2024 prints the digits of Dotum of 11 points 50 dots wide, and
+	// not the 51 dots of Malgun Gothic: the 92 columns of 11 pixels of
+	// poi/xls/landscape-a4-drawing.xls print 762 points wide
+	"gulim": 0.5508, "굴림": 0.5508, "dotum": 0.5435, "돋움": 0.5435,
 	"batang": 0.5, "바탕": 0.5,
 }
 

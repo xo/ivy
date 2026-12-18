@@ -465,3 +465,37 @@ func TestMixedFontLine(t *testing.T) {
 		t.Errorf("expected the lines of the fonts:\n%s", box.HTML)
 	}
 }
+
+// TestHyphenate checks the hyphenation of a body: a body that hyphenates
+// gives its language and its zone, except in a centered paragraph, and
+// another body does not hyphenate.
+func TestHyphenate(t *testing.T) {
+	var center ParaStyle
+	center.Align.Set("ctr")
+	tb := &TextBody{
+		Paragraphs: []Paragraph{{Runs: []Run{{Text: "text"}}}, {Style: center, Runs: []Run{{Text: "title"}}}},
+		Hyphenate:  true,
+		HyphenZone: 18,
+		Lang:       "en-GB",
+	}
+	box, ok := tb.Box(testTheme, 300, 200)
+	if !ok {
+		t.Fatal("expected a box")
+	}
+	flow, ok := tb.FlowHTML(testTheme, []FlowBox{{W: 100, H: 100}})
+	if !ok {
+		t.Fatal("expected a flow")
+	}
+	for _, doc := range []string{box.HTML, flow} {
+		for _, want := range []string{`<html lang="en-GB">`, `hyphens: auto`, `hyphenate-limit-zone: 18pt`, `text-align:center;hyphens:manual;`} {
+			if !strings.Contains(doc, want) {
+				t.Errorf("expected the document to hold %q:\n%s", want, doc)
+			}
+		}
+	}
+	tb.Hyphenate, tb.Lang = false, ""
+	box, _ = tb.Box(testTheme, 300, 200)
+	if !strings.Contains(box.HTML, `hyphens: none`) || strings.Contains(box.HTML, `lang=`) || strings.Contains(box.HTML, `hyphens:manual`) {
+		t.Errorf("expected no hyphenation and no language:\n%s", box.HTML)
+	}
+}

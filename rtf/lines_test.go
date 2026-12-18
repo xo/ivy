@@ -107,3 +107,44 @@ func TestWidowControl(t *testing.T) {
 		})
 	}
 }
+
+// TestEastAsianRunLine checks that a run of East Asian text whose font is
+// a Latin font takes the line of its East Asian font of \dbch\af, with the
+// lead of a font of East Asia (D111), and that a run of Latin text keeps
+// the line of the paragraph.
+func TestEastAsianRunLine(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi\deff0{\fonttbl{\f0 Times New Roman;}{\f1\fcharset134 SimSun;}}
+\pard\sl360\slmult1\f0\dbch\af1 \u20013?\u25991?\u20013?\u25991?\par
+\pard\sl360\slmult1\f0\dbch\af1 Latin\par}`))
+	paras := strings.Split(html, "<p ")[1:]
+	if len(paras) != 2 {
+		t.Fatalf("got %d paragraphs, want 2:\n%s", len(paras), html)
+	}
+	if !strings.Contains(paras[0], "-ivy-line-multiple: 1.5 center") {
+		t.Errorf("expected the line of SimSun in the run of East Asian text:\n%s", paras[0])
+	}
+	if strings.Contains(paras[1], "center") {
+		t.Errorf("expected the line of Times New Roman in the run of Latin text:\n%s", paras[1])
+	}
+}
+
+// TestLastLine checks that a paragraph of the body with lines of a
+// multiple above 1 has 'last', so that its last line on a page can pass the
+// bottom of the page by the extra space below its text, as in Word
+// (libreoffice/docx/calendar5.docx), and that a paragraph of a cell does
+// not.
+func TestLastLine(t *testing.T) {
+	html, _ := convertHTML(t, []byte(`{\rtf1\ansi
+\pard\sl480\slmult1 body\par
+\trowd\cellx2000\pard\intbl\sl480\slmult1 cell\cell\row
+\pard\sl240\slmult1 single\par}`))
+	paras := strings.Split(html, "<p ")[1:]
+	if len(paras) != 3 {
+		t.Fatalf("got %d paragraphs, want 3:\n%s", len(paras), html)
+	}
+	for i, want := range []bool{true, false, false} {
+		if got := strings.Contains(paras[i], " last"); got != want {
+			t.Errorf("paragraph %d: got 'last' %t, want %t:\n%s", i, got, want, paras[i])
+		}
+	}
+}

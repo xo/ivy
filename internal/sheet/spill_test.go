@@ -65,6 +65,43 @@ func TestSpillColumns(t *testing.T) {
 	}
 }
 
+// TestCarryPastData checks that Excel shows the rest of a text in a band
+// of columns only when the text goes past the cells that hold a value or a
+// style, as the probe c100-spill.xlsx of round 19 of the review shows in
+// Excel 2024. The text goes past the column D, and less than 8 columns.
+func TestCarryPastData(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		cell  Cell
+		carry bool
+	}{
+		{"alone", Cell{}, true},
+		{"value in the band", Cell{Col: 2, Text: "x"}, true},
+		{"style in the band", Cell{Col: 3, Style: 1}, true},
+		{"value past the text", Cell{Col: 8, Text: "x"}, false},
+		{"style past the text", Cell{Col: 9, Style: 1}, false},
+	} {
+		sh := spillSheet()
+		sh.Rows = sh.Rows[:1]
+		if test.cell.Col > 0 {
+			sh.Rows = append(sh.Rows, Row{Index: 1, Cells: []Cell{test.cell}})
+		}
+		wb := &Workbook{Sheets: []*Sheet{sh}, Excel: true, Styles: []Style{DefaultStyle, DefaultStyle}}
+		src, err := wb.Source(t.Context(), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// the second band holds the columns C and D
+		bands := strings.Split(document(t, src, 0), "<table ")
+		if len(bands) < 3 {
+			t.Fatalf("%s: expected at least 2 bands, got %d", test.name, len(bands)-1)
+		}
+		if got := strings.Contains(bands[2], `<span class="cr"`); got != test.carry {
+			t.Errorf("%s: expected the rest of the text in the second band %t, got %t:\n%s", test.name, test.carry, got, bands[2])
+		}
+	}
+}
+
 // TestSpillEarlierColumn checks that the text of a column before the last
 // column of the used range adds the columns that it goes into, as the sheet
 // "S6 spillearly" of the probe c95-used.xlsx shows in Excel 2024, and that

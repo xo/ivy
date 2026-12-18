@@ -87,19 +87,44 @@ var wordEastAsian = map[Lang]string{
 	Korean:             "Malgun Gothic",
 }
 
-// WordEastAsian returns the font of the Windows VM of the review that Word
-// draws for the East Asian font name, and true, when the VM does not have
-// name (font.WindowsHas). The language of the font gives the font
-// (ClassifyName). It returns false for a font that the VM has, for a font
-// that is not East Asian, and for a font without a language.
+// wordExtB are the fonts of Traditional Chinese that the Windows VM of the
+// review does not have, by the name of LookupEastAsian, and the font of
+// the VM whose line Word gives them: the font of the same design for the
+// characters of the Extension B of Unicode. Word gives a line of 新細明體
+// (PMingLiU) 1.3 em, the line of PMingLiU-ExtB, and draws its characters
+// with Microsoft JhengHei (libreoffice/rtf/cjklist16.rtf).
+var wordExtB = map[string]string{
+	"PMingLiU": "PMingLiU-ExtB",
+	"MingLiU":  "MingLiU-ExtB",
+}
+
+// WordEastAsian returns the font of the Windows VM of the review whose
+// line Word gives the East Asian font name, and true, when the VM does not
+// have name (font.WindowsHas). The font is the font of Extension B of
+// PMingLiU and MingLiU (wordExtB), else the font that Word draws for the
+// language of the font (ClassifyName). It returns false for a font that
+// the VM has, for a font that is not East Asian, and for a font without a
+// language.
 func WordEastAsian(name string) (string, bool) {
 	if name == "" || font.WindowsHas(name) {
 		return "", false
+	}
+	if f, ok := LookupEastAsian(name); ok {
+		if sub, ok := wordExtB[f.Family]; ok {
+			return sub, true
+		}
 	}
 	_, lang, ok := ClassifyName(name)
 	if !ok {
 		return "", false
 	}
+	return WordEastAsianLang(lang)
+}
+
+// WordEastAsianLang returns the font that Word on the Windows VM of the
+// review draws for East Asian text of the language lang, when the font of
+// the text lacks it, and true. It returns false for another language.
+func WordEastAsianLang(lang Lang) (string, bool) {
 	sub, ok := wordEastAsian[lang]
 	return sub, ok
 }

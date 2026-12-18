@@ -38,6 +38,7 @@ const (
 	sprmTCellPadding      = 0xD632
 	sprmTCellPaddingDflt  = 0xD634
 	sprmTPc               = 0x360D
+	sprmTFAutofit         = 0x3615
 	sprmTDxaAbs           = 0x940E
 	sprmTDyaAbs           = 0x940F
 	sprmTDxaFromText      = 0x9410
@@ -316,6 +317,9 @@ type tap struct {
 	// bidi is set for a row whose cells run from right to left
 	// (sprmTFBiDi).
 	bidi bool
+	// autofit is set for a row of a table whose columns fit their
+	// content (sprmTFAutofit).
+	autofit bool
 	// pcHorz and pcVert are what the position of a table that floats is
 	// from: the column, the margin or the page, and the margin, the page
 	// or the paragraph, from the TPc of sprmTPc. dxaAbs and dyaAbs are its
@@ -476,6 +480,8 @@ func applyTap(t *tap, s sprm) {
 		t.header = s.byteValue() != 0
 	case sprmTFBiDi:
 		t.bidi = s.value() != 0
+	case sprmTFAutofit:
+		t.autofit = s.byteValue() != 0
 	case sprmTFCantSplit, sprmTFCantSplit90:
 		t.cantSplit = s.byteValue() != 0
 	case sprmTPc:
@@ -1078,6 +1084,13 @@ func cellStyle(t *tap, c tableCell, i int, top, bottom bool) string {
 		style = append(style, "vertical-align: middle")
 	case 2:
 		style = append(style, "vertical-align: bottom")
+	}
+	if !t.autofit {
+		// the columns of a table that does not fit its content do not
+		// grow for a word longer than the cell, so Word breaks the word,
+		// as "Route" and "observation" of the table of the toxicology of
+		// poi/doc/53379.doc. The paragraphs of the cell inherit it
+		style = append(style, "overflow-wrap: break-word")
 	}
 	if c.shading.set {
 		style = append(style, fmt.Sprintf("background-color: #%06x", c.shading.color))

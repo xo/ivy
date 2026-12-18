@@ -2,9 +2,11 @@ package sheet
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -33,6 +35,10 @@ const (
 	maxExprArea  = 4096
 	maxExprSteps = 1 << 23
 )
+
+// maxExprFind is the product of the lengths of the two texts of SEARCH or
+// FIND.
+const maxExprFind = 1 << 22
 
 // Expr is the formula of a rule of the kind expression. Its relative
 // references are relative to the cell of the rule.
@@ -482,12 +488,12 @@ func (p *exprParser) cell(s string) (exprCell, bool) {
 var exprFuncs = map[string][2]int{
 	"ABS": {1, 1}, "AND": {1, -1}, "AVERAGE": {1, -1}, "COLUMN": {0, 1},
 	"COUNT": {1, -1}, "COUNTA": {1, -1}, "COUNTBLANK": {1, 1}, "DAY": {1, 1},
-	"EXACT": {2, 2}, "IF": {2, 3}, "INT": {1, 1}, "ISBLANK": {1, 1},
+	"EXACT": {2, 2}, "FIND": {2, 3}, "IF": {2, 3}, "INT": {1, 1}, "ISBLANK": {1, 1},
 	"ISERROR": {1, 1}, "ISEVEN": {1, 1}, "ISNUMBER": {1, 1}, "ISODD": {1, 1},
 	"ISTEXT": {1, 1}, "LEFT": {1, 2}, "LEN": {1, 1}, "LOWER": {1, 1},
 	"MAX": {1, -1}, "MID": {3, 3}, "MIN": {1, -1}, "MOD": {2, 2},
 	"MONTH": {1, 1}, "NOT": {1, 1}, "OR": {1, -1}, "RIGHT": {1, 2},
-	"ROUND": {2, 2}, "ROW": {0, 1}, "SUM": {1, -1}, "TRIM": {1, 1},
+	"ROUND": {2, 2}, "ROW": {0, 1}, "SEARCH": {2, 3}, "SUM": {1, -1}, "TRIM": {1, 1},
 	"UPPER": {1, 1}, "WEEKDAY": {1, 2}, "YEAR": {1, 1},
 }
 
@@ -899,6 +905,35 @@ func (ev *exprEval) call(n *exprNode, row, col int) exprVal {
 		}
 		end := min(len(r), start+count)
 		return exprVal{kind: valText, text: string(r[start:end])}
+	case "SEARCH", "FIND":
+		pat, ok1 := text(0)
+		s, ok2 := text(1)
+		start := 1.0
+		ok3 := true
+		if len(n.args) == 3 {
+			start, ok3 = num(2)
+		}
+		if !ok1 || !ok2 || !ok3 {
+			return exprVal{kind: valErr}
+		}
+		p, r := []rune(pat), []rune(s)
+		if start < 1 || start > float64(len(r)+1) || len(p)*len(r) > maxExprFind {
+			return exprVal{kind: valErr}
+		}
+		ev.steps -= len(p) * len(r) / 64
+		if n.name == "SEARCH" {
+			// SEARCH does not tell the cases apart
+			for i, c := range p {
+				p[i] = unicode.ToLower(c)
+			}
+			for i, c := range r {
+				r[i] = unicode.ToLower(c)
+			}
+		}
+		if i := findText(p, r, int(start)-1, n.name == "SEARCH"); i >= 0 {
+			return numVal(float64(i + 1))
+		}
+		return exprVal{kind: valErr}
 	case "YEAR", "MONTH", "DAY", "WEEKDAY":
 		v, ok := num(0)
 		if !ok || v < 0 || v > 2958465 {
@@ -931,6 +966,71 @@ func (ev *exprEval) call(n *exprNode, row, col int) exprVal {
 		return exprVal{kind: valErr}
 	}
 	return exprVal{kind: valErr}
+}
+
+// findText returns the first position of the text p in s from the
+// position start, or -1. With wild, as for SEARCH, ? in p matches any
+// character, * any characters, and ~ makes the next character plain.
+func findText(p, s []rune, start int, wild bool) int {
+	if !wild {
+		for i := start; i+len(p) <= len(s); i++ {
+			if slices.Equal(s[i:i+len(p)], p) {
+				return i
+			}
+		}
+		return -1
+	}
+	// the parts of p between its stars, each a list of characters, with
+	// -1 for ?, in one buffer that does not grow
+	buf := make([]rune, 0, len(p))
+	var parts [][]rune
+	first := 0
+	for i := 0; i < len(p); i++ {
+		switch {
+		case p[i] == '~' && i+1 < len(p):
+			i++
+			buf = append(buf, p[i])
+		case p[i] == '?':
+			buf = append(buf, -1)
+		case p[i] == '*':
+			parts = append(parts, buf[first:len(buf):len(buf)])
+			first = len(buf)
+		default:
+			buf = append(buf, p[i])
+		}
+	}
+	parts = append(parts, buf[first:])
+	at := func(part []rune, i int) bool {
+		if i+len(part) > len(s) {
+			return false
+		}
+		for k, c := range part {
+			if c != -1 && c != s[i+k] {
+				return false
+			}
+		}
+		return true
+	}
+	for i := start; i <= len(s); i++ {
+		if !at(parts[0], i) {
+			continue
+		}
+		// each next part at its first place: if one is not found, it is
+		// not found after a later start either
+		end := i + len(parts[0])
+		for _, part := range parts[1:] {
+			k := end
+			for k <= len(s) && !at(part, k) {
+				k++
+			}
+			if k > len(s) {
+				return -1
+			}
+			end = k + len(part)
+		}
+		return i
+	}
+	return -1
 }
 
 // aggregate computes a function over its arguments and the cells of their

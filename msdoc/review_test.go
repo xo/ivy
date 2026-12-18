@@ -408,7 +408,7 @@ func TestTabLine(t *testing.T) {
 	mark := defaultChp()
 	mark.hps = 14
 	para := paragraph{runs: []run{{text: "\t\t", chp: tab}}, mark: mark}
-	if got := lineFont(para); got.hps != 14 {
+	if got, _ := lineFont(para); got.hps != 14 {
 		t.Errorf("got the line font of %d half points, want 14 of the mark", got.hps)
 	}
 	para.pap.lineMult = 1
@@ -582,5 +582,71 @@ func TestBorderLines(t *testing.T) {
 		if css := b.css(); css != tt.css {
 			t.Errorf("type %d: got %q, want %q", tt.typ, css, tt.css)
 		}
+	}
+}
+
+// TestEastAsianLine checks that a paragraph of East Asian text in a run
+// whose font is a Latin font takes the line of its East Asian font, with
+// the lead of a font of East Asia (D111), and that a paragraph of Latin
+// text in the same run keeps the line of the Latin font.
+func TestEastAsianLine(t *testing.T) {
+	p := testParser(nil, nil)
+	p.fonts = []font{{name: "Times New Roman", generic: "serif"}, {name: "SimSun", generic: "serif"}}
+	c := defaultChp()
+	c.ftc, c.ftcEA = 0, 1
+	for _, tt := range []struct {
+		text string
+		want bool
+	}{
+		{"中文中文中文", true},
+		{"Latin text", false},
+	} {
+		para := paragraph{runs: []run{{text: tt.text, chp: c}}, mark: c}
+		para.pap.lineMult = 1.5
+		var b strings.Builder
+		p.writeParagraph(&b, para)
+		if got := strings.Contains(b.String(), "-ivy-line-multiple: 1.500 center"); got != tt.want {
+			t.Errorf("%s: got the lead of a font of East Asia %t, want %t:\n%s", tt.text, got, tt.want, b.String())
+		}
+	}
+}
+
+// TestLastLine checks that a paragraph of the main document with lines of
+// a multiple above 1 has 'last', so that its last line on a page can pass
+// the bottom of the page by the extra space below its text, as in Word
+// (libreoffice/docx/calendar5.docx), and that a paragraph of a header, a
+// note or a text box does not.
+func TestLastLine(t *testing.T) {
+	p := testParser(nil, nil)
+	para := paragraph{runs: []run{{text: "text", chp: defaultChp()}}, mark: defaultChp()}
+	para.pap.lineMult = 2
+	section := func(*strings.Builder, paragraph, func()) {}
+	if html := p.body([]paragraph{para}, section); !strings.Contains(html, "-ivy-line-multiple: 2.000 last") {
+		t.Errorf("expected 'last' in the main document:\n%s", html)
+	}
+	if html := p.body([]paragraph{para}, nil); strings.Contains(html, " last") {
+		t.Errorf("expected no 'last' out of the main document:\n%s", html)
+	}
+}
+
+// TestCellWordBreak checks that the cells of a table whose columns do not
+// fit their content break a word longer than the cell, as Word breaks
+// "Route" in the table of the toxicology of poi/doc/53379.doc, and that
+// the cells of a table of sprmTFAutofit do not.
+func TestCellWordBreak(t *testing.T) {
+	for _, autofit := range []bool{false, true} {
+		row := &tap{}
+		applyTap(row, sprm{op: sprmTDefTable, operand: slices.Concat(u16s(25), []byte{1}, u16s(0, 720), make([]byte, 20))})
+		if autofit {
+			applyTap(row, sprm{op: sprmTFAutofit, operand: []byte{1}})
+		}
+		var b strings.Builder
+		writeTable(&b, []tableRow{{cells: []string{"Route"}, tap: row}}, page{}, 0)
+		if got := strings.Contains(b.String(), "overflow-wrap: break-word"); got == autofit {
+			t.Errorf("autofit %t: got the break of a long word %t:\n%s", autofit, got, b.String())
+		}
+	}
+	if css := testParser(nil, nil).css(letter); !strings.Contains(css, "td p, td h1, td h2, td h3, td h4, td h5, td h6 {\n  overflow-wrap: inherit;") {
+		t.Errorf("expected the paragraphs of a cell to inherit overflow-wrap:\n%s", css)
 	}
 }

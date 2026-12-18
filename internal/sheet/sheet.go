@@ -269,6 +269,11 @@ type Style struct {
 type Font struct {
 	// Family is the name of the family, such as "Calibri".
 	Family string
+	// Fallback is the family that draws the characters that Family does
+	// not have, or "": the font of the file when Family is the font of
+	// the theme, such as MS PGothic for the Japanese text of a Calibri
+	// cell.
+	Fallback string
 	// Generic is the generic family that follows Family: "serif",
 	// "sans-serif" or "monospace". It is "sans-serif" when empty.
 	Generic string

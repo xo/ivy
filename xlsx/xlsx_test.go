@@ -13,7 +13,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xo/okage/roxmltree"
+
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/drawingml"
 	"github.com/xo/ivy/internal/fixture"
 	"github.com/xo/ivy/internal/sheet"
 )
@@ -200,4 +203,39 @@ func TestLongBookParts(t *testing.T) {
 	if got := hashes(1); !slices.Equal(got, want) {
 		t.Errorf("expected the pages of the whole sheet, got %d pages that differ from %d", len(got), len(want))
 	}
+}
+
+// TestSchemeFont checks that a font of the scheme of the theme takes the
+// Latin font of the theme, with the font of the file for the characters
+// that the font of the theme does not have, as in poi/xlsx/50299.xlsx.
+func TestSchemeFont(t *testing.T) {
+	theme := &drawingml.Theme{Minor: drawingml.Fonts{Latin: "Calibri"}, Major: drawingml.Fonts{Latin: "Cambria"}}
+	s := newStyles(theme)
+	for _, test := range []struct {
+		font, family, fallback string
+	}{
+		{`<font><sz val="11"/><name val="ＭＳ Ｐゴシック"/><family val="3"/><scheme val="minor"/></font>`, "Calibri", "ＭＳ Ｐゴシック"},
+		{`<font><name val="宋体"/><scheme val="major"/></font>`, "Cambria", "宋体"},
+		{`<font><name val="Calibri"/><scheme val="minor"/></font>`, "Calibri", ""},
+		{`<font><name val="Arial"/></font>`, "Arial", ""},
+		{`<font><name val="Arial"/><scheme val="none"/></font>`, "Arial", ""},
+	} {
+		f := s.font(mustRoot(t, test.font))
+		if f.Family != test.family || f.Fallback != test.fallback {
+			t.Errorf("%s: expected %q and %q, got %q and %q", test.font, test.family, test.fallback, f.Family, f.Fallback)
+		}
+	}
+	if f := newStyles(nil).font(mustRoot(t, `<font><name val="Arial"/><scheme val="minor"/></font>`)); f.Family != "Arial" {
+		t.Errorf("expected Arial without a theme, got %q", f.Family)
+	}
+}
+
+// mustRoot returns the root element of the XML text s.
+func mustRoot(t *testing.T, s string) roxmltree.Node {
+	t.Helper()
+	doc, err := roxmltree.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc.RootElement()
 }

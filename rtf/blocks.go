@@ -399,14 +399,19 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 		ratio = 1.15
 	}
 	// On a grid of lines, Word gives a line as many lines of the grid as
-	// its font needs, and multiplies them for the spacing. It centers the
-	// text of a single line in its lines of the grid, as CSS does.
+	// its tallest run needs, and multiplies them for the spacing. It
+	// centers the text of a single line in its lines of the grid, as CSS
+	// does.
 	pitch := 0.0
 	if p.grid && c.section.lineGrid && c.section.linePitch > 0 && !p.noSnap {
 		pitch = float64(c.section.linePitch) / 20
 	}
 	switch {
-	case pitch > 0 && (p.line == 0 || p.line > 0 && p.lineMultiple):
+	case pitch > 0 && (p.line == 0 || p.line == 240 && p.lineMultiple):
+		// each line takes the lines of the grid of its runs
+		s.set("line-height", num(ratio))
+		s.set("-ivy-line-grid", num(pitch)+"pt")
+	case pitch > 0 && p.line > 0 && p.lineMultiple:
 		mult := 1.0
 		if p.line > 0 {
 			mult = min(float64(p.line)/240, 10)
@@ -414,14 +419,22 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 		s.set("line-height", num(math.Ceil(ratio*size/pitch-0.01)*pitch*mult)+"pt")
 		// the fonts of the runs do not change the height of the lines
 		s.set("-ivy-line-rule", "exact")
-		if mult > 1 {
+		if mult > 1 && p.flow {
+			s.set("-ivy-line-multiple", num(mult)+" last")
+		} else if mult > 1 {
 			s.set("-ivy-line-multiple", num(mult))
 		}
 	case p.line > 0 && p.lineMultiple:
 		s.set("line-height", num(min(float64(p.line)/240, 10)*ratio))
 		// Word puts the line gap of a single line above its text, and
 		// the extra space of the lines below it
-		s.set("-ivy-line-multiple", lineMultiple(min(float64(p.line)/240, 10), eastAsianName(name)))
+		multiple := lineMultiple(min(float64(p.line)/240, 10), eastAsianName(name))
+		if p.flow && p.line > 240 {
+			// the last line of a page of the body can pass the bottom of
+			// the page by that extra space, as in the package docx
+			multiple += " last"
+		}
+		s.set("-ivy-line-multiple", multiple)
 	case p.line > 0 && float64(p.line)/20 > ratio*size:
 		s.set("line-height", pt(p.line))
 	case p.line < 0:
@@ -543,19 +556,51 @@ func lineMultiple(mult float64, eastAsian bool) string {
 }
 
 // lineMark returns the mark of the height of a single line of the font f
-// for the style of a run, or "". The properties of the paragraph of the
-// run are known only at its end, where runLines replaces the mark. The
-// mark of a font of East Asia ends with "c" (eastAsianLine).
-func (c *converter) lineMark(f int) string {
+// for the style of a run of the text s, or "". The properties of the
+// paragraph of the run are known only at its end, where runLines replaces
+// the mark. The mark of a font of East Asia ends with "c" (eastAsianLine).
+// Hangul in a font of East Asia of another language takes the line of the
+// Korean font of Word (hangulFont).
+func (c *converter) lineMark(f int, s string) string {
 	ratio, ok := c.lineRatio(f)
+	eastAsian := c.eastAsianLine(f)
+	if word, found := c.hangulFont(f, s); found {
+		if r, has := c.fontLine(word); has {
+			ratio, ok, eastAsian = r, true, eastAsianName(word)
+		}
+	}
 	if !ok {
 		return ""
 	}
 	mark := strconv.FormatFloat(ratio, 'f', 4, 64)
-	if c.eastAsianLine(f) {
+	if eastAsian {
 		mark += "c"
 	}
 	return lineMarkSep + mark + lineMarkSep
+}
+
+// hangulFont returns the font that Word draws the Hangul of the text s
+// with, and true, when the font f is a font of East Asia of another
+// language than Korean: the Korean font of Word
+// (fontdb.WordEastAsianLang). Word gives the run the line of that font:
+// the Hangul numbers of 新細明體 in libreoffice/rtf/cjklist24.rtf take two
+// lines of the grid, where the Han numbers of cjklist16 take one.
+func (c *converter) hangulFont(f int, s string) (string, bool) {
+	e, ok := c.fonts[f]
+	if !ok || !strings.ContainsFunc(s, func(r rune) bool { return fontdb.LangOfRune(r) == fontdb.Korean }) {
+		return "", false
+	}
+	_, lang, ok := fontdb.ClassifyName(e.name)
+	if !ok {
+		var tag string
+		if tag, ok = eastAsianCharsets[e.charset]; ok {
+			lang = fontdb.ParseLang(tag)
+		}
+	}
+	if !ok || lang == fontdb.Korean || lang == fontdb.NoLang {
+		return "", false
+	}
+	return fontdb.WordEastAsianLang(fontdb.Korean)
 }
 
 // runLines replaces the marks of lineMark in the HTML of a paragraph with
@@ -665,6 +710,7 @@ func (c *converter) endParagraph(s *state) {
 		out = &t.level(lvl).cell
 	}
 	frame := c.paraFrame(t, s.par, lvl)
+	s.par.flow = t == c.body && lvl == 0 && !frame.set && !c.inNote()
 	if frame != t.frame {
 		c.closeFrame(t)
 	}

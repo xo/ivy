@@ -151,7 +151,8 @@ func collides(top, bottom, y, h float64) bool {
 // floats next to it. The floats without -ivy-wrap-flow bound the line, as
 // in avoidCollisions. A float with -ivy-wrap-flow cuts the line at its
 // border box and its distance, or at the part of the polygon of its
-// -ivy-wrap-shape next to the line and its distance. A room narrower than minRoomWidth next to
+// -ivy-wrap-shape next to the text of the line (textBand) and its
+// distance. A room narrower than minRoomWidth next to
 // such a float holds no text. bounds is the room of the line without the
 // floats of -ivy-wrap-flow.
 func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64) (rooms []room, bottoms []float64, bounds room) {
@@ -185,7 +186,8 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64) (roo
 		start, end, bottom := x, x+shape.BorderWidth(), top+shape.BorderHeight()
 		if points := wrapShape(shape); points != nil {
 			var ok bool
-			if start, end, bottom, ok = polygonSpan(points, x, top, y, h); !ok {
+			ty, th := textBand(box, y, h)
+			if start, end, bottom, ok = polygonSpan(points, x, top, ty, th); !ok {
 				continue
 			}
 		} else if !collides(top, bottom, y, h) {
@@ -252,6 +254,24 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64) (roo
 		return cmp.Compare(b.start, a.start)
 	})
 	return rooms, bottoms, bounds
+}
+
+// textBand returns the top and the height of the text of the line box
+// box at the height y and h high. A line of -ivy-line-multiple 1 that is
+// higher than its text, such as a line of at least a height of Word, has
+// all its extra space above the text (leadingShift). Word keeps such a
+// line at full width beside the polygon of a picture that only that space
+// overlaps (libreoffice/docx/tdf97090.docx). Another line returns y and h.
+func textBand(box *Box, y, h float64) (float64, float64) {
+	m, _, ok := lineMultipleOf(box.Style)
+	if !ok || m != 1 || lineMultipleHas(box.Style, "center") {
+		return y, h
+	}
+	textHeight := strutTextHeight(box.Style)
+	if textHeight <= 0 || textHeight >= h {
+		return y, h
+	}
+	return y + h - textHeight, textHeight
 }
 
 // paragraphMargins returns the margins at the left and at the right of the

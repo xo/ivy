@@ -390,8 +390,8 @@ func TestRowBorders(t *testing.T) {
 	}, page{}, 0)
 	html := b.String()
 	for _, want := range []string{
-		`<tr style="height: 17pt"><td style="border-top: 0.5pt solid #000000; border-left: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-right: 0.5pt solid #000000; padding: 0pt 0pt 0pt 0pt"><div style="display: flow-root; height: 16.5pt">A</div>`,
-		`<tr style="height: 18.25pt; -ivy-row-split: height"><td style="border-top: 0.5pt solid #000000; border-left: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-right: 0.5pt solid #000000; padding: 0pt 0pt 0pt 0pt">B</td>`,
+		`<tr style="height: 17pt"><td style="border-top: 0.5pt solid #000000; border-left: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-right: 0.5pt solid #000000; padding: 0pt 0pt 0pt 0pt; overflow-wrap: break-word"><div style="display: flow-root; height: 16.5pt">A</div>`,
+		`<tr style="height: 18.25pt; -ivy-row-split: height"><td style="border-top: 0.5pt solid #000000; border-left: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-right: 0.5pt solid #000000; padding: 0pt 0pt 0pt 0pt; overflow-wrap: break-word">B</td>`,
 		`<tr style="height: 19pt; -ivy-row-split: height"><td`,
 	} {
 		if !strings.Contains(html, want) {

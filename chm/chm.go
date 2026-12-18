@@ -130,7 +130,7 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 			if err != nil || !html {
 				return buf, err
 			}
-			return withCharset(buf, charset), nil
+			return withoutCellSpacing(withCharset(buf, charset)), nil
 		}
 		if d.fsys.AddFunc(clean, a.entries[name].length, load) {
 			if lower := strings.ToLower(clean); d.lower[lower] == "" {

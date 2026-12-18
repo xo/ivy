@@ -151,3 +151,33 @@ func TestBrowserFallback(t *testing.T) {
 		}
 	}
 }
+
+// TestBrowserHangingSpace checks that the ideographic spaces (U+3000) at
+// the end of a wrapped line have no width with -ivy-line-normal: browser,
+// as Chromium hangs them in gutenberg/epub/pg24264-images-3.epub, and that
+// they keep their width otherwise, as in Pango.
+func TestBrowserHangingSpace(t *testing.T) {
+	fc := eastAsianConfig(t, false)
+	for _, test := range []struct {
+		mode string
+		hang bool
+	}{
+		{"browser", true},
+		{"auto", false},
+	} {
+		style := eastAsianStyleOf(fc, "zh", "Droid Sans Fallback")
+		style.Set("font_size", Float(10))
+		style.Set("line_normal", String(test.mode))
+		// two characters and two ideographic spaces of 10px, in a line
+		// of 25px
+		width := 25.0
+		layout := CreateLayout("第一　　回目", style, &width, 0)
+		line, next, ok := layout.FirstLine()
+		if !ok || next != len("第一　　") {
+			t.Fatalf("%s: expected a break after the spaces, got %d %t", test.mode, next, ok)
+		}
+		if want := map[bool]float64{true: 20, false: 40}[test.hang]; !closeTo(line.Width, want) {
+			t.Errorf("%s: expected a width of %v, got %v", test.mode, want, line.Width)
+		}
+	}
+}

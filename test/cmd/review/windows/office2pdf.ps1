@@ -212,7 +212,11 @@ function Start-App($app) {
                 $com.Visible = $false
                 $com.DisplayAlerts = $wdAlertsNone
                 $com.AutomationSecurity = $msoAutomationSecurityForceDisable
-                $com.ScreenUpdating = $false
+                # With ScreenUpdating off, SaveAs2 leaves out every border
+                # of a paragraph from the PDF file. The text and the pages
+                # do not change. So the screen updates stay on, and the
+                # window stays hidden.
+                $com.ScreenUpdating = $true
             }
             'Excel' {
                 $com.Visible = $false

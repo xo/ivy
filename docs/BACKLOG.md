@@ -10,7 +10,7 @@ A unit is one package, or one file of a port with its tests. Claim a unit
 here before you start it, with the date. When the change is committed,
 delete the claim.
 
-No unit is in progress on 2026-12-17.
+No unit is in progress on 2026-12-18.
 
 ## Found by the visual review
 
@@ -658,6 +658,82 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review chains 52 to 59, 2026-12-09.
 
+## Left by round 19 of the review
+
+Round 19 of the review, on 2026-12-18, worked on the layout and the fonts,
+Word, RTF and Word 97, the sheets, PowerPoint, Visio and Publisher, and the
+ebooks and the review tool.
+
+1. The layout and the fonts:
+   - The title of `poi/pub/sample-newsletter.pub` wraps because the
+     fallback for regular Rockwell Condensed is about 1% wider than
+     Publisher draws it. The run is not bold, so the bold-face scale of
+     D114 does not apply.
+   - On a line grid, `\sl259\slmult1` keeps the exact rule
+     (`libreoffice/rtf/tdf153195.rtf`, `libreoffice/rtf/tdf153196.rtf`).
+   - Word adds about (m - 1) single lines below a line of multiple spacing
+     m that holds only an inline picture, and ivy adds nothing
+     (`libreoffice/docx/tdf109137.docx`, 7.4 pt). This needs a measurement
+     on the VM.
+   - The fill of the next row of a sheet covers half of the medium bottom
+     border of a cell, because the layout paints the background and then
+     the borders of each row in turn (`poi/xls/42464-exp-ptg-ok.xls`). It
+     must paint all the backgrounds first.
+   - calibre shrinks page 32 of `idpf/epub/linear-algebra.epub`, and ivy
+     does not. The disc markers of Markdown lists are smaller than in
+     Chrome (`goldmark/md/readme.md`). The text of
+     `idpf/epub/accessible-epub-3.epub` drifts by about 10 lines.
+2. Word, RTF and Word 97:
+   - The paragraph boxes of `libreoffice/docx/tdf124423.docx`,
+     `libreoffice/docx/tdf112287.docx` and
+     `libreoffice/docx/tdf135343-column-section-break-c15.docx` have another
+     height and weight than in Word. Round 19 exported the Word references
+     with their borders again, and these files got worse by up to 1.0.
+   - `poi/doc/53446.doc`, page 8: Word wraps the title in small capitals
+     into 10 lines, and ivy into 9. Word has a blank line before "Billing
+     and Payment", and ivy has none.
+3. `internal/sheet`:
+   - In `poi/xls/42464-exp-ptg-ok.xls`, the wrapped text of all rows sits 2
+     to 4 px lower than in Excel. The cause is not known.
+   - Excel prints a thin border 0.96 pt wide and a medium border 1.92 pt
+     wide, where ivy draws 0.75 pt and 1.5 pt. The wider borders made
+     `external-name.xls`, `pivottable-ext-source-fields.xls` and
+     `forum-mso-en4-258437.xls` worse.
+   - 10 rows of xls files still differ from Excel, given as the height of
+     ivy and of Excel in points: `test-excel-5.xls` row 22 (102 and 89.3),
+     `landscape-a4-japanese.xls` row 11 (54 and 40.5),
+     `conditional-formatting-samples.xls` sheet Quarters row 2 (15 and 30,
+     because ivy wraps C2 into 2 lines), `angelo-edu.xls` MYRCT row 7 (12
+     and 14.25), `pivottable-ext-source-fields.xls` Overview and TAT row 1
+     (33.75 and 22.5), `ex45978.xls` Data rows 1 and 2, and `d-star.xls`
+     Read Me rows 8 and 11 (45 and 43.5).
+   - In `libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx`, Excel keeps
+     rows 19 and 20 at the default 12.75 pt, so their Palatino font does
+     not set their height. The change has no visible effect.
+   - Office 2024 on Windows has no Arial Unicode MS, and Excel draws it
+     with MS Gothic (`poi/xlsx/54524.xlsx`).
+4. PowerPoint, Visio and Publisher:
+   - Publisher wraps text around a shape line by line, on the line grid of
+     the frame. A line that crosses the shape moves down by whole lines
+     from the top of the frame, where ivy starts the text at the bottom of
+     the shape (`poi/pub/sample-newsletter.pub`, page 1, story 2, 3 pt and
+     6 pt high). Source: `pub/flow.go`.
+   - Visio line end 254 is a custom end whose formula calls `USE()`, and
+     the binary id of the function is not known. ivy draws a filled
+     triangle where Visio draws a hollow one on the generalization lines
+     of `poi/vsd/44501e.vsd`. The multiplicity text there is purple in
+     Visio and black in ivy.
+   - `poi/vsd/v5-connection-types.vsd` shows only its thumbnail, which has
+     no text. Its pages need a decision to read the files of Visio 5 (D94).
+5. The review:
+   - Since 2026-11-29, Word on the VM takes Cambria for Noto Sans and
+     Carlito, where it took Calibri or Sylfaen. A new export of a document
+     that names a missing font changes its font.
+     `libreoffice/docx/tdf172156.docx` keeps its reference of 2026-11-29.
+   - Chrome pages that Chrome 159 drew at a resolution other than 96 dpi
+     before round 19 are wrong in the cache of the review, under the tag
+     `pdfium5`.
+
 ## Left by round 18 of the review
 
 Round 18 of the review, on 2026-12-17, worked on the layout and the line
@@ -674,71 +750,29 @@ charts, and the ebooks and the review tool.
      `libreoffice/docx/tdf164499.docx` (2.34 to 3.60). How Word places the
      extra line gap of hhea, and the rule of the paragraph mark, are not
      known yet.
-   - `-ivy-line-grid` gives a line as many grid lines as it needs, but no
-     format sets it. A patch for `rtf` is in
-     `/home/ken/.cache/ivy-ci/r18-c93/rtf-grid.diff`. It improves cjklist12,
-     13, 16, 20, 21, 30, 31, 34 and 38 by 0.5 to 0.8, and makes
-     `libreoffice/rtf/cjklist24.rtf` and cjklist25 worse by 0.32 until the
-     next item is fixed.
-   - The font table of RTF does not decode a name in a CJK code page
-     (`\fcharset136`), so 新細明體 is garbled in the cjklist files. Word
-     gives a line of 新細明體 (PMingLiU) 1.3 em, where ivy maps it to
-     Microsoft JhengHei, 1.7291 em.
-   - The fallback for a bold condensed font takes the width scale of the
-     regular face, so the title of `poi/pub/sample-newsletter.pub` wraps
-     (D114, approved on 2026-12-17).
-   - In `gutenberg/epub/pg24264-images-3.epub`, a line that ends with
-     ideographic spaces (U+3000) is wider than the page area, so the layout
-     shrinks the pages by up to 1.04. Chromium hangs those spaces.
    - The layout does not read the property `all`. ivy justifies the license
      items of `gutenberg/epub/pg11-images-3.epub` (page 52), which set
-     `all: initial`, and calibre does not.
+     `all: initial`, and calibre does not. Round 19 found that calibre
+     ignores `all` for its own cascade and only resets the inherited
+     properties, and that the rule of CSS made the book much worse (A4 7.61
+     to 27.9). The code is in
+     `/home/ken/.cache/ivy-ci/r19-c98/dbg/css_all_test.go.saved`.
    - Chromium keeps a table column narrow when its `th` has `width=80`.
      Chromium also breaks before `{` and `[` after `=` or `}`, where rule
      LB30 of UAX 14 does not. Both wait before CHM can take `PreStyle`
      (`7zip/chm/7zip.chm`).
-   - calibre drops the `cellpadding` and the `cellspacing` of a table. ivy
-     keeps them. Four files of `7zip/chm/7zip.chm` show it.
 2. Word, RTF and Word 97:
    - Round 18 measured on the VM that Word does not move the last
      footnotes to the next page for a chain of paragraphs that keep with
      the next one, and that LibreOffice never moves them in OpenDocument
      text. The rule that ivy builds for Word did not show in these test
      files either. The files are in `/home/ken/.cache/ivy-ci/r18-c94/vm/`.
-   - Confirm that the wIdent alone gives the 12 pt size of
-     `poi/doc/bug51944.doc`. The test file `files4/bug51944-a5dc.doc` is in
-     `/home/ken/.cache/ivy-ci/r18-c94/vm/`.
-   - `libreoffice/docx/calendar5.docx` has a blank second page, and Word
-     gives one page. Measure when Word keeps an empty last paragraph that
-     does not fit on the page. The scripts are in
-     `/home/ken/.cache/ivy-ci/r18-c94/vm/`.
-   - Word reports the Brc80 borders that it does not print as present and
-     visible, so the rule is not in the properties of the paragraph.
-3. `internal/sheet`:
-   - Conditional formats with formulas are not drawn for xls, which needs a
-     decompiler of the formula tokens of BIFF, or for ods.
-     `poi/xls/conditional-formatting-samples.xls` stays at 13.77.
-   - 10 rows of xls files still differ from Excel, in
-     `pivottable-ext-source-fields.xls`, `ex45978.xls`, `d-star.xls`,
-     `test-excel-5.xls`, `landscape-a4-japanese.xls`,
-     `conditional-formatting-samples.xls` and `angelo-edu.xls`.
-   - `poi/xlsx/50299.xlsx`: 95 rows differ, and ivy gives 23 pages where
-     Excel gives 17.
-   - `poi/xls/42464-exp-ptg-ok.xls`: the bold header text sits about 3 px
-     lower than the text of Excel.
-4. PowerPoint, Publisher and the charts:
+3. PowerPoint, Publisher and the charts:
    - Publisher 98 does not read its pictures (WMF), its custom shapes, the
      rotation and the flips, the merged cells of tables and the master
-     pages (D94).
-   - Publisher text hyphenates its columns, and ivy does not (D112,
-     approved on 2026-12-17).
-   - In a wide frame, a pie without labels is about 11 pt larger than in
-     PowerPoint, because of the layout of the plot area.
-5. The review:
-   - `TestChrome` at 150 dpi, `TestRender` and `TestRenderPapersAndOffice`
-     of `test/review` fail with Chrome 159.0.8154.58 since before round 17.
-   - The agent of the VM `ivy-win11` sometimes does not answer after a
-     start. A wait for it needs a timeout.
+     pages (D94). `poi/pub/sample98.pub`, the only Publisher 98 file of the
+     corpus, has none of them, so this needs more files and the VM
+     `ivy-win11-pub`.
 
 ## Left by round 17 of the review
 
@@ -746,14 +780,7 @@ Round 17 of the review, on 2026-12-17, worked on the layout and the line
 metrics of fonts, Word 97 and Word, the sheets, PowerPoint and the charts,
 and the ebooks and the review tool.
 
-1. The layout:
-   - In `libreoffice/docx/tdf97090.docx`, Word keeps a line at full width
-     beside a picture of `wrapTight`, when only the extra space of a line
-     of at least a height overlaps the picture.
-2. Word 97 and Word:
-   - `msdoc` and `rtf` do not find East Asian text in a run whose `ftc` is
-     a Latin font.
-3. `internal/sheet`:
+1. `internal/sheet`:
    - `libreoffice/ods/landscape-letter-form.ods` went from 5.60 to 7.77
      when ivy began to draw its print range. The form holds a date field,
      which shows today's date. The reference shows the date of the file.
@@ -767,13 +794,6 @@ layout, the sheets, PowerPoint with the charts and SmartArt, and the
 ebooks.
 
 1. The layout:
-   - `libreoffice/docx/floattable-compat14.docx` got worse on page 2, from
-     5.11 to 5.55. ivy splits its first row where Word does not, and the
-     new rule makes the second part 705 twips high. Round 17 found that
-     Word lets a row of a floating table in compatibility mode 14 run into
-     the bottom margin and does not split it
-     (`libreoffice/docx/floattable-next-leaf-in-section.docx` too). This
-     needs a new value of the layout, such as one of `-ivy-float-break`.
    - The native image of PowerPoint draws the synthetic bold thinner than
      its PDF does, about a 78th of the size. `poi/ppt/bug55030.ppt` got
      worse by 0.03, because PowerPoint draws its text with a real bold
@@ -794,11 +814,7 @@ ebooks.
      whose letters are 0.593 em wide, where Traditional Arabic gives 0.462
      em. Word gives 27 pages. A scale for a fallback face of a script needs
      the widths in the table of D111 and a change of the layout.
-3. `internal/sheet`:
-   - In `libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx`, rows 19 and
-     20 hold empty cells in Palatino Linotype 8 pt. ivy gives them 16 px,
-     where Excel gives 17 px.
-4. PowerPoint and the charts:
+3. PowerPoint and the charts:
    - The horizontal 3D bars of `poi/pptx/libre-office-100610-0.pptx`, page
      2, have about 4.5% more side margin in PowerPoint. No rule is known,
      and the maintainers chose not to fit this one file.
@@ -813,16 +829,11 @@ Word 97 to 2003, Word and OpenDocument text, the sheets and PowerPoint.
 
 1. `msdoc`:
    - `poi/doc/53379.doc`: Word wraps the right column of the property list
-     on page 4 narrower. Word draws no header rule on pages 25 and 29, and
-     a table row continues at the top of page 29.
-   - `poi/doc/20-force-on-a-current-s00.doc` gives 8 pages, where Word gives 9.
-     ivy draws a border around the paragraph "The SI unit...", which Word does
-     not draw, and the wrap around the figure on page 1 differs. Round 17 found
-     more Brc80 borders of Word 97 files that Word does not draw: the header
-     and footer rules of `poi/doc/53379.doc` and
-     `libreoffice/doc/tdf36711-inline-frames.doc`, and the frame border of
-     `libreoffice/doc/tdf36117-vertical-adjustment.doc`. The rule is not known.
-     A script for Word on the VM is in `/home/ken/.cache/ivy-ci/r17-c89/vm/`.
+     on page 4 narrower. Word ends the line at 506.57 pt and ivy at 506.09
+     pt, where the limit is 505.15 pt. This waits for `-ivy-font-metrics:
+     win` in `msdoc` text.
+   - `poi/doc/20-force-on-a-current-s00.doc` gives 8 pages, where Word gives
+     9, and the wrap around the figure on page 1 differs.
 2. `docx`, `odf` and the layout:
    - `libreoffice/docx/tdf104061-table-section-columns.docx`: round 16
      gave the piece of a split row the minimum height of the row
@@ -834,8 +845,6 @@ Word 97 to 2003, Word and OpenDocument text, the sheets and PowerPoint.
      LibreOffice puts it at the bottom of the page. The layout cannot place
      a page float in columns (D60 point 6).
 3. `internal/sheet`:
-   - `poi/xlsx/45540-classic-header.xlsx` now gives 11 pages, as Excel
-     does. On page 10, Excel prints a blank band where ivy shows "offers.".
    - `libreoffice/xlsx/tdf58243.xlsx` now fits at 51%, as in Excel. Round
      15 also saw one row less on page 1. That was not checked again.
 4. Ebooks:

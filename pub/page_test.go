@@ -511,3 +511,57 @@ func TestField(t *testing.T) {
 		}
 	}
 }
+
+// TestStoryHyphens checks the hyphenation of the stories from the part
+// MCLD: the flag of type 0x0A hyphenates a story, the flag of type 0x02
+// does not, and a story without the flag hyphenates with the default zone.
+func TestStoryHyphens(t *testing.T) {
+	u32 := func(v uint32) []byte { return le.AppendUint32(nil, v) }
+	list := func(blocks ...byte) []byte { return append(u32(uint32(4+len(blocks))), blocks...) }
+	b := make([]byte, 0, 96)
+	for _, v := range []uint32{3, 3, 1, 2, 3} {
+		b = append(b, u32(v)...)
+	}
+	// the first story hyphenates with a zone of 0.5 inches, in two frames
+	b = append(b, list(mcldHyphenate, 0x0A, mcldHyphenZone, 0x22, 0xF0, 0xF9, 0x06, 0x00)...)
+	b = append(b, u32(2)...)
+	b = append(b, list(0x00, 0x22, 1, 0, 0, 0)...)
+	b = append(b, list(0x00, 0x22, 2, 0, 0, 0)...)
+	// the second story does not hyphenate
+	b = append(b, list(mcldHyphenate, 0x02)...)
+	b = append(b, u32(0)...)
+	// the third story gives no flag
+	b = append(b, list()...)
+	b = append(b, u32(0)...)
+	stories := []story{{id: 5}, {id: 7}, {id: 9}}
+	hs := storyHyphens(b, stories)
+	for id, want := range map[int]hyphenation{5: {true, 36}, 7: {false, defaultHyphenZone}, 9: {true, defaultHyphenZone}} {
+		if got, ok := hs[id]; !ok || got != want {
+			t.Errorf("story %d: expected %+v, got: %+v, %t", id, want, got, ok)
+		}
+	}
+	ts := &textStyle{q: &quillDoc{hyphens: hs}}
+	if got := ts.storyHyphenation(11); got != (hyphenation{true, defaultHyphenZone}) {
+		t.Errorf("expected a story without an entry to hyphenate, got: %+v", got)
+	}
+	// a cut part gives the stories that it holds, and does not panic
+	for n := range len(b) {
+		_ = storyHyphens(b[:n], stories)
+	}
+}
+
+// TestStoryLang checks the language of a story from the locale of its
+// first run, and the default language of a story without a locale.
+func TestStoryLang(t *testing.T) {
+	q := &quillDoc{
+		stories:  []story{{id: 2, start: 0, end: 4}, {id: 3, start: 4, end: 8}},
+		charRuns: []fmtRun{{end: 4, props: []byte{charLocale, 0x22, 0x09, 0x08, 0, 0}}, {end: 8}},
+	}
+	ts := &textStyle{q: q}
+	if got := ts.storyLang(2); got != "en-GB" {
+		t.Errorf("expected en-GB, got: %q", got)
+	}
+	if got := ts.storyLang(3); got != defaultLang {
+		t.Errorf("expected %q, got: %q", defaultLang, got)
+	}
+}

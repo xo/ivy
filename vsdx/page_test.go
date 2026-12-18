@@ -557,3 +557,32 @@ func TestEval(t *testing.T) {
 		}
 	}
 }
+
+// TestTrimArrows checks that a line with a solid arrow at its end stops
+// half the length of the arrow before its tip, and that a line with an
+// open arrow keeps its end.
+func TestTrimArrows(t *testing.T) {
+	subs := []subpath{{start: pt{0, 0}, segs: []seg{{op: opLine, p: [3]pt{{10, 0}}}, {op: opLine, p: [3]pt{{100, 0}}}}}}
+	id := affine{a: 1, d: 1}
+	// the arrow of the size 2 is 7 points long on a line of 1 point
+	got := trimArrows(subs, arrows{end: 4, endSize: 2}, id, 1)
+	if p := got[0].segs[1].p[0]; math.Abs(p.x-96.5) > 1e-9 || p.y != 0 {
+		t.Errorf("expected the line to end at 96.5, got: %+v", p)
+	}
+	if subs[0].segs[1].p[0].x != 100 {
+		t.Errorf("expected the subpaths to stay as they were, got: %+v", subs)
+	}
+	got = trimArrows(subs, arrows{begin: 4, beginSize: 2}, id, 1)
+	if p := got[0].start; math.Abs(p.x-3.5) > 1e-9 {
+		t.Errorf("expected the line to start at 3.5, got: %+v", p)
+	}
+	got = trimArrows(subs, arrows{end: 1, endSize: 2}, id, 1)
+	if p := got[0].segs[1].p[0]; p.x != 100 {
+		t.Errorf("expected an open arrow to keep the end of the line, got: %+v", p)
+	}
+	// a segment that is shorter than the cut keeps its end
+	short := []subpath{{start: pt{0, 0}, segs: []seg{{op: opLine, p: [3]pt{{2, 0}}}}}}
+	if got := trimArrows(short, arrows{end: 4, endSize: 2}, id, 1); got[0].segs[0].p[0].x != 2 {
+		t.Errorf("expected a short line to keep its end, got: %+v", got)
+	}
+}

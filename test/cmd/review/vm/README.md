@@ -145,6 +145,12 @@ over SSH with the key of the host as `user`, read
 `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime`, and run
 `Restart-Service Incus-Agent -Force`.
 
+A call of `incus exec` can hang when the agent does not answer. So
+`ivy-vm.sh` gives each try of `incus exec` 30 seconds while it waits for
+the agent, and stops with an error after `AGENT_TIMEOUT` seconds, 600 by
+default. Its command `stop` gives the shutdown from inside 60 seconds, and
+then waits for the VM to stop or stops it with `incus stop --force`.
+
 On 2026-12-09 the 28 faces of Aptos, from `Microsoft Aptos Fonts.zip` of
 download.microsoft.com, went into `C:\Windows\Fonts` of ivy-win11, each
 with its value under `HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts`.

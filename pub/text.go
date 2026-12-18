@@ -8,6 +8,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/xo/ivy/internal/drawingml"
+	"github.com/xo/ivy/internal/ebook"
 	"github.com/xo/ivy/pub/internal/contents"
 	"github.com/xo/ivy/pub/internal/quill"
 )
@@ -151,6 +152,15 @@ type quillDoc struct {
 	// cells maps the id of the story of a table to the ends of the text of
 	// its cells, in code units from the start of the story.
 	cells map[int][]int
+	// hyphens maps the id of a story to its hyphenation.
+	hyphens map[int]hyphenation
+}
+
+// hyphenation is the hyphenation of a story: whether Publisher hyphenates
+// its lines, and its hyphenation zone in points.
+type hyphenation struct {
+	on   bool
+	zone float64
 }
 
 // readQuill reads the stream Quill/QuillSub/CONTENTS. It returns nil if the
@@ -164,6 +174,7 @@ func readQuill(data []byte, maxParts int) *quillDoc {
 	textStart := -1
 	var lengths, ids []int
 	var tcd []*quill.Bit
+	var mcld []byte
 	for _, b := range bits {
 		switch b.ThingType {
 		case "TEXT":
@@ -184,6 +195,8 @@ func readQuill(data []byte, maxParts int) *quillDoc {
 			q.colors = textColors(b.Data)
 		case "TCD ":
 			tcd = append(tcd, b)
+		case "MCLD":
+			mcld = b.Data
 		}
 	}
 	if textStart < 0 {
@@ -205,6 +218,7 @@ func readQuill(data []byte, maxParts int) *quillDoc {
 		q.stories = append(q.stories, story{id: ids[i], start: at, end: at + n})
 		at += n
 	}
+	q.hyphens = storyHyphens(mcld, q.stories)
 	for _, b := range tcd {
 		// the number of a TCD is the number of its story
 		if b.OptA < len(q.stories) {
@@ -212,6 +226,81 @@ func readQuill(data []byte, maxParts int) *quillDoc {
 		}
 	}
 	return q
+}
+
+// The blocks of the settings of a story in the part MCLD.
+const (
+	// mcldHyphenate is the flag of the hyphenation of the story.
+	mcldHyphenate = 0x00
+	// mcldHyphenZone is the hyphenation zone of the story in EMUs.
+	mcldHyphenZone = 0x01
+)
+
+// storyHyphens reads the hyphenation of the stories from the part MCLD:
+// the number of the stories, the number of their indexes, the indexes in 4
+// bytes each, then an entry for each story in the order of stories. An
+// entry is a list of blocks with the settings of the story, the number of
+// its frames in 4 bytes, and a list of blocks for each frame. The flag of
+// the hyphenation has the type 0x0A when the story hyphenates and 0x02 when
+// it does not, as poi/pub/sample-newsletter.pub and poi/pub/60685.pub show.
+// The zone is 0.25 inches, the default of Publisher, in the files of the
+// corpus.
+func storyHyphens(b []byte, stories []story) map[int]hyphenation {
+	if len(b) < 8 {
+		return nil
+	}
+	n, m := int(le.Uint32(b)), int(le.Uint32(b[4:]))
+	if m < 0 || m > (len(b)-8)/4 {
+		return nil
+	}
+	hs := make(map[int]hyphenation)
+	at := 8 + 4*m
+	for i := 0; i < n && i < len(stories); i++ {
+		settings := contents.List(b, at)
+		if settings == nil {
+			break
+		}
+		at += 4 + len(settings)
+		h := hyphenation{on: true, zone: defaultHyphenZone}
+		for blk := range contents.Blocks(settings) {
+			switch blk.ID {
+			case mcldHyphenate:
+				h.on = flag(true, blk)
+			case mcldHyphenZone:
+				if v := float64(blk.Int()) / emuPerPoint; v >= 0 && v < 1000 {
+					h.zone = v
+				}
+			}
+		}
+		hs[stories[i].id] = h
+		if at+4 > len(b) {
+			break
+		}
+		frames := int(le.Uint32(b[at:]))
+		at += 4
+		for range min(frames, len(b)) {
+			f := contents.List(b, at)
+			if f == nil {
+				break
+			}
+			at += 4 + len(f)
+		}
+	}
+	return hs
+}
+
+// defaultHyphenZone is the hyphenation zone of Publisher, 0.25 inches in
+// points.
+const defaultHyphenZone = 18
+
+// storyHyphenation returns the hyphenation of the story id. A story that
+// the part MCLD does not give hyphenates with the default zone, as a new
+// text box of Publisher does.
+func (ts *textStyle) storyHyphenation(id int) hyphenation {
+	if h, ok := ts.q.hyphens[id]; ok {
+		return h
+	}
+	return hyphenation{on: true, zone: defaultHyphenZone}
 }
 
 // storyLengths reads the lengths of the stories, in code units, from the
@@ -852,6 +941,57 @@ func setLineFactor(p *drawingml.Paragraph, line float64) {
 	if line > 0 {
 		p.Style.LineFactor.Set(line)
 	}
+}
+
+// charLocale is the id of the block of the format of a run that gives the
+// language of its text as an LCID, as libmspub reads it.
+const charLocale = 0x12
+
+// defaultLang is the language of a text whose runs give none: the
+// language of Publisher on the Windows VM of the review.
+const defaultLang = "en-US"
+
+// lang returns the language of the text from the code unit start to end
+// of the whole text, as a tag of BCP 47: the language of its first run
+// that gives one, or else of the first style that gives one, or else
+// defaultLang.
+func (ts *textStyle) lang(start, end int) string {
+	langOf := func(props []byte) string {
+		v, ok := contents.ReadProps(props).Value(charLocale)
+		if !ok {
+			return ""
+		}
+		return ebook.LCIDLanguage(v)
+	}
+	// a run holds the code units before its end, and the runs go in the
+	// order of their ends
+	for _, r := range ts.q.charRuns {
+		if r.end <= start {
+			continue
+		}
+		if l := langOf(r.props); l != "" {
+			return l
+		}
+		if r.end >= end {
+			break
+		}
+	}
+	for _, props := range ts.q.charStyle {
+		if l := langOf(props); l != "" {
+			return l
+		}
+	}
+	return defaultLang
+}
+
+// storyLang returns the language of the story id, as lang does.
+func (ts *textStyle) storyLang(id int) string {
+	for _, s := range ts.q.stories {
+		if s.id == id {
+			return ts.lang(s.start, s.end)
+		}
+	}
+	return defaultLang
 }
 
 // storyText returns the paragraphs of the story id, and false if the

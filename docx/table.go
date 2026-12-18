@@ -385,8 +385,13 @@ func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64
 	}
 	pageFloatCSS(s, x, w, colWidth, dist, true, position)
 	// The table keeps on its page the rows that fit below its anchor
-	// (D102).
-	s.set("-ivy-float-break", "anchor")
+	// (D102). In compatibility mode 14, Word keeps whole the row that
+	// passes the bottom of the page area.
+	floatBreak := "anchor"
+	if c.compatMode == 14 {
+		floatBreak = "anchor-overflow"
+	}
+	s.set("-ivy-float-break", floatBreak)
 	if e, ok := child(pr, "tblOverlap"); ok && attrOf(e, "val") == "never" {
 		s.set("-ivy-float-overlap", "avoid")
 	}

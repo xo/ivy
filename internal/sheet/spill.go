@@ -105,12 +105,7 @@ func (w *writer) spillEnd(row *Row, limit int) int {
 	if cell.Col > limit || !spillsRight(cell, st) {
 		return -1
 	}
-	left := w.textWidth(cell, st) - w.colWidth(cell.Col)
-	c := cell.Col
-	for left > 0.5 && c+1 < MaxCols && c-cell.Col < maxSpillCols {
-		c++
-		left -= w.colWidth(c)
-	}
+	c := w.textEnd(cell, st)
 	// the merges are few, and the test of them comes last
 	if c <= limit || w.inMerge(row.Index, cell.Col) || w.inMerge(row.Index, c) {
 		return -1
@@ -118,9 +113,29 @@ func (w *writer) spillEnd(row *Row, limit int) int {
 	return c
 }
 
+// textEnd returns the last column that the text of the cell goes into,
+// at most maxSpillCols columns past its own.
+func (w *writer) textEnd(cell *Cell, st *Style) int {
+	left := w.textWidth(cell, st) - w.colWidth(cell.Col)
+	c := cell.Col
+	for left > 0.5 && c+1 < MaxCols && c-cell.Col < maxSpillCols {
+		c++
+		left -= w.colWidth(c)
+	}
+	return c
+}
+
 // carry returns the cell of the row before the column f, from the column
 // col0, whose text goes past the empty cells up to f and into f, and its
-// column. It returns nil when no text reaches f.
+// column. It returns nil when no text reaches f. Excel 2024 shows the rest
+// of a text in the next band of columns only when the text goes past the
+// last column that holds a value or a style (dataEnd). The probe
+// c100-spill.xlsx of round 19 of the review prints a blank band when a
+// cell of another row, or an empty cell with a style, is in the last
+// column of the text or after it, and so does page 10 of
+// poi/xlsx/45540-classic-header.xlsx. Page 2 of
+// libreoffice/xls/forum-mso-en4-109082.xls shows the texts that go past
+// its table.
 func (w *writer) carry(row *Row, col0, f int) (*Cell, int) {
 	if row == nil || f <= col0 {
 		return nil, 0
@@ -141,6 +156,9 @@ func (w *writer) carry(row *Row, col0, f int) (*Cell, int) {
 		return nil, 0
 	}
 	if w.textWidth(cell, st) <= w.spanWidth(cell.Col, f)+0.5 {
+		return nil, 0
+	}
+	if w.dataEnd >= 0 && w.textEnd(cell, st) <= w.dataEnd {
 		return nil, 0
 	}
 	if w.inMerge(row.Index, cell.Col) || w.inMerge(row.Index, f) {

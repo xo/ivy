@@ -81,3 +81,21 @@ func TestLineMultipleGrid(t *testing.T) {
 		t.Errorf("expected the multiple 2:\n%s", html)
 	}
 }
+
+// TestLastLine checks that a paragraph of the body with lines of a
+// multiple above 1 has 'last', so that its last line on a page can pass the
+// bottom of the page by the extra space below its text. Word keeps the
+// empty last paragraph of 32 points with a spacing of 1.67 lines on a page
+// with 40 points of room, where its single line of 39.06 points fits, and
+// moves it with 38 points of room (libreoffice/docx/calendar5.docx). A
+// paragraph of a cell does not have 'last'.
+func TestLastLine(t *testing.T) {
+	body := `<w:p><w:pPr><w:spacing w:line="400" w:lineRule="auto"/></w:pPr><w:r><w:t>Body</w:t></w:r></w:p>` +
+		`<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc>` +
+		`<w:p><w:pPr><w:spacing w:line="400" w:lineRule="auto"/></w:pPr><w:r><w:t>Cell</w:t></w:r></w:p>` +
+		`</w:tc></w:tr></w:tbl>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	if n := strings.Count(html, " last"); n != 1 {
+		t.Errorf("expected 'last' once, for the paragraph of the body, got %d:\n%s", n, html)
+	}
+}

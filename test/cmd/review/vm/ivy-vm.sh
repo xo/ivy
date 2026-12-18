@@ -71,17 +71,21 @@ mexec() {
 	incus exec "$MAC" --project "$PROJECT" -- "$@" < /dev/null
 }
 
-# wait_agent waits until the incus agent of the VM answers.
+# wait_agent waits until the incus agent of the VM answers, for at most
+# AGENT_TIMEOUT seconds, 600 by default. A call of `incus exec` can hang
+# when the agent does not answer after a start, so each try has a time of
+# 30 seconds.
 wait_agent() {
-	local name=$1
-	for _ in $(seq 1 120); do
-		if incus exec "$name" --project "$PROJECT" -- true < /dev/null 2> /dev/null ||
-			incus exec "$name" --project "$PROJECT" -- cmd /c ver < /dev/null > /dev/null 2>&1; then
+	local name=$1 end
+	end=$((SECONDS + ${AGENT_TIMEOUT:-600}))
+	while [ "$SECONDS" -lt "$end" ]; do
+		if timeout 30 incus exec "$name" --project "$PROJECT" -- true < /dev/null > /dev/null 2>&1 ||
+			timeout 30 incus exec "$name" --project "$PROJECT" -- cmd /c ver < /dev/null > /dev/null 2>&1; then
 			return 0
 		fi
 		sleep 5
 	done
-	die "the agent of $name did not answer"
+	die "the agent of $name did not answer within ${AGENT_TIMEOUT:-600} seconds. README.md says how to restart it"
 }
 
 start() {
@@ -107,11 +111,12 @@ stop() {
 	name=$(vm "$1")
 	case "$1" in
 		# incus stop waits for Windows, which can ignore the ACPI request.
+		# An agent that does not answer can hang the call, so it has a
+		# time of 60 seconds, and incus stop --force follows.
 		win | pub)
-			WVM=$name
-			wexec 'Stop-Computer -Force' || true
+			timeout 60 incus exec "$name" --project "$PROJECT" -- powershell -NoProfile -NonInteractive -Command 'Stop-Computer -Force' < /dev/null || true
 			;;
-		mac) mexec shutdown -h now || true ;;
+		mac) timeout 60 incus exec "$MAC" --project "$PROJECT" -- shutdown -h now < /dev/null || true ;;
 	esac
 	for _ in $(seq 1 60); do
 		[ "$(incus list "^$name\$" --project "$PROJECT" -f csv -c s)" = STOPPED ] && return 0

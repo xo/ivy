@@ -41,3 +41,29 @@ func TestWordLine(t *testing.T) {
 		}
 	}
 }
+
+// TestWordEastAsian checks the fonts whose lines Word gives the East Asian
+// fonts that the Windows VM of the review does not have.
+func TestWordEastAsian(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		exp  string
+		ok   bool
+	}{
+		// the font of Extension B, of the same design
+		{"新細明體", "PMingLiU-ExtB", true},
+		{"PMingLiU", "PMingLiU-ExtB", true},
+		{"細明體", "MingLiU-ExtB", true},
+		// the font of the language
+		{"ＭＳ 明朝", "Yu Gothic", true},
+		{"Malgun Gothic", "", false},
+		{"바탕", "Malgun Gothic", true},
+		// a font that the VM has
+		{"PMingLiU-ExtB", "", false},
+		{"Calibri", "", false},
+	} {
+		if v, ok := WordEastAsian(test.name); v != test.exp || ok != test.ok {
+			t.Errorf("%q: expected %q %t, got: %q %t", test.name, test.exp, test.ok, v, ok)
+		}
+	}
+}

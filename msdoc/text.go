@@ -141,6 +141,9 @@ type parser struct {
 	// the shapes of the footer that the margin or the page places, which
 	// go into the header (shapeBuilder).
 	pageShapes *strings.Builder
+	// flow is set while the conversion writes a paragraph of the main
+	// document out of a table and a frame.
+	flow bool
 	// inCell is set while the conversion writes the paragraphs of a cell
 	// of a table, and cellShapes once it writes a shape that the cell
 	// places (cellPlaced).

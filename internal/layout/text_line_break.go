@@ -966,7 +966,9 @@ loop:
 
 	// Port: when the whole text fits but for a final space, the space goes
 	// past the width, and Pango gives it no width, as for a wrapped line.
-	if limit >= 0 && !line.wrapped && end == len(s.clusters) && end > 0 && s.clusters[end-1].r == ' ' &&
+	// Chromium hangs any white space there (measureLineWith).
+	if limit >= 0 && !line.wrapped && end == len(s.clusters) && end > 0 &&
+		(s.clusters[end-1].r == ' ' || isWhite(s.clusters[end-1].r) && l.Style != nil && isStr(l.Style.Get("line_normal"), "browser")) &&
 		int64(math.Floor(x*pangoScale)) > limit {
 		line.wrapped = true
 	}
@@ -997,13 +999,24 @@ func (l *TextLayout) measureLineWith(line *TextLine, sp textSpacing) {
 	// Port: Pango gives a width of 0 to the final space of a line that it
 	// wraps, in zero_line_final_space of pango-layout.c. Without it, words
 	// that fill the width exactly break one word too early.
-	zeroLast := line.wrapped && line.last > line.first && s.clusters[line.last-1].r == ' '
+	hang := line.last
+	if line.wrapped && line.last > line.first && s.clusters[line.last-1].r == ' ' {
+		hang = line.last - 1
+	}
+	if browser && line.wrapped {
+		// Port: Chromium hangs all the white space at the end of a
+		// wrapped line, also the ideographic spaces (U+3000) of
+		// gutenberg/epub/pg24264-images-3.epub, as CSS Text 3 says.
+		for hang > line.first && isWhite(s.clusters[hang-1].r) {
+			hang--
+		}
+	}
 	// lastRun is the run of the last cluster, whose metrics are in ascent
 	// and descent.
 	lastRun := int32(-1)
 	for i := line.first; i < line.last; i++ {
 		c := &s.clusters[i]
-		if !zeroLast || i != line.last-1 {
+		if i < hang {
 			x += l.advance(i, x, sp)
 		}
 		if c.run != lastRun {
@@ -1332,9 +1345,10 @@ func firstLineMetrics(firstLine *TextLine, text string, layout *TextLayout, resu
 		layout.SetText(firstLineText, false)
 		firstLine, _, _ = layout.FirstLine()
 		length = firstLine.Length
-		if wrapped && !spaceCollapse && !firstLine.wrapped {
+		if wrapped && (!spaceCollapse || isStr(style.Get("line_normal"), "browser")) && !firstLine.wrapped {
 			// Port: the final space of a wrapped line keeps its width of 0
-			// when the spaces do not collapse, as in the first layout.
+			// when the spaces do not collapse, as in the first layout, and
+			// so does the white space that hangs in a browser.
 			firstLine.wrapped = true
 			layout.measureLine(firstLine)
 		}

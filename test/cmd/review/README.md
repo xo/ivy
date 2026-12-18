@@ -216,16 +216,21 @@ show a PDF file, and downloads it instead. So the command needs no virtual
 display such as Xvfb, and no pdf.js.
 
 For each page, the command opens a new tab. The tab gets the size of the
-page, from `pdfinfo`, with a margin of 40 CSS pixels, and a scale of the
-device of DPI/96. Then the tab opens the file with `#toolbar=0&zoom=100`.
-At the zoom 100%, a point is 4/3 CSS pixels, so a point is DPI/72 pixels,
-as with MuPDF. The tab gets its size before it opens the file, because the
-viewer does not draw the page again when the size of the tab changes. The
+page, from `pdfinfo`, at the zoom DPI/96, with a margin of 40 CSS pixels,
+and a scale of the device of 1. Then the tab opens the file with
+`#toolbar=0&zoom=100`, and the viewer takes the zoom DPI/96. At the zoom
+100%, a point is 4/3 CSS pixels, so at the zoom DPI/96 a point is DPI/72
+pixels, as with MuPDF. The tab does not take a scale of the device of
+DPI/96. Chrome 159 gives the frame of the viewer the size of the tab in
+device pixels and not in CSS pixels, so at another scale the viewer is
+smaller or larger than the tab. The tab gets its size before it opens the
+file, because the viewer does not draw the page again when the size of the
+tab changes. The
 command waits until the element `pdf-viewer` of the viewer has the pages of
 the file, shows the page with `goToPage`, and asks the viewer for the place
 of the page on the screen with `getPageScreenRect`, until the place stays
 the same. The viewer can place a page at half a CSS pixel. The picture then
-starts at the whole device pixel before that place, where Chrome draws the
+starts at the whole pixel before that place, where Chrome draws the
 page. It takes pictures of that part of the screen
 every 0.2 seconds, until four pictures in a row are the same, because the
 viewer draws a page in steps. The viewer shows its gray background in place
@@ -712,6 +717,10 @@ the application at the end of `-TimeoutSeconds`, 180 by default. After a
 failure, the script closes the application, releases its objects of COM,
 and starts it again for the next file. It skips a file whose PDF file
 exists, unless `-Force` is given.
+
+Word exports with `ScreenUpdating` on. With `ScreenUpdating` off, Word
+leaves out every border of a paragraph from the PDF file, and the text and
+the pages do not change. Excel keeps `ScreenUpdating` off.
 
 With `-Png`, the script exports the same pages as the PDF file:
 

@@ -89,7 +89,8 @@
 //     Word draw the line of a run, see drawFirstLine (D82).
 //   - -ivy-line-normal gives the normal line height of a font as Chromium
 //     gives it, with the line gap of the font, as calibre sets an ebook,
-//     see browserExtents.
+//     see browserExtents. It also hangs all the white space at the end of
+//     a wrapped line, as Chromium does, see TextLayout.measureLineWith.
 //   - -ivy-font-fallback draws a character that no font of the text draws
 //     with a font of the generic family sans-serif, as Chromium does, see
 //     fontmap.browserFallback. It also gives the synthetic bold the width
@@ -319,9 +320,11 @@ var validateLineBaseline = singleKeyword(func(keyword string) bool {
 // validateLineNormal validates -ivy-line-normal: 'auto' or 'browser'.
 // With 'browser', the normal line height of a font is the sum of its
 // ascent, its descent and its line gap, each rounded to a whole pixel, as
-// in Chromium, and half of the line gap goes above the text. With 'auto',
-// it is the ascent and the descent, as in Pango. The property is
-// inherited.
+// in Chromium, and half of the line gap goes above the text, and the white
+// space at the end of a wrapped line, such as the ideographic spaces
+// (U+3000), has no width. With 'auto', the height is the ascent and the
+// descent, and only a final space (U+0020) of a wrapped line has no width,
+// as in Pango. The property is inherited.
 var validateLineNormal = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "browser"
 })
@@ -501,13 +504,17 @@ var validateFloatScope = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "page"
 })
 
-// validateFloatBreak validates -ivy-float-break: 'area' or 'anchor'. With
-// 'anchor', a table of -ivy-float-position 'page' or 'margin' keeps on its
-// page the rows that fit between the place of its anchor in the flow and
-// the bottom of the page area, and it does not move up to fit, as Word
-// breaks a floating table. The property is not inherited (D102).
+// validateFloatBreak validates -ivy-float-break: 'area', 'anchor' or
+// 'anchor-overflow'. With 'anchor', a table of -ivy-float-position 'page'
+// or 'margin' keeps on its page the rows that fit between the place of its
+// anchor in the flow and the bottom of the page area, and it does not move
+// up to fit, as Word breaks a floating table. 'anchor-overflow' also keeps
+// whole the row that starts above that bottom and ends below it, above
+// the bottom edge of the page, as Word does in compatibility mode 14
+// (wholeRowRoom). The property is not
+// inherited (D102).
 var validateFloatBreak = singleKeyword(func(keyword string) bool {
-	return keyword == "area" || keyword == "anchor"
+	return keyword == "area" || keyword == "anchor" || keyword == "anchor-overflow"
 })
 
 // validateRowSplit validates -ivy-row-split: 'auto' or 'height'. With

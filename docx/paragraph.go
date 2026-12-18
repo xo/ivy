@@ -879,6 +879,16 @@ func inCell(p roxmltree.Node) bool {
 	return ok && parent.TagName().Name() == "tc"
 }
 
+// inTable reports whether the paragraph p is in a table, at any depth.
+func inTable(p roxmltree.Node) bool {
+	for a := range p.Ancestors() {
+		if a.IsElement() && a.TagName().Name() == "tc" {
+			return true
+		}
+	}
+	return false
+}
+
 // inBody reports whether the paragraph p is in the body of the document.
 func inBody(p roxmltree.Node) bool {
 	parent, ok := p.ParentElement()
@@ -1043,7 +1053,17 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 	if m := c.lineMultiple(ppr); m != "" {
 		// Word puts the line gap of a single line above its text, and the
 		// extra space of the lines below it
-		s.set("-ivy-line-multiple", c.lineMultipleValue(m, rpr))
+		v := c.lineMultipleValue(m, rpr)
+		if mult, _ := strconv.ParseFloat(m, 64); mult > 1 && c.nested == 0 && c.margin == "" && !inTable(p) {
+			// The last line of a page of the body can pass the bottom of
+			// the page by that extra space. Word keeps a line on the
+			// page when its single line fits: a paragraph of 32 points
+			// with a spacing of 1.67 lines stays with 40 points of room,
+			// where its single line of 39.06 points fits, and moves with
+			// 38 points (libreoffice/docx/calendar5.docx)
+			v += " last"
+		}
+		s.set("-ivy-line-multiple", v)
 	}
 	if ppr.on("suppressLineNumbers") {
 		s.set("-ivy-line-numbers", "none")

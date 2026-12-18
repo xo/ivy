@@ -121,14 +121,14 @@ func (tb *TextBody) html(theme *Theme, w, h, page float64) string {
 	if !b.Wrap.Or(true) {
 		whiteSpace = "pre"
 	}
-	fmt.Fprintf(&sb, `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+	fmt.Fprintf(&sb, `<!DOCTYPE html><html%s><head><meta charset="utf-8"><style>
 @page { size: %spt %spt; margin: 0 }
 html, body { margin: 0; padding: 0 }
 table { border-collapse: collapse; border-spacing: 0; table-layout: fixed; width: 100%% }
 td { padding: 0; overflow-wrap: break-word }
-p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none%s%s%s%s }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; %s%s%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
-</style></head><body>`, num(w), num(page), whiteSpace, kerning(tb.NoKerning), ligatures(tb.NoLigatures), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
+</style></head><body>`, tb.langAttr(), num(w), num(page), whiteSpace, tb.hyphens(), kerning(tb.NoKerning), ligatures(tb.NoLigatures), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
 	align := "top"
 	switch b.Anchor.Or("t") {
 	case "ctr":
@@ -186,7 +186,7 @@ func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 	if !b.Wrap.Or(true) {
 		whiteSpace = "pre"
 	}
-	sb.WriteString(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>`)
+	sb.WriteString(`<!DOCTYPE html><html` + tb.langAttr() + `><head><meta charset="utf-8"><style>`)
 	for i, fb := range boxes {
 		w, h := max(fb.W, 1), max(fb.H, 1)
 		in := fb.Insets
@@ -208,14 +208,37 @@ func (tb *TextBody) FlowHTML(theme *Theme, boxes []FlowBox) (string, bool) {
 	}
 	fmt.Fprintf(&sb, `
 html, body { margin: 0; padding: 0 }
-p { margin: 0; white-space: %s; overflow-wrap: break-word; hyphens: none; orphans: 1; widows: 1%s%s%s%s }
+p { margin: 0; white-space: %s; overflow-wrap: break-word; %s; orphans: 1; widows: 1%s%s%s%s }
 span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0 }
-</style></head><body><div>`, whiteSpace, kerning(tb.NoKerning), ligatures(tb.NoLigatures), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
+</style></head><body><div>`, whiteSpace, tb.hyphens(), kerning(tb.NoKerning), ligatures(tb.NoLigatures), winBaseline(tb.WinBaseline), word97Breaks(tb.Word97Breaks))
 	for i := range tb.Paragraphs {
 		writeParagraph(&sb, &tb.Paragraphs[i], theme, scale, reduction, i == 0, i == len(tb.Paragraphs)-1, tb)
 	}
 	sb.WriteString("</div></body></html>")
 	return sb.String(), true
+}
+
+// hyphens returns the declarations of CSS of the elements p for the
+// hyphenation of the body. A hyphenated body leaves at least 2 letters
+// before the hyphen and 3 after it, as Word does in English.
+func (tb *TextBody) hyphens() string {
+	if !tb.Hyphenate {
+		return "hyphens: none"
+	}
+	h := "hyphens: auto; hyphenate-limit-chars: auto 2 3"
+	if tb.HyphenZone > 0 {
+		h += "; hyphenate-limit-zone: " + num(tb.HyphenZone) + "pt"
+	}
+	return h
+}
+
+// langAttr returns the attribute lang of the element html of the body, or
+// nothing for a body without a language.
+func (tb *TextBody) langAttr() string {
+	if tb.Lang == "" {
+		return ""
+	}
+	return ` lang="` + html.EscapeString(tb.Lang) + `"`
 }
 
 // kerning returns the declaration of CSS of the elements p that turns the
@@ -303,6 +326,12 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 		}
 	case "ctr":
 		sb.WriteString("text-align:center;")
+		if tb.Hyphenate {
+			// Publisher does not hyphenate a centered paragraph, such
+			// as "This week's award recipients:" of
+			// poi/pub/sample-newsletter.pub
+			sb.WriteString("hyphens:manual;")
+		}
 	case "r":
 		sb.WriteString("text-align:right;")
 	case "just", "dist", "justLow", "thaiDist":

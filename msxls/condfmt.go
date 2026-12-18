@@ -14,7 +14,7 @@ import (
 // and the records CFEX that give a rule of CF the priority and the
 // template of Excel 2007 (MS-XLS 2.4.42, 2.4.56, 2.4.57, 2.4.58 and
 // 2.4.59). internal/sheet evaluates the rules, as it does for xlsx. A rule
-// that needs a formula, which ivy does not compute, is left out, as in xlsx.
+// whose formula internal/sheet does not compute is left out, as in xlsx.
 
 // The records of the conditional formats.
 const (
@@ -37,6 +37,8 @@ const (
 
 // The templates of a rule, CFTemp (MS-XLS 2.5.38).
 const (
+	tmplCellValue     = 0x00
+	tmplFormula       = 0x01
 	tmplFilter        = 0x05
 	tmplUnique        = 0x07
 	tmplText          = 0x08
@@ -461,9 +463,15 @@ func (w *workbook) condFormats(sh *sheet.Sheet, raw *rawSheet) {
 			continue
 		}
 		f := sheet.CondFormat{Ranges: blk.ranges}
+		// the formulas of the rules are relative to the top left cell of
+		// the ranges, as in xlsx
+		row, col := blk.ranges[0].Row0, blk.ranges[0].Col0
+		for _, r := range blk.ranges[1:] {
+			row, col = min(row, r.Row0), min(col, r.Col0)
+		}
 		for _, rec := range blk.rules {
 			order++
-			if r, ok := w.condRule(sh, rec, order); ok {
+			if r, ok := w.condRule(sh, rec, order, row, col); ok {
 				f.Rules = append(f.Rules, r)
 			}
 		}
@@ -473,9 +481,10 @@ func (w *workbook) condFormats(sh *sheet.Sheet, raw *rawSheet) {
 	}
 }
 
-// condRule converts a rule. It returns false for a rule that ivy cannot
-// evaluate. A rule without a priority of Excel 2007 takes its order.
-func (w *workbook) condRule(sh *sheet.Sheet, rec condRec, order int) (sheet.CondRule, bool) {
+// condRule converts a rule of the ranges whose top left cell is at row and
+// col. It returns false for a rule that ivy cannot evaluate. A rule
+// without a priority of Excel 2007 takes its order.
+func (w *workbook) condRule(sh *sheet.Sheet, rec condRec, order, row, col int) (sheet.CondRule, bool) {
 	r := sheet.CondRule{Priority: rec.priority, StopIfTrue: rec.stop, Diff: rec.diff}
 	if rec.priority == math.MaxInt32 {
 		r.Priority = order
@@ -508,6 +517,16 @@ func (w *workbook) condRule(sh *sheet.Sheet, rec condRec, order int) (sheet.Cond
 			return r, false
 		}
 		switch rec.template {
+		case tmplCellValue, tmplFormula:
+			// a formula of its own: a rule of CF without a record CFEX
+			// has no template
+			text, ok := exprText(rec.rgce1, row, col)
+			if !ok {
+				return r, false
+			}
+			r.Kind = "expression"
+			r.Expr, ok = sheet.ParseExpr(text, row, col)
+			return r, ok
 		case tmplFilter:
 			if len(rec.params) < 3 {
 				return r, false
