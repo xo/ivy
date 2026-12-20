@@ -24,7 +24,7 @@ func TestSource(t *testing.T) {
 	if !ok || got.Key() != src.Key() {
 		t.Error("expected the face to share the bytes of the database")
 	}
-	if _, ok := Source(db, svg.FontID(db.Len()+1), nil); ok {
+	if _, ok := Source(db, svg.FontKey(db.Len()+1), nil); ok {
 		t.Error("expected no source for a face that the database does not hold")
 	}
 }

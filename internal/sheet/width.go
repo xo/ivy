@@ -142,9 +142,9 @@ type Measure struct {
 	db    *svg.FontDatabase
 	first int
 	// base is the face of the family, and hasBase is set when db holds it.
-	base    svg.FontID
+	base    svg.FontKey
 	hasBase bool
-	faces   map[svg.FontID]*font.Face
+	faces   map[svg.FontKey]*font.Face
 	// ems holds the advance of each character past U+017F, in ems, or -1
 	// for a character that no face draws.
 	ems map[rune]float64
@@ -157,7 +157,7 @@ func NewMeasure(db *svg.FontDatabase, first int, family string) *Measure {
 	m := &Measure{
 		db:    db,
 		first: first,
-		faces: make(map[svg.FontID]*font.Face),
+		faces: make(map[svg.FontKey]*font.Face),
 		ems:   make(map[rune]float64),
 	}
 	if db != nil {
@@ -224,7 +224,7 @@ func (m *Measure) em(r rune) float64 {
 
 // advance returns the advance of r in the face id, in ems, or -1 when the
 // face does not draw r.
-func (m *Measure) advance(id svg.FontID, r rune) float64 {
+func (m *Measure) advance(id svg.FontKey, r rune) float64 {
 	face, ok := m.faces[id]
 	if !ok {
 		face = fontdb.NewFace(m.db, id, nil)

@@ -8,10 +8,11 @@ import (
 
 // Source returns the font file of the face id of db, at the coordinates of
 // variations, for a writer of PDF that embeds the face (D58). The bytes
-// come from FaceData of db, so the faces of one file share them. It returns
+// come from Load of db, so the faces of one file share them. It returns
 // false when db does not hold the bytes of the face.
-func Source(db *svg.FontDatabase, id svg.FontID, variations []svg.FontVariation) (font.Source, bool) {
-	data, index, ok := db.FaceData(id)
+func Source(db *svg.FontDatabase, id svg.FontKey, variations []svg.FontVariation) (font.Source, bool) {
+	fd, ok := db.Load(id)
+	data, index := fd.Data, fd.Index
 	if !ok || len(data) == 0 {
 		return font.Source{}, false
 	}
@@ -28,7 +29,7 @@ func Source(db *svg.FontDatabase, id svg.FontID, variations []svg.FontVariation)
 // NewFace returns the face id of db at the coordinates of variations, with
 // its source, or nil when db cannot parse it. The face shares the font that
 // db parses once (okage D57).
-func NewFace(db *svg.FontDatabase, id svg.FontID, variations []svg.FontVariation) (f *font.Face) {
+func NewFace(db *svg.FontDatabase, id svg.FontKey, variations []svg.FontVariation) (f *font.Face) {
 	defer func() {
 		// go-text can panic on a malformed font (D5, D18).
 		if recover() != nil {

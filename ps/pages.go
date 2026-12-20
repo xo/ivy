@@ -220,7 +220,8 @@ func (f *fontSource) lookup(name string) *graphics.FontProgram {
 		if !ok {
 			continue
 		}
-		data, index, ok := f.db.FaceData(id)
+		fd, ok := f.db.Load(id)
+		data, index := fd.Data, fd.Index
 		if !ok {
 			continue
 		}

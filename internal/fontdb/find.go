@@ -41,7 +41,7 @@ import (
 // the full-width forms of the Latin letters as their ASCII forms.
 //
 // It returns false if db holds none of them.
-func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.FontID, bool) {
+func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.FontKey, bool) {
 	id, _, ok := FindScaled(db, name, weight, italic)
 	return id, ok
 }
@@ -51,7 +51,7 @@ func Find(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.Fo
 // for Liberation Sans in place of Arial Narrow, and 1 for any other face
 // (D110). The scale applies to the advances and to the outlines of the
 // glyphs, and not to their height.
-func FindScaled(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.FontID, float64, bool) {
+func FindScaled(db *svg.FontDatabase, name string, weight uint16, italic bool) (svg.FontKey, float64, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return 0, 0, false
@@ -69,7 +69,7 @@ func FindScaled(db *svg.FontDatabase, name string, weight uint16, italic bool) (
 		}
 	}
 	candidates := familyCandidates(name)
-	query := func(family string) (svg.FontID, bool) {
+	query := func(family string) (svg.FontKey, bool) {
 		q := svg.FontQuery{
 			Families: []svg.FontFamily{{Kind: svg.FontFamilyNamed, Name: family}},
 			Weight:   weight,
@@ -252,7 +252,7 @@ func StretchFamily(name string) (string, svg.FontStretch, bool) {
 // is a face of the normal width when the family has no other, so a program
 // that asks for DejaVu Sans Condensed takes the face only when HasStretch
 // is true.
-func HasStretch(db *svg.FontDatabase, id svg.FontID, stretch svg.FontStretch) bool {
+func HasStretch(db *svg.FontDatabase, id svg.FontKey, stretch svg.FontStretch) bool {
 	face, ok := db.Face(id)
 	if !ok {
 		return false
@@ -332,8 +332,8 @@ func splitWords(s string) string {
 // regular face that draws r, and else the first face that draws r, so that
 // NotoNaskhArabic-Bold.ttf does not come before NotoNaskhArabic-Regular.ttf
 // (D74). It returns false if no face draws r.
-func Covering(db *svg.FontDatabase, first int, r rune) (svg.FontID, bool) {
-	var base, found svg.FontID
+func Covering(db *svg.FontDatabase, first int, r rune) (svg.FontKey, bool) {
+	var base, found svg.FontKey
 	hasBase, hasFound := false, false
 	i := 0
 	for face := range db.Faces() {
@@ -359,7 +359,7 @@ func Covering(db *svg.FontDatabase, first int, r rune) (svg.FontID, bool) {
 	// The selector leaves out the face that it gets, and looks for a face
 	// of the same style. base is the first Go font, which is regular and
 	// draws no CJK character.
-	id, ok := svg.DefaultFallbackSelector(nil)(r, []svg.FontID{base}, db)
+	id, ok := db.SelectFallback(r, nil, []svg.FontKey{base})
 	return id, ok
 }
 
@@ -368,7 +368,7 @@ func Covering(db *svg.FontDatabase, first int, r rune) (svg.FontID, bool) {
 // holds no such face. A program that draws a character with the face that
 // Covering gives takes the face of the style of the text with it, such as
 // the bold face of a family of Noto for bold text (D74).
-func Styled(db *svg.FontDatabase, id svg.FontID, weight uint16, italic bool) (svg.FontID, bool) {
+func Styled(db *svg.FontDatabase, id svg.FontKey, weight uint16, italic bool) (svg.FontKey, bool) {
 	face, ok := db.Face(id)
 	if !ok || len(face.Families) == 0 {
 		return 0, false
@@ -387,7 +387,7 @@ func Styled(db *svg.FontDatabase, id svg.FontID, weight uint16, italic bool) (sv
 // Draws reports whether the face id of db draws r. It reads the character
 // map that db keeps for each font file, and it does not parse the whole
 // face (okage D57).
-func Draws(db *svg.FontDatabase, id svg.FontID, r rune) (ok bool) {
+func Draws(db *svg.FontDatabase, id svg.FontKey, r rune) (ok bool) {
 	// go-text can panic on a malformed font (D5, D18).
 	defer func() {
 		if recover() != nil {

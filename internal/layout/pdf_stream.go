@@ -111,7 +111,7 @@ func (dc *drawContext) fail(err error) {
 // face returns the font of the glyphs of a face of go-text, the face id of
 // db at the coordinates of variations. The font keeps the bytes of the face
 // for a writer of PDF (D58).
-func (dc *drawContext) face(f *gofont.Face, db *svg.FontDatabase, id svg.FontID, variations []svg.FontVariation) *ivyfont.Face {
+func (dc *drawContext) face(f *gofont.Face, db *svg.FontDatabase, id svg.FontKey, variations []svg.FontVariation) *ivyfont.Face {
 	if f == nil {
 		return nil
 	}

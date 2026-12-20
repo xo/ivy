@@ -40,7 +40,7 @@ var averageWidths = struct {
 // (font.NarrowSubstitute), which has a scale of its own (D110), and when
 // id is a face of the family itself. The scale applies to the advances and
 // to the outlines of the glyphs, and not to their height.
-func WidthScale(db *svg.FontDatabase, id svg.FontID, family string) float64 {
+func WidthScale(db *svg.FontDatabase, id svg.FontKey, family string) float64 {
 	m, ok := font.WindowsMetricsOf(family)
 	if !ok || m.Width == 0 || m.UnitsPerEm == 0 {
 		return 1
@@ -91,7 +91,7 @@ func WidthScale(db *svg.FontDatabase, id svg.FontID, family string) float64 {
 // font.AverageWidth gives it, and true. It returns false when the face
 // lacks a glyph of the average, or when db cannot parse it. It measures
 // each face once.
-func averageWidth(db *svg.FontDatabase, id svg.FontID) (float64, bool) {
+func averageWidth(db *svg.FontDatabase, id svg.FontKey) (float64, bool) {
 	src, cached := Source(db, id, nil)
 	key := src.Key()
 	if cached {

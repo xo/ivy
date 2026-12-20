@@ -47,7 +47,7 @@ const maxCachedFaces = 64
 
 // loadFace returns the face id of db, or nil. The face shares the font that
 // db parses once (okage D57).
-func loadFace(db *svg.FontDatabase, id svg.FontID) *font.Face {
+func loadFace(db *svg.FontDatabase, id svg.FontKey) *font.Face {
 	info, ok := db.Face(id)
 	if !ok {
 		return nil
@@ -70,7 +70,7 @@ func loadFace(db *svg.FontDatabase, id svg.FontID) *font.Face {
 }
 
 // newFace returns a new face of the font id of db, or nil.
-func newFace(db *svg.FontDatabase, id svg.FontID) (f *font.Face) {
+func newFace(db *svg.FontDatabase, id svg.FontKey) (f *font.Face) {
 	defer func() {
 		// go-text can panic on a malformed font (D5, D18).
 		if recover() != nil {

@@ -35,7 +35,7 @@ var faces = struct {
 // faceKey identifies a face of a database.
 type faceKey struct {
 	db *svg.FontDatabase
-	id svg.FontID
+	id svg.FontKey
 }
 
 // realFace is a face of a database, with its metrics in ems.
@@ -158,7 +158,7 @@ func (fs *fontSet) face(req gowemf.FontRequest) (*realFace, float32) {
 }
 
 // realize returns the realized face id of db, from the cache.
-func realize(db *svg.FontDatabase, id svg.FontID) *realFace {
+func realize(db *svg.FontDatabase, id svg.FontKey) *realFace {
 	key := faceKey{db, id}
 	faces.Lock()
 	defer faces.Unlock()
@@ -176,7 +176,7 @@ func realize(db *svg.FontDatabase, id svg.FontID) *realFace {
 // load returns the face id of db, with its metrics. The face shares the
 // font that db parses once (okage D57). It returns nil if the face cannot be
 // read.
-func load(db *svg.FontDatabase, id svg.FontID) (f *realFace) {
+func load(db *svg.FontDatabase, id svg.FontKey) (f *realFace) {
 	defer func() {
 		// go-text can panic on a malformed font
 		if recover() != nil {

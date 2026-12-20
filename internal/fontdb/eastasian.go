@@ -416,7 +416,7 @@ func NewEastAsian(db *svg.FontDatabase, lo, hi int) *EastAsian {
 	e := &EastAsian{}
 	seen := map[string]bool{}
 	for id := lo; id < hi; id++ {
-		face, ok := db.Face(svg.FontID(id))
+		face, ok := db.Face(svg.FontKey(id))
 		if !ok {
 			continue
 		}

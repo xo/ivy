@@ -27,7 +27,7 @@ func repoFonts(t *testing.T) (*svg.FontDatabase, int) {
 }
 
 // postScriptName returns the PostScript name of the face id of db.
-func postScriptName(t *testing.T, db *svg.FontDatabase, id svg.FontID) string {
+func postScriptName(t *testing.T, db *svg.FontDatabase, id svg.FontKey) string {
 	t.Helper()
 	face, ok := db.Face(id)
 	if !ok {
@@ -207,7 +207,7 @@ func TestCovering(t *testing.T) {
 			t.Errorf("%q: expected DroidSansFallback, got: %s", r, got)
 		}
 	}
-	if id, ok := Covering(db, first, 'A'); !ok || id >= svg.FontID(first) {
+	if id, ok := Covering(db, first, 'A'); !ok || id >= svg.FontKey(first) {
 		t.Errorf("'A': expected a face of the font files, got: %d, %v", id, ok)
 	}
 	// The layout looks for the fallback of a character with the selector
@@ -216,7 +216,7 @@ func TestCovering(t *testing.T) {
 	if !ok {
 		t.Fatal("expected Carlito")
 	}
-	if id, ok := svg.DefaultFallbackSelector(nil)('漢', []svg.FontID{carlito}, db); !ok ||
+	if id, ok := db.SelectFallback('漢', nil, []svg.FontKey{carlito}); !ok ||
 		postScriptName(t, db, id) != "DroidSansFallback" {
 		t.Errorf("expected the selector of the layout to find DroidSansFallback, got: %d, %v", id, ok)
 	}
@@ -257,7 +257,7 @@ func TestCoveringNoto(t *testing.T) {
 	if !ok {
 		t.Fatal("expected Carlito")
 	}
-	if id, ok := svg.DefaultFallbackSelector(nil)('ب', []svg.FontID{carlito}, db); !ok ||
+	if id, ok := db.SelectFallback('ب', nil, []svg.FontKey{carlito}); !ok ||
 		!strings.HasPrefix(postScriptName(t, db, id), "NotoNaskhArabic") {
 		t.Errorf("expected the selector of the layout to find NotoNaskhArabic, got: %d, %v", id, ok)
 	}

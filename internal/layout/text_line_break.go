@@ -122,7 +122,7 @@ func (s *shapedText) cluster(g *shapedGlyph) int {
 
 // shapedRun is a run of one face and one direction.
 type shapedRun struct {
-	id     svg.FontID
+	id     svg.FontKey
 	hasID  bool
 	glyphs []shapedGlyph
 	// widthScale is the scale of the width of the face, such as 0.82 for
@@ -1091,7 +1091,7 @@ func browserTextExtents(style *Style, lineHeight float64, m FirstLineMetrics) (t
 type GlyphRun struct {
 	// Font is the face of the run in the FontDatabase of the
 	// configuration, and HasFont is false for a text without fonts.
-	Font    svg.FontID
+	Font    svg.FontKey
 	HasFont bool
 	// Size is the font size, in pixels.
 	Size float64

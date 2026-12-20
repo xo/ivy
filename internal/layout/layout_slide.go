@@ -55,7 +55,7 @@ func winRatio(style *Style) (float64, bool) {
 	}
 	r := faceWinRatio(fc.db, id)
 	if fc.winRatios == nil {
-		fc.winRatios = map[svg.FontID]float64{}
+		fc.winRatios = map[svg.FontKey]float64{}
 	}
 	fc.winRatios[id] = r
 	return r, r > 0
@@ -64,14 +64,15 @@ func winRatio(style *Style) (float64, bool) {
 // faceWinRatio reads usWinAscent and usWinDescent of the table OS/2 of the
 // face id of db, and returns the share of the ascent, or 0. The two values
 // are at the offsets 74 and 76 of each version of the table.
-func faceWinRatio(db *svg.FontDatabase, id svg.FontID) (r float64) {
+func faceWinRatio(db *svg.FontDatabase, id svg.FontKey) (r float64) {
 	// go-text can panic on a malformed font (D5, D18).
 	defer func() {
 		if recover() != nil {
 			r = 0
 		}
 	}()
-	data, index, found := db.FaceData(id)
+	fd, found := db.Load(id)
+	data, index := fd.Data, fd.Index
 	if !found {
 		return 0
 	}

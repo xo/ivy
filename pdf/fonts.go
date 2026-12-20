@@ -103,7 +103,7 @@ func (r *fontResolver) named(q *pdffont.FallbackFontQuery) (pdffont.FontData, ui
 			continue
 		}
 		if id, ok := fontdb.Find(db, name, weight, q.IsItalic); ok {
-			return db.FaceData(id)
+			return faceData(db, id)
 		}
 	}
 	return nil, 0, false
@@ -129,7 +129,7 @@ func (r *fontResolver) styled(c rune, weight uint16) (pdffont.FontData, uint32, 
 	if s, ok := fontdb.Styled(db, id, weight, false); ok && fontdb.Draws(db, s, c) {
 		id = s
 	}
-	return db.FaceData(id)
+	return faceData(db, id)
 }
 
 // covering returns the first face that draws probe, and false if the
@@ -140,5 +140,12 @@ func (r *fontResolver) covering(probe rune) (pdffont.FontData, uint32, bool) {
 	if !ok {
 		return nil, 0, false
 	}
-	return db.FaceData(id)
+	return faceData(db, id)
+}
+
+// faceData returns the font file and the index of the face id of db, and
+// false if db does not hold the face.
+func faceData(db *svg.FontDatabase, id svg.FontKey) (pdffont.FontData, uint32, bool) {
+	fd, ok := db.Load(id)
+	return fd.Data, fd.Index, ok
 }

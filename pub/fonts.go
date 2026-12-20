@@ -226,14 +226,15 @@ const (
 // Garamond in poi/pub/60685.pub. The typographic values of these fonts
 // give 1.070. When win is set, fontMetrics takes the Windows metrics for
 // any version.
-func fontMetrics(db *svg.FontDatabase, id svg.FontID, win bool) (line, avg float64) {
+func fontMetrics(db *svg.FontDatabase, id svg.FontKey, win bool) (line, avg float64) {
 	// go-text can panic on a malformed font (D5, D18).
 	defer func() {
 		if recover() != nil {
 			line, avg = 0, 0
 		}
 	}()
-	data, index, ok := db.FaceData(id)
+	fd, ok := db.Load(id)
+	data, index := fd.Data, fd.Index
 	if !ok {
 		return 0, 0
 	}

@@ -55,7 +55,7 @@ func eastAsianStyleOf(fc *FontConfiguration, lang string, families ...string) *S
 }
 
 // familyOf returns the first family of the face id.
-func familyOf(t *testing.T, fc *FontConfiguration, id svg.FontID) string {
+func familyOf(t *testing.T, fc *FontConfiguration, id svg.FontKey) string {
 	t.Helper()
 	face, ok := fc.db.Face(id)
 	if !ok {

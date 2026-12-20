@@ -250,7 +250,7 @@ func (s *Style) face(name string, bold, italic bool) *font.Face {
 }
 
 // newFace returns the face id of db, or nil.
-func newFace(db *svg.FontDatabase, id svg.FontID) (f *font.Face) {
+func newFace(db *svg.FontDatabase, id svg.FontKey) (f *font.Face) {
 	defer func() {
 		// go-text can panic on a malformed font (D5, D18)
 		if recover() != nil {

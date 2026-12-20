@@ -49,7 +49,7 @@ type ExcelRows struct {
 	// them
 	faces map[rowFont]faceEntry
 	// shapes holds the faces that measure the width of a text
-	shapes map[svg.FontID]*font.Face
+	shapes map[svg.FontKey]*font.Face
 }
 
 // faceEntry is an entry of ExcelRows.faces.
@@ -571,7 +571,7 @@ func (m fontMetrics) leading(ppem float64) int {
 }
 
 // findFace returns the face of db that draws the font f.
-func findFace(db *svg.FontDatabase, f Font) (svg.FontID, bool) {
+func findFace(db *svg.FontDatabase, f Font) (svg.FontKey, bool) {
 	if db == nil {
 		return 0, false
 	}
@@ -603,7 +603,8 @@ func faceMetrics(db *svg.FontDatabase, f Font) (fontMetrics, bool) {
 	if !ok {
 		return fontMetrics{}, false
 	}
-	data, index, ok := db.FaceData(id)
+	fd, ok := db.Load(id)
+	data, index := fd.Data, fd.Index
 	if !ok {
 		return fontMetrics{}, false
 	}
@@ -649,7 +650,7 @@ func (e *ExcelRows) textWidth(f Font, s string, size float64) (float64, bool) {
 	face, ok := e.shapes[id]
 	if !ok {
 		if e.shapes == nil {
-			e.shapes = make(map[svg.FontID]*font.Face)
+			e.shapes = make(map[svg.FontKey]*font.Face)
 		}
 		face = fontdb.NewFace(e.db, id, nil)
 		e.shapes[id] = face

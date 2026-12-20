@@ -1419,7 +1419,7 @@ func (s *SVGImage) draw(st *stream, concreteWidth, concreteHeight float64, _ *St
 		svg.WithMaxDepth(uint32(min(max(s.limits.MaxDepth, 1), 1024))),
 	}
 	if st.dc.fonts != nil {
-		opts = append(opts, svg.WithFontDatabase(st.dc.fonts))
+		opts = append(opts, svg.WithFontResolver(st.dc.fonts))
 	}
 	toDevice := st.absolute()
 	toUser, ok := toDevice.Invert()

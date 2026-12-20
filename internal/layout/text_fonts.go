@@ -84,7 +84,7 @@ type FontConfiguration struct {
 	fontData int64
 	// faceRules holds the unicode-range and the features of the faces that
 	// an @font-face rule loaded.
-	faceRules map[svg.FontID]*faceRule
+	faceRules map[svg.FontKey]*faceRule
 	// loaded holds the key of each @font-face rule that loaded faces, and
 	// the number of its faces, in the order of the loads. The galley
 	// compares the faces of two configurations with it (D57).
@@ -95,28 +95,28 @@ type FontConfiguration struct {
 	faces map[faceKey]*font.Face
 	// colorFonts tells for each font whether it has the table COLR or the
 	// table SVG, which hold color glyphs.
-	colorFonts map[svg.FontID]bool
+	colorFonts map[svg.FontKey]bool
 	// winRatios holds for each font the share of its Windows ascent in its
 	// Windows ascent and descent, or 0, for -ivy-line-baseline (D71).
-	winRatios map[svg.FontID]float64
+	winRatios map[svg.FontKey]float64
 	// colorGlyphs holds the color glyphs that the drawing drew, and nil for
 	// a glyph that has none, by colorGlyphKey. It holds at most
 	// maxColorGlyphs glyphs.
 	colorGlyphs map[colorGlyphKey]*svg.Tree
 	// chains holds the faces of the families of a style, by the key of the
 	// font of the style.
-	chains map[string][]svg.FontID
+	chains map[string][]svg.FontKey
 	// widthScales holds the scale of the width of each face of a chain
 	// that a family draws at a share of its width, such as Liberation Sans
 	// for Arial Narrow, by the key of chains (D110). A chain without such
 	// a face has no entry.
-	widthScales map[string]map[svg.FontID]float64
+	widthScales map[string]map[svg.FontKey]float64
 	// namedExtents holds the ascent, the descent and the line gap in em of
 	// each face of a chain that draws a font of the table of the fonts of
 	// Windows through an alias or a substitute, such as Nimbus Sans Narrow
 	// for Arial Narrow, by the key of chains (D110, D111). A chain without
 	// such a face has no entry.
-	namedExtents map[string]map[svg.FontID][3]float64
+	namedExtents map[string]map[svg.FontKey][3]float64
 	// fallbacks holds the fallback faces of a character, by the first face
 	// of a chain and the character. A missing face is -1.
 	fallbacks map[fallbackKey]int
@@ -125,7 +125,7 @@ type FontConfiguration struct {
 	eastAsian *fontdb.EastAsian
 	// eastAsianChains holds the East Asian faces of the program for a kind,
 	// a language and a query, the best first.
-	eastAsianChains map[eastAsianKey][]svg.FontID
+	eastAsianChains map[eastAsianKey][]svg.FontKey
 	// shaper shapes the text.
 	shaper shaping.HarfbuzzShaper
 	// segmenter splits the text into runs.
@@ -173,7 +173,7 @@ type faceRule struct {
 
 // faceKey is the key of a face of go-text: a font and its variations.
 type faceKey struct {
-	id         svg.FontID
+	id         svg.FontKey
 	variations string
 }
 
@@ -181,7 +181,7 @@ type faceKey struct {
 // variations of the font, and the color of the text. The palette is always
 // the default palette, because the port has no font-palette.
 type colorGlyphKey struct {
-	id         svg.FontID
+	id         svg.FontKey
 	glyph      uint32
 	variations string
 	color      color.NRGBA
@@ -195,7 +195,7 @@ const maxColorGlyphs = 256
 // style, and whether the style takes the fallback of a browser
 // (-ivy-font-fallback).
 type fallbackKey struct {
-	first   svg.FontID
+	first   svg.FontKey
 	r       rune
 	kind    fontdb.Kind
 	lang    fontdb.Lang
@@ -245,9 +245,9 @@ func NewFontConfiguration(db *svg.FontDatabase, opts FontConfigurationOptions) *
 		first:        min(max(opts.FirstFaces, 0), db.Len()),
 		base:         db.Len(),
 		rules:        map[string]bool{},
-		faceRules:    map[svg.FontID]*faceRule{},
+		faceRules:    map[svg.FontKey]*faceRule{},
 		faces:        map[faceKey]*font.Face{},
-		chains:       map[string][]svg.FontID{},
+		chains:       map[string][]svg.FontKey{},
 		fallbacks:    map[fallbackKey]int{},
 		shaped:       map[shapeKey]*shapedText{},
 		parents:      map[parentKey]*shapedParent{},
@@ -334,7 +334,7 @@ func (fc *FontConfiguration) AddFontFace(ruleDescriptors map[string]Value, urlFe
 			continue
 		}
 
-		var ids []svg.FontID
+		var ids []svg.FontKey
 		if fontType == "local" {
 			// Try to find a font installed on the system that matches
 			// descriptors.
@@ -346,7 +346,7 @@ func (fc *FontConfiguration) AddFontFace(ruleDescriptors map[string]Value, urlFe
 			// Port: upstream registers the file of the local font again,
 			// with the family of the rule. The port copies its face.
 			info, _ := fc.db.Face(id)
-			ids = []svg.FontID{fc.db.PushFaceInfo(*info)}
+			ids = []svg.FontKey{fc.db.PushFaceInfo(*info)}
 		} else {
 			url := str(u)
 			// Get font content.
@@ -436,7 +436,7 @@ func descriptorsKey(descriptors map[string]Value) string {
 
 // localFont returns the face whose full name or PostScript name is name, as
 // Fontconfig matches the fullname and the postscriptname of a local font.
-func (fc *FontConfiguration) localFont(name string) (svg.FontID, bool) {
+func (fc *FontConfiguration) localFont(name string) (svg.FontKey, bool) {
 	lower := strings.ToLower(name)
 	for face := range fc.db.Faces() {
 		if strings.ToLower(face.PostScriptName) == lower {
@@ -754,7 +754,7 @@ const maxFamilies = 64
 // okage, and then the default serif family, as the font selector of okage
 // does. The query looks for each family in the faces in the order of
 // FontConfiguration.query.
-func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
+func (fc *FontConfiguration) chain(style *Style) []svg.FontKey {
 	ids, _, _ := fc.scaledChain(style)
 	return ids
 }
@@ -772,7 +772,7 @@ func (fc *FontConfiguration) chain(style *Style) []svg.FontID {
 // Windows through an alias or a substitute, or nil when the chain has none
 // (namedExtent). A style with the fallback of a browser keeps the metrics
 // of the face.
-func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.FontID]float64, map[svg.FontID][3]float64) {
+func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.FontKey]float64, map[svg.FontKey][3]float64) {
 	key := fontStyleCacheKey(style, false)
 	if ids, ok := fc.chains[key]; ok {
 		return ids, fc.widthScales[key], fc.namedExtents[key]
@@ -799,9 +799,9 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 	}
 	// Use the default font as fallback.
 	families = append(families, svg.FontFamily{Kind: svg.FontFamilySerif})
-	var ids []svg.FontID
-	var scales map[svg.FontID]float64
-	var extents map[svg.FontID][3]float64
+	var ids []svg.FontKey
+	var scales map[svg.FontKey]float64
+	var extents map[svg.FontKey][3]float64
 	// missing is the first family of the table of the fonts of Windows
 	// that the chain lacks. The face of the next generic family draws it,
 	// at its width (D111).
@@ -838,7 +838,7 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 			ids = append(ids, id)
 			if scale != 1 {
 				if scales == nil {
-					scales = map[svg.FontID]float64{}
+					scales = map[svg.FontKey]float64{}
 				}
 				scales[id] = scale
 			}
@@ -852,7 +852,7 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 				}
 				if ok {
 					if extents == nil {
-						extents = map[svg.FontID][3]float64{}
+						extents = map[svg.FontKey][3]float64{}
 					}
 					extents[id] = e
 				}
@@ -869,13 +869,13 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 	fc.chains[key] = ids
 	if scales != nil {
 		if fc.widthScales == nil {
-			fc.widthScales = map[string]map[svg.FontID]float64{}
+			fc.widthScales = map[string]map[svg.FontKey]float64{}
 		}
 		fc.widthScales[key] = scales
 	}
 	if extents != nil {
 		if fc.namedExtents == nil {
-			fc.namedExtents = map[string]map[svg.FontID][3]float64{}
+			fc.namedExtents = map[string]map[svg.FontKey][3]float64{}
 		}
 		fc.namedExtents[key] = extents
 	}
@@ -894,7 +894,7 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontID, map[svg.Fo
 // USE_TYPO_METRICS, else the values of the table hhea, else usWinAscent and
 // usWinDescent for a font of the table without them. It returns false for
 // a face of the family, and for a family that the table does not hold.
-func (fc *FontConfiguration) namedExtent(id svg.FontID, name string) ([3]float64, bool) {
+func (fc *FontConfiguration) namedExtent(id svg.FontKey, name string) ([3]float64, bool) {
 	m, ok := ivyfont.WindowsMetricsOf(name)
 	if !ok || m.UnitsPerEm == 0 {
 		return [3]float64{}, false
@@ -953,7 +953,7 @@ func winExtent(name string) ([3]float64, bool) {
 // query finds neither the family nor its alias (D110).
 //
 // Port: Fontconfig has no such substitute.
-func (fc *FontConfiguration) queryNarrow(name string, q svg.FontQuery) (svg.FontID, float64, bool) {
+func (fc *FontConfiguration) queryNarrow(name string, q svg.FontQuery) (svg.FontKey, float64, bool) {
 	sub, scale, ok := ivyfont.NarrowSubstitute(name)
 	if !ok {
 		return 0, 0, false
@@ -985,7 +985,7 @@ func (fc *FontConfiguration) queryNarrow(name string, q svg.FontQuery) (svg.Font
 //
 // Port: Fontconfig matches the names of the families without regard to
 // case, and so does the query. The query of okage matches the case.
-func (fc *FontConfiguration) query(family svg.FontFamily, q svg.FontQuery) (svg.FontID, bool) {
+func (fc *FontConfiguration) query(family svg.FontFamily, q svg.FontQuery) (svg.FontKey, bool) {
 	name := fc.db.FamilyName(family)
 	if id, ok := fc.queryRange(fc.base, fc.db.Len(), name, q); ok {
 		return id, true
@@ -1048,19 +1048,19 @@ type eastAsianKey struct {
 // eastAsianChain returns the best face for q of each East Asian family of
 // the program, the best family for kind and lang first
 // (fontdb.EastAsian.Families).
-func (fc *FontConfiguration) eastAsianChain(kind fontdb.Kind, lang fontdb.Lang, q svg.FontQuery) []svg.FontID {
+func (fc *FontConfiguration) eastAsianChain(kind fontdb.Kind, lang fontdb.Lang, q svg.FontQuery) []svg.FontKey {
 	key := eastAsianKey{kind, lang, q.Weight, q.Stretch, q.Style}
 	if ids, ok := fc.eastAsianChains[key]; ok {
 		return ids
 	}
-	var ids []svg.FontID
+	var ids []svg.FontKey
 	for _, family := range fc.eastAsianFaces().Families(kind, lang) {
 		if id, ok := fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: family}, q); ok && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
 	if fc.eastAsianChains == nil {
-		fc.eastAsianChains = map[eastAsianKey][]svg.FontID{}
+		fc.eastAsianChains = map[eastAsianKey][]svg.FontKey{}
 	}
 	fc.eastAsianChains[key] = ids
 	return ids
@@ -1078,7 +1078,7 @@ func (fc *FontConfiguration) eastAsianChain(kind fontdb.Kind, lang fontdb.Lang, 
 //
 // Port: Fontconfig gives such a family the fonts of its language and of
 // its generic family. ivy reads no configuration of Fontconfig (D1).
-func (fc *FontConfiguration) eastAsianSubstitute(name string, lang fontdb.Lang, q svg.FontQuery, style *Style) (svg.FontID, bool) {
+func (fc *FontConfiguration) eastAsianSubstitute(name string, lang fontdb.Lang, q svg.FontQuery, style *Style) (svg.FontKey, bool) {
 	kind, fontLang, ok := fontdb.ClassifyName(name)
 	if !ok || fc.eastAsianFaces().Len() == 0 {
 		return 0, false
@@ -1156,11 +1156,11 @@ func eastAsianStyle(style *Style) (fontdb.Kind, fontdb.Lang) {
 
 // queryRange returns the best face of the family name among the faces from
 // lo to hi of the database, with the query of okage.
-func (fc *FontConfiguration) queryRange(lo, hi int, name string, q svg.FontQuery) (svg.FontID, bool) {
+func (fc *FontConfiguration) queryRange(lo, hi int, name string, q svg.FontQuery) (svg.FontKey, bool) {
 	var sub *svg.FontDatabase
-	var ids []svg.FontID
+	var ids []svg.FontKey
 	for id := lo; id < hi; id++ {
-		face, ok := fc.db.Face(svg.FontID(id))
+		face, ok := fc.db.Face(svg.FontKey(id))
 		if !ok || !slices.ContainsFunc(face.Families, func(f svg.FontFamilyName) bool {
 			return strings.EqualFold(f.Name, name)
 		}) {
@@ -1193,7 +1193,7 @@ func (fc *FontConfiguration) queryRange(lo, hi int, name string, q svg.FontQuery
 //
 // A style that keeps a fontmap of fc gives the face of that fontmap, whose
 // variations are computed once.
-func (fc *FontConfiguration) face(id svg.FontID, style *Style) *font.Face {
+func (fc *FontConfiguration) face(id svg.FontKey, style *Style) *font.Face {
 	if style != nil {
 		if sf := style.fonts; sf != nil && sf.fc == fc {
 			return sf.m.face(id)
@@ -1204,7 +1204,7 @@ func (fc *FontConfiguration) face(id svg.FontID, style *Style) *font.Face {
 }
 
 // faceWith returns the face of a font with variations, whose key is key.
-func (fc *FontConfiguration) faceWith(id svg.FontID, variations []svg.FontVariation, key string) *font.Face {
+func (fc *FontConfiguration) faceWith(id svg.FontKey, variations []svg.FontVariation, key string) *font.Face {
 	k := faceKey{id, key}
 	if f, ok := fc.faces[k]; ok {
 		return f
@@ -1215,7 +1215,7 @@ func (fc *FontConfiguration) faceWith(id svg.FontID, variations []svg.FontVariat
 }
 
 // newFace returns a new face of the font id of db with variations, or nil.
-func newFace(db *svg.FontDatabase, id svg.FontID, variations []svg.FontVariation) (f *font.Face) {
+func newFace(db *svg.FontDatabase, id svg.FontKey, variations []svg.FontVariation) (f *font.Face) {
 	defer func() {
 		// Port: a panic in the reader of a font is a font that cannot be
 		// parsed.
@@ -1236,7 +1236,7 @@ func newFace(db *svg.FontDatabase, id svg.FontID, variations []svg.FontVariation
 // of the glyph at (0, 0) on the baseline (okage D57).
 //
 // Port: upstream draws the color glyphs with Cairo.
-func (fc *FontConfiguration) colorGlyph(id svg.FontID, glyph uint32, variations []svg.FontVariation, fg color.NRGBA) *svg.Tree {
+func (fc *FontConfiguration) colorGlyph(id svg.FontKey, glyph uint32, variations []svg.FontVariation, fg color.NRGBA) *svg.Tree {
 	if !fc.hasColorGlyphs(id) {
 		return nil
 	}
@@ -1253,7 +1253,7 @@ func (fc *FontConfiguration) colorGlyph(id svg.FontID, glyph uint32, variations 
 }
 
 // colorGlyph returns the color glyph of db, or nil.
-func colorGlyph(db *svg.FontDatabase, id svg.FontID, glyph uint32, style svg.ColorGlyphStyle) (tree *svg.Tree) {
+func colorGlyph(db *svg.FontDatabase, id svg.FontKey, glyph uint32, style svg.ColorGlyphStyle) (tree *svg.Tree) {
 	defer func() {
 		// Port: a panic in the reader of a font is a glyph without color.
 		if recover() != nil {
@@ -1270,13 +1270,13 @@ func colorGlyph(db *svg.FontDatabase, id svg.FontID, glyph uint32, style svg.Col
 // hasColorGlyphs reports whether the font id has the table COLR or the
 // table SVG. It reads the table directory of the font once, so that the
 // glyphs of the other fonts do not ask for a color glyph.
-func (fc *FontConfiguration) hasColorGlyphs(id svg.FontID) bool {
+func (fc *FontConfiguration) hasColorGlyphs(id svg.FontKey) bool {
 	if ok, found := fc.colorFonts[id]; found {
 		return ok
 	}
 	ok := hasColorTables(fc.db, id)
 	if fc.colorFonts == nil {
-		fc.colorFonts = map[svg.FontID]bool{}
+		fc.colorFonts = map[svg.FontKey]bool{}
 	}
 	fc.colorFonts[id] = ok
 	return ok
@@ -1284,13 +1284,14 @@ func (fc *FontConfiguration) hasColorGlyphs(id svg.FontID) bool {
 
 // hasColorTables reports whether the font id of db has the table COLR or
 // the table SVG.
-func hasColorTables(db *svg.FontDatabase, id svg.FontID) (ok bool) {
+func hasColorTables(db *svg.FontDatabase, id svg.FontKey) (ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	data, index, found := db.FaceData(id)
+	fd, found := db.Load(id)
+	data, index := fd.Data, fd.Index
 	if !found {
 		return false
 	}
@@ -1308,7 +1309,7 @@ func hasColorTables(db *svg.FontDatabase, id svg.FontID) (ok bool) {
 // bold face, such as SimSun, then still draws its bold text bold.
 //
 // Port: upstream draws with Pango, which emboldens such a face with Cairo.
-func (fc *FontConfiguration) syntheticBold(id svg.FontID, style *Style) bool {
+func (fc *FontConfiguration) syntheticBold(id svg.FontKey, style *Style) bool {
 	if fontWeight(style.Get("font_weight")) < 600 || fc.db == nil {
 		return false
 	}
@@ -1347,7 +1348,7 @@ const syntheticSlant = 0.2
 //
 // Port: upstream draws with Pango, which slants such a face with the
 // matrix of fontconfig.
-func (fc *FontConfiguration) syntheticItalic(id svg.FontID, style *Style) bool {
+func (fc *FontConfiguration) syntheticItalic(id svg.FontKey, style *Style) bool {
 	if fontStyle(str(style.Get("font_style"))) == svg.FontStyleNormal || fc.db == nil {
 		return false
 	}
@@ -1401,7 +1402,7 @@ func variationsKey(variations []svg.FontVariation) string {
 // unicode-range of its @font-face rule. It reads the character map that the
 // database keeps for each font file, and it does not parse the face (okage
 // D57).
-func (fc *FontConfiguration) covers(id svg.FontID, r rune) (ok bool) {
+func (fc *FontConfiguration) covers(id svg.FontKey, r rune) (ok bool) {
 	if rule, ok := fc.faceRules[id]; ok && len(rule.ranges) > 0 {
 		in := false
 		for _, rg := range rule.ranges {
@@ -1430,15 +1431,15 @@ func (fc *FontConfiguration) covers(id svg.FontID, r rune) (ok bool) {
 type fontmap struct {
 	fc     *FontConfiguration
 	style  *Style
-	chain  []svg.FontID
-	byFace map[*font.Face]svg.FontID
+	chain  []svg.FontKey
+	byFace map[*font.Face]svg.FontKey
 	// scales holds the scale of the width of the faces of the chain that
 	// draw their family at a share of its width, or is nil (D110).
-	scales map[svg.FontID]float64
+	scales map[svg.FontKey]float64
 	// extents holds the ascent, the descent and the line gap in em of the
 	// faces of the chain that draw a font of the table of the fonts of
 	// Windows through an alias or a substitute, or is nil (namedExtent).
-	extents map[svg.FontID][3]float64
+	extents map[svg.FontKey][3]float64
 	// kind and lang are the kind and the language of the East Asian text
 	// of the style (eastAsianStyle).
 	kind fontdb.Kind
@@ -1457,13 +1458,13 @@ type fontmap struct {
 
 // fontmapFace is a font and its face, in a fontmap.
 type fontmapFace struct {
-	id   svg.FontID
+	id   svg.FontKey
 	face *font.Face
 }
 
 // newFontmap returns the fontmap of a style.
 func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
-	m := &fontmap{fc: fc, style: style, byFace: map[*font.Face]svg.FontID{}}
+	m := &fontmap{fc: fc, style: style, byFace: map[*font.Face]svg.FontKey{}}
 	m.chain, m.scales, m.extents = fc.scaledChain(style)
 	m.kind, m.lang = eastAsianStyle(style)
 	if isStr(style.Get("font_fallback"), "browser") {
@@ -1481,7 +1482,7 @@ func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
 // the fontmap: the share of its width that the face draws the family
 // with, such as 0.82 for Liberation Sans in place of Arial Narrow, and 1
 // for any other face (D110).
-func (m *fontmap) widthScale(id svg.FontID) float64 {
+func (m *fontmap) widthScale(id svg.FontKey) float64 {
 	if s, ok := m.scales[id]; ok {
 		return s
 	}
@@ -1492,7 +1493,7 @@ func (m *fontmap) widthScale(id svg.FontID) float64 {
 // f of the font id in the text of the fontmap, in em: the metrics of the
 // font that the face draws through an alias or a substitute (namedExtent),
 // else the metrics of the face (faceExtents and faceLineGap).
-func (m *fontmap) faceExtents(id svg.FontID, f *font.Face) (ascent, descent, gap float64) {
+func (m *fontmap) faceExtents(id svg.FontKey, f *font.Face) (ascent, descent, gap float64) {
 	if e, ok := m.extents[id]; ok {
 		return e[0], e[1], e[2]
 	}
@@ -1504,7 +1505,7 @@ func (m *fontmap) faceExtents(id svg.FontID, f *font.Face) (ascent, descent, gap
 // fontmap, or nil when the font cannot be parsed. It is face of
 // FontConfiguration, without the computation of the variations for each
 // call.
-func (m *fontmap) face(id svg.FontID) *font.Face {
+func (m *fontmap) face(id svg.FontKey) *font.Face {
 	for _, f := range m.faces {
 		if f.id == id {
 			return f.face
@@ -1543,7 +1544,7 @@ func (m *fontmap) ResolveFace(r rune) *font.Face {
 			id = int(fallback)
 		} else if fallback, found := m.browserFallback(r); found {
 			id = int(fallback)
-		} else if fallback, found := svg.DefaultFallbackSelector(nil)(r, m.chain, m.fc.db); found {
+		} else if fallback, found := m.fc.db.SelectFallback(r, nil, m.chain); found {
 			id = int(fallback)
 			// The selector of okage takes the first face that draws r,
 			// such as NotoNaskhArabic-Bold.ttf before
@@ -1559,8 +1560,8 @@ func (m *fontmap) ResolveFace(r rune) *font.Face {
 		m.fc.fallbacks[key] = id
 	}
 	if id >= 0 {
-		if f := m.face(svg.FontID(id)); f != nil {
-			m.byFace[f] = svg.FontID(id)
+		if f := m.face(svg.FontKey(id)); f != nil {
+			m.byFace[f] = svg.FontKey(id)
 			return f
 		}
 	}
@@ -1591,7 +1592,7 @@ func (m *fontmap) ResolveFace(r rune) *font.Face {
 //
 // Port: Fontconfig sorts the fonts of the system by the language of the
 // text for a fallback. ivy prefers the language and the kind of the text.
-func (m *fontmap) eastAsianFallback(r rune) (svg.FontID, bool) {
+func (m *fontmap) eastAsianFallback(r rune) (svg.FontKey, bool) {
 	if !fontdb.IsCJK(r) || m.fc.eastAsianFaces().Len() == 0 {
 		return 0, false
 	}
@@ -1652,7 +1653,7 @@ var browserFallbackFamilies = [...]string{
 // Port: Fontconfig sorts the fonts that draw r by the language of the
 // text, then by its families. ivy reads no configuration of Fontconfig
 // (D1), and takes the order of its default configuration.
-func (m *fontmap) browserFallback(r rune) (svg.FontID, bool) {
+func (m *fontmap) browserFallback(r rune) (svg.FontKey, bool) {
 	if !m.browser {
 		return 0, false
 	}
@@ -1672,7 +1673,7 @@ func (m *fontmap) browserFallback(r rune) (svg.FontID, bool) {
 
 // primary returns the first face of the families that go-text can use, and
 // its font, or nil.
-func (m *fontmap) primary() (*font.Face, svg.FontID) {
+func (m *fontmap) primary() (*font.Face, svg.FontKey) {
 	for _, id := range m.chain {
 		if f := m.face(id); f != nil {
 			// The shaper gives the primary face to the runs of the

@@ -31,7 +31,7 @@ func TestWidthScale(t *testing.T) {
 	}
 	tests := []struct {
 		family string
-		id     svg.FontID
+		id     svg.FontKey
 		exp    float64
 	}{
 		// 686 / 904 of the width of Arial
