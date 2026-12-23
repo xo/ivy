@@ -558,6 +558,27 @@ func TestEval(t *testing.T) {
 	}
 }
 
+// TestArrowSize checks the sizes of the arrows that Visio draws for the
+// line ends 1, 4 and 13 on lines of 0.72 and 3 points.
+func TestArrowSize(t *testing.T) {
+	for _, tt := range []struct {
+		kind, size int
+		w          float64
+		l, wd      float64
+	}{
+		{4, 2, 0.72, 6.44, 6.44},
+		{4, 6, 3, 42.1, 42.1},
+		{13, 2, 0.72, 9.66, 6.44},
+		{1, 5, 0.72, 9.77, 19.54},
+		{5, 0, 1, 4.3, 3.44},
+	} {
+		l, wd := arrowSize(tt.kind, tt.size, tt.w)
+		if math.Abs(l-tt.l) > 1e-9 || math.Abs(wd-tt.wd) > 1e-9 {
+			t.Errorf("arrowSize(%d, %d, %g): expected %g by %g, got: %g by %g", tt.kind, tt.size, tt.w, tt.l, tt.wd, l, wd)
+		}
+	}
+}
+
 // TestTrimArrows checks that a line with a solid arrow at its end stops
 // half the length of the arrow before its tip, and that a line with an
 // open arrow keeps its end.

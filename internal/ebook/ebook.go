@@ -195,6 +195,18 @@ const PreStyle = `pre {
 }
 `
 
+// ClipStyle clips the content of a page to its page area, as Chromium does
+// when it prints: a heading with a negative margin-left loses the part of
+// its text that is left of the page area, as in the PDF files of calibre of
+// 7zip/chm/7zip.chm. The overflow of the root element goes to the page
+// (CSS 2, 11.1.1), and the page clips its content to its padding box, the
+// page area. A format adds it after BrowserStyle. A cover page that shows
+// its image over the margins must not take it.
+const ClipStyle = `html {
+  overflow: hidden;
+}
+`
+
 // BrowserStyle gives the text the line height and the fallback fonts of
 // Chromium, which calibre and the browsers lay out with: the normal height
 // of a line is the ascent, the descent and the line gap of its font, each

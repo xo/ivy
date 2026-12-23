@@ -99,3 +99,24 @@ func TestLastLine(t *testing.T) {
 		t.Errorf("expected 'last' once, for the paragraph of the body, got %d:\n%s", n, html)
 	}
 }
+
+// TestMarkLine checks that the line of the mark after a break of a line
+// has the font of the mark, and that the lines of text do not count the
+// mark, as Word sets them.
+func TestMarkLine(t *testing.T) {
+	for _, tt := range []struct {
+		name, mark, want string
+	}{
+		{"larger mark", `<w:sz w:val="72"/>`, "<br/><span style=\"font-size: 36pt\">\u200b</span></p>"},
+		{"same mark", `<w:sz w:val="24"/>`, "<br/><br/></p>"},
+	} {
+		html, _ := convertHTML(t, fixture.DOCX(`<w:p><w:pPr><w:rPr>`+tt.mark+`</w:rPr></w:pPr>`+
+			`<w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>Text</w:t><w:br/></w:r></w:p>`))
+		if !strings.Contains(html, tt.want) {
+			t.Errorf("%s: expected %q in\n%s", tt.name, tt.want, html)
+		}
+		if i := strings.Index(html, "Text"); i >= 0 && strings.Contains(html[strings.LastIndex(html[:i], "<p"):i], "font-size: 36pt") {
+			t.Errorf("%s: the paragraph has the size of the mark:\n%s", tt.name, html)
+		}
+	}
+}

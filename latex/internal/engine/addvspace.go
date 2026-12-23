@@ -51,6 +51,7 @@ package engine
 // replacement then carries the WHOLE new spec, stretch and shrink included, because
 // \vskip\@tempskipb does.
 func (e *Engine) addVSpaceToPage(g glueSpec) {
+	e.noteFloatSkip(g) // ivy: see ivy_herefloat.go
 	last, ok := e.lastGlueOnPage()
 	if !ok || last.width == 0 {
 		e.mvl = append(e.mvl, glueNode{spec: g})

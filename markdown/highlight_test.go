@@ -191,7 +191,9 @@ func TestAlerts(t *testing.T) {
 		"<blockquote>\n<p>[!TIP] text on the line</p>",
 		"<blockquote>\n<p>[!OTHER]\nNot an alert.</p>",
 		"<blockquote>\n<p>[!CAUTION]</p>",
-		"<blockquote>\n<p>[!NOTE]\nIn a list.</p>",
+		"<li>\n" + `<blockquote class="markdown-alert markdown-alert-note">` +
+			`<p class="markdown-alert-title"><img src="data:image/svg+xml;base64,`,
+		`Note</p>` + "\n<p>In a list.</p>",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected the html to hold %q, got:\n%s", want, doc)

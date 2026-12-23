@@ -6,8 +6,8 @@ github.com/go-json-experiment/json v1.27.2 h1:rZIyqYh+Qq+nEa+Y5iwohr8h7G/MfLJqu2
 github.com/go-json-experiment/json v1.27.2/go.mod h1:tphK2c80bpPhMOI4v6bIc2xWywPfbqi1Z06+RcrMkDg=
 github.com/xo/magic v0.10.5 h1:rGIC6f58JLu9VeltKxAI7njTiIiJ12IQqXktl6A2Glw=
 github.com/xo/magic v0.10.5/go.mod h1:kMMI9TJd1/WU7yMDVYZVmcVC9yEm8Pc2AlxPbED1+r8=
-github.com/xo/okage v0.26.3 h1:g+wpfD5/x52NDb124HeMN6G83ta8xUqJbeXL5O2pcyU=
-github.com/xo/okage v0.26.3/go.mod h1:pte/3aqjk2ElZwxYex0erXC3kT2tqxOwWuIHA8fhKOM=
+github.com/xo/okage v0.26.4 h1:5UM2KPyQpEvM/PMNMEoWYzkGbKf0A4VB1GmFtnK9mHA=
+github.com/xo/okage v0.26.4/go.mod h1:pte/3aqjk2ElZwxYex0erXC3kT2tqxOwWuIHA8fhKOM=
 github.com/xo/transit v0.13.1 h1:ed1DBA+plPDWfmTNWEVbOElWkupkUMMJXdQLbVrOjJ0=
 github.com/xo/transit v0.13.1/go.mod h1:ueke4BlW4h4kIbUEgQbZZSDLxKYSWWIMxXIjprpdT/8=
 github.com/xo/transit/grammars/bash v0.13.1 h1:pXwsGAqDdvTCg45f6s6+yOrWRWvSOD7FqxgytIVywXQ=

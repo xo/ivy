@@ -117,6 +117,11 @@ type FontConfiguration struct {
 	// for Arial Narrow, by the key of chains (D110, D111). A chain without
 	// such a face has no entry.
 	namedExtents map[string]map[svg.FontKey][3]float64
+	// windowsAdvances holds the font of the table of widths of D114 that
+	// each face of a chain draws, such as Liberation Sans for Rockwell
+	// Condensed, by the key of chains. A chain without such a face has no
+	// entry.
+	windowsAdvances map[string]map[svg.FontKey]windowsAdvanceFont
 	// fallbacks holds the fallback faces of a character, by the first face
 	// of a chain and the character. A missing face is -1.
 	fallbacks map[fallbackKey]int
@@ -410,6 +415,7 @@ func (fc *FontConfiguration) AddFontFace(ruleDescriptors map[string]Value, urlFe
 		clear(fc.chains)
 		clear(fc.widthScales)
 		clear(fc.namedExtents)
+		clear(fc.windowsAdvances)
 		clear(fc.fallbacks)
 		fc.clearShaped()
 		clear(fc.parents)
@@ -802,6 +808,7 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 	var ids []svg.FontKey
 	var scales map[svg.FontKey]float64
 	var extents map[svg.FontKey][3]float64
+	var advances map[svg.FontKey]windowsAdvanceFont
 	// missing is the first family of the table of the fonts of Windows
 	// that the chain lacks. The face of the next generic family draws it,
 	// at its width (D111).
@@ -818,6 +825,19 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 		if !ok && family.Kind == svg.FontFamilyNamed {
 			id, ok = fc.eastAsianSubstitute(family.Name, styleLang(style), query, style)
 		}
+		if !ok && family.Kind == svg.FontFamilyNamed {
+			// Port: Fontconfig has no such substitute. A font that
+			// neither the program nor the Windows VM of the review has
+			// takes the font that Office draws for it, with the metrics
+			// of that font (D104).
+			if sub, found := ivyfont.OfficeSubstitute(family.Name); found {
+				named := svg.FontFamily{Kind: svg.FontFamilyNamed, Name: sub}
+				if id, ok = fc.query(named, query); !ok {
+					id, ok = fc.eastAsianSubstitute(sub, styleLang(style), query, style)
+				}
+				family = named
+			}
+		}
 		if !ok && family.Kind == svg.FontFamilyNamed && missing == "" {
 			if _, win := ivyfont.WindowsMetricsOf(family.Name); win {
 				missing = family.Name
@@ -832,6 +852,14 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 			// its width, and so does the fallback of a browser, which
 			// Chromium does not scale (D90).
 			scale = fontdb.WidthScale(fc.db, id, missing)
+			if ivyfont.HasWindowsWidths(missing) {
+				// Port: as for the scale. The characters of the table of
+				// widths of the font take their advances from it (D114).
+				if advances == nil {
+					advances = map[svg.FontKey]windowsAdvanceFont{}
+				}
+				advances[id] = windowsAdvanceFont{missing, weight >= 600}
+			}
 		}
 		missing = ""
 		if !slices.Contains(ids, id) {
@@ -867,6 +895,12 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 		}
 	}
 	fc.chains[key] = ids
+	if advances != nil {
+		if fc.windowsAdvances == nil {
+			fc.windowsAdvances = map[string]map[svg.FontKey]windowsAdvanceFont{}
+		}
+		fc.windowsAdvances[key] = advances
+	}
 	if scales != nil {
 		if fc.widthScales == nil {
 			fc.widthScales = map[string]map[svg.FontKey]float64{}
@@ -1440,6 +1474,9 @@ type fontmap struct {
 	// faces of the chain that draw a font of the table of the fonts of
 	// Windows through an alias or a substitute, or is nil (namedExtent).
 	extents map[svg.FontKey][3]float64
+	// advances holds the font of the table of widths of D114 that the
+	// faces of the chain draw, or is nil (FontConfiguration.windowsAdvances).
+	advances map[svg.FontKey]windowsAdvanceFont
 	// kind and lang are the kind and the language of the East Asian text
 	// of the style (eastAsianStyle).
 	kind fontdb.Kind
@@ -1466,6 +1503,7 @@ type fontmapFace struct {
 func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
 	m := &fontmap{fc: fc, style: style, byFace: map[*font.Face]svg.FontKey{}}
 	m.chain, m.scales, m.extents = fc.scaledChain(style)
+	m.advances = fc.windowsAdvances[fontStyleCacheKey(style, false)]
 	m.kind, m.lang = eastAsianStyle(style)
 	if isStr(style.Get("font_fallback"), "browser") {
 		// Port: Chromium asks Fontconfig for a font of the character
@@ -1476,6 +1514,25 @@ func (fc *FontConfiguration) newFontmap(style *Style) *fontmap {
 	m.variations = fontVariations(style)
 	m.variationsKey = variationsKey(m.variations)
 	return m
+}
+
+// windowsAdvanceFont is a font of the table of widths of D114 that a face
+// draws, and whether the text is bold.
+type windowsAdvanceFont struct {
+	family string
+	bold   bool
+}
+
+// windowsAdvance returns the advance in em of the rune r in the face id,
+// and true, when the face draws a font of the table of widths of D114 that
+// holds r (ivyfont.WindowsAdvance), such as Liberation Sans for Rockwell
+// Condensed.
+func (m *fontmap) windowsAdvance(id svg.FontKey, r rune) (float64, bool) {
+	f, ok := m.advances[id]
+	if !ok {
+		return 0, false
+	}
+	return ivyfont.WindowsAdvance(f.family, f.bold, r)
 }
 
 // widthScale returns the scale of the width of the face id in the text of

@@ -217,9 +217,16 @@ func (c *converter) family(p props) string {
 // the font that Word draws for it (wordSubstitute), else the line of the
 // generic family, which is Liberation Serif, Liberation Sans or Liberation
 // Mono (D28). Without a Latin font, the East Asian font gives the height,
-// and so does it for a run of East Asian text (eastAsianLine).
+// and so does it for a run of East Asian text (eastAsianLine). Hangul in a
+// font of East Asia of another language takes the line of the Korean font
+// of Word (hangulFont).
 func (c *converter) lineRatio(p props) float64 {
 	latin := c.font(p["font"])
+	if word, ok := c.hangulFont(p); ok {
+		if r, ok := c.eastAsianLine(word); ok {
+			return r
+		}
+	}
 	if p[lineEastAsian] != "" {
 		if r, ok := c.eastAsianLine(c.font(p["font.ea"])); ok {
 			return r
@@ -266,19 +273,56 @@ func (c *converter) lineRatio(p props) float64 {
 // a paragraph, whose text is mostly East Asian (eastAsianText).
 const lineEastAsian = "line.ea"
 
+// lineHangul is the key of the properties of a run, or of the line of a
+// paragraph, whose text holds Hangul (eastAsianText, hangulFont).
+const lineHangul = "line.ko"
+
 // eastAsianText returns the properties p of a run of the text s, with
-// lineEastAsian when more than half of the bytes of s are East Asian.
+// lineEastAsian when more than half of the bytes of s are East Asian, and
+// with lineHangul when s holds Hangul.
 func eastAsianText(p props, s string) props {
+	if p["font.ea"] == "" {
+		return p
+	}
 	n := 0
+	hangul := false
 	for _, r := range s {
 		if fontdb.IsCJK(r) {
 			n += utf8.RuneLen(r)
 		}
+		hangul = hangul || fontdb.LangOfRune(r) == fontdb.Korean
 	}
-	if 2*n > len(s) && p["font.ea"] != "" {
-		return p.over(props{lineEastAsian: "1"})
+	var over props
+	if 2*n > len(s) {
+		over = props{lineEastAsian: "1"}
 	}
-	return p
+	if hangul {
+		if over == nil {
+			over = props{}
+		}
+		over[lineHangul] = "1"
+	}
+	if over == nil {
+		return p
+	}
+	return p.over(over)
+}
+
+// hangulFont returns the font that Word draws the Hangul of a run of the
+// properties p with, and true, when the text of the run holds Hangul and
+// its East Asian font is a font of East Asia of another language than
+// Korean: the Korean font of Word (fontdb.WordEastAsianLang). Word gives
+// the run the line of that font, as in the package rtf
+// (libreoffice/rtf/cjklist24.rtf).
+func (c *converter) hangulFont(p props) (string, bool) {
+	if p[lineHangul] == "" {
+		return "", false
+	}
+	_, lang, ok := fontdb.ClassifyName(c.font(p["font.ea"]))
+	if !ok || lang == fontdb.Korean || lang == fontdb.NoLang {
+		return "", false
+	}
+	return fontdb.WordEastAsianLang(fontdb.Korean)
 }
 
 // eastAsianLine returns the height of a single line of the East Asian font
@@ -311,6 +355,11 @@ func (c *converter) eastAsianLine(name string) (float64, bool) {
 // Gothic in libreoffice/docx/tdf133647-unicode.docx has 1.02 em of its line
 // of 1.3 em above its baseline, and 0.28 em below it (D111).
 func (c *converter) eastAsianLead(p props) bool {
+	if word, ok := c.hangulFont(p); ok {
+		if _, ok := c.eastAsianLine(word); ok {
+			return true
+		}
+	}
 	name := c.font(p["font"])
 	if p[lineEastAsian] != "" || name == "" {
 		name = c.font(p["font.ea"])

@@ -82,3 +82,27 @@ func TestAutospace(t *testing.T) {
 		}
 	}
 }
+
+// TestHangulLine checks that Hangul in a font of East Asia of another
+// language than Korean takes the line of the Korean font of Word, Malgun
+// Gothic, as in the package rtf, and that Han text in the same font keeps
+// the line of its font.
+func TestHangulLine(t *testing.T) {
+	for _, tt := range []struct {
+		name, ea, text, want string
+	}{
+		{"Hangul in SimSun", "SimSun", "가나", "line-height: 1.73;"},
+		{"Han in SimSun", "SimSun", "中文", "line-height: 1.3;"},
+	} {
+		html, _ := convertHTML(t, fixture.DOCX(`<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr><w:t>Latin text of the line</w:t></w:r>`+
+			`<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="`+tt.ea+`"/></w:rPr><w:t>`+tt.text+`</w:t></w:r></w:p>`))
+		i := strings.Index(html, tt.text)
+		if i < 0 {
+			t.Fatalf("%s: no text in\n%s", tt.name, html)
+		}
+		span := html[strings.LastIndex(html[:i], "<span"):i]
+		if !strings.Contains(span, tt.want) {
+			t.Errorf("%s: expected %q in %s", tt.name, tt.want, span)
+		}
+	}
+}

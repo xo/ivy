@@ -748,6 +748,53 @@ func (p *parser) eastAsianFont(ftc int) bool {
 	return false
 }
 
+// eastAsianName reports whether the font name is a font of East Asia of
+// the Windows VM of the review (eastAsianFont).
+func eastAsianName(name string) bool {
+	if name == "" || !ivyfont.WindowsHas(name) {
+		return false
+	}
+	m, ok := ivyfont.WindowsMetricsOf(name)
+	if !ok {
+		return false
+	}
+	_, ok = m.EastAsianLine()
+	return ok
+}
+
+// hangulFont returns the font that Word draws the Hangul of the text s of
+// a run of the properties c with, and true, when s holds Hangul and the
+// East Asian font of the run is a font of East Asia of another language
+// than Korean: the Korean font of Word (fontdb.WordEastAsianLang). Word
+// gives the run the line of that font, as in the packages docx and rtf
+// (libreoffice/rtf/cjklist24.rtf).
+func (p *parser) hangulFont(c chp, s string) (string, bool) {
+	ftc := c.ftcEA
+	if ftc < 0 {
+		ftc = c.ftc
+	}
+	if ftc < 0 || ftc >= len(p.fonts) || !strings.ContainsFunc(s, func(r rune) bool { return fontdb.LangOfRune(r) == fontdb.Korean }) {
+		return "", false
+	}
+	_, lang, ok := fontdb.ClassifyName(p.fonts[ftc].name)
+	if !ok || lang == fontdb.Korean || lang == fontdb.NoLang {
+		return "", false
+	}
+	return fontdb.WordEastAsianLang(fontdb.Korean)
+}
+
+// hangulLineHeight returns the line-height of a run whose Hangul the font
+// word draws in the current paragraph, or "" for the line-height of the
+// paragraph (runLineHeight).
+func (p *parser) hangulLineHeight(word string) string {
+	sp := p.spacing
+	ratio, ok := p.fontLine(word)
+	if sp.mult == 0 || !ok || ratio == sp.ratio {
+		return ""
+	}
+	return strconv.FormatFloat(ratio*sp.mult, 'f', 4, 64)
+}
+
 // lineMultiple returns the value of -ivy-line-multiple of the multiple v,
 // with 'center' for the line of a font of East Asia.
 func lineMultiple(v string, eastAsian bool) string {
@@ -1289,6 +1336,11 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 		p.writeRun(b, r)
 	}
 	p.joinBorder = [2]bool{}
+	if !empty && endsWithBreak(para.runs) {
+		// the line of the mark after a break has the font of the mark,
+		// and only that line does, as in the package docx
+		b.WriteString(p.markLine(para.mark, line))
+	}
 	p.pictureLine, p.tabLine, p.spacing = prevLine, prevTabs, prevSpacing
 	if empty || endsWithBreak(para.runs) {
 		// an empty paragraph has the line of the font of its mark. A line
@@ -1297,6 +1349,28 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 		b.WriteString("<br>")
 	}
 	b.WriteString("</" + tag + ">\n")
+}
+
+// markLine returns the HTML of the line that holds only the mark of a
+// paragraph, after a break at its end. The mark has the properties mark,
+// and the lines of the paragraph have the font line. Word gives the mark
+// its own font on that line, and a line with text does not count the mark,
+// as round 21 of the review measured in Word (D119). markLine returns ""
+// when the mark has the font and the size of the line.
+func (p *parser) markLine(mark, line chp) string {
+	if mark.hps <= 0 || mark.hps == line.hps && mark.ftc == line.ftc {
+		return ""
+	}
+	style := []string{"font-size: " + strconv.FormatFloat(float64(mark.hps)/2, 'f', -1, 64) + "pt"}
+	if f := p.fontFamily(mark.ftc, mark.ftcEA); f != "" {
+		style = append(style, "font-family: "+f)
+	}
+	if v := p.runLineHeight(mark.ftc); v != "" {
+		style = append(style, "line-height: "+v)
+	}
+	// the layout gives an empty inline element no line, so a zero width
+	// space holds the line of the font of the mark
+	return `<span style="` + html.EscapeString(strings.Join(style, "; ")) + "\">\u200b</span>"
 }
 
 // endsWithBreak reports whether the last text of runs ends with a line
@@ -1454,13 +1528,17 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 		}
 		ftc := p.lineFtc(c, eastAsianText(r.text))
 		v := p.borderLineHeight(c)
+		eastAsian := p.eastAsianFont(ftc)
+		if word, ok := p.hangulFont(c, r.text); ok && v == "" {
+			v, eastAsian = p.hangulLineHeight(word), eastAsianName(word)
+		}
 		if v == "" {
 			v = p.runLineHeight(ftc)
 		}
 		if v != "" {
 			style = append(style, "line-height: "+v)
 		}
-		if sp := p.spacing; sp.mult > 0 && sp.ratio != 0 && p.eastAsianFont(ftc) != sp.eastAsian {
+		if sp := p.spacing; sp.mult > 0 && sp.ratio != 0 && eastAsian != sp.eastAsian {
 			style = append(style, "-ivy-line-multiple: "+lineMultiple(strconv.FormatFloat(sp.mult, 'f', 3, 64), !sp.eastAsian))
 		}
 	}

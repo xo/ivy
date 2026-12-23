@@ -575,9 +575,30 @@ func (b *builder) shadow(s *shape) *drawingml.Shadow {
 	return &drawingml.Shadow{Color: c, DX: dx * 72, DY: -dy * 72, SX: 1, SY: 1}
 }
 
-// arrowLength is the length of an arrow of each size from 0 to 6, in
-// points, for a thin line. An arrow grows with the width of its line.
-var arrowLength = [...]float64{3, 5, 7, 9, 12, 16, 24}
+// arrowBase is the size of an arrow of each size from 0 to 6, in points,
+// before the width of its line. Visio draws the triangle of the line end 4
+// as wide as it is long, at this size and twice the width of the line:
+// 6.4, 11 and 42 points on lines of 0.72 and 3 points, at the sizes 2, 2
+// and 6. The other sizes grow in the same way.
+var arrowBase = [...]float64{2.3, 3.4, 5, 6.4, 7.6, 18.1, 36.1}
+
+// arrowSize returns the length and the width in points of the arrow kind
+// of the size on a line of the width w points. Visio draws the triangle of
+// the line end 13 one and a half times as long as wide, and the open arrow
+// of the line end 1 half as long as wide, with a right angle at its tip.
+// The other arrows are 0.8 times as wide as long.
+func arrowSize(kind, size int, w float64) (float64, float64) {
+	a := arrowBase[min(max(size, 0), len(arrowBase)-1)] + 2*w
+	switch kind {
+	case 1:
+		return a / 2, a
+	case 4:
+		return a, a
+	case 13:
+		return a * 1.5, a
+	}
+	return a, a * 0.8
+}
 
 // drawArrow draws the arrow kind of the size at the point tip, pointing
 // away from the point from, with the shader sh, onto dev. w is the width of
@@ -589,14 +610,7 @@ func drawArrow(dev display.Device, kind, size int, tip, from pt, w float64, sh o
 		return
 	}
 	ux, uy := d.x/l, d.y/l
-	al := arrowLength[min(max(size, 0), len(arrowLength)-1)] * max(1, w/1.5)
-	aw := al * 0.8
-	if kind == 4 {
-		// the triangle of the line end 4 is as wide as it is long: 12 by
-		// 12 pixels at 96 dpi in Visio, on the lines of 2 points of
-		// poi/vsd/44501e.vsd
-		aw = al
-	}
+	al, aw := arrowSize(kind, size, w)
 	at := func(along, across float64) (float32, float32) {
 		return float32(tip.x - ux*along - uy*across), float32(tip.y - uy*along + ux*across)
 	}
@@ -651,20 +665,21 @@ func drawArrow(dev display.Device, kind, size int, tip, from pt, w float64, sh o
 	dev.StrokePath(p, st, sh)
 }
 
-// draw draws the line end of the size at the point tip, pointing away from
-// the point from, with its fill and with the line of the width w points
-// and the shader sh, onto dev. The master draws the end of the size 2 at
-// its own size, 9 by 11.25 points for the hollow triangle of the
-// generalizations of poi/vsd/44501e.vsd, as Visio does. The other sizes and
-// a wide line scale it as they scale the arrows of drawArrow.
-func (ce *customEnd) draw(dev display.Device, size int, tip, from pt, w float64, sh okage.Shader) {
+// draw draws the line end at the point tip, pointing away from the point
+// from, with its fill and with the line of the width w points and the
+// shader sh, onto dev. The master draws the end at its own size, 9 by
+// 11.25 points for the hollow triangle of the generalizations of
+// poi/vsd/44501e.vsd, as Visio does. Visio draws that end at the same size
+// for each size from 0 to 6, so the size of the arrow does not change it.
+// A line wider than 1.5 points scales it.
+func (ce *customEnd) draw(dev display.Device, tip, from pt, w float64, sh okage.Shader) {
 	d := tip.sub(from)
 	l := math.Hypot(d.x, d.y)
 	if l == 0 {
 		return
 	}
 	ux, uy := d.x/l, d.y/l
-	k := 72 * arrowLength[min(max(size, 0), len(arrowLength)-1)] / arrowLength[2] * max(1, w/1.5)
+	k := 72 * max(1, w/1.5)
 	// the x axis of the master goes along the line, and its y axis, which
 	// points up, to the left of it on the page, whose y axis points down
 	m := affine{a: k * ux, b: k * uy, c: k * uy, d: -k * ux, e: tip.x, f: tip.y}
@@ -702,7 +717,8 @@ func trimArrows(subs []subpath, a arrows, m affine, w float64) []subpath {
 		if !solidArrow(kind) {
 			return 0
 		}
-		return arrowLength[min(max(size, 0), len(arrowLength)-1)] * max(1, w/1.5) / 2
+		al, _ := arrowSize(kind, size, w)
+		return al / 2
 	}
 	begin, end := cut(a.begin, a.beginSize), cut(a.end, a.endSize)
 	// a line end of a master covers the end of the line with its fill
@@ -774,13 +790,13 @@ func (b *builder) addArrows(subs []subpath, l drawingml.Line, a arrows, m affine
 		sh := okage.SolidColor(col.Okage())
 		switch {
 		case a.beginEnd != nil:
-			a.beginEnd.draw(dev, a.beginSize, m.apply(begin), m.apply(beginFrom), w, sh)
+			a.beginEnd.draw(dev, m.apply(begin), m.apply(beginFrom), w, sh)
 		case a.begin > 0:
 			drawArrow(dev, a.begin, a.beginSize, m.apply(begin), m.apply(beginFrom), w, sh)
 		}
 		switch {
 		case a.endEnd != nil:
-			a.endEnd.draw(dev, a.endSize, m.apply(end), m.apply(endFrom), w, sh)
+			a.endEnd.draw(dev, m.apply(end), m.apply(endFrom), w, sh)
 		case a.end > 0:
 			drawArrow(dev, a.end, a.endSize, m.apply(end), m.apply(endFrom), w, sh)
 		}

@@ -611,6 +611,52 @@ func TestEastAsianLine(t *testing.T) {
 	}
 }
 
+// TestHangulLine checks that a run of Hangul in a font of East Asia of
+// another language than Korean takes the line of the Korean font of Word,
+// Malgun Gothic, with the lead of a font of East Asia, as in the packages
+// docx and rtf, and that a run of Han text in the same font does not.
+func TestHangulLine(t *testing.T) {
+	p := testParser(nil, nil)
+	p.fonts = []font{{name: "Times New Roman", generic: "serif"}, {name: "SimSun", generic: "serif"}}
+	c := defaultChp()
+	c.ftc, c.ftcEA = 0, 1
+	for _, tt := range []struct {
+		text string
+		want bool
+	}{
+		{"가나", true},
+		{"中文", false},
+	} {
+		para := paragraph{runs: []run{{text: "Latin text of the line ", chp: c}, {text: tt.text, chp: c}}, mark: c}
+		var b strings.Builder
+		p.writeParagraph(&b, para)
+		got := strings.Contains(b.String(), "line-height: 1.7291; -ivy-line-multiple: 1.000 center")
+		if got != tt.want {
+			t.Errorf("%s: got the line of Malgun Gothic %t, want %t:\n%s", tt.text, got, tt.want, b.String())
+		}
+	}
+}
+
+// TestMarkLine checks that the line of the mark after a break at the end of
+// a paragraph has the font of the mark, and that the paragraph does not.
+func TestMarkLine(t *testing.T) {
+	p := testParser(nil, nil)
+	p.fonts = []font{{name: "Times New Roman", generic: "serif"}}
+	c, mark := defaultChp(), defaultChp()
+	c.ftc, mark.ftc = 0, 0
+	c.hps, mark.hps = 24, 72
+	para := paragraph{runs: []run{{text: "text\n", chp: c}}, mark: mark}
+	var b strings.Builder
+	p.writeParagraph(&b, para)
+	html := b.String()
+	if !strings.Contains(html, "<span style=\"font-size: 36pt; font-family: &#34;Times New Roman&#34;, serif\">\u200b</span><br></p>") {
+		t.Errorf("expected the line of the mark of 36 points:\n%s", html)
+	}
+	if i := strings.Index(html, ">"); strings.Contains(html[:i], "font-size: 36pt") {
+		t.Errorf("the paragraph has the size of the mark:\n%s", html)
+	}
+}
+
 // TestLastLine checks that a paragraph of the main document with lines of
 // a multiple above 1 has 'last', so that its last line on a page can pass
 // the bottom of the page by the extra space below its text, as in Word

@@ -217,19 +217,46 @@ func TestWrap(t *testing.T) {
 	}
 }
 
-// TestBands checks the parts of a frame around the shapes in it: the text
-// goes on each side of a shape that has room for it.
-func TestBands(t *testing.T) {
-	outs := []odraw.Rect{{Left: 0, Top: 40, Right: 60, Bottom: 60}}
-	if got := freeSpans(0, 100, 40, 60, outs); len(got) != 1 || got[0] != (span{60, 100}) {
-		t.Errorf("expected the span from 60 to 100, got: %v", got)
+// TestOutlineSpan checks the part of the outline of a right triangle that
+// is between two x, with and without a vertical flip.
+func TestOutlineSpan(t *testing.T) {
+	b := &builder{style: &odraw.Style{Background: drawingml.White}}
+	r := odraw.Rect{Left: 0, Top: 0, Right: 100, Bottom: 20}
+	for _, tt := range []struct {
+		flags       uint32
+		left, right float64
+		top, bottom float64
+		ok          bool
+	}{
+		{0, 0, 10, 0, 20, true},
+		{0, 90, 100, 18, 20, true},
+		{odraw.FSPFlipV, 90, 100, 0, 2, true},
+		{0, 110, 120, 0, 0, false},
+	} {
+		sh := &odraw.Shape{Type: 6, Flags: tt.flags}
+		top, bottom, ok := b.outlineSpan(sh, odraw.Chain{&sh.Props}, r, tt.left, tt.right)
+		if ok != tt.ok || math.Abs(top-tt.top) > 0.01 || math.Abs(bottom-tt.bottom) > 0.01 {
+			t.Errorf("flags %#x, from %g to %g: expected %g, %g, %t, got: %g, %g, %t", tt.flags, tt.left, tt.right, tt.top, tt.bottom, tt.ok, top, bottom, ok)
+		}
 	}
-	if got := freeSpans(0, 100, 40, 60, []odraw.Rect{{Left: 0, Top: 0, Right: 90, Bottom: 100}}); len(got) != 0 {
-		t.Errorf("expected no span narrower than the limit, got: %v", got)
-	}
-	outs = []odraw.Rect{{Left: 40, Top: 40, Right: 60, Bottom: 60}}
-	if got := freeSpans(0, 100, 40, 60, outs); len(got) != 2 || got[0] != (span{0, 40}) || got[1] != (span{60, 100}) {
-		t.Errorf("expected the spans on both sides, got: %v", got)
+}
+
+// TestFloatsHTML checks the floats of the shapes that the text of a flow
+// goes around: a shape on the right half of its column floats to the
+// right, and each float waits for the page of its column.
+func TestFloatsHTML(t *testing.T) {
+	boxes := []drawingml.FlowBox{{W: 100, H: 200}, {W: 100, H: 200}}
+	got := floatsHTML([]pageFloat{
+		{page: 0, r: odraw.Rect{Left: 10, Top: 20, Right: 40, Bottom: 50}},
+		{page: 1, r: odraw.Rect{Left: 60, Top: 0, Right: 90, Bottom: 25.5}},
+	}, boxes)
+	for _, want := range []string{
+		"float: left; margin-left: 10pt; width: 30pt; height: 30pt; -ivy-float-position: page 20pt; -ivy-float-page: 1;",
+		"float: right; margin-right: 10pt; width: 30pt; height: 25.5pt; -ivy-float-position: page 0pt; -ivy-float-page: 2;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in the floats, got: %s", want, got)
+		}
 	}
 }
 

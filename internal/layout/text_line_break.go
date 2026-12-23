@@ -383,6 +383,15 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 					found[ci] = true
 				}
 				advance := float64(g.Advance) / 64 / upem * scale
+				shift := 0.0
+				if g.RunesCount() == 1 && g.GlyphsCount() == 1 {
+					// Port: upstream has no table of widths (D114). The
+					// glyph keeps the scale of its face, and sits in the
+					// middle of the advance of the table.
+					if a, ok := m.windowsAdvance(id, runes[ci]); ok {
+						advance, shift = a, (a-advance)/2
+					}
+				}
 				if m.browser && runes[ci] == ' ' && g.RunesCount() <= 1 {
 					// Port: Pango keeps the space in the run of the face
 					// of the text around it.
@@ -396,7 +405,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 					id:      uint32(g.GlyphID),
 					cluster: int32(ci), // the first rune until the clusters are sorted
 					advance: advance,
-					xOffset: float64(g.XOffset) / 64 / upem * scale,
+					xOffset: float64(g.XOffset)/64/upem*scale + shift,
 					yOffset: float64(g.YOffset) / 64 / upem,
 				})
 			}

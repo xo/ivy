@@ -62,8 +62,16 @@ func (e *Engine) setNamedSkip(name string, g glueSpec) {
 //
 // One \baselineskip lands on the reference to the hundredth in both, and the
 // ordinary display — which must NOT get it — is already within 1.9pt.
-func (e *Engine) placeAlignmentDisplay(boxes []*boxNode) {
+//
+// ivy: the reference of that measure started the display in vertical mode,
+// where TeX first sets the empty line of a new paragraph. A display after
+// the text of a paragraph has no such line, and pdfLaTeX sets the first row
+// of a gather or an align as it sets an equation. top is the glue above the
+// first row: \baselineskip for a display that started in vertical mode, and
+// zero after text. A multline of pdfLaTeX has \jot more.
+func (e *Engine) placeAlignmentDisplay(boxes []*boxNode, top int) {
 	e.alignDisplay = true
+	e.ivy.alignTop = top
 	defer func() { e.alignDisplay = false }()
 	e.placeDisplay(boxes)
 }
@@ -103,9 +111,9 @@ func (e *Engine) placeDisplay(boxes []*boxNode) {
 	e.displayWidow()
 	e.mvl = append(e.mvl, penaltyNode{penalty: e.namedInt("predisplaypenalty")})
 	e.mvl = append(e.mvl, glueNode{spec: e.namedSkip(above)})
-	if e.alignDisplay {
+	if e.alignDisplay && e.ivy.alignTop != 0 { // ivy: see placeAlignmentDisplay
 		// See placeAlignmentDisplay: an alignment carries its own first-row glue.
-		e.mvl = append(e.mvl, glueNode{spec: glueSpec{width: e.baselineskip}})
+		e.mvl = append(e.mvl, glueNode{spec: glueSpec{width: e.ivy.alignTop}})
 	}
 	// The rows of a multi-line display are set \jot FURTHER apart than ordinary
 	// lines (3pt by default), which LaTeX does by adding \jot to \baselineskip for

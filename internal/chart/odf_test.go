@@ -83,6 +83,42 @@ func TestParseODF(t *testing.T) {
 	}
 }
 
+// TestODFSeriesName checks the names that LibreOffice gives the series
+// that have no chart:label-cell-address: the letters of the column or the
+// number of the row of a range of a sheet, and the number of the series in
+// the local table. The Office formats keep "Series1".
+func TestODFSeriesName(t *testing.T) {
+	buf := strings.NewReplacer(` chart:label-cell-address="local-table.B1"`, "",
+		` chart:label-cell-address="local-table.$C$1"`, "").Replace(odfChart)
+	c, err := ParseODF([]byte(buf), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.plots) != 1 || len(c.plots[0].series) != 2 {
+		t.Fatalf("expected two series, got: %+v", c.plots)
+	}
+	for i, want := range []string{"Column 1", "Column 2"} {
+		if got := seriesName(c.plots[0].series[i]); got != want {
+			t.Errorf("series %d: expected %q, got %q", i, want, got)
+		}
+	}
+	tests := []struct {
+		ref  string
+		want string
+	}{
+		{"'Line Start'.A2:'Line Start'.A6", "Column A"},
+		{"Sheet1.$AB$2:.$AB$9", "Column AB"},
+		{"'Line Start'.A3:'Line Start'.C3", "Row 3"},
+		{"local-table.$B$3:.$D$3", "Column 4"},
+		{"", "Column 4"},
+	}
+	for _, tt := range tests {
+		if got := odfSeriesName(tt.ref, 4); got != tt.want {
+			t.Errorf("%q: expected %q, got %q", tt.ref, tt.want, got)
+		}
+	}
+}
+
 // odfExtras returns odfChart with a linear regression curve of the first
 // series that shows its equation and its R squared, and a data table with
 // the keys of the legend, as LibreOffice writes them.

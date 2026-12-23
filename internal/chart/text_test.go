@@ -180,3 +180,33 @@ func TestSyntheticBold(t *testing.T) {
 		}
 	}
 }
+
+// TestVisual checks the order in which a line with text from right to left
+// is drawn: the Hebrew letters from right to left, a number and a Latin
+// word from left to right inside them, and the mirrored brackets.
+func TestVisual(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"abc", "abc"},
+		{"שלום", "םולש"},
+		{"נפח 3 מ\"ל", "ל\"מ 3 חפנ"},
+		{"קו (abc)", "(abc) וק"},
+	}
+	for _, tt := range tests {
+		got := ""
+		for _, sp := range visualSpans([]span{{text: tt.in}}) {
+			got += sp.text
+		}
+		if got != tt.want {
+			t.Errorf("%q: expected %q, got %q", tt.in, tt.want, got)
+		}
+	}
+	// a line that starts from right to left draws its spans from right to
+	// left
+	spans := visualSpans([]span{{text: "אב "}, {text: "גד"}})
+	if len(spans) != 2 || spans[0].text != "דג" || spans[1].text != " בא" {
+		t.Errorf("expected the spans in the order of the line, got %+v", spans)
+	}
+}

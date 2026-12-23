@@ -30,6 +30,9 @@ type ivyState struct {
 	// last paragraph part, or -1, and linesEnd is the length of the list
 	// after its last line (ivy_pagebreak.go).
 	widowAt, linesEnd int
+	// alignTop is the glue above the first row of the alignment display
+	// that the engine places (displayskip.go).
+	alignTop int
 	// blankPages counts the blank pages of \cleardoublepage that the page
 	// builder shipped, and blankBefore maps a page to the blank page before
 	// it (ivy_cleardouble.go).

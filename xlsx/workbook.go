@@ -289,7 +289,7 @@ func (b *book) richText(n roxmltree.Node) richText {
 	for c := range n.Children() {
 		switch local(c) {
 		case "t":
-			s := nodeText(c)
+			s := cellText(c)
 			plain.WriteString(s)
 			rt.runs = append(rt.runs, sheet.Run{Text: s})
 		case "r":
@@ -297,7 +297,7 @@ func (b *book) richText(n roxmltree.Node) richText {
 			for rc := range c.Children() {
 				switch local(rc) {
 				case "t":
-					run.Text += nodeText(rc)
+					run.Text += cellText(rc)
 				case "rPr":
 					f := b.styles.font(rc)
 					run.Font = &f
@@ -318,6 +318,12 @@ func (b *book) richText(n roxmltree.Node) richText {
 // nodeText returns the text of the element n and of its descendants, as
 // the file has it.
 func nodeText(n roxmltree.Node) string {
+	return decodeEscapes(rawText(n))
+}
+
+// rawText returns the text of the element n and of its descendants, with
+// its escapes.
+func rawText(n roxmltree.Node) string {
 	var b strings.Builder
 	for d := range n.Descendants() {
 		if d.IsText() {
@@ -325,7 +331,20 @@ func nodeText(n roxmltree.Node) string {
 			b.WriteString(s)
 		}
 	}
-	return decodeEscapes(b.String())
+	return b.String()
+}
+
+// cellText returns the text of the element t of a string. Excel drops the
+// white space at the start and at the end of a t without
+// xml:space="preserve": it shows the text of E14 of the second sheet of
+// libreoffice/xlsx/tdf118668.xlsx, which ends in a newline, at the bottom
+// of its cell, and the same text with xml:space="preserve" a line higher.
+func cellText(t roxmltree.Node) string {
+	s := rawText(t)
+	if attr(t, "space") != "preserve" {
+		s = strings.Trim(s, " \t\r\n")
+	}
+	return decodeEscapes(s)
 }
 
 // decodeEscapes decodes the escapes _xHHHH_ of ECMA-376, which write a

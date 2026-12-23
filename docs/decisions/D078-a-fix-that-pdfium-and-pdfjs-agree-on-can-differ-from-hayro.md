@@ -27,3 +27,16 @@ The maintainers decided on 2026-11-29:
    programs that agree, and a test shows the case.
 3. Any other difference from hayro is still a decision of the maintainers.
 4. ivy posts nothing to hayro (rule 13 of `AGENTS.md`).
+
+On 2026-12-23 the maintainers decided that the edges of images follow
+Chrome and pdf.js. Round 20 of the review found a seam between the images of
+`pdf/a1-plans.pdf`, because ivy covers the edges of an image as hayro does.
+Chrome and pdf.js cover them in another way, and point 2 of this decision
+covers the fix.
+
+Round 21 of the review measured the seam again on 2026-12-23, at column 528
+of the page at 96 dots for each inch. ivy draws the seam 0.217 lighter and
+pdf.js 0.209 lighter. Chrome draws it 0.392 darker and MuPDF 0.517 darker. No
+reference draws no seam, and Chrome and pdf.js do not agree. On 2026-12-24
+the maintainers decided that ivy keeps the edges of the images as pdf.js
+draws them, so the seam of `a1-plans.pdf` does not change.

@@ -71,63 +71,73 @@ var alertTitles = map[string]string{
 
 // alerts makes an alert of GitHub of each block quote of doc whose first
 // line is a marker such as "[!NOTE]". goldmark does not read alerts. As on
-// GitHub, an alert is a block quote at the top level of the document, its
-// marker is alone on its line, and text follows the marker. The block quote
-// takes the classes "markdown-alert" and "markdown-alert-<kind>", and a
-// first paragraph of the class "markdown-alert-title" with the title of the
-// kind, such as "Note", in place of the marker. The title starts with the octicon of the
-// kind, as GitHub draws it. The style sheet gives the colors of each kind.
+// GitHub, the marker is alone on its line, and text follows the marker. The
+// block quote can be at any depth, such as in an item of a list, as
+// markdown-it-github-alerts reads it, where GitHub reads only the block
+// quotes at the top level. The block quote takes the classes
+// "markdown-alert" and "markdown-alert-<kind>", and a first paragraph of the
+// class "markdown-alert-title" with the title of the kind, such as "Note",
+// in place of the marker. The title starts with the octicon of the kind, as
+// GitHub draws it. The style sheet gives the colors of each kind.
 func alerts(doc ast.Node, src []byte) {
-	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
-		q, ok := n.(*ast.Blockquote)
-		if !ok {
-			continue
+	var quotes []*ast.Blockquote
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if q, ok := n.(*ast.Blockquote); ok && entering {
+			quotes = append(quotes, q)
 		}
-		p, ok := q.FirstChild().(*ast.Paragraph)
-		if !ok {
-			continue
-		}
-		lines := p.Source()
-		if len(lines) == 0 {
-			continue
-		}
-		first := lines[0]
-		marker := strings.TrimSpace(first.Str(src))
-		kind, ok := strings.CutPrefix(marker, "[!")
-		if !ok {
-			continue
-		}
-		kind, ok = strings.CutSuffix(kind, "]")
-		title := alertTitles[strings.ToLower(kind)]
-		if !ok || title == "" {
-			continue
-		}
-		// the text of the alert follows the marker, in the same paragraph or
-		// in a later block
-		if len(lines) == 1 && p.NextSibling() == nil {
-			continue
-		}
-		// the marker is the inline nodes of the first line
-		for c := p.FirstChild(); c != nil; {
-			next := c.NextSibling()
-			if pos := c.Pos(); pos < 0 || pos >= first.Stop {
-				break
-			}
-			p.RemoveChild(c)
-			c = next
-		}
-		if p.FirstChild() == nil {
-			q.RemoveChild(p)
-		}
-		h := ast.NewParagraph()
-		h.SetAttribute("class", text.NewMultiLineValueFromString("markdown-alert-title", nil))
-		h.AppendChild(alertIcon(strings.ToLower(kind)))
-		h.AppendChild(ast.NewText(text.NewSingleLineValueFromString(title, nil)))
-		if c := q.FirstChild(); c != nil {
-			q.InsertBefore(c, h)
-		} else {
-			q.AppendChild(h)
-		}
-		q.SetAttribute("class", text.NewMultiLineValueFromString("markdown-alert markdown-alert-"+strings.ToLower(kind), nil))
+		return ast.WalkContinue, nil
+	})
+	for _, q := range quotes {
+		alert(q, src)
 	}
+}
+
+// alert makes q an alert of GitHub if its first line is a marker.
+func alert(q *ast.Blockquote, src []byte) {
+	p, ok := q.FirstChild().(*ast.Paragraph)
+	if !ok {
+		return
+	}
+	lines := p.Source()
+	if len(lines) == 0 {
+		return
+	}
+	first := lines[0]
+	marker := strings.TrimSpace(first.Str(src))
+	kind, ok := strings.CutPrefix(marker, "[!")
+	if !ok {
+		return
+	}
+	kind, ok = strings.CutSuffix(kind, "]")
+	title := alertTitles[strings.ToLower(kind)]
+	if !ok || title == "" {
+		return
+	}
+	// the text of the alert follows the marker, in the same paragraph or
+	// in a later block
+	if len(lines) == 1 && p.NextSibling() == nil {
+		return
+	}
+	// the marker is the inline nodes of the first line
+	for c := p.FirstChild(); c != nil; {
+		next := c.NextSibling()
+		if pos := c.Pos(); pos < 0 || pos >= first.Stop {
+			break
+		}
+		p.RemoveChild(c)
+		c = next
+	}
+	if p.FirstChild() == nil {
+		q.RemoveChild(p)
+	}
+	h := ast.NewParagraph()
+	h.SetAttribute("class", text.NewMultiLineValueFromString("markdown-alert-title", nil))
+	h.AppendChild(alertIcon(strings.ToLower(kind)))
+	h.AppendChild(ast.NewText(text.NewSingleLineValueFromString(title, nil)))
+	if c := q.FirstChild(); c != nil {
+		q.InsertBefore(c, h)
+	} else {
+		q.AppendChild(h)
+	}
+	q.SetAttribute("class", text.NewMultiLineValueFromString("markdown-alert markdown-alert-"+strings.ToLower(kind), nil))
 }

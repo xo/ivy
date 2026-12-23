@@ -154,3 +154,20 @@ func (e *Engine) placeEquation(m node, w int, num *boxNode) {
 	e.mvl = append(e.mvl, penaltyNode{penalty: 10000})
 	e.appendToPage(hpackSP([]node{e.hfil(), num}, packTo, e.hsize))
 }
+
+// displayParagraph starts the paragraph that TeX starts for a display in
+// vertical mode, such as an equation after a blank line. The paragraph
+// holds only the box of \parindent, so it gives an empty line above the
+// display, with \parskip and the interline glue above it. The display then
+// takes the short skips beside that line. The engine set such a display
+// 12pt higher than pdfLaTeX.
+//
+// TeX gives no line when the paragraph is empty: after a display, whose
+// text resumes the paragraph, and after a heading, whose \everypar takes
+// the box of \parindent away.
+func (e *Engine) displayParagraph() {
+	if e.inPar || e.restrictedH || e.suppressParskip || e.noIndentNext {
+		return
+	}
+	e.beginParagraph(true)
+}

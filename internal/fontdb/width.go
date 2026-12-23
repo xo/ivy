@@ -31,7 +31,9 @@ var averageWidths = struct {
 // the family of id (font.AverageWidth), when that share is less than 0.97.
 // For a font whose name gives a bold weight or the italic style
 // (font.NameStyle), the bold or italic face of id takes the place of the
-// regular face, when ivy draws id bold or italic (D114).
+// regular face, when ivy draws id bold or italic (D114). The bold face also
+// takes its place for a bold text of a font without a bold face
+// (font.WindowsRegularOnly).
 // It is 1 otherwise, because ivy does not make a face wider.
 //
 // WidthScale also returns 1 for a family that the table does not hold, for
@@ -68,10 +70,12 @@ func WidthScale(db *svg.FontDatabase, id svg.FontKey, family string) float64 {
 	// the family of id gives the scale of each of its faces. A font whose
 	// name gives a bold weight or the italic style, such as Franklin Gothic
 	// Demi Cond, which Publisher files draw bold, takes the face that ivy
-	// draws for it (D114).
+	// draws for it (D114). So does a bold text of a font without a bold
+	// face, such as Franklin Gothic Book, which Office and ivy draw with a
+	// synthetic bold.
 	bold, italic := font.NameStyle(family)
 	weight := uint16(400)
-	if bold {
+	if bold || (face.Weight >= 600 && font.WindowsRegularOnly(family)) {
 		weight = face.Weight
 	}
 	if base, ok := Styled(db, id, weight, italic && face.Style != svg.FontStyleNormal); ok {

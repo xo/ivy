@@ -36,13 +36,18 @@ func TestWidthScale(t *testing.T) {
 	}{
 		// 686 / 904 of the width of Arial
 		{"Rockwell Condensed", sans, 0.759},
-		// the bold face takes the scale of its regular face
+		// the bold face of a font with a bold face takes the scale of its
+		// regular face
 		{"Rockwell Condensed", bold, 0.759},
 		// a font whose name gives a bold weight takes the scale of the
 		// face that ivy draws for it: 768 / 904 of the regular face, and
 		// 768 / 980 of the bold face, which Publisher files draw (D114)
 		{"Franklin Gothic Demi Cond", sans, 0.850},
 		{"Franklin Gothic Demi Cond", bold, 0.784},
+		// a bold run of a font without a bold face takes the scale of the
+		// bold face: 864 / 904 and 864 / 980 (D114)
+		{"Franklin Gothic Book", sans, 0.956},
+		{"Franklin Gothic Book", bold, 0.882},
 		// 834 / 904
 		{"Gill Sans MT", sans, 0.923},
 		{" gill sans mt ", sans, 0.923},

@@ -269,9 +269,10 @@ func (d *Document) hhc() ([]byte, string, bool) {
 
 // source returns the help file as a source for the layout: its files, the
 // documents in the order of reading, the style sheets and the title. The
-// style sheets are a page of US Letter and the body of ebook.BodyStyle, as
-// calibre draws it. It returns an error that wraps ivy.ErrFormat if the
-// help file holds no HTML document.
+// style sheets are a page of US Letter, the body of ebook.BodyStyle and the
+// lines of pre that wrap (ebook.PreStyle), as calibre draws them. The page
+// area clips its content, as in Chromium (ebook.ClipStyle). It returns an
+// error that wraps ivy.ErrFormat if the help file holds no HTML document.
 func (d *Document) source() (src layout.Source, err error) {
 	defer ebook.Recover("reading chm", &err)
 	var docs []string
@@ -308,7 +309,7 @@ func (d *Document) source() (src layout.Source, err error) {
 	return layout.Source{
 		FS:          d.fsys,
 		Documents:   docs,
-		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.CalibreMarginStyle(d.paper), ebook.BrowserStyle, ebook.BodyStyle},
+		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.CalibreMarginStyle(d.paper), ebook.BrowserStyle, ebook.ClipStyle, ebook.BodyStyle, ebook.PreStyle},
 		Title:       d.title(),
 		TOC:         toc,
 		MaxShrink:   layout.ShrinkFactor,

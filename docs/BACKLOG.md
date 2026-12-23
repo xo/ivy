@@ -631,6 +631,163 @@ found these faults. Each item names a file of the corpus.
 
     Source: the review chains 52 to 59, 2026-12-09.
 
+## Decided on 2026-12-23
+
+The maintainers answered the questions of rounds 18 to 20 on 2026-12-23.
+Round 21 built most of the answers. These are not built yet:
+
+1. D118: a line thinner than a pixel covers its exact part in every
+   format. It needs item 3 of "Work for okage" first.
+2. D119: `docx` and `rtf` set `-ivy-font-metrics: win` when a round
+   measures their lines with it. Round 21 tried it in `docx`: 34 documents
+   got better and 19 got worse, such as `tdf164499.docx` from 5.20 to 8.07,
+   so `win` is still off. Round 21 measured the line of mixed fonts in Word,
+   in modes 12 and 15. A line of one font is the larger of usWinAscent plus
+   usWinDescent and the hhea ascender, descender and line gap. A line of
+   mixed fonts is the largest usWinAscent plus extra gap, plus the largest
+   usWinDescent. The extra gap is the hhea line less the usWin line, when
+   that is more than 0, and it goes above the text.
+3. D52: `msdoc`, `rtf` and `odf` keep the descent of point 1. Round 21
+   measured Word and changed only `docx`. Measure their documents too.
+4. D104: MS Gothic for Arial Unicode MS is only in the layout. Word draws
+   Arial for it in documents of charset 0, and only Excel, with charset 128,
+   draws MS Gothic. The sheets do not use the substitute, because their rows
+   of `54524.xlsx` came out 15 pixels high where Excel gives 18.
+5. The maintainers keep: the rule that Publisher never hyphenates a
+   centered paragraph, the change of round 20 to `7zip/chm/7zip.chm`, the
+   review without Chrome above 480 dots for each inch, and
+   `poi/emf/simple-emf-windows.emf` without a scored reference.
+
+## Decided on 2026-12-24
+
+The maintainers answered the questions of round 21 on 2026-12-24. These
+answers are not built yet:
+
+1. `docx` uses the rule `anchor` for a floating table in Word
+   compatibility mode 14 too. Word splits the row at the margin, at 693.75
+   points, where `anchor-overflow` keeps it to 763 points.
+2. D119: `win` stays off in `docx` until the layout builds the rule of Word
+   for a line of mixed fonts, item 2 of "Decided on 2026-12-23". Then a
+   round turns `win` on and measures again.
+3. D104: the substitute of Arial Unicode MS depends on the charset: Arial
+   for charset 0, and MS Gothic for charset 128. The sheets pass the
+   charset to the layout, and then measure their rows with the substitute.
+   Until then the sheets keep their fonts.
+4. The review renders only the first pages of `gutenberg/txt/pg24264.txt`,
+   as it does for other long books.
+5. A round measures on the VM how Excel fits the rows of a binary file when
+   it opens it, and checks the rule of `ExcelRows.Strict`, which only grows
+   a row.
+6. A round draws each line end of Visio on the VM, and checks whether
+   PatternFlags 0x400 means a line end that does not scale.
+7. A round looks for a Japanese face under a permissive license with the
+   metrics of MS PGothic, for the fonts module. The maintainers approve the
+   face before it is added (D7, D24).
+
+The maintainers also decided on 2026-12-24:
+
+- The rule of `all` of calibre is dropped. Built, it made
+  `pg11-images-3.epub` worse, from 17.92 to 27.36 on Letter, and calibre
+  does not seem to apply `all: inherit` to `#pg-header div` of that book.
+- The change of round 21 to `testmath.tex` stays. Its pages wait for item 4
+  of "Work for okage".
+- The clipping of the page area of round 21 is done. The worse A4 page of
+  `7zip.chm` waits for the item of the automatic table.
+- The sheets keep Arial out of the advances of GDI, because
+  `42464-exp-ptg-ok.xls` went from 7.15 to 17.87 with them.
+
+## Left by round 21 of the review
+
+Round 21 of the review, on 2026-12-23, worked on the same seven areas as
+round 20. Each item names its source document.
+
+1. The layout and the fonts:
+   - Chromium lays out a spine file of an ebook that overflows the page
+     area by less than 1 pixel at the next whole pixel, and scales it back.
+     The overflow comes from justified lines of more than one inline piece,
+     because Chromium rounds each piece up to 1/64 pixel. A fix rounds each
+     justified piece up to 1/64 pixel, lays out at the whole pixel and
+     scales by 720 over the width. `calibreBookArea` can then go back to 720.
+     The test pages are in `/home/ken/.cache/ivy-ci/r21-c115/widen/`.
+   - An automatic table gives its first column more than its min-content
+     width, where Chrome does not (`7zip/chm/7zip.chm` on A4, pages 61 to
+     70). The worst page of the book on A4 went from 19.06 to 20.47 in round
+     21, because the pages now line up with Chrome up to page 64.
+   - PowerPoint places the baseline of a line with percent spacing above
+     100% at 0.75 of the line below its top. Below 100%, the baseline is at
+     the larger of the line less the descent at 100% and 0.75 of the line.
+     For the anchors b and ctr, the text ends at the last baseline plus the
+     usWinDescent. ivy puts the baseline at usWinAscent over the sum of the
+     two, so Tahoma 24 at 110% is 2.5 points low. The data is in
+     `/home/ken/.cache/ivy-ci/r21-c113/vm/out1/out/lines.tsv`
+     (`npe.ppt`).
+   - `rtf` gives every line of a paragraph the font of the paragraph mark as
+     the least height. Word uses the mark only on a line with no text
+     (`tdf108947.rtf`, `tdf158978.rtf`). The fix needs the fonts of the
+     runs of each paragraph in `runLines`.
+   - The table of contents of `poi/docx/stress004.docx` has its tab stops
+     on the wrong side in paragraphs from right to left.
+   - `libreoffice/xls/forum-mso-en4-368528.xls` is a sheet from right to
+     left, and ivy draws it from left to right (7.62).
+   - A cell with its own fill or border still spills its text past a cell
+     that holds a value (`poi/xlsx/50299.xlsx`, page 20). The layout must
+     clip the text without spreading the fill.
+   - The minimum width of a room beside a shape, `minRoomWidth`, is 24
+     pixels, where Publisher fills a room of 10 points
+     (`poi/pub/sample-newsletter.pub`).
+2. Word, RTF, Word 97 and OpenDocument text:
+   - `rtf`: Word moves a table of `\tpvpara` that does not fit to the next
+     page as a whole, with its anchor paragraph. ivy breaks it as a float of
+     CSS.
+   - `docx` in mode 15: Word moves a floating table anchored to the page
+     that does not fit to the next page as a whole. ivy splits it.
+   - `docx`: on a small page of 318 points, Word lets the first row of a
+     floating table run past the bottom margin in every mode
+     (`floattable-compat14.docx`). The rule is not known.
+   - Word cannot open `forcepoint92.doc`, so it has no Word reference.
+3. The sheets:
+   - `measuredRows` has no weight. Bold Century Gothic is 17 pixels at 10
+     points, where the regular face is 18, and 18 and 19 pixels at 9 and 11
+     points.
+   - The foot space of 1.92 points of `42464-exp-ptg-ok.xls` is still open.
+   - The LibreOffice reference of `landscape-letter-form.ods` shows the date
+     of TODAY(), so a fault row can fit it.
+4. PowerPoint and the charts:
+   - The Wingdings bullet "u" is 0.72 em wide in PowerPoint, and ivy draws
+     it 0.375 em wide from a fallback font, so the text starts 6 pixels too
+     far left (`poi/ppt/54332a.ppt`, `54332b.ppt`).
+   - The title of the value axis on page 34 of `stress021.pptx` has
+     `rot="0" vert="horz"`. PowerPoint draws it horizontal on 3 lines, and
+     ivy draws it vertical (`internal/chart`, `plane.go`).
+   - On a horizontal value axis of `bar-chart.pptx`, PowerPoint picks a
+     major unit of 2, from 0 to 10, and ivy picks 1, from 0 to 9.
+   - In a paragraph from right to left with a bullet, PowerPoint puts the
+     first line about 11 pixels further from the bullet (page 11 of the
+     ae-ac-uaeu deck). The rule is not known.
+   - Arabic text in the charts is put in order but not shaped.
+   - PowerPoint cannot open the deck `6afff8...ppt`, so its pages 7 and 9
+     have no PowerPoint reference.
+5. Visio, Publisher and the metafiles:
+   - The place where Publisher stores the type of the wrap of a shape is
+     not known.
+   - The line ends of Visio other than 1, 4 and 13 are not measured. It is
+     not known whether PatternFlags 0x400 means a line end that does not
+     scale.
+   - `60677.wmf` does not change, because MS PGothic is missing (D120).
+6. The fixed pages and LaTeX:
+   - `\[` without amsmath in vertical mode is 3 pixels too high above, and
+     6 pixels off below (`\makebox[.6\linewidth]`).
+   - `testmath.tex` gives 38 pages where pdfLaTeX gives 41, because of item
+     4 of "Work for okage".
+   - The references of `calrgb.pdf` disagree on pages 6, 8 to 10, 12 and 15
+     to 17, with a WhitePoint of [0.2 1 0.2]. ivy matches pdf.js.
+7. The ebooks and the review:
+   - The language of `gutenberg/txt/pg24264.txt` needs `Source.Language`.
+   - The review of `pg24264.txt` ran 1 hour and 55 minutes with `-j 1` and
+     did not end on A4 landscape.
+   - The Arabic font of the regime-anticancer book, and the selector
+     `:has(> a > b)`, which needs okage.
+
 ## Left by round 20 of the review
 
 Round 20 of the review, on 2026-12-23, worked on the layout and the fonts,
@@ -639,22 +796,9 @@ charts, Visio, Publisher and the metafiles, the ebooks and the review tool,
 and the fixed pages and LaTeX.
 
 1. The layout and the fonts:
-   - The fallback of Rockwell Condensed cannot fit the title of
-     `poi/pub/sample-newsletter.pub`. The scale of D111 is right, but
-     Liberation Sans has wider capitals and a narrower space, so the title
-     is 446.2 points where Publisher gives 443.66. It needs a table of
-     widths under point 2 of D114, or another fallback face.
-   - The page area of a book is 720.98 pixels wide on Letter, where calibre
-     gives 720 for most books (`calibreBookArea` in `internal/ebook`). The
-     extra width makes `idpf/epub/accessible-epub-3.epub` drift by one line
-     from page 23, and `pg11-images-kf8.mobi` worse on Letter. ivy must
-     tell apart the books that calibre widens.
    - The MathML `mtable` with labels of `idpf/epub/linear-algebra.epub` is
      narrower than in Chromium, which gives 795 pixels, so calibre shrinks
      page 32 and ivy does not (`internal/formula`).
-   - `docx`: a paragraph from right to left takes `w:ind` left as
-     `margin-left`, so its indents are on the wrong side
-     (`poi/docx/stress004.docx`).
    - `libreoffice/docx/tdf152298.docx` puts one row less on page 1 than
      Word, which keeps row 10.1 there. A cell that spans rows with vAlign
      bottom moves the footnote to the next page through
@@ -662,16 +806,10 @@ and the fixed pages and LaTeX.
      20 made the separator of the notes as tall as in Word.
    - A tab that falls back to a CJK font makes its line taller. `docx` now
      gives the tab line-height 0.
-   - `7zip/chm/7zip.chm` drifts by about one line on each page. calibre
-     also clips the headings h2 that have a negative margin.
    - The Chinese text of `gutenberg/epub/pg24264-images-3.epub` scores about
      46 on each page. The reference draws it in a heavier font of the
      system than Droid Sans Fallback, and the lines drift.
 2. Word, RTF, Word 97 and OpenDocument text:
-   - `docx`: the marker of a list sets line-height twice, because
-     `runStyle` adds a second value after the value of the marker. The
-     second value wins, so the 0 for Courier and the 1.84 for Symbol have
-     no effect.
    - `docx`: a frame without `w:w` takes the width of its text. Word gives
      a frame of one empty paragraph 12 points (`tdf124423.docx`, frame 3).
    - `docx`: in Word, the lines with Office Math are about 1.5 points taller
@@ -682,26 +820,14 @@ and the fixed pages and LaTeX.
    - `msdoc`: the width and the spacing of the horizontal rules of
      `poi/doc/bug51890.doc`.
    - `poi/docx/issue-51265-3.docx` got worse in round 20, from 2.52 to
-     3.14. The cause is not known.
+     3.14. `multipleSpace` of `layout_inline.go` adds about 3 pixels between
+     two lines of pictures of one paragraph, and Word adds nothing.
 3. `internal/sheet`:
-   - In `poi/xls/59830.xls`, centered text in Arial 9.5 sits 1 point higher
-     than in Excel. Its DEFAULTROWHEIGHT with fUnsynced gives 13.15 points,
-     where Excel uses 13.25.
-   - A bold digit of Calibri is 7 pixels wide in Excel and 8 in ivy, so C2
-     of the sheet Quarters of `conditional-formatting-samples.xls` wraps
-     into 2 lines.
-   - `d-star.xls`, sheet Read Me, rows 8 and 11: ivy keeps 58 pixels from
-     `fitSlack`, where Excel fits the row again to 60 pixels.
-   - `ex45978.xls`, sheet Data, rows 1 and 2: Century Gothic 10 is not
-     measured, and Excel gives 13.5 points.
-   - Excel keeps a cell of one line that ends in a newline at the bottom
-     (`tdf118668.xlsx`), and shows the empty last line of a wrapped cell of
-     many lines (`test-excel-5.xls`). One rule does not fit both.
-   - `forum-mso-en4-134670.xlsx`, `totals-row-shown.xlsx` and
-     `fraction-formats.xls` got worse by 0.07 to 0.22 in round 20.
+   - `forum-mso-en4-134670.xlsx` got worse in round 20. Its first band of
+     rows is 1 pixel lower, with fainter white lines between the rows. The
+     cause is likely the change of round 20 that paints the fill of a cell
+     before its borders.
 4. PowerPoint and the charts:
-   - `odf`: LibreOffice names a series without a name "Column A", not
-     "Series1".
    - `msppt`: the strands of the gradients of page 2 of `missing-moveto.ppt`
      have no reference from PowerPoint, which cannot open the file.
    - `pptx`: `stress022.pptx` has only a reference from LibreOffice, which
@@ -725,15 +851,6 @@ and the fixed pages and LaTeX.
    - `poi/emf/simple-emf-windows.emf` has no scored reference, because
      GDI+ and Inkscape both leave out its EMR_ALPHABLEND icon.
 6. The fixed pages and LaTeX:
-   - pdfLaTeX adds `\intextsep` below an `[h]` float and then the
-     `\addvspace` of the next heading. ivy merges the two, so page 4 of
-     `report.tex` is about 15 points short. A `\vskip\intextsep\vskip\z@`
-     made page 5 worse.
-   - The seam of `pdfjs/pdf/a1-plans.pdf`: at 96 dots for each inch,
-     Chrome and pdf.js draw no seam at x = 396.6 points. ivy draws it 7
-     levels lighter, and MuPDF draws it darker. The two edges of the images
-     land in the same column of pixels, and their coverage adds up. A fix
-     must keep `image_inline_2`.
 7. The review:
    - The reviews of `linear-algebra.epub`, `jlreq-in-japanese.epub` and
      `pg24264.txt` do not end in 5 minutes with `-j 2`. Run them with
@@ -1552,15 +1669,26 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
    of 2026-11-18", 2026-12-11.
 
 3. Draw a stroke that is thinner than a pixel with the coverage that
-   MuPDF gives it. A thin border of 0.72 points gets 1.1 to 1.5 pixels of
+   MuPDF gives it, as D118 decides. A thin border of 0.72 points gets 1.1 to 1.5 pixels of
    ink at 96 dots for each inch, where MuPDF gives the 0.96 pixel of
    Excel. Until then, `internal/sheet` cannot take the widths that Excel
    prints, 8, 16 and 24 dots for thin, medium and thick, because they make
-   the sheets worse. Source: round 20 of the review, 2026-12-23.
-4. Set the displays `split` and `multline` of `texmath` as tall as
-   pdfLaTeX does. They are shorter now, so the pages of
-   `latex2e/tex/testmath.tex` drift from page 5. Source: round 20 of the
-   review, 2026-12-23.
+   the sheets worse. okage D121 decided on 2026-12-23 that okage gives
+   this rule as `CoverageExact` of `Paint.Coverage`, and okage v0.26.4
+   holds its test of the ink of thin strokes. The rule itself waits in
+   the backlog of okage. Source: round 20 of the review, 2026-12-23.
+4. Raise an accent over a tall letter by the height of the letter less the
+   x-height, as rule 12 of Appendix G of the TeXbook says. `texmath` puts
+   the tilde of `\widetilde{D}` too low, so `\left|` picks a smaller
+   delimiter, and `latex2e/tex/testmath.tex` gives 38 pages where pdfLaTeX
+   gives 41. Source: round 21 of the review, 2026-12-23.
+5. Drop the newline after `<pre>` in a table cell, as the HTML parser
+   already drops it in the body. `inCellPhase` has no override of
+   `processSpaceCharacters`, and one that calls the version of `inBody`
+   fixes it. With it, `7zip/chm/7zip.chm` gives the page count of Chrome on
+   Letter, A4 and A4 landscape: 109, 105 and 127. The patch is in
+   `/home/ken/.cache/ivy-ci/r21-c115/okage-incell-newline.patch`. Source:
+   round 21 of the review, 2026-12-23.
 
 ## Work for magic
 

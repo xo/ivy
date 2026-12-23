@@ -251,3 +251,71 @@ func TestPreWraps(t *testing.T) {
 		}
 	}
 }
+
+// TestClipStyle checks that ClipStyle clips a heading with a negative
+// margin at the left edge of the page area, as Chromium does, and that the
+// text keeps its place without it.
+func TestClipStyle(t *testing.T) {
+	doc := `<html><head><title>c</title></head><body><h2 style="margin-left: -40px">Heading</h2></body></html>`
+	fsys := fstest.MapFS{"a.htm": &fstest.MapFile{Data: []byte(doc)}}
+	for _, tt := range []struct {
+		styles []string
+		ink    bool
+	}{
+		{[]string{PaperStyle, BrowserStyle, BodyStyle}, true},
+		{[]string{PaperStyle, BrowserStyle, ClipStyle, BodyStyle}, false},
+	} {
+		src := func(context.Context) (layout.Source, error) {
+			return layout.Source{FS: fsys, Documents: []string{"a.htm"}, StyleSheets: tt.styles}, nil
+		}
+		p, err := new(Pages).Page(t.Context(), src, ivy.Config{}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := ivy.RenderImage(t.Context(), p, 96, color.White)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// the page area starts 72px from the left edge of the page
+		ink := false
+		b := img.Bounds()
+		for y := b.Min.Y; y < b.Max.Y && !ink; y++ {
+			for x := b.Min.X; x < 72 && !ink; x++ {
+				ink = gray(img.At(x, y)) < 0x8000
+			}
+		}
+		if ink != tt.ink {
+			t.Errorf("%d style sheets: expected ink left of the page area %t, got: %t", len(tt.styles), tt.ink, ink)
+		}
+	}
+	// a block wider than the page area still shrinks the page, so its text
+	// at the right shows
+	wide := `<html><head><title>w</title></head><body><div style="width: 900px; text-align: right">END</div></body></html>`
+	fsys = fstest.MapFS{"a.htm": &fstest.MapFile{Data: []byte(wide)}}
+	src := func(context.Context) (layout.Source, error) {
+		return layout.Source{FS: fsys, Documents: []string{"a.htm"}, MaxShrink: layout.ShrinkFactor,
+			StyleSheets: []string{PaperStyle, BrowserStyle, ClipStyle, BodyStyle}}, nil
+	}
+	p, err := new(Pages).Page(t.Context(), src, ivy.Config{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := ivy.RenderImage(t.Context(), p, 96, color.White)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the text ends at the right edge of the page area, 72px from the
+	// right edge of the page, and not at the right edge of the block
+	b := img.Bounds()
+	right := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if gray(img.At(x, y)) < 0x8000 {
+				right = max(right, x)
+			}
+		}
+	}
+	if right < b.Max.X-80 || right > b.Max.X-72 {
+		t.Errorf("expected the text of the wide block to end at the page area, %d, got: %d", b.Max.X-72, right)
+	}
+}

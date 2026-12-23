@@ -287,7 +287,7 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 		def.Size = 10
 	}
 	rows := sheet.NewExcelRows(fontdb.Of(cfg), def)
-	rows.Refit = true
+	rows.Refit, rows.Strict = true, true
 	cells := 0
 	book.Files = make(map[string][]byte)
 	look := &chartLookup{ctx: ctx, lim: lim, w: w}
@@ -490,6 +490,7 @@ func (w *workbook) toCell(c cell, style int) sheet.Cell {
 		out.Kind, out.Value = sheet.KindNumber, c.num
 		res := numfmt.Number(code, c.num, w.date1904)
 		out.Text, out.AsText = res.Text, res.AsText
+		out.Fill, out.FillAt, out.Pads = res.Fill, res.FillAt, res.Pads
 		if res.Color > 0 && res.Color+7 < len(w.palette) {
 			out.Color = w.palette[res.Color+7]
 		}
@@ -504,8 +505,11 @@ func (w *workbook) toCell(c cell, style int) sheet.Cell {
 		out.Text = c.text
 	case cellText:
 		out.Kind = sheet.KindText
-		out.Text = numfmt.Text(code, c.text).Text
-		if len(c.runs) > 0 && out.Text == c.text {
+		res := numfmt.Text(code, c.text)
+		out.Text = res.Text
+		if res.Text != c.text {
+			out.Fill, out.FillAt, out.Pads = res.Fill, res.FillAt, res.Pads
+		} else if len(c.runs) > 0 {
 			out.Runs = w.runs(c.text, c.runs)
 		}
 		out.EmptyValue = out.Text == "" && len(out.Runs) == 0

@@ -1,6 +1,6 @@
 # D111. The table of Windows fonts keeps their widths and lines
 
-Status: Decided. Amends D91. Amends D110. Amended by D114.
+Status: Decided. Amends D91. Amends D110. Amended by D114. Amended by D119.
 
 D91 and D97 keep a table of the fonts of the Windows VM of the review, with
 the PANOSE number and the signature of each family. Word picks a font that

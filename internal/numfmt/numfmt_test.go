@@ -2,6 +2,7 @@ package numfmt
 
 import (
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -126,6 +127,67 @@ func TestColor(t *testing.T) {
 	}
 }
 
+// TestFill checks the place of the fill of "*": Excel prints the "$" of a
+// format of accounting at the left of the cell, and the number at the
+// right.
+func TestFill(t *testing.T) {
+	const acct = `_("$"* #,##0.00_);_("$"* \(#,##0.00\);_("$"* "-"??_);_(@_)`
+	tests := []struct {
+		code string
+		v    float64
+		text string
+		fill bool
+		at   int
+	}{
+		{acct, 1234.5, " $1,234.50 ", true, 2},
+		{acct, -2, " $(2.00)", true, 2},
+		{acct, 0, " $-   ", true, 2},
+		{"0.00*-", 1.5, "1.50", true, 4},
+		{"**0", 7, "7", true, 0},
+		{"0.00", 1.5, "1.50", false, 0},
+	}
+	for _, tt := range tests {
+		res := Number(tt.code, tt.v, false)
+		if res.Text != tt.text || res.Fill != tt.fill || res.FillAt != tt.at {
+			t.Errorf("Number(%q, %v): expected %q, fill %t at %d, got: %q, fill %t at %d", tt.code, tt.v, tt.text, tt.fill, tt.at, res.Text, res.Fill, res.FillAt)
+		}
+	}
+	if res := Text(acct, "abc"); res.Text != " abc " || res.Fill {
+		t.Errorf("Text: expected %q without a fill, got: %q, fill %t", " abc ", res.Text, res.Fill)
+	}
+}
+
+// TestPads checks the spaces that take the width of a digit or of a
+// character, and the fixed denominators with a zero, such as the formats of
+// poi/xls/fraction-formats.xls.
+func TestPads(t *testing.T) {
+	const acct = `_("$"* #,##0.00_);_("$"* \(#,##0.00\);_("$"* "-"??_);_(@_)`
+	tests := []struct {
+		code string
+		v    float64
+		text string
+		pads []Pad
+	}{
+		{"# ?/10", 0.81, " 8/10", nil},
+		{"# ??/100", 0.81, " 81/100", nil},
+		{"# ??/100", 1.05, "1  5/100", []Pad{{2, "0"}}},
+		{"?/10", 1.05, "11/10", nil},
+		{"# ?/10", 2, "2     ", []Pad{{1, " "}, {2, "0"}, {3, "/"}, {4, "0"}, {5, "0"}}},
+		{"# ??/???", 0.5, "  1/2  ", []Pad{{1, "0"}, {5, "0"}, {6, "0"}}},
+		{"0.0?", 1.5, "1.5 ", []Pad{{3, "0"}}},
+		{acct, 0, " $-   ", []Pad{{0, "("}, {3, "0"}, {4, "0"}, {5, ")"}}},
+	}
+	for _, tt := range tests {
+		res := Number(tt.code, tt.v, false)
+		if res.Text != tt.text || !slices.Equal(res.Pads, tt.pads) {
+			t.Errorf("Number(%q, %v): expected %q with %v, got: %q with %v", tt.code, tt.v, tt.text, tt.pads, res.Text, res.Pads)
+		}
+	}
+	if res := Text("@_)", "a\x01b"); res.Text != "ab " || !slices.Equal(res.Pads, []Pad{{2, ")"}}) {
+		t.Errorf("Text: expected %q with a pad, got: %q with %v", "ab ", res.Text, res.Pads)
+	}
+}
+
 func TestText(t *testing.T) {
 	tests := []struct {
 		code, s, want string
@@ -220,13 +282,24 @@ func FuzzNumber(f *testing.F) {
 	}
 	f.Add(`[>=100][Red]"x"0.0E+00;[<0]# ??/??;[h]:mm:ss.000;@`, -0.25)
 	f.Add("0000000000000000000000000000000000000000.000000000000000000000000000000000000", 1e300)
-	f.Fuzz(func(_ *testing.T, code string, v float64) {
+	f.Fuzz(func(t *testing.T, code string, v float64) {
 		if len(code) > 512 {
 			return
 		}
-		_ = Number(code, v, false)
-		_ = Number(code, v, true)
-		_ = Text(code, "text")
+		// the fill and the pads fall in the text, and a pad is a space
+		check := func(res Result) {
+			if res.Fill && (res.FillAt < 0 || res.FillAt > len(res.Text)) {
+				t.Fatalf("%q: fill at %d of %q", code, res.FillAt, res.Text)
+			}
+			for _, p := range res.Pads {
+				if p.At < 0 || p.At >= len(res.Text) || res.Text[p.At] != ' ' {
+					t.Fatalf("%q: pad at %d of %q", code, p.At, res.Text)
+				}
+			}
+		}
+		check(Number(code, v, false))
+		check(Number(code, v, true))
+		check(Text(code, "text"))
 	})
 }
 

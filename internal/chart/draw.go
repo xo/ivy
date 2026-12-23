@@ -247,6 +247,10 @@ func (cv *canvas) title(area box) box {
 	_, h := cv.t.size(b)
 	_, gap := c.gaps()
 	if at := c.titleAt; !math.IsNaN(at[0]) && !math.IsNaN(at[1]) {
+		// the lines of a title at a place of its own are centered in
+		// its box, as PowerPoint centers the second line of the title
+		// of page 34 of poi/pptx/stress021.pptx
+		b.center = true
 		cv.t.draw(cv.dev, b, at[0]*cv.w, at[1]*cv.h, alignStart, alignStart, 0)
 		if at[1]*cv.h < cv.h/3 {
 			area.y0 = max(area.y0, at[1]*cv.h+h+gap)

@@ -213,3 +213,69 @@ func TestIvyFloatPage(t *testing.T) {
 		t.Errorf("expected a page of floats, got the text: %q", glyphText(gs))
 	}
 }
+
+// TestIvyHereFloat makes sure that a heading after a figure[h] adds its
+// space to \intextsep, as pdfLaTeX does, and that a figure[h] at the top
+// of a page keeps the larger of the two, as a figure[H] does.
+func TestIvyHereFloat(t *testing.T) {
+	t.Parallel()
+	// the figures and the sections of article.cls
+	class := []byte(`\ProvidesClass{article}\@ifundefined{c@section}{\newcounter{section}}{}
+\def\section{\@startsection{section}{1}{\z@}{-3.5ex \@plus -1ex \@minus -.2ex}%
+{2.3ex \@plus.2ex}{\normalfont\Large\bfseries}}
+\def\figure{\@float{figure}}\def\endfigure{\end@float}`)
+	heading := func(place, before string) float32 {
+		doc, err := Compile(t.Context(), []byte(`\documentclass{article}\begin{document}
+`+before+`\begin{figure}[`+place+`]\rule{1pt}{1cm}\end{figure}
+\section{Zed}
+Bravo.
+\end{document}`), RunOptions{
+			Faces:   latinModern(t),
+			Resolve: func(name string) ([]byte, bool) { return class, name == "article.cls" },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return findGlyph(t, drawGlyphs(t, doc, 0), "Z").y
+	}
+	// \intextsep is 12pt, and the \addvspace of \section is 3.5ex
+	if d := heading("h", "Alpha.\n") - heading("H", "Alpha.\n"); !near(d, 12, 0.5) {
+		t.Errorf("expected the heading after a figure[h] 12pt below the one after a figure[H], got %.2f", d)
+	}
+	if d := heading("h", "") - heading("H", ""); !near(d, 0, 0.5) {
+		t.Errorf("expected the heading after a figure[h] at the top of the page where it is after a figure[H], got %.2f", d)
+	}
+}
+
+// TestIvyDisplayFirstRow makes sure that the engine sets a display as
+// pdfLaTeX sets it. After the text of a paragraph, a gather takes the space
+// of an equation, and a multline has \jot more. In vertical mode, TeX starts
+// an empty paragraph, and the display below it takes the short skips.
+func TestIvyDisplayFirstRow(t *testing.T) {
+	t.Parallel()
+	// place returns the y of the line after the display env.
+	place := func(env, before string) float32 {
+		doc := ivyCompile(t, `\documentclass{article}\usepackage{amsmath}\begin{document}
+\abovedisplayskip10pt\belowdisplayskip10pt
+\abovedisplayshortskip0pt\belowdisplayshortskip6pt
+`+before+`\begin{`+env+`}Y = 2\end{`+env+`}
+Zed.
+\end{document}`, latinModern(t))
+		gs := drawGlyphs(t, doc, 0)
+		return findGlyph(t, gs, "Z").y
+	}
+	// a last line that fills the measure, so that the display takes the
+	// long skips
+	const text = "Alpha\\hfill Bravo.\n"
+	eq := place("equation*", text)
+	if y := place("gather*", text); !near(y, eq, 0.5) {
+		t.Errorf("expected the line after a gather* at %.2f, as after an equation*, got %.2f", eq, y)
+	}
+	if y := place("multline*", text); !near(y-eq, 3, 0.5) {
+		t.Errorf("expected the line after a multline* 3pt below the line after an equation*, got %.2f", y-eq)
+	}
+	// The empty line gives 12pt, and the short skips 14pt less.
+	if y := place("equation*", text+"\n"); !near(y-eq, -2, 0.5) {
+		t.Errorf("expected the line after an equation* in vertical mode 2pt above the line after one in a paragraph, got %.2f", y-eq)
+	}
+}

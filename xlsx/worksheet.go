@@ -465,6 +465,7 @@ func (b *book) setText(c *sheet.Cell, rt richText, format *numfmt.Format) {
 	res := format.Text(rt.text)
 	if res.Text != rt.text {
 		c.Text = res.Text
+		c.Fill, c.FillAt, c.Pads = res.Fill, res.FillAt, res.Pads
 	} else {
 		c.Text = rt.text
 		c.Runs = rt.runs
@@ -479,6 +480,7 @@ func (b *book) setNumber(c *sheet.Cell, v float64, format *numfmt.Format) {
 	c.Value = v
 	res := format.Number(v, b.date1904)
 	c.Text, c.AsText = res.Text, res.AsText
+	c.Fill, c.FillAt, c.Pads = res.Fill, res.FillAt, res.Pads
 	c.Color = b.styles.paletteColor(res.Color)
 }
 

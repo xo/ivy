@@ -63,6 +63,36 @@ func NarrowSubstitute(family string) (string, float64, bool) {
 	return s.family, s.scale, ok
 }
 
+// officeSubstitutes maps the family of a font that neither the Windows VM
+// of the review nor the fonts of ivy have, in lower case, to the family of
+// the font of the VM that Office draws for it (D104). The PDF files of
+// Office in the cache of the review embed these fonts, and Word on the VM
+// draws them for a document without a table of fonts.
+var officeSubstitutes = map[string]string{
+	// Excel draws the text of poi/xlsx/54524.xlsx in MS Gothic.
+	"arial unicode ms": "MS Gothic",
+	// Excel draws poi/xls/45365-2.xls, poi/xlsx/51626.xlsx and
+	// poi/xls/external-name.xls in Arial, and Word draws
+	// poi/doc/57603-seven-columns.doc in Arial.
+	"geneva": "Arial",
+	"helv":   "Arial",
+}
+
+// OfficeSubstitute returns the family of the font of the Windows VM of the
+// review that Office draws for the font family, which neither the VM nor
+// the fonts of ivy have, such as MS Gothic for Arial Unicode MS, and true
+// (D104). It returns false when it knows no such font. The case of family
+// does not matter.
+//
+// The layout draws the text of a font with it only when the program does
+// not have the font. fontdb.Find does not use it, so the metafiles, which
+// GDI draws with the font substitutes of Windows, and the measures of the
+// sheets keep their faces.
+func OfficeSubstitute(family string) (string, bool) {
+	s, ok := officeSubstitutes[strings.ToLower(strings.TrimSpace(family))]
+	return s, ok
+}
+
 // windowsBases are the fonts that Windows gives the names of its character
 // sets to, in lower case, with their names.
 var windowsBases = map[string]string{

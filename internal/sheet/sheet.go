@@ -30,6 +30,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/layout"
+	"github.com/xo/ivy/internal/numfmt"
 )
 
 // MaxRows and MaxCols are the size of a sheet of Excel. A reader drops a
@@ -223,6 +224,16 @@ type Cell struct {
 	// Color is the color of the section of the format code, such as
 	// [Red], or transparent.
 	Color color.NRGBA
+	// Fill is set when the format code fills the width of the cell at the
+	// offset FillAt in bytes of Text, as "*" does (numfmt.Result.Fill):
+	// the text before it is at the left of the cell, and the rest at the
+	// right.
+	Fill   bool
+	FillAt int
+	// Pads are the spaces of Text that take the width of a digit or of
+	// a character, as the placeholder ? and _ of a format code give them
+	// (numfmt.Result.Pads).
+	Pads []numfmt.Pad
 	// EmptyValue is set for a cell that holds a value without text, such
 	// as a formula that gives an empty text. The text of a cell before it
 	// stops at it, as Excel stops the text of the column BI of the sheet

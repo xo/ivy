@@ -68,6 +68,12 @@ func TestWindowsWidth(t *testing.T) {
 			}
 		}
 	}
+	// the characters of the table of widths of Rockwell Condensed take
+	// their advances from it: 20858 of 2048 units at 20px (D114)
+	runs := widthRuns(t, fc, "Living and Learning in Class X", "Rockwell Condensed", "sans-serif")
+	if w := runsWidth(runs); math.Abs(w-20*20858.0/2048) > 0.01 {
+		t.Errorf("Rockwell Condensed: expected a width of %g, got %g", 20*20858.0/2048, w)
+	}
 	// the fallback of a browser keeps the width of the face (D90)
 	style := eastAsianStyleOf(fc, "", "Gill Sans MT", "sans-serif")
 	style.Set("font_fallback", String("browser"))

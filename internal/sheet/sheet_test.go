@@ -15,6 +15,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/layout"
+	"github.com/xo/ivy/internal/numfmt"
 )
 
 // testWorkbook returns a workbook of one sheet with a header row, numbers,
@@ -775,5 +776,61 @@ func TestWrapNearlyTwoLines(t *testing.T) {
 	doc := document(t, src, 0)
 	if strings.Contains(doc, "white-space:pre;overflow-wrap:normal") || !strings.Contains(doc, `<div class="wc"`) {
 		t.Errorf("expected the text in 2 lines:\n%s", doc)
+	}
+}
+
+// TestFill checks that the text before the fill of a format of accounting
+// floats at the left of the cell, outside the span that moves the text,
+// and that the rest stays at the right, as Excel prints the "$" and the
+// numbers of libreoffice/xlsx/totals-row-shown.xlsx. It also checks that a
+// pad is a hidden digit.
+func TestFill(t *testing.T) {
+	sh := &Sheet{
+		Name: "Fill", DefaultColWidth: 96, DefaultRowHeight: 15, Page: DefaultPage,
+		Rows: []Row{{Index: 0, Cells: []Cell{
+			{Col: 0, Text: " $1.00 ", Kind: KindNumber, Fill: true, FillAt: 2},
+			{Col: 1, Text: "2.00", Kind: KindNumber},
+			{Col: 2, Text: "1.5 ", Kind: KindNumber, Pads: []numfmt.Pad{{At: 3, Width: "0"}}},
+		}}},
+	}
+	src, err := (&Workbook{Sheets: []*Sheet{sh}}).Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	for _, want := range []string{
+		`<td class="n c" style="text-align:right"><span class="fl"> $</span>1.00 </td>`,
+		`<td class="n c">2.00</td>`,
+		`<td class="n c">1.5<span class="pd">0</span></td>`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("expected %q in the document:\n%s", want, doc)
+		}
+	}
+}
+
+// TestTrailingNewline checks that a cell that wraps its text keeps the
+// empty line after a newline at the end of the text, as Excel shows it in
+// poi/xls/test-excel-5.xls, and that a cell that does not wrap drops it.
+func TestTrailingNewline(t *testing.T) {
+	wb := &Workbook{Excel: true, Styles: []Style{{}, {Wrap: true}}}
+	sh := &Sheet{
+		Name: "Newline", DefaultColWidth: 96, DefaultRowHeight: 15, Page: DefaultPage,
+		Rows: []Row{
+			{Index: 0, Height: 60, Cells: []Cell{{Col: 0, Text: "wrapped\n", Style: 1}}},
+			{Index: 1, Cells: []Cell{{Col: 0, Text: "plain\n"}}},
+		},
+	}
+	wb.Sheets = []*Sheet{sh}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	if !strings.Contains(doc, "wrapped\n<br>") {
+		t.Errorf("expected a break after the newline of the wrapped cell:\n%s", doc)
+	}
+	if strings.Contains(doc, "plain\n") || strings.Contains(doc, "plain <br>") {
+		t.Errorf("expected the plain cell without its newline:\n%s", doc)
 	}
 }

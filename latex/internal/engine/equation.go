@@ -47,6 +47,7 @@ func (e *Engine) doEquationBody() {
 		e.recordRefMeta(k) // keep the typed-reference metadata (\autoref/\cref)
 	}
 
+	e.displayParagraph() // ivy: see ivy_math.go
 	e.endParagraph()
 	// ivy: the display is centered on the line as TeX centers it beside its
 	// number, or the number goes below it (ivy_math.go).
@@ -74,6 +75,7 @@ func (e *Engine) doEquationStar(name string) {
 			e.recordRefMeta(k)
 		}
 	}
+	e.displayParagraph() // ivy: see ivy_math.go
 	e.endParagraph()
 	// ivy: centered as in doEquationBody. Only a \tag prints for a starred env.
 	e.placeEquation(m, m.width, e.eqNumberBox(meta, ""))

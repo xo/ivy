@@ -1175,7 +1175,7 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("div.wm{top:50%;transform:translateY(-50%)}\ndiv.wb{bottom:0}\n")
 	b.WriteString("div.db,img.ic{position:absolute}\nspan.t{position:relative}\n")
 	b.WriteString("span.lc{display:inline-block;overflow:hidden;vertical-align:top}\n")
-	b.WriteString("span.r{display:inline-block}\nspan.cr{display:inline-block}\n")
+	b.WriteString("span.r{display:inline-block}\nspan.cr{display:inline-block}\nspan.fl{float:left;position:relative}\nspan.pd{visibility:hidden}\n")
 	b.WriteString("span.sl,span.sb{display:inline-block;width:0}\nspan.sl>span,span.sb>span{display:inline-block}\n")
 	b.WriteString("span.sl>span{transform:translateX(-100%)}\nspan.sb>span{transform:translateX(-50%)}\n")
 	b.WriteString("div.ph{position:absolute;border:0.75pt solid #808080;background:#f2f2f2;color:#404040;font-size:9pt;white-space:normal;text-align:center;overflow:hidden}\ndiv.pl{border-color:transparent;background:none}\n")
@@ -2146,7 +2146,18 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		if cut {
 			colspan = len(band) - k
 		}
-		clipped := cut || m != nil || st.Wrap || (hasText && cell.Kind != KindText) ||
+		// a text stops at the next cell that holds a value: the cell takes
+		// the empty cells up to it, and cuts its text. A cell with a fill
+		// or a border keeps its width, so that the fill does not spread,
+		// as poi/xlsx/50299.xlsx shows
+		stop := 0
+		if !cut && hasText && m == nil && spill == "right" && len(imgs) == 0 && !marksOf(res) && !w.sh.Gridlines && !st.visible() {
+			stop = w.stopAt(i, row, cell, st, band, k, text)
+		}
+		if stop > 1 {
+			colspan = stop
+		}
+		clipped := cut || stop > 1 || m != nil || st.Wrap || (hasText && cell.Kind != KindText) ||
 			(k+1 < len(band) && text[k+1] && spill != "left") ||
 			(hasText && st.HAlign != "" && st.HAlign != "left" && st.HAlign != "general" && spill == "") ||
 			// Excel cuts a text at the right edge of a band that another
@@ -2186,6 +2197,11 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		}
 		if hasText && cell.Color.A != 0 {
 			inline = append(inline, "color:"+hex(cell.Color))
+		}
+		if _, ok := fillAt(cell, st, wraps(st)); hasText && ok && !marks {
+			// the fill of the format takes the width of the cell, and the
+			// text after it is at the right, whatever the alignment
+			inline = append(inline, "text-align:right")
 		}
 		if hasText && st.Shrink && !st.Wrap {
 			if f := w.shrink(cell, st, band[k:k+colspan], h); f > 0 {
@@ -2270,11 +2286,29 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		if low {
 			b.WriteString(`<span class="lc" style="height:` + pt(lineH) + `">`)
 		}
+		hashes := ""
+		if hasText {
+			hashes = w.overflow(cell, st, band[k:k+colspan])
+		}
+		if at, ok := fillAt(cell, st, wrap); hasText && ok && at > 0 && hashes == "" && !low && !marks && box.n == 0 {
+			// the text before the fill of the format floats at the left
+			// of the cell, outside the span that moves the text, and the
+			// rest stays at the right
+			left, right := splitAt(cell, at)
+			b.WriteString(`<span class="fl"`)
+			if shift != 0 {
+				b.WriteString(` style="top:` + pt(shift) + `"`)
+			}
+			b.WriteString(">")
+			w.content(&left, st, wrap)
+			b.WriteString("</span>")
+			cell = &right
+		}
 		if shift != 0 && box.n == 0 {
 			b.WriteString(`<span class="t" style="top:` + pt(shift) + `">`)
 		}
 		if hasText {
-			switch hashes := w.overflow(cell, st, band[k:k+colspan]); {
+			switch {
 			case hashes != "":
 				b.WriteString(hashes)
 			case anchored(cell, st, m) && w.mayOverflow(cell, st, band[k:k+colspan]):
@@ -3048,6 +3082,67 @@ func (w *writer) overflow(cell *Cell, st *Style, cols []int) string {
 	return strings.Repeat("#", max(1, min(256, int(width/(size*0.53)))))
 }
 
+// fillAt returns the offset in bytes of the fill of the format of a cell
+// in its text (Cell.Fill), for a text on one line without rich text. It
+// reports false when the cell shows its text as usual.
+func fillAt(cell *Cell, st *Style, wrap bool) (int, bool) {
+	if cell == nil || !cell.Fill || cell.FillAt < 0 || cell.FillAt > len(cell.Text) || len(cell.Runs) > 0 ||
+		wrap || st.Rotation != 0 {
+		return 0, false
+	}
+	return cell.FillAt, true
+}
+
+// padded returns the HTML of the text s with its pads: a space of a pad
+// is a hidden text of the width of the pad, such as a digit for the
+// placeholder ? of a format. text writes the rest.
+func padded(s string, pads []numfmt.Pad, text func(string) string) string {
+	if len(pads) == 0 {
+		return text(s)
+	}
+	var b strings.Builder
+	at := 0
+	// run holds the widths of the pads next to each other, which one
+	// span takes
+	var run strings.Builder
+	flush := func() {
+		if run.Len() > 0 {
+			b.WriteString(`<span class="pd">` + html.EscapeString(run.String()) + "</span>")
+			run.Reset()
+		}
+	}
+	for _, p := range pads {
+		if p.At < at || p.At >= len(s) || s[p.At] != ' ' || p.Width == "" {
+			continue
+		}
+		if p.At > at {
+			flush()
+			b.WriteString(text(s[at:p.At]))
+		}
+		run.WriteString(p.Width)
+		at = p.At + 1
+	}
+	flush()
+	b.WriteString(text(s[at:]))
+	return b.String()
+}
+
+// splitAt splits the text of the cell c at the offset at in bytes, with
+// its pads.
+func splitAt(c *Cell, at int) (left, right Cell) {
+	left, right = *c, *c
+	left.Text, right.Text = c.Text[:at], c.Text[at:]
+	left.Pads, right.Pads = nil, nil
+	for _, p := range c.Pads {
+		if p.At < at {
+			left.Pads = append(left.Pads, p)
+		} else {
+			right.Pads = append(right.Pads, numfmt.Pad{At: p.At - at, Width: p.Width})
+		}
+	}
+	return left, right
+}
+
 // content writes the text of a cell. wrap keeps the breaks of the lines of
 // a cell that wraps its text.
 func (w *writer) content(cell *Cell, st *Style, wrap bool) {
@@ -3059,13 +3154,17 @@ func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 		}
 		return html.EscapeString(s)
 	}
-	// own is the text of the font of the cell, raised or lowered for a
-	// superscript or a subscript font
-	own := func(s string) string {
+	// raise raises or lowers the HTML h for a superscript or a subscript
+	// font
+	raise := func(h string) string {
 		if st.Font.VertAlign == 0 {
-			return text(s)
+			return h
 		}
-		return `<span style="` + vertAlignCSS(st.Font, w.style(0).Font, w.scale) + `">` + text(s) + "</span>"
+		return `<span style="` + vertAlignCSS(st.Font, w.style(0).Font, w.scale) + `">` + h + "</span>"
+	}
+	// own is the text of the font of the cell
+	own := func(s string) string {
+		return raise(text(s))
 	}
 	rot := st.Rotation
 	switch {
@@ -3081,8 +3180,21 @@ func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 		b.WriteString(`<span class="r" style="transform:rotate(` + strconv.Itoa(-rot) + `deg)">`)
 		defer b.WriteString("</span>")
 	}
+	// Excel shows the empty last line of a text that wraps and ends in a
+	// newline: a bottom-aligned text of poi/xls/test-excel-5.xls stands a
+	// line higher. A break ends that line, which the layout does not make
+	// of a newline at the end of a block.
+	if st.Wrap && wrap && w.wb.Excel {
+		last := cell.Text
+		if n := len(cell.Runs); n > 0 {
+			last = cell.Runs[n-1].Text
+		}
+		if strings.HasSuffix(last, "\n") {
+			defer b.WriteString("<br>")
+		}
+	}
 	if len(cell.Runs) == 0 {
-		b.WriteString(own(cell.Text))
+		b.WriteString(raise(padded(cell.Text, cell.Pads, text)))
 		return
 	}
 	def := w.style(0).Font

@@ -33,7 +33,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D11 | [The document API is a small document with capabilities](D011-the-document-api-is-a-small-document-with-capabilities.md) | Decided |
 | D12 | [Encrypted files take a password, and DRM is decoded where it is possible](D012-encrypted-files-take-a-password-and-drm-is-decoded-where-it-is-possible.md) | Decided |
 | D13 | [The test module holds the oracles, and runs by hand](D013-the-test-module-holds-the-oracles-and-runs-by-hand.md) | Decided. Amended by D69 |
-| D14 | [ivy reads PDF as a port of hayro and moxcms](D014-ivy-reads-pdf-as-a-port-of-hayro-and-moxcms.md) | Decided. Amended by D16. Amended by D20. Amended by D78 |
+| D14 | [ivy reads PDF as a port of hayro and moxcms](D014-ivy-reads-pdf-as-a-port-of-hayro-and-moxcms.md) | Decided. Amended by D16. Amended by D20. Amended by D78. Amended by D118 |
 | D15 | [The layout is a port of WeasyPrint on the parsers of okage](D015-the-layout-is-a-port-of-weasyprint-on-the-parsers-of-okage.md) | Decided. Amended by D112 |
 | D16 | [The port of hayro uses Go, and ports a subset of moxcms](D016-the-port-of-hayro-uses-go-and-ports-a-subset-of-moxcms.md) | Decided. Amends D14. Amended by D17. Amended by D20. Amended by D61 |
 | D17 | [ivy ports all of hayro-ccitt, and decodes JPEG with Go](D017-ivy-ports-all-of-hayro-ccitt-and-decodes-jpeg-with-go.md) | Decided. Amends D16 |
@@ -130,10 +130,13 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D108 | [The worst score falls back to Chrome when MuPDF is wrong](D108-the-worst-score-falls-back-to-chrome-when-mupdf-is-wrong.md) | Decided. Amends D103 |
 | D109 | [PowerPoint, Visio and Publisher give their own images of pages](D109-powerpoint-visio-and-publisher-give-their-own-images-of-pages.md) | Decided. Amends D69 |
 | D110 | [Arial Narrow is Liberation Sans at 82 percent of its width](D110-arial-narrow-is-liberation-sans-at-82-percent-of-its-width.md) | Decided. Amends D24. Amended by D111 |
-| D111 | [The table of Windows fonts keeps their widths and lines](D111-the-table-of-windows-fonts-keeps-their-widths-and-lines.md) | Decided. Amends D91. Amends D110. Amended by D114 |
+| D111 | [The table of Windows fonts keeps their widths and lines](D111-the-table-of-windows-fonts-keeps-their-widths-and-lines.md) | Decided. Amends D91. Amends D110. Amended by D114. Amended by D119 |
 | D112 | [Word documents hyphenate with the patterns of TeX](D112-word-documents-hyphenate-with-the-patterns-of-tex.md) | Decided. Amends D15 |
 | D113 | [The ebooks follow calibre at the cover and at a Chinese indent](D113-the-ebooks-follow-calibre-at-the-cover-and-at-a-chinese-indent.md) | Decided. Amends D68 |
 | D114 | [The fonts hold DejaVu Sans, and a width comes from the drawn face](D114-the-fonts-hold-dejavu-sans-and-a-width-comes-from-the-drawn-face.md) | Decided. Amends D24. Amends D111 |
 | D115 | [The module fonts holds the IR fonts and Literata](D115-the-module-fonts-holds-the-ir-fonts-and-literata.md) | Decided |
 | D116 | [The text of PowerPoint breaks its lines as Word 97](D116-the-text-of-powerpoint-breaks-its-lines-as-word-97.md) | Decided. Amends D77 |
 | D117 | [The configuration gives the file name of a document](D117-the-configuration-gives-the-file-name-of-a-document.md) | Decided |
+| D118 | [A line thinner than a pixel covers its exact part](D118-a-line-thinner-than-a-pixel-covers-its-exact-part.md) | Decided. Amends D14 |
+| D119 | [A word processor sets its lines with the metrics of Windows](D119-a-word-processor-sets-its-lines-with-the-metrics-of-windows.md) | Decided. Amends D111 |
+| D120 | [A change can make a page worse when only a font is missing](D120-a-change-can-make-a-page-worse-when-only-a-font-is-missing.md) | Decided |

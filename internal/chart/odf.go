@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -97,6 +98,8 @@ type odfParser struct {
 	// each column of the table in svg:desc.
 	ranges map[string][2]int
 	budget int
+	// count is the number of chart:series read so far.
+	count int
 	// w and h are the size of the chart in its file, in points.
 	w, h float64
 }
@@ -304,9 +307,9 @@ func (p *odfParser) plotArea(n roxmltree.Node, class string) {
 	if !seen && defaultKind != 0 {
 		// A chart without series draws the columns of its table.
 		for col := 1; len(p.table) > 0 && col < len(p.table[0]); col++ {
-			s := &series{}
-			if len(p.table[0]) > col {
-				s.name = p.table[0][col].text
+			s := &series{name: p.table[0][col].text}
+			if s.name == "" {
+				s.name = "Column " + strconv.Itoa(col)
 			}
 			for r := 1; r < len(p.table) && r <= maxCategories; r++ {
 				row := p.table[r]
@@ -515,8 +518,13 @@ func (p *odfParser) series(n roxmltree.Node, cats []string, k kind) *series {
 	if w := length(st.attr("symbol-width")); w > 0 && w < 72 {
 		s.markerSize = w
 	}
-	if cells := p.cells(ooxml.Attr(n, "label-cell-address")); len(cells) > 0 {
-		s.name = cells[0].label()
+	p.count++
+	if label := ooxml.Attr(n, "label-cell-address"); label != "" {
+		if cells := p.cells(label); len(cells) > 0 {
+			s.name = cells[0].label()
+		}
+	} else {
+		s.name = odfSeriesName(ooxml.Attr(n, "values-cell-range-address"), p.count)
 	}
 	for _, cell := range p.cells(ooxml.Attr(n, "values-cell-range-address")) {
 		v := math.NaN()
@@ -569,6 +577,42 @@ func (p *odfParser) series(n roxmltree.Node, cats []string, k kind) *series {
 	}
 	s.labels = st.labels()
 	return s
+}
+
+// odfSeriesName returns the name that LibreOffice gives the series n,
+// from 1, that has no chart:label-cell-address. A range of a sheet of one
+// column gives "Column" and the letters of the column, such as "Column A",
+// and a range of one row gives "Row" and its number. A series of the local
+// table, of an embedded chart, is "Column" and n.
+func odfSeriesName(ref string, n int) string {
+	if f := splitRanges(ref); len(f) > 0 {
+		ref = f[0]
+	}
+	start, end, ok := strings.Cut(ref, ":")
+	r0, c0, ok0 := cellRef(start)
+	if !ok0 || strings.HasPrefix(normRange(start), "local-table.") {
+		return "Column " + strconv.Itoa(n)
+	}
+	r1, c1 := r0, c0
+	if ok {
+		if r, c, ok1 := cellRef(end); ok1 {
+			r1, c1 = r, c
+		}
+	}
+	if c0 != c1 && r0 == r1 {
+		return "Row " + strconv.Itoa(r0+1)
+	}
+	return "Column " + columnName(min(c0, c1))
+}
+
+// columnName returns the letters of the column c of a sheet, from 0.
+func columnName(c int) string {
+	var b []byte
+	for c++; c > 0; c = (c - 1) / 26 {
+		b = append(b, byte('A'+(c-1)%26))
+	}
+	slices.Reverse(b)
+	return string(b)
 }
 
 // numbers returns the numbers of cells, with NaN for a cell of text.

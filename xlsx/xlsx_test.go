@@ -239,3 +239,26 @@ func mustRoot(t *testing.T, s string) roxmltree.Node {
 	}
 	return doc.RootElement()
 }
+
+// TestCellText checks that the text of a t without xml:space="preserve"
+// loses its white space at the start and at the end, as Excel shows E14 of
+// the second sheet of libreoffice/xlsx/tdf118668.xlsx, and that a t with it
+// and an escape keep theirs.
+func TestCellText(t *testing.T) {
+	const ns = `xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"`
+	tests := []struct{ xml, want string }{
+		{`<t ` + ns + `>41.49618,52.892124` + "\n" + `</t>`, "41.49618,52.892124"},
+		{`<t ` + ns + `>  a b  </t>`, "a b"},
+		{`<t ` + ns + ` xml:space="preserve">a` + "\n" + `</t>`, "a\n"},
+		{`<t ` + ns + `>a_x000A_</t>`, "a\n"},
+	}
+	for _, tt := range tests {
+		doc, err := roxmltree.Parse(tt.xml)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cellText(doc.RootElement()); got != tt.want {
+			t.Errorf("cellText(%q): expected %q, got: %q", tt.xml, tt.want, got)
+		}
+	}
+}

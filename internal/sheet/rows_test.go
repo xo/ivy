@@ -201,7 +201,7 @@ func TestGrow(t *testing.T) {
 func TestPGothicWidths(t *testing.T) {
 	// Windows draws MS PGothic of 15 pixels per em with its bitmaps, and a
 	// kana takes its advance rounded up to a pixel
-	width := pixelWidthFunc("ＭＳ Ｐゴシック")
+	width := pixelWidthFunc("ＭＳ Ｐゴシック", false)
 	for _, test := range []struct {
 		text string
 		want float64
@@ -220,7 +220,7 @@ func TestPGothicWidths(t *testing.T) {
 		}
 	}
 	// the other fonts keep the advances of runeUnits
-	if got, want := pixelWidthFunc("Calibri")("あ", 15), math.Round(float64(runeUnits(&calibriWidths, 'あ'))*15/2048); got != want {
+	if got, want := pixelWidthFunc("Calibri", false)("あ", 15), math.Round(float64(runeUnits(&calibriWidths, 'あ'))*15/2048); got != want {
 		t.Errorf("expected %v pixels in Calibri, got: %v", want, got)
 	}
 	if got := DigitOf(Font{Family: "MS PGothic", Size: 11}, 11).Pixels; got != 8 {
@@ -299,5 +299,58 @@ func TestMeasuredFonts(t *testing.T) {
 	e := NewExcelRows(nil, Font{Family: "Arial", Size: 10})
 	if got := e.Line(Font{Family: "Arial", Size: 8}); math.Abs(got-e.printed(15)) > 1e-9 {
 		t.Errorf("expected a line of Arial of 8 points of 15 pixels, got: %v points", got)
+	}
+}
+
+// TestGDIWidths checks that a bold digit of Calibri of 11 points is 7
+// pixels wide, as GDI gives it to Excel, so that "2005" in the column B of
+// the sheet Quarters of poi/xls/conditional-formatting-samples.xls takes
+// one line.
+func TestGDIWidths(t *testing.T) {
+	if got := pixelWidthFunc("Calibri", true)("2005", 15); got != 28 {
+		t.Errorf("expected 28 pixels, got: %v", got)
+	}
+	if got := pixelWidthFunc("Calibri", false)("2005", 16); got != 4*math.Round(1038*16/2048.0) {
+		t.Errorf("expected the rounded advances at 16 pixels, got: %v", got)
+	}
+}
+
+// TestStrict checks that Strict grows a row of measured fonts whose height
+// in the file is a little lower than the fit, as Excel fits the rows 8 and
+// 11 of the sheet "Read Me" of poi/xls/d-star.xls from 58 to 60 pixels,
+// and that a row of a font that is not measured or a higher row keeps its
+// height.
+func TestStrict(t *testing.T) {
+	styles := []Style{
+		DefaultStyle,
+		{Font: Font{Family: "Calibri", Size: 11}, Wrap: true},
+		{Font: Font{Family: "Times New Roman", Size: 11}, Wrap: true},
+	}
+	for _, strict := range []bool{false, true} {
+		e := NewExcelRows(nil, Font{Family: "Calibri", Size: 11})
+		e.Refit, e.Strict = true, strict
+		sh := &Sheet{
+			DefaultColWidth: 48,
+			Rows: []Row{
+				{Index: 0, Height: e.printed(58), Fit: true, Cells: []Cell{{Col: 0, Text: "one\ntwo\nthree", Style: 1}}},
+				{Index: 1, Height: e.printed(58), Fit: true, Cells: []Cell{{Col: 0, Text: "one\ntwo\nthree", Style: 2}}},
+				// a row a little higher than its estimate keeps its height
+				{Index: 2, Height: e.printed(62), Fit: true, Cells: []Cell{{Col: 0, Text: "one\ntwo\nthree", Style: 1}}},
+			},
+		}
+		e.Fit(sh, styles)
+		first := e.printed(58)
+		if strict {
+			first = e.printed(60)
+		}
+		if got := sh.Rows[0].Height; got != first {
+			t.Errorf("strict %t: expected the first row %v points high, got: %v", strict, first, got)
+		}
+		if got := sh.Rows[1].Height; got != e.printed(58) {
+			t.Errorf("strict %t: expected the second row %v points high, got: %v", strict, e.printed(58), got)
+		}
+		if got := sh.Rows[2].Height; got != e.printed(62) {
+			t.Errorf("strict %t: expected the third row %v points high, got: %v", strict, e.printed(62), got)
+		}
 	}
 }

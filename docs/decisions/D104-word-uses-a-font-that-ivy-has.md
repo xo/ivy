@@ -18,3 +18,18 @@ The maintainers decided on 2026-12-09:
 2. When the Windows VM lacks a font that a document of the corpus names,
    install the font on the VM, or record the reference of the document in
    `test/review/reference-faults.tsv`.
+
+The maintainers added on 2026-12-23:
+
+3. When neither ivy nor the Windows VM has a font that a document names,
+   ivy draws the font that Word draws on the VM. For example, Word on the
+   VM draws Arial Unicode MS as MS Gothic.
+4. The VM draws Calibri for Carlito, through a font substitute of Windows,
+   because Carlito has the metrics of Calibri. The Word references of the
+   documents that name Carlito are exported again after that.
+
+On 2026-12-24 the maintainers decided that the substitute of point 3
+depends on the charset of the font. Word draws Arial Unicode MS as Arial
+in a document of charset 0, and Excel draws it as MS Gothic with charset
+128. Round 21 also found that Word on the VM already draws the glyphs of
+Calibri for Carlito without a substitute, so point 4 changed no reference.

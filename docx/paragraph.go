@@ -309,6 +309,31 @@ func empty(p roxmltree.Node) bool {
 	return true
 }
 
+// spacesOnly reports whether the paragraph p shows only spaces and tabs of
+// wordSpaces, besides its mark.
+func spacesOnly(p roxmltree.Node) bool {
+	for e := range p.Children() {
+		if !e.IsElement() || e.TagName().Name() == "pPr" {
+			continue
+		}
+		for d := range e.Descendants() {
+			if !d.IsElement() || !contentNames[d.TagName().Name()] {
+				continue
+			}
+			switch d.TagName().Name() {
+			case "tab", "ptab":
+			case "t":
+				if v, _ := d.Text(); strings.Trim(v, wordSpaces) != "" {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // clearOnly returns the value of the CSS property clear for the paragraph
 // p when its only content is a break of a line that clears the floats, such
 // as `<w:br w:clear="all"/>`, or "". Word puts the line of such a break
@@ -525,6 +550,11 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	// take their properties from rpr, and write the font of their own when
 	// it is not the font of the paragraph.
 	line := c.lineFont(p, rpr)
+	if !isEmpty && spacesOnly(p) {
+		// Word gives a paragraph of only spaces and tabs the height of
+		// its mark, as an empty paragraph (D52).
+		line = c.lineFont(p, rpr.over(mark))
+	}
 	lineParent, lineMult := c.lineParent, c.lineMult
 	c.lineParent, c.lineMult = line, c.runLineMultiple(ppr, line)
 	defer func() { c.lineParent, c.lineMult = lineParent, lineMult }()
@@ -552,7 +582,8 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 		start = `<p class="pictures"` + lang + ` style="` + attrText(style) + `">`
 	}
 	para, open, breakAt, paraLeft, paraBefore, endBreak := c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak
-	c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak = start, nil, -1, ppr.num("ind.left", 0)/20, before, nil
+	left, _ := physicalIndents(ppr)
+	c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak = start, nil, -1, left, before, nil
 	if br, ok := c.endPageBreak(p); ok {
 		c.endBreak = &br
 	}
@@ -628,9 +659,31 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 		// In Word, the mark of a paragraph after a break of a line is on
 		// a line of its own. In HTML, a break at the end of a block
 		// starts no line.
-		c.w.WriteString("<br/>")
+		c.w.WriteString(c.markLine(line, rpr.over(mark)))
 	}
 	c.w.WriteString("</p>")
+}
+
+// markLine returns the HTML of the line that holds only the mark of a
+// paragraph, after a break of a line. The paragraph has the font line, and
+// the mark has the properties mark. Word gives the mark its own font on
+// such a line, and only there. A line with text does not count the mark,
+// as round 21 of the review measured in Word, in the compatibility modes
+// 12 and 15 (D119).
+func (c *converter) markLine(line, mark props) string {
+	mr := line.over(props{})
+	same := true
+	for _, k := range [...]string{"font", "font.ea", "sz"} {
+		if v, ok := mark[k]; ok && v != line[k] {
+			mr[k], same = v, false
+		}
+	}
+	if same {
+		return "<br/>"
+	}
+	// The layout gives an empty inline element no line, so a zero width
+	// space holds the line of the font of the mark.
+	return `<span style="` + attrText(c.runStyle(mr, line)) + "\">\u200b</span>"
 }
 
 // endsWithBreak reports whether the HTML s ends with a break of a line,
@@ -732,8 +785,9 @@ func (c *converter) endPageBreak(p roxmltree.Node) (roxmltree.Node, bool) {
 func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 	type font struct {
 		font, ea, sz string
-		// eastAsian is true for a run of mostly East Asian text
-		eastAsian bool
+		// eastAsian is true for a run of mostly East Asian text, and
+		// hangul for a run that holds Hangul
+		eastAsian, hangul bool
 		// cs is the font and the size of a run of complex script, which
 		// draws with them
 		cs string
@@ -769,12 +823,12 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 			}
 			shows = shows || contentNames[name]
 		}
-		if blank && c.compatMode >= 15 {
-			// Word 2013 and later do not count the spaces and the tabs at
-			// the end of a line in its height, so a run of only spaces or
-			// tabs does not give the paragraph its font
-			// (libreoffice/docx/tdf153136.docx). Word 2003 counts them
-			// (poi/docx/illustrative-cases.docx).
+		if blank {
+			// Word does not count the spaces and the tabs at the end of a
+			// line in its height, so a run of only spaces or tabs does not
+			// give the paragraph its font (libreoffice/docx/tdf153136.docx).
+			// In the mode of Word 2003 too, such a paragraph takes the
+			// height of its mark (poi/docx/illustrative-cases.docx, D52).
 			continue
 		}
 		if chars == 0 && (!shows || first != nil) {
@@ -800,7 +854,7 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 		// Word gives a line of East Asian text the line of the East Asian
 		// font that draws it (lineRatio)
 		run = eastAsianText(run, text.String())
-		k := font{font: run["font"], ea: run["font.ea"], sz: run["sz"], eastAsian: run[lineEastAsian] != ""}
+		k := font{font: run["font"], ea: run["font.ea"], sz: run["sz"], eastAsian: run[lineEastAsian] != "", hangul: run[lineHangul] != ""}
 		if complexScript(run) {
 			k.cs = run["font.cs"] + "/" + run["szCs"]
 		}
@@ -819,7 +873,7 @@ func (c *converter) lineFont(p roxmltree.Node, rpr props) props {
 		return rpr
 	}
 	out := rpr.over(props{})
-	for _, k := range [...]string{"font", "font.ea", "sz", "font.cs", "szCs", "rtl", "cs", lineEastAsian} {
+	for _, k := range [...]string{"font", "font.ea", "sz", "font.cs", "szCs", "rtl", "cs", lineEastAsian, lineHangul} {
 		if v, ok := best[k]; ok {
 			out[k] = v
 		} else {
@@ -939,6 +993,19 @@ func inBody(p roxmltree.Node) bool {
 	return ok && parent.TagName().Name() == "body"
 }
 
+// physicalIndents returns the indents in points of a paragraph with the
+// properties ppr at its left and at its right side. Word reads left and
+// right of w:ind as the start and the end of the paragraph, so a paragraph
+// of right-to-left text (w:bidi) has its left indent at the right, as
+// ECMA-376 Part 1, 17.3.1.12 says (poi/docx/stress004.docx).
+func physicalIndents(ppr props) (left, right float64) {
+	left, right = ppr.num("ind.left", 0)/20, ppr.num("ind.right", 0)/20
+	if ppr.on("bidi") {
+		return right, left
+	}
+	return left, right
+}
+
 // paragraphStyle returns the style attribute of a paragraph with the
 // properties ppr, whose runs have the properties rpr, and its spacing
 // before in points when the spacing is a margin, or 0.
@@ -947,8 +1014,7 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 	for _, d := range c.inherited(rpr) {
 		s.set(d.name, d.value)
 	}
-	left := ppr.num("ind.left", 0) / 20
-	right := ppr.num("ind.right", 0) / 20
+	left, right := physicalIndents(ppr)
 	indent := ppr.num("ind.firstLine", 0)/20 - ppr.num("ind.hanging", 0)/20
 	before := ppr.num("spacing.before", 0) / 20
 	after := ppr.num("spacing.after", 0) / 20
@@ -1370,7 +1436,24 @@ func (c *converter) marker(text string, lvl *level, ppr, mr, rpr props, line str
 		s.set("line-height", line)
 	}
 	style := s.String()
-	if run := c.runStyle(mr, rpr); run != "" {
+	if mr["font.ea"] != "" && strings.ContainsFunc(text, func(r rune) bool { return fontdb.LangOfRune(r) == fontdb.Korean }) {
+		// a Hangul number takes the line of the font that draws it
+		// (hangulFont)
+		mr = mr.over(props{lineHangul: "1"})
+	}
+	run := c.runStyle(mr, rpr)
+	if line != "" && line != "bottom" {
+		// The line of the number, such as 0 for Courier New or the line
+		// of Symbol, replaces the line of the font of the run.
+		var kept []string
+		for d := range strings.SplitSeq(run, "; ") {
+			if !strings.HasPrefix(d, "line-height:") {
+				kept = append(kept, d)
+			}
+		}
+		run = strings.Join(kept, "; ")
+	}
+	if run != "" {
 		if style != "" {
 			style += "; "
 		}

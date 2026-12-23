@@ -1,13 +1,16 @@
 package pub
 
 import (
-	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/xo/okage"
+	"github.com/xo/okage/path"
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
@@ -30,15 +33,17 @@ const (
 	propWrapBottom = 0x0387
 )
 
-// The limits of the parts of a frame that the text goes around: the
-// narrowest and the shortest part, in points, that holds text.
-const (
-	minBandWidth  = 24
-	minBandHeight = 1
-)
+// minWrapHeight is the height in points of the shortest part of a shape
+// in a column that the text goes around.
+const minWrapHeight = 1
+
+// minSideWidth is the width in points of the narrowest room beside a shape
+// that holds text in the layout: 18 points, minRoomWidth of
+// internal/layout.
+const minSideWidth = 18
 
 // minLinePitch is the smallest line of the grid of a frame, in points,
-// below which the parts of the frame leave out the grid.
+// below which the frame leaves out the grid.
 const minLinePitch = 1
 
 // lineFactor is the height of a line of single spacing of a paragraph
@@ -137,6 +142,7 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 	pitch := linePitch(paras)
 	var boxes []drawingml.FlowBox
 	var slots []slot
+	var floats []pageFloat
 	for _, seq := range frames {
 		p, ok := d.placed[seq]
 		fs := d.doc.Shapes[seq]
@@ -147,16 +153,17 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 		c := b.chain(p.shape)
 		b.bodyStyle(&bs, fs, c)
 		for _, col := range d.columns(b, p, &bs) {
-			bands := d.bands(b, col, fs, pitch)
+			outs := d.exclusions(b, col, fs, pitch)
 			anchor := ""
-			if len(bands) == 1 {
+			if len(outs) == 0 {
 				// a frame without shapes in it aligns its text
 				anchor = bs.Anchor.Or("t")
 			}
-			for _, r := range bands {
-				boxes = append(boxes, drawingml.FlowBox{W: r.Right - r.Left, H: r.Bottom - r.Top, Anchor: anchor})
-				slots = append(slots, slot{seq: seq, x: r.Left, y: r.Top})
+			for _, r := range outs {
+				floats = append(floats, pageFloat{page: len(boxes), r: r})
 			}
+			boxes = append(boxes, drawingml.FlowBox{W: col.Right - col.Left, H: col.Bottom - col.Top, Anchor: anchor})
+			slots = append(slots, slot{seq: seq, x: col.Left, y: col.Top})
 		}
 	}
 	h := b.text.storyHyphenation(cs.Story)
@@ -165,6 +172,9 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 	doc, ok := tb.FlowHTML(nil, boxes)
 	if !ok {
 		return nil
+	}
+	if len(floats) > 0 {
+		doc = strings.Replace(doc, bodyStart, bodyStart+floatsHTML(floats, boxes), 1)
 	}
 	var fsys memfs.FS
 	fsys.Add(flowName, []byte(doc))
@@ -273,19 +283,107 @@ func onGrid(y, top, pitch float64) float64 {
 	return top + math.Ceil((y-top)/pitch-0.01/pitch)*pitch
 }
 
-// bands returns the parts of the column in of the shape fs that hold its
-// text, from the top: the column without the shapes that the text goes
-// around. Beside a shape, the text goes on each side that has room for
-// it, the left side first.
+// outlineSpan returns the top and the bottom of the outline of the shape
+// sh, with the properties c in the box r on the page, between left and
+// right, in points. It returns false if the shape has no outline, or if no
+// part of the outline is between left and right. A curve counts with its
+// control points.
+func (b *builder) outlineSpan(sh *odraw.Shape, c odraw.Chain, r odraw.Rect, left, right float64) (top, bottom float64, ok bool) {
+	f := b.style.Figure(sh, c, r)
+	if f == nil {
+		return 0, 0, false
+	}
+	top, bottom = math.Inf(1), math.Inf(-1)
+	add := func(p, q okage.Point) {
+		x0, y0, x1, y1 := float64(p.X), float64(p.Y), float64(q.X), float64(q.Y)
+		if x0 > x1 {
+			x0, y0, x1, y1 = x1, y1, x0, y0
+		}
+		if x1 < left || x0 > right {
+			return
+		}
+		for _, x := range [2]float64{max(x0, left), min(x1, right)} {
+			y := y0
+			if x1 > x0 {
+				y = y0 + (y1-y0)*(x-x0)/(x1-x0)
+			}
+			top, bottom = min(top, y), max(bottom, y)
+		}
+	}
+	for _, p := range f.Paths {
+		if p.Path == nil {
+			continue
+		}
+		pts := slices.Clone(p.Path.Points())
+		f.Transform.MapPoints(pts)
+		i := 0
+		var start, last okage.Point
+		for _, v := range p.Path.Verbs() {
+			n := 0
+			switch v {
+			case path.PathVerbMove:
+				if i < len(pts) {
+					start, last = pts[i], pts[i]
+				}
+				i++
+				continue
+			case path.PathVerbLine:
+				n = 1
+			case path.PathVerbQuad:
+				n = 2
+			case path.PathVerbCubic:
+				n = 3
+			case path.PathVerbClose:
+				add(last, start)
+				last = start
+				continue
+			}
+			for ; n > 0 && i < len(pts); n-- {
+				add(last, pts[i])
+				last = pts[i]
+				i++
+			}
+		}
+	}
+	if top > bottom {
+		return 0, 0, false
+	}
+	return top, bottom, true
+}
+
+// pageFloat is a part of a column that the text goes around: the box r of
+// a wrap shape with its wrap distances, in points from the top left corner
+// of the column, on the page of the flow of the column.
+type pageFloat struct {
+	page int
+	r    odraw.Rect
+}
+
+// exclusions returns the parts of the column in of the shape fs that the
+// text goes around, in points from the top left corner of the column: the
+// boxes of the shapes of fs.Wrap with their wrap distances, within the
+// column. The top and the bottom of a box are those of the part of the
+// outline of the shape that is in the column. "Volume 1, Issue 1" on page
+// 1 of poi/pub/sample-newsletter.pub goes below the thin end of the
+// triangle at the top of the border, and not below its box.
 //
-// Publisher sets the text line by line, on a grid of lines of the height
-// pitch from the top of the column. A line that crosses a shape without
-// room beside it moves down by whole lines. So a part below a shape
-// starts on the first line of the grid below the shape: the first column
-// of story 2 of poi/pub/sample-newsletter.pub starts 3 points below its
-// heading, and the third one 6 points below it. A pitch of 0 leaves out
-// the grid.
-func (d *Document) bands(b *builder, in odraw.Rect, fs *contents.Shape, pitch float64) []odraw.Rect {
+// Publisher sets the text line by line, and a line that crosses a shape
+// goes beside it, on each side that has room for it: "that promotes a"
+// of the second column of story 1 on page 3 of
+// poi/pub/sample-newsletter.pub starts right below the line before it, at
+// 250.5 points, beside the picture at 260 points. So the top of a shape is
+// not on a grid of lines. The text goes on a side of a shape as narrow as
+// 10 points: "to" and "at" go to the right of the pagoda of page 2 of
+// poi/pub/sample-brochure.pub.
+// A line that has no room beside a shape moves down by whole lines. So
+// the bottom of a shape without room beside it is on the grid of lines of
+// the height pitch from the top of the column: the two columns of the
+// story below the heading "What it means to be an American" on page 1 of
+// poi/pub/sample-newsletter.pub start 3 lines of 9.66 points below the
+// tops of their frames, 3.6 and 6.3 points below the heading and its
+// wrap distance. A line beside a shape goes back to the whole width of the
+// column below the shape. A pitch of 0 leaves out the grid.
+func (d *Document) exclusions(b *builder, in odraw.Rect, fs *contents.Shape, pitch float64) []odraw.Rect {
 	var outs []odraw.Rect
 	for _, seq := range fs.Wrap {
 		q, ok := d.placed[seq]
@@ -293,92 +391,68 @@ func (d *Document) bands(b *builder, in odraw.Rect, fs *contents.Shape, pitch fl
 			continue
 		}
 		c := b.chain(q.shape)
-		r := d.pageRect(q.box)
-		r.Left -= float64(c.Value(propWrapLeft, 0)) / emuPerPoint
-		r.Top -= float64(c.Value(propWrapTop, 0)) / emuPerPoint
-		r.Right += float64(c.Value(propWrapRight, 0)) / emuPerPoint
-		r.Bottom += float64(c.Value(propWrapBottom, 0)) / emuPerPoint
-		if r.Right > in.Left && r.Left < in.Right && r.Bottom > in.Top && r.Top < in.Bottom {
-			outs = append(outs, r)
-		}
-	}
-	if len(outs) == 0 {
-		return []odraw.Rect{in}
-	}
-	ys := []float64{in.Top, in.Bottom}
-	for _, r := range outs {
-		bottom := onGrid(r.Bottom, in.Top, pitch)
-		ys = append(ys, max(in.Top, min(r.Top, in.Bottom)), max(in.Top, min(bottom, in.Bottom)))
-	}
-	slices.Sort(ys)
-	ys = slices.Compact(ys)
-	var bands []odraw.Rect
-	// last holds the indexes in bands of the parts of the interval before
-	last := []int(nil)
-	for i := 0; i+1 < len(ys); i++ {
-		y0, y1 := ys[i], ys[i+1]
-		if y1-y0 < minBandHeight {
+		box := d.pageRect(q.box)
+		dl := float64(c.Value(propWrapLeft, 0)) / emuPerPoint
+		dt := float64(c.Value(propWrapTop, 0)) / emuPerPoint
+		dr := float64(c.Value(propWrapRight, 0)) / emuPerPoint
+		db := float64(c.Value(propWrapBottom, 0)) / emuPerPoint
+		r := odraw.Rect{Left: box.Left - dl, Top: box.Top - dt, Right: box.Right + dr, Bottom: box.Bottom + db}
+		if !(r.Right > in.Left && r.Left < in.Right && r.Bottom > in.Top && r.Top < in.Bottom) {
 			continue
 		}
-		spans := freeSpans(in.Left, in.Right, y0, y1, outs)
-		if len(spans) == 0 {
-			last = nil
-			continue
-		}
-		if len(spans) == len(last) && bands[last[0]].Bottom == y0 && sameSpans(spans, bands, last) {
-			for _, k := range last {
-				bands[k].Bottom = y1
+		if top, bottom, ok := b.outlineSpan(q.shape, c, box, in.Left-dr, in.Right+dl); ok {
+			// the text goes around the part of the outline of the shape
+			// that is in the column
+			r.Top = max(r.Top, top-dt)
+			r.Bottom = min(r.Bottom, bottom+db)
+			if !(r.Bottom > in.Top && r.Top < in.Bottom) {
+				continue
 			}
-			continue
 		}
-		last = last[:0:0]
-		for _, sp := range spans {
-			last = append(last, len(bands))
-			bands = append(bands, odraw.Rect{Left: sp.l, Top: y0, Right: sp.r, Bottom: y1})
+		bottom := r.Bottom
+		if r.Left-in.Left < minSideWidth && in.Right-r.Right < minSideWidth {
+			bottom = onGrid(bottom, in.Top, pitch)
+		}
+		out := odraw.Rect{
+			Left:   max(r.Left, in.Left) - in.Left,
+			Top:    max(r.Top, in.Top) - in.Top,
+			Right:  min(r.Right, in.Right) - in.Left,
+			Bottom: min(bottom, in.Bottom) - in.Top,
+		}
+		if out.Bottom-out.Top >= minWrapHeight {
+			outs = append(outs, out)
 		}
 	}
-	return bands
+	return outs
 }
 
-// span is a part of a line from left to right, l to r.
-type span struct{ l, r float64 }
-
-// sameSpans reports whether spans are the left and right sides of the
-// bands with the indexes idx.
-func sameSpans(spans []span, bands []odraw.Rect, idx []int) bool {
-	for i, k := range idx {
-		if bands[k].Left != spans[i].l || bands[k].Right != spans[i].r {
-			return false
+// floatsHTML returns the elements of HTML of the floats of a flow, which go
+// at the start of the document of the flow: each float waits for its page,
+// and the text of the page goes around it. A float on the left half of
+// its column floats to the left, and one on the right half to the right,
+// so that the text can go on both sides of it.
+func floatsHTML(floats []pageFloat, boxes []drawingml.FlowBox) string {
+	var sb strings.Builder
+	for _, f := range floats {
+		w := boxes[f.page].W
+		side, margin := "left", f.r.Left
+		if f.r.Left+f.r.Right > w {
+			side, margin = "right", w-f.r.Right
 		}
+		fmt.Fprintf(&sb, `<div style="float: %s; margin-%s: %spt; width: %spt; height: %spt; -ivy-float-position: page %spt; -ivy-float-page: %d; -ivy-wrap-flow: both 0pt"></div>`,
+			side, side, pt(margin), pt(f.r.Right-f.r.Left), pt(f.r.Bottom-f.r.Top), pt(f.r.Top), f.page+1)
 	}
-	return true
+	return sb.String()
 }
 
-// freeSpans returns the spans from left to right that none of the boxes
-// outs covers between y0 and y1, in order, without the spans narrower than
-// minBandWidth. Publisher puts text on each side of a shape that leaves
-// room for it, as the text on both sides of the pagoda of
-// poi/pub/sample-brochure.pub shows.
-func freeSpans(left, right, y0, y1 float64, outs []odraw.Rect) []span {
-	var blocked []span
-	for _, o := range outs {
-		if o.Bottom > y0 && o.Top < y1 {
-			blocked = append(blocked, span{max(o.Left, left), min(o.Right, right)})
-		}
-	}
-	slices.SortFunc(blocked, func(a, b span) int {
-		return cmp.Compare(a.l, b.l)
-	})
-	var free []span
-	at := left
-	for _, s := range append(blocked, span{right, right}) {
-		if s.l-at >= minBandWidth {
-			free = append(free, span{at, s.l})
-		}
-		at = max(at, s.r)
-	}
-	return free
+// pt returns v in the shortest form of CSS, without an exponent.
+func pt(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
 }
+
+// bodyStart is the start of the body of the document of FlowHTML, after
+// which the floats of the flow go.
+const bodyStart = "<body><div>"
 
 // addFlow adds the text of the frame cs from the flow f.
 func (b *builder) addFlow(f *flow, cs *contents.Shape) {

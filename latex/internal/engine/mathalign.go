@@ -62,6 +62,10 @@ func eqnarrayCols(j int) byte {
 // otherwise it gives each &-separated column's alignment, and rows are lined up on a
 // shared set of column widths so the alignment points coincide across rows.
 func (e *Engine) doAlignEnv(name string, numbered bool, colAlign alignColumn) {
+	top := 0 // ivy: see placeAlignmentDisplay
+	if !e.inPar {
+		top = e.baselineskip
+	}
 	rows := e.collectAlignBody(name)
 	e.endParagraph()
 
@@ -230,7 +234,7 @@ func (e *Engine) doAlignEnv(name string, numbered bool, colAlign alignColumn) {
 			rowBoxes = append(rowBoxes, tagLine)
 		}
 	}
-	e.placeAlignmentDisplay(rowBoxes)
+	e.placeAlignmentDisplay(rowBoxes, top)
 }
 
 // doMultline typesets a multline/multline* environment: one long equation split
@@ -238,6 +242,10 @@ func (e *Engine) doAlignEnv(name string, numbered bool, colAlign alignColumn) {
 // flush right, intermediate lines centred; a single number (on the last line) is
 // placed when numbered.
 func (e *Engine) doMultline(name string, numbered bool) {
+	top := e.jotSkip() // ivy: see placeAlignmentDisplay
+	if !e.inPar {
+		top += e.baselineskip
+	}
 	rows := e.collectAlignBody(name)
 	e.endParagraph()
 
@@ -287,7 +295,7 @@ func (e *Engine) doMultline(name string, numbered bool) {
 		}
 		rowBoxes = append(rowBoxes, hpackSP(row, packTo, e.hsize))
 	}
-	e.placeAlignmentDisplay(rowBoxes)
+	e.placeAlignmentDisplay(rowBoxes, top)
 }
 
 // hfil returns an infinitely stretchable glue (first-order fil), used to centre or

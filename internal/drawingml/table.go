@@ -427,6 +427,26 @@ func (s *Scene) AddTable(tab *Table, w, h float64, m okage.Transform, theme *The
 	if len(tab.Cols) == 0 || len(tab.Rows) == 0 {
 		return
 	}
+	if tab.Fill.Visible() && tab.Fill.Kind != PaintSolid {
+		// PowerPoint draws a background of the table that is not one
+		// color, such as the gradient of the fill of the theme of Themed
+		// Style 1, over the whole grid, under the cells
+		// (libreoffice/pptx/bnc480256.pptx). The document of the table
+		// then has no background.
+		var tw, th float64
+		for _, c := range tab.Cols {
+			tw += c
+		}
+		for _, r := range rowHeights(tab) {
+			th += r
+		}
+		if r, ok := okage.RectFromXYWH(0, 0, float32(tw), float32(th)); ok {
+			s.AddFigure(&Figure{Transform: m, W: tw, H: th, Paths: []Path{{Path: okage.PathFromRect(r)}}, Fill: tab.Fill})
+		}
+		bg := *tab
+		bg.Fill = Paint{}
+		tab = &bg
+	}
 	doc, pageW, page := tab.html(w, h, theme)
 	s.AddHTML(doc, pageW, page, m)
 }

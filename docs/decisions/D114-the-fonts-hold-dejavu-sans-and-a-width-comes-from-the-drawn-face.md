@@ -44,3 +44,12 @@ Round 18 of the review found that the title of
 Condensed bold takes the scale of the regular face. On 2026-12-17 the
 maintainers confirmed that point 3 covers a bold condensed fallback: it
 takes the width scale of the bold face. It is not built yet.
+
+On 2026-12-23 the maintainers decided that point 3 also covers a bold run
+of a font that has only a regular face. ivy draws that run with a synthetic
+bold, and the run takes the width scale of the bold face.
+
+On 2026-12-24 the maintainers accepted a table of widths that comes from
+the PDF of the program that made the reference, when the Windows VM lacks
+the font. Round 21 took the advances of Rockwell Condensed from the font
+subsets of the PDF that Publisher wrote of `sample-newsletter.pub`.

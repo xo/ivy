@@ -3,6 +3,7 @@ package chart
 import (
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/xo/okage"
 	"github.com/xo/okage/svg"
+	"github.com/xo/okage/typesetting/bidi"
 
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/font"
@@ -19,7 +21,9 @@ import (
 // This file measures and draws the text of a chart. The text is a run of
 // glyphs of one face for each line, without kerning and without shaping,
 // as the labels of a chart need no more. A character that the face of the
-// text lacks takes the face of the sans serif family of the database.
+// text lacks takes the face of the sans serif family of the database. A
+// line with text from right to left, such as Hebrew, is drawn in the order
+// of the bidirectional algorithm of Unicode.
 
 // The metrics of a line of text, in ems: the height of a line, and the
 // distance from its top to its baseline. They are near the metrics of
@@ -415,7 +419,7 @@ func (t *texter) draw(dev display.Device, b block, x, y float64, ha, va int, ang
 	// rich text
 	top := 0.0
 	for i := range b.lines {
-		spans := b.lineSpans(i)
+		spans := visualSpans(b.lineSpans(i))
 		shaped := make([][]run, len(spans))
 		widths := make([]float64, len(spans))
 		lw := 0.0
@@ -448,6 +452,110 @@ func (t *texter) draw(dev display.Device, b block, x, y float64, ha, va int, ang
 		}
 	}
 }
+
+// isRTL reports whether r is a letter of a script from right to left, such
+// as Hebrew or Arabic.
+func isRTL(r rune) bool {
+	return r >= 0x590 && r <= 0x8FF || r >= 0xFB1D && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF
+}
+
+// visualSpans returns the spans of a line in the order in which they are
+// drawn, from left to right, each with its text in that order, as Office
+// and LibreOffice draw a title in Hebrew (page 34 of
+// poi/pptx/stress021.pptx). A line whose first strong character goes from
+// right to left also draws its spans from right to left. A line without
+// such text is returned as it is.
+func visualSpans(spans []span) []span {
+	rtl := false
+	for _, sp := range spans {
+		rtl = rtl || strings.ContainsFunc(sp.text, isRTL)
+	}
+	if !rtl {
+		return spans
+	}
+	var line strings.Builder
+	for _, sp := range spans {
+		line.WriteString(sp.text)
+	}
+	base := bidi.LeftToRight
+	for _, r := range line.String() {
+		if isRTL(r) {
+			base = bidi.RightToLeft
+			break
+		}
+		if unicode.IsLetter(r) {
+			break
+		}
+	}
+	out := make([]span, len(spans))
+	for i, sp := range spans {
+		sp.text = visual(sp.text, base)
+		if base == bidi.RightToLeft {
+			out[len(spans)-1-i] = sp
+		} else {
+			out[i] = sp
+		}
+	}
+	return out
+}
+
+// visual returns the text of a line in the order of rule L2 of the
+// bidirectional algorithm of Unicode, with the mirrored brackets of the
+// characters from right to left. base is the direction of the paragraph.
+func visual(s string, base bidi.Direction) string {
+	text := []rune(s)
+	if len(text) == 0 {
+		return s
+	}
+	var p bidi.Paragraph
+	runs := p.Segment(text, base)
+	levels := make([]bidi.Level, len(text))
+	for i := range runs.NumRuns() {
+		r := runs.Run(i)
+		for j := max(r.Start, 0); j < min(r.End, len(text)); j++ {
+			levels[j] = r.Level
+		}
+	}
+	order := make([]int, len(text))
+	high, low := bidi.Level(0), bidi.Level(127)
+	for i, l := range levels {
+		order[i] = i
+		high = max(high, l)
+		if l%2 == 1 {
+			low = min(low, l)
+		}
+	}
+	// reverse each sequence at a level of lvl or above, from the highest
+	// level down to the lowest odd level
+	for lvl := high; lvl >= low && lvl > 0; lvl-- {
+		for i := 0; i < len(order); {
+			if levels[order[i]] < lvl {
+				i++
+				continue
+			}
+			j := i
+			for j < len(order) && levels[order[j]] >= lvl {
+				j++
+			}
+			slices.Reverse(order[i:j])
+			i = j
+		}
+	}
+	out := make([]rune, len(text))
+	for i, k := range order {
+		r := text[k]
+		if levels[k]%2 == 1 {
+			if m, ok := mirrors[r]; ok {
+				r = m
+			}
+		}
+		out[i] = r
+	}
+	return string(out)
+}
+
+// mirrors are the brackets that a text from right to left draws mirrored.
+var mirrors = map[rune]rune{'(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«'}
 
 // drawRuns draws the runs of the text of sp, from x on the baseline y.
 func (t *texter) drawRuns(dev display.Device, runs []run, sp span, x, y float64) {

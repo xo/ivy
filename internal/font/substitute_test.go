@@ -64,3 +64,35 @@ func TestWindowsFamily(t *testing.T) {
 		}
 	}
 }
+
+// TestOfficeSubstitute checks the fonts that Office draws for a font that
+// neither the Windows VM nor ivy has (D104). Each substitute is a font of
+// the VM, and no substitute has a substitute of its own.
+func TestOfficeSubstitute(t *testing.T) {
+	t.Parallel()
+	for family, want := range map[string]string{
+		"Arial Unicode MS":   "MS Gothic",
+		" arial unicode ms ": "MS Gothic",
+		"Helv":               "Arial",
+		"GENEVA":             "Arial",
+		"MS Gothic":          "",
+		"Arial":              "",
+		"":                   "",
+	} {
+		got, ok := OfficeSubstitute(family)
+		if got != want || ok != (want != "") {
+			t.Errorf("OfficeSubstitute(%q) = %q, %t, expected %q", family, got, ok, want)
+		}
+	}
+	for family, sub := range officeSubstitutes {
+		if WindowsHas(family) {
+			t.Errorf("the VM has %q, which has the substitute %q", family, sub)
+		}
+		if !WindowsHas(sub) {
+			t.Errorf("the VM does not have %q, the substitute of %q", sub, family)
+		}
+		if next, ok := OfficeSubstitute(sub); ok {
+			t.Errorf("the substitute %q of %q has the substitute %q", sub, family, next)
+		}
+	}
+}

@@ -204,6 +204,30 @@ func TestTableBackground(t *testing.T) {
 	}
 }
 
+// TestTableGradient checks that a background of a table that is a
+// gradient, as the fill of the theme of Themed Style 1, goes over the whole
+// grid, and is not the mean of its colors (bnc480256.pptx of LibreOffice).
+func TestTableGradient(t *testing.T) {
+	red, blue := RGBA{R: 1, A: 1}, RGBA{B: 1, A: 1}
+	tab := &Table{
+		Cols: []float64{100},
+		Rows: []TableRow{{Height: 50, Cells: []TableCell{{}}}, {Height: 50, Cells: []TableCell{{}}}},
+		Fill: Paint{Kind: PaintGradient, Gradient: Gradient{Stops: []Stop{{Pos: 0, Color: red}, {Pos: 1, Color: blue}}, Angle: 90}},
+	}
+	s := NewScene(ivy.Config{})
+	s.AddTable(tab, 100, 100, okage.IdentityTransform(), testTheme)
+	pix, _ := okage.NewPixmap(100, 100)
+	pix.Fill(okage.ColorWhite)
+	if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+		t.Fatal(err)
+	}
+	top, _ := pix.Pixel(50, 3)
+	bottom, _ := pix.Pixel(50, 96)
+	if top.Red() < 200 || top.Blue() > 60 || bottom.Blue() < 200 || bottom.Red() > 60 {
+		t.Errorf("expected red at the top and blue at the bottom, got %v and %v", top, bottom)
+	}
+}
+
 // TestNearestGeometry checks that the custom geometry of a layout wins over
 // the preset geometry of its master, so that a placeholder of the slide
 // takes the paths of the layout (custgeom-nofill-path.pptx of LibreOffice).

@@ -36,6 +36,15 @@ type ExcelRows struct {
 	// whole number of pixels, as Excel does when it opens a file of
 	// Office Open XML.
 	Refit bool
+	// Strict makes Fit grow a row whose cells have fonts of measuredRows
+	// to its estimate, when the estimate is a little higher than the
+	// height in the file. The estimate of such a row has no error of the
+	// fonts: Excel 2024 fits the rows 8 and 11 of the sheet "Read Me" of
+	// poi/xls/d-star.xls, of 58 pixels in the file, to 3 lines of
+	// Calibri of 11 points, 60 pixels. A row stays higher than its
+	// estimate, as the rows of 3 lines of Arial of 9 points of
+	// poi/xls/42464-exp-ptg-ok.xls do where ivy wraps 2 lines.
+	Strict bool
 
 	// print and screen are P and S of the default font.
 	print, screen int
@@ -116,6 +125,12 @@ type rowMetrics struct {
 // poi/xls/landscape-a4-drawing.xls, whose default font is Dotum of 11
 // points and whose default height is 19 pixels, 106 dots high: P of 121
 // dots fits them.
+//
+// The probe c112-fonts.xlsx of round 21 of the review, which Excel 2024
+// fitted on 2026-12-23, gives S of Century Gothic of 10 points, 18 pixels,
+// as the rows 1 and 2 of the sheet Data of poi/xls/ex45978.xls show. P is
+// the height of the face that GDI gives at 83 pixels for each em, 99 dots,
+// and 9 dots, as for Century Gothic of 9 and 11 points.
 var measuredRows = map[rowFont]rowMetrics{
 	{family: "dotum", size: 11}:                {121, 19},
 	{family: "돋움", size: 11}:                   {121, 19},
@@ -138,6 +153,7 @@ var measuredRows = map[rowFont]rowMetrics{
 	{family: "calibri", size: 14}:              {150, 25},
 	{family: "calibri", size: 16}:              {171, 28},
 	{family: "century gothic", size: 9}:        {99, 19},
+	{family: "century gothic", size: 10}:       {108, 18},
 	{family: "century gothic", size: 11}:       {119, 22},
 	{family: "courier new", size: 10}:          {96, 18},
 	{family: "courier new", size: 12}:          {115, 21},
@@ -296,6 +312,10 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 			continue
 		}
 		px := 0.0
+		// exact is set while the fonts of the cells are fonts of
+		// measuredRows, and the fonts of the cells that wrap have the
+		// advances of gdiWidths
+		exact := true
 		for k := range r.Cells {
 			c := &r.Cells[k]
 			tall, isMerged := merged[[2]int{r.Index, c.Col}]
@@ -319,6 +339,7 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 				st = &one
 			}
 			px = max(px, e.cellPixels(sh, c, st))
+			exact = exact && e.measured(st.Font) && len(c.Runs) == 0 && (!wraps(st) || e.hinted(st.Font))
 		}
 		if px == 0 {
 			// a row without cells keeps its height
@@ -330,10 +351,13 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 		// row of another height in a file of Office Open XML (Refit): it
 		// prints the rows of 13.2 and 13.8 points of
 		// libreoffice/xlsx/tdf130959.xlsx 17 and 19 pixels high.
+		// With Strict, the estimate of a row of measured fonts wins when
+		// it is higher.
 		if r.Height > 0 {
 			file := r.Height / e.printed(1)
 			whole := !e.Refit || math.Abs(file-math.Round(file)) < 0.02
-			if whole && math.Abs(file-px) <= max(fitSlack, px*fitSlackRatio) || grow && px < file {
+			slack := whole && math.Abs(file-px) <= max(fitSlack, px*fitSlackRatio) && (!e.Strict || !exact || px <= file)
+			if slack || grow && px < file {
 				continue
 			}
 		}
@@ -378,7 +402,7 @@ func (e *ExcelRows) cellPixels(sh *Sheet, c *Cell, st *Style) float64 {
 		// rounded to pixels at the size in whole pixels
 		width := sh.colWidth(c.Col)/e.digit.Print*e.digit.Pixels - wrapPadding - st.Indent*screenDPI/72
 		ppem := math.Round(f.Size * screenDPI / 72)
-		return line * float64(wrappedLines(text, ppem, width, pixelWidthFunc(f.Family)))
+		return line * float64(wrappedLines(text, ppem, width, pixelWidthFunc(f.Family, f.Bold)))
 	}
 	return line
 }
@@ -396,22 +420,36 @@ const wrapPadding = 4
 // pixels with the bitmaps of the font. With it, the 60 rows of
 // poi/xls/landscape-a4-japanese.xls take as many lines as in Excel. With
 // the advances rounded to the nearest pixel, the header of the sheet takes
-// one line, and Excel gives it two.
-func pixelWidthFunc(family string) func(string, float64) float64 {
+// one line, and Excel gives it two. Calibri and Arial of the sizes of
+// gdiWidths take the advances of GDI, bold or not.
+func pixelWidthFunc(family string, bold bool) func(string, float64) float64 {
 	widths := &calibriWidths
-	if isArial(family) {
+	gdi := ""
+	switch {
+	case isArial(family):
 		widths = &arialWidths
+	case strings.EqualFold(strings.TrimSpace(family), "calibri"):
+		gdi = "calibri"
 	}
 	f, ok := fontdb.LookupEastAsian(family)
 	pgothic := ok && f.Family == "MS PGothic"
 	return func(s string, ppem float64) float64 {
+		var hinted *[0x180 - 0x20]uint8
+		if gdi != "" {
+			hinted = gdiWidths[gdiFont{family: gdi, ppem: int(ppem), bold: bold}]
+		}
 		px := 0.0
 		for _, r := range s {
 			if em := pgothicWidth(r); pgothic && em > 0 {
 				px += math.Ceil(em*ppem - 1e-9)
 				continue
 			}
-			px += math.Round(float64(runeUnits(widths, r)) * ppem / 2048)
+			units := runeUnits(widths, r)
+			if hinted != nil && r >= 0x20 && r < 0x180 && units > 0 {
+				px += float64(hinted[r-0x20])
+				continue
+			}
+			px += math.Round(float64(units) * ppem / 2048)
 		}
 		return px
 	}
@@ -509,6 +547,29 @@ func wrappedLines(s string, size, width float64, measure func(string, float64) f
 		}
 	}
 	return min(n, maxRowPixels)
+}
+
+// measured reports whether measuredRows holds P and S of the font f, as
+// cellPixels measures it. A size of 0 is the size of the default font.
+func (e *ExcelRows) measured(f Font) bool {
+	if !(f.Size > 0) {
+		f.Size = e.def.Size
+	}
+	_, ok := measuredRows[rowFont{family: strings.ToLower(strings.TrimSpace(f.Family)), size: f.Size}]
+	return ok
+}
+
+// hinted reports whether gdiWidths holds the advances of the font f on the
+// screen. A size of 0 is the size of the default font.
+func (e *ExcelRows) hinted(f Font) bool {
+	if !(f.Size > 0) {
+		f.Size = e.def.Size
+	}
+	if !strings.EqualFold(strings.TrimSpace(f.Family), "calibri") {
+		return false
+	}
+	_, ok := gdiWidths[gdiFont{family: "calibri", ppem: int(math.Round(f.Size * screenDPI / 72)), bold: f.Bold}]
+	return ok
 }
 
 // metrics returns P and S of the font f: the measures of measuredRows, or

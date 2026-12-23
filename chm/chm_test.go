@@ -88,9 +88,9 @@ func TestOpen(t *testing.T) {
 		if !slices.Equal(src.TOC, wantTOC) {
 			t.Errorf("expected the table of contents %+v, got: %+v", wantTOC, src.TOC)
 		}
-		if src.Title != "Help of Tests" || len(src.StyleSheets) != 4 || src.StyleSheets[0] != ebook.PaperStyle ||
-			src.StyleSheets[1] != ebook.CalibreMarginStyle(ivy.Paper{}) || src.StyleSheets[2] != ebook.BrowserStyle ||
-			src.StyleSheets[3] != ebook.BodyStyle {
+		wantStyles := []string{ebook.PaperStyle, ebook.CalibreMarginStyle(ivy.Paper{}), ebook.BrowserStyle,
+			ebook.ClipStyle, ebook.BodyStyle, ebook.PreStyle}
+		if src.Title != "Help of Tests" || !slices.Equal(src.StyleSheets, wantStyles) {
 			t.Errorf("expected the title and the style sheets, got: %q %d", src.Title, len(src.StyleSheets))
 		}
 		data, err := fs.ReadFile(src.FS, "pages/a.htm")

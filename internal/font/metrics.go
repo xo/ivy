@@ -174,6 +174,31 @@ func (m WindowsMetrics) EastAsianLine() (float64, bool) {
 	return eastAsianLine * float64(win) / float64(m.UnitsPerEm), true
 }
 
+// windowsRegularOnly holds the families of the fonts of the Windows VMs of
+// the review that have no bold face, in lower case. Office draws their
+// bold text with a synthetic bold: the PDF files of Office in the cache of
+// the review fill and stroke it.
+var windowsRegularOnly = map[string]bool{
+	"arial black":               true,
+	"franklin gothic book":      true,
+	"franklin gothic demi cond": true,
+	"lucida sans unicode":       true,
+	"monotype corsiva":          true,
+	"ms gothic":                 true,
+	"ms pgothic":                true,
+	"simsun":                    true,
+	"sylfaen":                   true,
+	"symbol":                    true,
+	"wingdings":                 true,
+}
+
+// WindowsRegularOnly reports whether the font family of the Windows VMs of
+// the review has no bold face, so that Office draws its bold text with a
+// synthetic bold. The case of family does not matter.
+func WindowsRegularOnly(family string) bool {
+	return windowsRegularOnly[strings.ToLower(strings.TrimSpace(family))]
+}
+
 // boldWords are the words of a family name that give a weight of 600 or
 // more, in lower case.
 var boldWords = []string{"demi", "demibold", "semibold", "bold", "extrabold", "ultrabold", "heavy", "black"}

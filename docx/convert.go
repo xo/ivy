@@ -40,7 +40,7 @@ const documentName = "index.xhtml"
 // section whose columns run from right to left are left to right, unless
 // they set their own direction, and so are the cells of a table whose
 // columns run from right to left.
-const styleSheet = `html { font-family: serif; font-size: 10pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
+const styleSheet = `html { font-family: serif; font-size: 10pt; line-height: 1.17; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
 body { margin: 0; counter-reset: note; -ivy-text-autospace: ideograph-alpha ideograph-numeric }
 p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; widows: 2 }
 .rtl > * { direction: ltr }
@@ -480,9 +480,11 @@ const spaceShrink = "0.0625"
 // a file in the mode of Word 2003 and earlier, or with
 // w:useWord97LineBreakRules, does not break after a slash
 // (libreoffice/docx/table-missing-join.docx). A file without a mode is a
-// file of Word 2007. In Word 2013 and later, the spaces and the tabs at
-// the end of a line do not count in its height
-// (libreoffice/docx/tdf153136.docx).
+// file of Word 2007. The spaces and the tabs at the end of a line do not
+// count in its height (libreoffice/docx/tdf153136.docx). Word on the VM
+// of the review leaves them out in the mode of Word 2003 too
+// (poi/docx/illustrative-cases.docx), and no line passes the bottom of the
+// page by its descent (D52).
 func (c *converter) wordRules() string {
 	var s css
 	if c.compatMode >= 15 {
@@ -496,9 +498,7 @@ func (c *converter) wordRules() string {
 	} else {
 		s.set("-ivy-line-break", "word")
 	}
-	if c.compatMode >= 15 {
-		s.set("-ivy-trailing-height", "none")
-	}
+	s.set("-ivy-trailing-height", "none")
 	return "html { " + s.String() + " }\n" + c.separatorRules()
 }
 

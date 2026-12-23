@@ -14,8 +14,10 @@
 //
 // The package writes the English names of the months and the days, the
 // decimal point ".", and the thousands separator ",". It ignores the locale
-// of a code, such as [$-409], and the fill of the character after "*". It
-// keeps the currency symbol of a code such as [$€-407].
+// of a code, such as [$-409]. It keeps the currency symbol of a code such
+// as [$€-407], the place of the fill of the character after "*"
+// (Result.Fill), and the spaces of ? and _ that take the width of a digit
+// or of a character (Result.Pads).
 package numfmt
 
 import (
@@ -39,6 +41,75 @@ type Result struct {
 	// AsText is set when a format of text only, such as "@", shows a
 	// number. Excel aligns such a number to the left, as text.
 	AsText bool
+	// Fill is set when the section repeats a character to fill the width
+	// of the cell, as "*" and the character do in the formats of
+	// accounting, such as _("$"* #,##0.00_). FillAt is then the offset in
+	// bytes in Text of the fill: Excel puts the text before it at the
+	// left of the cell, and the text after it at the right.
+	Fill   bool
+	FillAt int
+	// Pads are the spaces of Text that take the width of another text:
+	// the space of a placeholder ? takes the width of a digit, and the
+	// space of _ takes the width of the character after it, such as ")"
+	// in _). Pads is in the order of the text.
+	Pads []Pad
+}
+
+// Pad is a space of a formatted text that takes the width of another
+// text.
+type Pad struct {
+	// At is the offset in bytes in Result.Text of the space.
+	At int
+	// Width is the text whose width the space takes, such as "0".
+	Width string
+}
+
+// The marks of a formatted text, until finish takes them out: fillMark
+// marks the place of the fill, digitMark a space of the width of a digit,
+// and widthMark a space of the width of the character after it.
+const (
+	fillMark  = "\x00"
+	digitMark = "\x01"
+	widthMark = "\x02"
+)
+
+// finish takes the marks out of the text of res, and sets Fill, FillAt and
+// Pads.
+func finish(res Result) Result {
+	s := res.Text
+	if !strings.ContainsAny(s, fillMark+digitMark+widthMark) {
+		return res
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case fillMark[0]:
+			if !res.Fill {
+				res.Fill, res.FillAt = true, b.Len()
+			}
+			i++
+		case digitMark[0]:
+			res.Pads = append(res.Pads, Pad{At: b.Len(), Width: "0"})
+			b.WriteByte(' ')
+			i++
+		case widthMark[0]:
+			i++
+			if i == len(s) {
+				break
+			}
+			r := runeAt(s, i)
+			if r[0] > widthMark[0] {
+				res.Pads = append(res.Pads, Pad{At: b.Len(), Width: r})
+			}
+			b.WriteByte(' ')
+			i += len(r)
+		default:
+			b.WriteByte(s[i])
+			i++
+		}
+	}
+	res.Text = b.String()
+	return res
 }
 
 // builtin holds the codes of the built-in formats, by their number, as
@@ -229,7 +300,7 @@ func (f *Format) Number(v float64, date1904 bool) Result {
 	default:
 		res.Text = sec.formatNumber(math.Abs(v), neg)
 	}
-	return res
+	return finish(res)
 }
 
 // Text formats the text s.
@@ -250,10 +321,17 @@ func (f *Format) Text(s string) Result {
 		case tokLiteral:
 			b.WriteString(t.text)
 		case tokText:
-			b.WriteString(s)
+			// the text loses the bytes of the marks, which Excel does
+			// not show
+			b.WriteString(strings.Map(func(r rune) rune {
+				if r <= rune(widthMark[0]) {
+					return -1
+				}
+				return r
+			}, s))
 		}
 	}
-	return Result{Text: b.String(), Color: sec.color}
+	return finish(Result{Text: b.String(), Color: sec.color})
 }
 
 // textOnly reports whether the format has one section, and the section
@@ -432,6 +510,7 @@ func split(code string) []string {
 // parseSection parses one section of a code.
 func parseSection(s string) section {
 	var sec section
+	fill := false
 	lit := func(text string) {
 		if n := len(sec.tokens); n > 0 && sec.tokens[n-1].kind == tokLiteral {
 			sec.tokens[n-1].text += text
@@ -457,10 +536,16 @@ func parseSection(s string) section {
 			i += 1 + len(r)
 		case c == '_' && i+1 < len(s):
 			// a space of the width of the next character
-			lit(" ")
-			i += 1 + len(runeAt(s, i+1))
+			r := runeAt(s, i+1)
+			lit(widthMark + r)
+			i += 1 + len(r)
 		case c == '*' && i+1 < len(s):
-			// the fill with the next character is left out
+			// the place of the fill with the next character. Excel fills
+			// at one place of a section.
+			if !fill {
+				lit(fillMark)
+				fill = true
+			}
 			i += 1 + len(runeAt(s, i+1))
 		case c == '[':
 			j := strings.IndexByte(s[i:], ']')
@@ -471,6 +556,15 @@ func parseSection(s string) section {
 			}
 			sec.bracket(s[i+1:i+j], lit)
 			i += j + 1
+		case c >= '1' && c <= '9' && len(sec.tokens) > 0 && sec.tokens[len(sec.tokens)-1].kind == tokSlash:
+			// the fixed denominator of a fraction, with its zeros, such
+			// as 10 in "# ?/10"
+			j := i + 1
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
+			}
+			lit(s[i:j])
+			i = j
 		case c == '0' || c == '#' || c == '?':
 			sec.tokens = append(sec.tokens, token{kind: tokDigit, text: string(c)})
 			i++
@@ -794,7 +888,7 @@ func (sec *section) fillInt(toks []token, digits string) string {
 			case t.text == "0":
 				pieces[i] = "0"
 			case t.text == "?":
-				pieces[i] = " "
+				pieces[i] = digitMark
 			}
 		case tokLiteral:
 			pieces[i] = t.text
@@ -866,7 +960,7 @@ func fillFrac(toks []token, digits string) string {
 		case trailing && d == '0' && toks[i].text == "#":
 			pieces[i] = ""
 		case trailing && d == '0' && toks[i].text == "?":
-			pieces[i] = " "
+			pieces[i] = digitMark
 		default:
 			trailing = false
 			pieces[i] = string(d)
@@ -1009,8 +1103,25 @@ func (sec *section) fraction(v float64) string {
 	if hasInt {
 		ip := strconv.FormatFloat(whole, 'f', 0, 64)
 		if num == 0 {
-			// Excel shows the whole number, and spaces for the fraction
-			return sec.fillInt(sec.tokens[:intEnd], ip) + strings.Repeat(" ", max(0, slash-intEnd+1+denEnd))
+			// Excel shows the whole number, and spaces of the width of
+			// the fraction
+			b.WriteString(sec.fillInt(sec.tokens[:intEnd], ip))
+			for _, t := range sec.tokens[intEnd:slash] {
+				if t.kind == tokDigit {
+					b.WriteString(digitMark)
+					continue
+				}
+				for _, r := range t.text {
+					b.WriteString(widthMark + string(r))
+				}
+			}
+			b.WriteString(widthMark + "/")
+			n := denDigits
+			if fixed > 0 {
+				n = len(strconv.Itoa(fixed))
+			}
+			b.WriteString(strings.Repeat(digitMark, n))
+			return b.String()
 		}
 		if ip == "0" {
 			ip = ""
@@ -1036,7 +1147,7 @@ func (sec *section) fraction(v float64) string {
 	}
 	ds := strconv.Itoa(den)
 	for len(ds) < denDigits {
-		ds += " "
+		ds += digitMark
 	}
 	b.WriteString(ds)
 	for _, t := range denTok[denEnd:] {
@@ -1058,7 +1169,7 @@ func fillPadded(toks []token, digits string) string {
 	for _, t := range toks[:n-len(digits)] {
 		switch t.text {
 		case "?":
-			b.WriteByte(' ')
+			b.WriteString(digitMark)
 		case "0":
 			b.WriteByte('0')
 		}

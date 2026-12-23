@@ -78,6 +78,12 @@ const FloatPlacementSubstrate = `
 % first line of the float. The caption above a table took \baselineskip, 4pt more
 % than pdfLaTeX.
 \long\def\gotex@inlinefloat#1{\par\addvspace\intextsep\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\addvspace\intextsep}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
+%
+% ivy: a float that LaTeX sets here, such as a figure[h], ends as the output
+% routine ends it: \vskip\intextsep, and \lastskip zero, so the \addvspace
+% of a heading after it adds its space. ivy_herefloat.go marks the two
+% skips, so that a float at the top of a page keeps the old space.
+\long\def\gotex@herefloat#1{\par\addvspace\intextsep\gotex@floatskip0\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\vskip\intextsep\gotex@floatskip1\vskip\z@}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
 \def\@float#1{\gotex@floatbegin{#1}}
 `
 
@@ -106,10 +112,12 @@ func (e *Engine) doFloatBegin() {
 	// runs a \begin{subfigure} that follows immediately, which reassigns
 	// \@currenvir and sends this float down the inline path with no \@captype —
 	// see scanOptBracketToksNoExpand for the whole shape.
+	here := false // ivy: [h] without [H], see ivy_herefloat.go
 	if toks, ok := e.scanOptBracketToksNoExpand(); ok {
 		if s := placementBits(toks); s != "" {
 			place = s
 		}
+		here = hereOnly(toks)
 	}
 	// Capture is only safe when \@float is the body of a STANDARD float environment
 	// (\@currenvir is figure/table/figure*/table*): then \end{\@currenvir} bounds the
@@ -122,7 +130,12 @@ func (e *Engine) doFloatBegin() {
 	env := e.currentEnvName()
 	if e.inTwoColumnRegion() || strings.ContainsAny(place, "hH") || !isStandardFloatEnv(env) {
 		// The [placement] was consumed above, so the inline helper just typesets the body.
-		e.push(append([]tok{csTok("gotex@inlinefloat")}, braceNameToks(kind)...))
+		// ivy: a float that LaTeX sets here takes the space of \@addtocurcol below it.
+		helper := "gotex@inlinefloat"
+		if here && !e.inTwoColumnRegion() && isStandardFloatEnv(env) {
+			helper = "gotex@herefloat"
+		}
+		e.push(append([]tok{csTok(helper)}, braceNameToks(kind)...))
 		return
 	}
 	e.define("@captype", &meaning{kind: mMacro, body: stringToToks(kind)}, true)

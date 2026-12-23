@@ -29,9 +29,9 @@ func TestWordRules(t *testing.T) {
 		want, not    []string
 	}{
 		{"15", mode("15"), []string{"-ivy-space-shrink: 0.0625", "-ivy-break-justify: justify", "-ivy-line-break: word;", "-ivy-trailing-height: none"}, nil},
-		{"14", mode("14"), []string{"-ivy-break-justify: justify", "-ivy-line-break: word }"}, []string{"-ivy-space-shrink", "-ivy-trailing-height"}},
-		{"11", mode("11"), []string{"-ivy-line-break: word97"}, []string{"-ivy-space-shrink"}},
-		{"none", "", []string{"-ivy-line-break: word }"}, []string{"-ivy-space-shrink"}},
+		{"14", mode("14"), []string{"-ivy-break-justify: justify", "-ivy-line-break: word;", "-ivy-trailing-height: none"}, []string{"-ivy-space-shrink"}},
+		{"11", mode("11"), []string{"-ivy-line-break: word97", "-ivy-trailing-height: none"}, []string{"-ivy-space-shrink"}},
+		{"none", "", []string{"-ivy-line-break: word;", "-ivy-trailing-height: none"}, []string{"-ivy-space-shrink", "-ivy-page-overflow"}},
 		{"word97", mode("15") + `<w:useWord97LineBreakRules/>`, []string{"-ivy-line-break: word97"}, nil},
 		{"shift return", mode("15") + `<w:doNotExpandShiftReturn/>`, nil, []string{"-ivy-break-justify"}},
 	} {
@@ -52,10 +52,10 @@ func TestWordRules(t *testing.T) {
 }
 
 // TestTrailingSpaceFont checks that a run of only spaces or tabs does not
-// give a paragraph its font in Word 2013 and later, so that a space of a
-// large font does not make the line taller, as in
-// libreoffice/docx/tdf153136.docx, and that a run of text does. In Word
-// 2003 it does (poi/docx/illustrative-cases.docx).
+// give a paragraph its font, so that a space of a large font does not make
+// the line taller, as in libreoffice/docx/tdf153136.docx, and that a run
+// of text does. Word on the VM of the review does the same in the mode of
+// Word 2003 (poi/docx/illustrative-cases.docx, D52).
 func TestTrailingSpaceFont(t *testing.T) {
 	big := `<w:rPr><w:sz w:val="96"/></w:rPr>`
 	mode15 := fixture.WordPart{ID: "rIdG", Type: "settings", Name: "word/settings.xml", Data: fixture.WordXML("w:settings",
@@ -69,7 +69,7 @@ func TestTrailingSpaceFont(t *testing.T) {
 		{"tab", `<w:r>` + big + `<w:tab/></w:r>`, true, false},
 		{"text", `<w:r>` + big + `<w:t xml:space="preserve">Big </w:t></w:r>`, true, true},
 		{"no-break space", `<w:r>` + big + `<w:t>` + "\u00a0" + `</w:t></w:r>`, true, true},
-		{"space of Word 2003", `<w:r>` + big + `<w:t xml:space="preserve"> </w:t></w:r>`, false, true},
+		{"space of Word 2003", `<w:r>` + big + `<w:t xml:space="preserve"> </w:t></w:r>`, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var parts []fixture.WordPart
@@ -81,6 +81,32 @@ func TestTrailingSpaceFont(t *testing.T) {
 			p, _, _ = strings.Cut(p, ">")
 			if got := strings.Contains(p, "font-size: 48pt"); got != tt.big {
 				t.Errorf("got the font of the run in the paragraph %t, want %t:\n%s", got, tt.big, p)
+			}
+		})
+	}
+}
+
+// TestSpacesMarkFont checks that a paragraph of only spaces and tabs takes
+// the font of its mark, as an empty paragraph does. Word gives such a
+// paragraph of spaces of 24 points and a mark of 8 points the height of the
+// mark (D52).
+func TestSpacesMarkFont(t *testing.T) {
+	big := `<w:rPr><w:sz w:val="48"/></w:rPr>`
+	for _, tt := range []struct {
+		name, runs string
+		want       string
+	}{
+		{"spaces", `<w:r>` + big + `<w:t xml:space="preserve">  </w:t><w:tab/></w:r>`, "font-size: 8pt"},
+		{"empty", ``, "font-size: 8pt"},
+		{"text", `<w:r>` + big + `<w:t>Big</w:t></w:r>`, "font-size: 24pt"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := `<w:p><w:pPr><w:rPr><w:sz w:val="16"/></w:rPr></w:pPr>` + tt.runs + `</w:p>`
+			html, _ := convertHTML(t, fixture.DOCX(p))
+			_, par, _ := strings.Cut(html, "<p ")
+			par, _, _ = strings.Cut(par, ">")
+			if !strings.Contains(par, tt.want) {
+				t.Errorf("expected %q in the paragraph:\n%s", tt.want, par)
 			}
 		})
 	}

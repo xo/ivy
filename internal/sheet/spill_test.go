@@ -1,6 +1,7 @@
 package sheet
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
@@ -134,6 +135,43 @@ func TestSpillEarlierColumn(t *testing.T) {
 		r, _ := w.usedRange()
 		if test.col1 > 1 && r.Col1 < test.col1 || test.col1 == 1 && r.Col1 != 1 {
 			t.Errorf("%s: expected the used range to end at the column %d, got: %+v", test.name, test.col1, r)
+		}
+	}
+}
+
+// TestSpillStops checks that a text stops at the next cell that holds a
+// value, also a formula that gives an empty text: its cell takes the empty
+// cells up to that cell and cuts the text. A text over an empty cell that
+// draws a fill goes on as before.
+func TestSpillStops(t *testing.T) {
+	long := strings.Repeat("abcdefgh ", 7)
+	fill := DefaultStyle
+	fill.Fill = color.NRGBA{R: 255, A: 255}
+	for _, test := range []struct {
+		name  string
+		cells []Cell
+		want  string
+	}{
+		{"empty value", []Cell{{Col: 0, Text: long}, {Col: 2, EmptyValue: true}}, `<td class="c" colspan="2">` + long + `</td>`},
+		{"text", []Cell{{Col: 0, Text: long}, {Col: 2, Text: "z"}}, `<td class="c" colspan="2">` + long + `</td><td>z</td>`},
+		{"fill", []Cell{{Col: 0, Text: long}, {Col: 1, Style: 1}, {Col: 2, Text: "z"}}, `<td>` + long + `</td>`},
+		{"own fill", []Cell{{Col: 0, Text: long, Style: 1}, {Col: 2, Text: "z"}}, `<td class="s1">` + long + `</td>`},
+		{"none", []Cell{{Col: 0, Text: long}}, `<td>` + long + `</td>`},
+	} {
+		sh := &Sheet{
+			Name: "Spill", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+			Rows: []Row{
+				{Index: 0, Cells: []Cell{{Col: 0, Text: "x"}, {Col: 5, Text: "y"}}},
+				{Index: 1, Cells: test.cells},
+			},
+		}
+		wb := &Workbook{Sheets: []*Sheet{sh}, Styles: []Style{DefaultStyle, fill}, Excel: true}
+		src, err := wb.Source(t.Context(), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if doc := document(t, src, 0); !strings.Contains(doc, test.want) {
+			t.Errorf("%s: expected %q in the document:\n%s", test.name, test.want, doc)
 		}
 	}
 }

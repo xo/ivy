@@ -259,6 +259,40 @@ func marksOf(res *condResult) bool {
 	return res != nil && (res.bar != nil || res.icon != nil)
 }
 
+// stopAt returns the number of the columns from band[k] up to the next
+// column of the band that holds a value (text), when the text of the cell
+// of the column band[k] of the row i goes past the empty cells between,
+// and these cells show nothing of their own. It returns 0 otherwise. Excel
+// stops the text at that column, also when it holds a formula that gives
+// an empty text (Cell.EmptyValue), and LibreOffice does the same.
+func (w *writer) stopAt(i int, row *Row, cell *Cell, st *Style, band []int, k int, text []bool) int {
+	j := k + 1
+	for j < len(band) && !text[j] {
+		j++
+	}
+	if j == len(band) || j == k+1 {
+		return 0
+	}
+	if w.textWidth(cell, st) <= w.bandWidth(band[k:j])+0.5 {
+		return 0
+	}
+	for c := k + 1; c < j; c++ {
+		if !w.plain(i, row, band, c) {
+			return 0
+		}
+	}
+	return j - k
+}
+
+// bandWidth returns the width in points of the columns cols.
+func (w *writer) bandWidth(cols []int) float64 {
+	width := 0.0
+	for _, c := range cols {
+		width += w.colWidth(c)
+	}
+	return width
+}
+
 // cutAtBand reports whether the text of the cell of the column band[k] of
 // the row i goes past the right edge of the band, over cells that show
 // nothing of their own.
