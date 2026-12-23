@@ -147,3 +147,19 @@ func TestFontFallback(t *testing.T) {
 func approx(a, b float64) bool {
 	return math.Abs(a-b) < 0.01
 }
+
+// TestSmallCapsSize checks that a synthetic small capital is 0.8 of the
+// size of the text, rounded to the nearest half point with the line breaks
+// of Word, as Word draws it.
+func TestSmallCapsSize(t *testing.T) {
+	style := textStyle(t, weasyprint(nil)).Copy()
+	style.Set("font_size", Float(13))
+	if got := smallCapsSize(style); math.Abs(got-10.4) > 1e-9 {
+		t.Errorf("auto: got %v, want 10.4", got)
+	}
+	// 10.4px is 7.8pt, which Word rounds to 8pt.
+	style.Set("line_break", String("word"))
+	if got := smallCapsSize(style); math.Abs(got-8/0.75) > 1e-9 {
+		t.Errorf("word: got %v, want %v", got, 8/0.75)
+	}
+}

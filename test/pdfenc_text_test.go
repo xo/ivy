@@ -345,6 +345,10 @@ func pdfFonts(ctx context.Context, path string) (all int, bad []string, err erro
 var textOrderDiffers = map[string]string{
 	"idpf/epub/regime-anticancer-arabic.epub": "pdftotext puts a bracket between a text from right to left " +
 		"and a text from left to right in the order of the page, not in the order of the text",
+	"poi/xls/angelo-edu-content-files-19555-nsse-2011-multiyear-benchmark.xls": "on page 2, the test keeps a " +
+		"glyph only when its middle is inside the clip, and it drops the tall glyphs l, b and t of a line of a text box. " +
+		"ivy and the written file draw the line whole. The test then reads \"between\" as \"e\" and \"ween\", and the " +
+		"page holds more than maxOccurrences places of \"e\", so matchWords does not find the right one",
 	"poi/docx/rtl.docx": "pdftotext puts a bracket between a text from right to left " +
 		"and a text from left to right in the order of the page, not in the order of the text",
 	"poi/docx/stress004.docx": arabicPieces,

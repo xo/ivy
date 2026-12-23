@@ -177,6 +177,11 @@ type Row struct {
 	Hidden bool
 	// Fit asks ExcelRows.Fit to fit the height of the row to its cells.
 	Fit bool
+	// ThickBottom is set for a row of Excel that has thickBot of
+	// SpreadsheetML or fExDes of the record ROW of BIFF8: a cell of the
+	// row or the top of a cell below it has a medium or a thicker border.
+	// Excel prints the text at the bottom of its cells higher (textShift).
+	ThickBottom bool
 	// Style is the style of the cells of the row that the sheet does not
 	// hold, or 0.
 	Style int

@@ -830,9 +830,13 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 	// (poi/doc/53446.doc). It does not join a paragraph to a table, or a
 	// cell to the text after its table. A paragraph whose mark is hidden
 	// keeps the style of its characters, and takes no line when it shows
-	// nothing (poi/doc/53379.doc).
+	// nothing (poi/doc/53379.doc). When a deleted table is between the
+	// paragraph and the next one, crossed is set. Word then gives the
+	// paragraph the properties of the next one, and the next one keeps a
+	// line of its own (page 8 of poi/doc/53446.doc).
 	var (
 		held     bool
+		crossed  bool
 		heldN    int
 		heldMark char
 		heldPap  pap
@@ -854,19 +858,26 @@ func (p *parser) paragraphsIn(ctx context.Context, from, to uint32) ([]paragraph
 		case cell && mc.deleted:
 			// a cell or a row that Word deletes with its row, so that its
 			// text joins the paragraph after the row
+			crossed = crossed || held
 			return
 		case !cell && mc.deleted:
 			// a paragraph of another table level, such as one in a row
 			// that Word deletes, joins the paragraph that waits
 			if !held || tableLevel(heldPap) == tableLevel(pp) {
-				held, heldN, heldMark, heldPap, heldChp = true, len(pending), mark, pp, mc
+				held, crossed, heldN, heldMark, heldPap, heldChp = true, false, len(pending), mark, pp, mc
+			} else {
+				crossed = true
 			}
 			return
 		}
 		if held && tableLevel(heldPap) != tableLevel(pp) {
 			writeHeld()
 		}
-		held = false
+		if held && crossed {
+			writePara(mark, pp, mc, pending[:heldN])
+			pending = append(pending[:0], pending[heldN:]...)
+		}
+		held, crossed = false, false
 		writePara(mark, pp, mc, pending)
 		pending = pending[:0]
 	}

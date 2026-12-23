@@ -39,10 +39,32 @@ func TestFormula(t *testing.T) {
 	}
 }
 
-// geometry returns the paths of a custom geometry of 100 by 100 points
-// with the vertices verts of 8 bytes, the segments segs and the formulas
-// sgs.
+// geometry returns the points of the paths of a custom geometry of 100 by
+// 100 points with the vertices verts of 8 bytes, the segments segs and the
+// formulas sgs.
 func geometry(t *testing.T, verts [][2]uint32, segs []uint16, sgs [][4]uint16) [][2]float64 {
+	t.Helper()
+	var vb []byte
+	for _, v := range verts {
+		vb = le.AppendUint32(le.AppendUint32(vb, v[0]), v[1])
+	}
+	return geometryOf(t, vb, 8, segs, sgs)
+}
+
+// geometry16 returns the points of the paths of a custom geometry, as
+// geometry does, with vertices of 4 bytes.
+func geometry16(t *testing.T, verts [][2]uint16, segs []uint16, sgs [][4]uint16) [][2]float64 {
+	t.Helper()
+	var vb []byte
+	for _, v := range verts {
+		vb = le.AppendUint16(le.AppendUint16(vb, v[0]), v[1])
+	}
+	return geometryOf(t, vb, 0xFFF0, segs, sgs)
+}
+
+// geometryOf returns the points of the paths of a custom geometry, as
+// geometry does, with the vertices vb of the size cb of IMsoArray.
+func geometryOf(t *testing.T, vb []byte, cb int, segs []uint16, sgs [][4]uint16) [][2]float64 {
 	t.Helper()
 	array := func(n, size int, body []byte) []byte {
 		b := le.AppendUint16(nil, uint16(n))
@@ -50,10 +72,11 @@ func geometry(t *testing.T, verts [][2]uint32, segs []uint16, sgs [][4]uint16) [
 		b = le.AppendUint16(b, uint16(size))
 		return append(b, body...)
 	}
-	var vb, sb, gb []byte
-	for _, v := range verts {
-		vb = le.AppendUint32(le.AppendUint32(vb, v[0]), v[1])
+	size := cb
+	if cb == 0xFFF0 {
+		size = 4
 	}
+	var sb, gb []byte
 	for _, s := range segs {
 		sb = le.AppendUint16(sb, s)
 	}
@@ -62,7 +85,7 @@ func geometry(t *testing.T, verts [][2]uint32, segs []uint16, sgs [][4]uint16) [
 			gb = le.AppendUint16(gb, u)
 		}
 	}
-	complexes := [][]byte{array(len(verts), 8, vb), array(len(segs), 2, sb)}
+	complexes := [][]byte{array(len(vb)/size, cb, vb), array(len(segs), 2, sb)}
 	ids := []uint16{PropVertices, PropSegmentInfo}
 	if len(sgs) > 0 {
 		complexes = append(complexes, array(len(sgs), 8, gb))
@@ -148,5 +171,96 @@ func TestArcEscapes(t *testing.T) {
 		if last := pts[len(pts)-1]; math.Abs(last[0]-100) > 0.01 || math.Abs(last[1]-50) > 0.01 {
 			t.Errorf("escape %d: expected the arc to end at 100, 50, got %v", c.esc, last)
 		}
+	}
+}
+
+// nearPoint reports whether the point p is within 0.05 points of x, y.
+func nearPoint(p [2]float64, x, y float64) bool {
+	return math.Abs(p[0]-x) < 0.05 && math.Abs(p[1]-y) < 0.05
+}
+
+// TestAngleEllipse checks the escapes msopathEscapeAngleEllipseTo and
+// msopathEscapeAngleEllipse as Word draws them: the angles are in 1/65536
+// of a degree, the second one is the sweep, and a positive sweep turns
+// counterclockwise.
+func TestAngleEllipse(t *testing.T) {
+	const fd = 65536
+	verts := [][2]uint32{{0, 0}, {10800, 10800}, {4320, 2160}, {0, 90 * fd}}
+	// from the right end of the ellipse to its top: 20 points right of
+	// the center and 10 points above it
+	segs := []uint16{segMoveTo<<13 | 1, segEscape<<13 | escAngleEllipseTo<<8 | 3, segEnd << 13}
+	pts := geometry(t, verts, segs, nil)
+	if !nearPoint(pts[1], 70, 50) {
+		t.Errorf("expected a line from the first point to 70, 50, got %v", pts[1])
+	}
+	if last := pts[len(pts)-1]; !nearPoint(last, 50, 40) {
+		t.Errorf("expected the arc to end at 50, 40, got %v", last)
+	}
+	for _, p := range pts[2:] {
+		if p[1] > 50.01 {
+			t.Errorf("expected the arc above the center, got %v", p)
+		}
+	}
+	// a negative sweep turns clockwise, down to the bottom
+	sweep := int32(-90 * fd)
+	verts[3] = [2]uint32{0, uint32(sweep)}
+	segs[1] = segEscape<<13 | escAngleEllipse<<8 | 3
+	pts = geometry(t, verts[1:], segs[1:], nil)
+	if !nearPoint(pts[0], 70, 50) || !nearPoint(pts[len(pts)-1], 50, 60) {
+		t.Errorf("expected an arc from 70, 50 to 50, 60, got %v to %v", pts[0], pts[len(pts)-1])
+	}
+}
+
+// TestQuadrants checks the escapes msopathEscapeEllipticalQuadrantX and
+// msopathEscapeEllipticalQuadrantY: the first quarter starts along its
+// axis, and the next one along the other axis.
+func TestQuadrants(t *testing.T) {
+	verts := [][2]uint16{{0, 10800}, {10800, 0}, {21600, 10800}}
+	for _, c := range []struct {
+		esc uint16
+		// the point of the curve that the first control point lies on the
+		// side of
+		ctrl [2]float64
+	}{
+		{escQuadrantX, [2]float64{27.6, 50}},
+		{escQuadrantY, [2]float64{0, 22.4}},
+	} {
+		segs := []uint16{segMoveTo<<13 | 1, segEscape<<13 | c.esc<<8 | 2, segEnd << 13}
+		pts := geometry16(t, verts, segs, nil)
+		if len(pts) != 7 {
+			t.Fatalf("escape %d: expected a point and two curves, got %v", c.esc, pts)
+		}
+		if !nearPoint(pts[1], c.ctrl[0], c.ctrl[1]) {
+			t.Errorf("escape %d: expected the first control point at %v, got %v", c.esc, c.ctrl, pts[1])
+		}
+		if !nearPoint(pts[3], 50, 0) || !nearPoint(pts[6], 100, 50) {
+			t.Errorf("escape %d: expected the curves to end at 50, 0 and 100, 50, got %v and %v", c.esc, pts[3], pts[6])
+		}
+	}
+}
+
+// TestQuadraticBezier checks the escape msopathEscapeQuadraticBezier: two
+// control points give two curves that meet half way between them.
+func TestQuadraticBezier(t *testing.T) {
+	verts := [][2]uint32{{0, 21600}, {0, 0}, {21600, 0}, {21600, 21600}}
+	segs := []uint16{segMoveTo<<13 | 1, segEscape<<13 | escQuadBezier<<8 | 3, segEnd << 13}
+	pts := geometry(t, verts, segs, nil)
+	if len(pts) != 7 {
+		t.Fatalf("expected a point and two curves, got %v", pts)
+	}
+	if !nearPoint(pts[3], 50, 0) || !nearPoint(pts[6], 100, 100) {
+		t.Errorf("expected the curves to end at 50, 0 and 100, 100, got %v and %v", pts[3], pts[6])
+	}
+}
+
+// TestGuideVertex16 checks that a coordinate of a vertex of 4 bytes from
+// 0x8000 takes the value of a formula.
+func TestGuideVertex16(t *testing.T) {
+	verts := [][2]uint16{{0, 0}, {0x8000, 21600}}
+	segs := []uint16{segMoveTo<<13 | 1, segLineTo<<13 | 1, segEnd << 13}
+	sgs := [][4]uint16{{sgfProduct | sgCalculated1, PropGeoRight, 1, 2}}
+	pts := geometry16(t, verts, segs, sgs)
+	if last := pts[len(pts)-1]; !nearPoint(last, 50, 100) {
+		t.Errorf("expected the line to end at 50, 100, got %v", last)
 	}
 }

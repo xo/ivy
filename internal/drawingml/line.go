@@ -234,6 +234,8 @@ func (l *Line) shader(box okage.Rect) (okage.Shader, bool) {
 		return l.Paint.Gradient.shader(box)
 	case PaintPattern:
 		return l.Paint.patternShader(), true
+	case PaintHatch:
+		return okage.SolidColor(l.Paint.Color.Okage()), true
 	case PaintPicture:
 		return okage.SolidColor(RGBA{0.5, 0.5, 0.5, 1}.Okage()), true
 	}

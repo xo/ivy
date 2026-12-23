@@ -73,7 +73,7 @@ func TestSymbolBulletLine(t *testing.T) {
 	body := `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing w:line="360" w:lineRule="auto"/></w:pPr>` +
 		`<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="18"/></w:rPr><w:t>Item</w:t></w:r></w:p>`
 	html, _ := convertHTML(t, fixture.DOCX(body, numbering))
-	if want := "min-width: 18pt; text-indent: 0; line-height: 1.84; font-size: 10pt"; !strings.Contains(html, want) {
+	if want := `<span style="line-height: 1.84; font-size: 10pt`; !strings.Contains(html, want) {
 		t.Errorf("expected %q:\n%s", want, html)
 	}
 }
@@ -90,7 +90,7 @@ func TestCourierBulletLine(t *testing.T) {
 	body := `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>` +
 		`<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t>Item</w:t></w:r></w:p>`
 	html, _ := convertHTML(t, fixture.DOCX(body, numbering))
-	if want := "text-indent: 0; line-height: 0;"; !strings.Contains(html, want) {
+	if want := `<span style="line-height: 0; font-family: &quot;Courier New&quot;`; !strings.Contains(html, want) {
 		t.Errorf("expected %q:\n%s", want, html)
 	}
 }

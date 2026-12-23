@@ -327,6 +327,11 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		if isStr(containingBlock.Style.Get("direction"), "rtl") {
 			offsetX *= -1
 			offsetX -= line.Width
+			// Port: upstream puts the text indent of a line of a right to
+			// left block at its left edge. It is at the start edge of the
+			// line, the right edge, so the text moves left by the indent,
+			// and right by a negative indent.
+			offsetX -= linebox.textIndent
 		}
 
 		bottom, top := lineBoxVerticality(line)
@@ -1555,6 +1560,10 @@ func splitTextBoxWidth(lc *layoutContext, box *Box, availableWidth *float64, ski
 // position of margin boxes.
 func lineBoxVerticality(box *Box) (maxY, minY float64) {
 	var topBottomSubtrees []*Box
+	var extra float64
+	if box.extra().multipleSpace != 0 {
+		box.ownExtra().multipleSpace = 0
+	}
 	maxY, minY = alignedSubtreeVerticality(box, &topBottomSubtrees, 0)
 	type subtreeMinMax struct {
 		subtree      *Box
@@ -1583,7 +1592,12 @@ func lineBoxVerticality(box *Box) (maxY, minY float64) {
 		}
 		if len(subPositions) > 0 {
 			highestSub := slices.Max(subPositions)
-			maxY = max(maxY, minY+highestSub)
+			// Port: upstream has no -ivy-line-multiple. See multipleSpace.
+			extra = multipleSpace(box)
+			if minY+highestSub+extra > maxY {
+				maxY = minY + highestSub + extra
+				box.ownExtra().multipleSpace = extra
+			}
 		}
 	}
 
@@ -1596,11 +1610,29 @@ func lineBoxVerticality(box *Box) (maxY, minY float64) {
 			dy = minY - item.minY
 		default:
 			// Port: upstream asserts that vertical-align is bottom.
-			dy = maxY - item.maxY
+			dy = maxY - extra - item.maxY
 		}
 		translateSubtree(item.subtree, dy)
 	}
 	return maxY, minY
+}
+
+// multipleSpace returns the extra space of a line of a multiple m above 1
+// of -ivy-line-multiple below a box of vertical-align top or bottom in the
+// line box line, such as a picture of a paragraph of Word. Word makes the
+// line of a picture as high as the picture, and adds m - 1 single lines of
+// the font of the paragraph below it, as for a line of text. That is the
+// part of the strut of the line above a single line, see leadingShift.
+// Word adds 6.75 pt below a picture in a line of Times New Roman of 12 pt
+// with the multiple 1.5, as in libreoffice/docx/tdf109137.docx. It returns
+// 0 without such a multiple, and without the line breaks of Word.
+func multipleSpace(line *Box) float64 {
+	m, _, ok := lineMultipleOf(line.Style)
+	if !ok || m <= 1 || wordLineBreak(line.Style) == "" {
+		return 0
+	}
+	lineHeight, _ := strut(line.Style)
+	return max(lineHeight*(1-1/m), 0)
 }
 
 // translateSubtree is translate_subtree in weasyprint/layout/inline.py.

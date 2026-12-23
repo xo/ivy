@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -77,4 +78,18 @@ func colorDistance(a, b color.Color) int {
 		d = max(d, abs(int(v[0]>>8)-int(v[1]>>8)))
 	}
 	return d
+}
+
+// TestChromeMaxZoom makes sure that Chrome draws no page above the largest
+// zoom of its viewer, and that the cache keeps the error.
+func TestChromeMaxZoom(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "chrome.png")
+	j := &refJob{refEnv: &refEnv{dpi: 96 * (chromeMaxZoom + 1)}, kind: "pdf"}
+	err := chromeDraw(t.Context(), j, "missing.pdf", 1, out)
+	if err == nil || !isToolError(err) {
+		t.Fatalf("chromeDraw at %d dpi: got %v, want an error that the cache keeps", j.dpi, err)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatalf("chromeDraw at %d dpi wrote %s", j.dpi, out)
+	}
 }

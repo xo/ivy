@@ -64,8 +64,9 @@ func TestExcelInset(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// the inset goes to the bottom margin and to the right margin
-		if doc := document(t, src, 0); !strings.Contains(doc, "margin:54pt 51.36pt "+pt(test.bottom+0.96)+" 50.4pt;") {
+		// the gridlines go 0.48 points right of and below the margins,
+		// and the rest of the inset to the bottom and the right margins
+		if doc := document(t, src, 0); !strings.Contains(doc, "margin:54.48pt 50.88pt "+pt(test.bottom+0.48)+" 50.88pt;") {
 			t.Errorf("expected the inset of 0.96 points in the margins:\n%s", doc[:min(len(doc), 400)])
 		}
 		if n := pageCount(t, src); n != 2 {

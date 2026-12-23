@@ -3,6 +3,8 @@ package vsdx
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/xo/magic/cfb"
@@ -47,6 +49,7 @@ func binaryDrawing(doc *vsd.Document, cfg ivy.Config) *drawing {
 		colors:      make(map[int]drawingml.RGBA),
 		faces:       make(map[string]string),
 		masterParts: make(map[string]string),
+		masterNames: make(map[string]string),
 		masters:     make(map[string]*master),
 	}
 	for i, c := range defaultColors {
@@ -66,11 +69,13 @@ func binaryDrawing(doc *vsd.Document, cfg ivy.Config) *drawing {
 		// a shape without styles takes the cells of the style No Style
 		dr.defaults = [3]string{"0", "0", "0"}
 	}
-	for id, m := range doc.Masters {
+	for _, id := range slices.Sorted(maps.Keys(doc.Masters)) {
+		m := doc.Masters[id]
 		part := "master:" + strconv.Itoa(id)
 		ms := &master{byID: make(map[string]*shape)}
 		ms.shapes = binaryShapes(m.Shapes, part, ms.byID)
 		dr.masters[strconv.Itoa(id)] = ms
+		dr.addMasterName(strconv.Itoa(id), m.Name, m.NameU)
 	}
 	for _, p := range doc.Pages {
 		id := strconv.Itoa(p.ID)

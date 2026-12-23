@@ -53,6 +53,10 @@ type Master struct {
 	ID     int
 	Sheet  *Sheet
 	Shapes []*Shape
+
+	// Name and NameU are the name and the universal name of the master, or
+	// "".
+	Name, NameU string
 }
 
 // Shape is a shape of a page or of a master.

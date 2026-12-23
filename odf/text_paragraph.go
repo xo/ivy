@@ -975,9 +975,12 @@ func (c *odtConverter) marker(list *odtList, p, parent odtProps, left, indent fl
 		// The label ends, or has its center, at the start of the line,
 		// and the text after it starts at the stop. The box of the label
 		// has no width, and the label moves to the left as it is drawn.
+		// The label does not wrap in the box of no width, so that a label
+		// with a space, such as " 1)", takes one line
+		// (libreoffice/odt/tdf146272.odt).
 		mp := c.markerProps(list, p)
 		c.w.WriteString(`<span style="display: inline-block; width: 0; text-indent: 0"><span style="` +
-			odtAttrText("display: inline-block; transform: translateX("+shift+")"+joinStyle(c.spanStyle(mp, parent))) + `">`)
+			odtAttrText("display: inline-block; white-space: nowrap; transform: translateX("+shift+")"+joinStyle(c.spanStyle(mp, parent))) + `">`)
 		odtEscape(c.w, text, false)
 		c.w.WriteString(`</span></span><span style="display: inline-block; width: ` + odtPt(space) + `"></span>`)
 		return

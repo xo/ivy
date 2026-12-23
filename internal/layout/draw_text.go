@@ -50,6 +50,10 @@ func drawText(s *stream, textbox *Box, offsetX float64, textOverflow string, blo
 	if !isStr(style.Get("visibility"), "visible") || textbox.TextLayout == nil {
 		return
 	}
+	if textbox.symbolMarker != "" {
+		drawSymbolMarker(s, textbox)
+		return
+	}
 	layout := textbox.TextLayout
 	// mark is the first command of the text box, which its shadows go
 	// under.
@@ -101,6 +105,73 @@ func drawText(s *stream, textbox *Box, offsetX float64, textOverflow string, blo
 	drawTextShadows(s, style, outlines, mark,
 		[4]float64{textbox.PositionX, textbox.PositionY, textbox.Width, textbox.Height})
 	layout.Deactivate()
+}
+
+// symbolMarkerPadding is kCMarkerPaddingPx of Chromium: the space in pixels
+// between an outside symbol marker and the text of its list item, past the
+// offset of the marker.
+const symbolMarkerPadding = 7
+
+// drawSymbolMarker draws the disc, the circle or the square of the text box
+// of an outside list marker (Box.symbolMarker) as Chromium paints it
+// (ListMarker::RelativeSymbolMarkerRect and InlineMarginsForOutside). With
+// a the ascent of the primary font, rounded to whole pixels, and o two
+// thirds of a, rounded down, the symbol is (o + 1) / 2 pixels wide and
+// high, rounded down. Its left edge is o + 7 pixels before the end of the
+// marker, where the text of the list item starts, and its top is
+// 3 * (a - o) / 2 pixels, rounded down, below the top of the ascent. A
+// circle is a stroke 1 pixel wide.
+func drawSymbolMarker(s *stream, textbox *Box) {
+	style := textbox.Style
+	size := num(style.Get("font_size"))
+	m, _ := fontConfigOf(style).styleFontmap(style)
+	f, id := m.primary()
+	if f == nil || size <= 0 {
+		return
+	}
+	ascent, _, _ := m.faceExtents(id, f)
+	a := math.Round(ascent * size)
+	o := math.Floor(a * 2 / 3)
+	width := math.Floor((o + 1) / 2)
+	if width <= 0 {
+		return
+	}
+	x := textbox.PositionX + textbox.Width - o - symbolMarkerPadding
+	if isStr(style.Get("direction"), "rtl") {
+		x = textbox.PositionX + o + symbolMarkerPadding - width
+	}
+	y := textbox.PositionY + textbox.Baseline - a + math.Floor(3*(a-o)/2)
+	s.stacked(func() {
+		s.setColor(getColor(style, "color"), false)
+		s.setColor(getColor(style, "color"), true)
+		switch textbox.symbolMarker {
+		case "square":
+			s.rectangle(x, y, width, width)
+			s.fill(false)
+		case "circle":
+			ellipse(s, x, y, width, width)
+			s.setLineWidth(1)
+			s.stroke()
+		default:
+			ellipse(s, x, y, width, width)
+			s.fill(false)
+		}
+	})
+}
+
+// ellipse adds to the path of s the ellipse in the rectangle at (x, y) of
+// the size width by height, as four Bézier curves.
+func ellipse(s *stream, x, y, width, height float64) {
+	// k places the control points of a quarter of a circle.
+	const k = 0.5522847498
+	rx, ry := width/2, height/2
+	cx, cy := x+rx, y+ry
+	s.moveTo(cx+rx, cy)
+	s.curveTo(cx+rx, cy+k*ry, cx+k*rx, cy+ry, cx, cy+ry)
+	s.curveTo(cx-k*rx, cy+ry, cx-rx, cy+k*ry, cx-rx, cy)
+	s.curveTo(cx-rx, cy-k*ry, cx-k*rx, cy-ry, cx, cy-ry)
+	s.curveTo(cx+k*rx, cy-ry, cx+rx, cy-k*ry, cx+rx, cy)
+	s.close()
 }
 
 // isNone reports whether a value of block-ellipsis is 'none'.

@@ -158,7 +158,7 @@ func (c *chromeBrowser) start(env []string) error {
 	if err != nil {
 		return fmt.Errorf("the program %s is not installed: %w", chromeProgram, err)
 	}
-	dir, err := os.MkdirTemp("", "ivy-chrome-")
+	dir, err := makeRunFolder(os.TempDir(), "ivy-chrome-")
 	if err != nil {
 		return fmt.Errorf("making the folder of Chrome: %w", err)
 	}
@@ -339,13 +339,20 @@ func chromeFontsEnv(dir string, env []string) []string {
 	return []string{"FONTCONFIG_FILE=" + conf}
 }
 
+// errChromeClosed is the error of a page that needs Chrome after the end of
+// the run.
+var errChromeClosed = errors.New("the run of the review ended Chrome")
+
 // closeChrome ends the Chrome process of the run, if it started, and
-// removes the folders of each start.
+// removes the folders of each start. Chrome does not start again.
 func (e *refEnv) closeChrome() {
 	c := &e.chrome
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stop()
+	if c.err == nil {
+		c.err = errChromeClosed
+	}
 	for _, dir := range c.dirs {
 		_ = os.RemoveAll(dir)
 	}
@@ -456,6 +463,10 @@ const (
 // a page at each side, for the shadow of the page and the scroll bar.
 const chromeMargin = 40
 
+// chromeMaxZoom is the largest zoom of the viewer of Chrome 159, 500%. At a
+// larger zoom, the viewer keeps 500% and shows the page smaller.
+const chromeMaxZoom = 5
+
 // chromeDraw draws page n, from 1, of the PDF file in with Chrome. Chrome
 // opens the file in a tab with a scale of the device of 1, and the viewer
 // shows the page at the zoom dpi/96. The zoom 100% gives a point 4/3 CSS
@@ -467,7 +478,13 @@ const chromeMargin = 40
 // the frame of the viewer the size of the tab in device pixels and not in
 // CSS pixels, so at another scale the viewer is smaller or larger than the
 // tab, and shows the page in part or off its center.
+//
+// The viewer takes a zoom of at most chromeMaxZoom, so Chrome draws no page
+// above 480 dpi.
 func chromeDraw(ctx context.Context, j *refJob, in string, n int, out string) error {
+	if zoom := float64(j.dpi) / 96; zoom > chromeMaxZoom {
+		return &toolError{fmt.Errorf("the viewer of Chrome takes a zoom of at most %d, and %d dpi needs the zoom %g", chromeMaxZoom, j.dpi, zoom)}
+	}
 	w, h, err := pageBox(ctx, j, in, n)
 	if err != nil {
 		return err

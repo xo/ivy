@@ -40,6 +40,12 @@ type StackingContext struct {
 	//
 	// Port: upstream puts the context itself in the children of the box.
 	inline map[*Box]*StackingContext
+
+	// inTable is set for the context of a table cell that only its
+	// overflow makes a context (clipsCell). The table paints the
+	// background and the borders of the cell, and the context paints the
+	// rest.
+	inTable bool
 }
 
 // BlockAndCells is an item of the dict blocks_and_cells of upstream: a box,
@@ -154,7 +160,18 @@ func dispatch(box, page *Box, childContexts *[]*StackingContext, blocks *[]*Box,
 		hasTransform(style) || // 'transform: none' gives a "falsy" empty list
 		!isStr(style.Get("overflow"), "visible")
 	if definesStackingContext {
-		*childContexts = append(*childContexts, stackingContextFromBox(box, page, nil, inline))
+		sc := stackingContextFromBox(box, page, nil, inline)
+		*childContexts = append(*childContexts, sc)
+		if clipsCell(box) {
+			// Port: upstream paints the background of such a cell with its
+			// context, over the borders of the table. CSS 2.1 Appendix E
+			// and Chromium paint it with the backgrounds of the table,
+			// because overflow does not make a stacking context. The cell
+			// stays in its row without its children, so that the table
+			// paints its background and its borders.
+			sc.inTable = true
+			return copyWithChildren(box, nil)
+		}
 		return nil
 	}
 
@@ -208,6 +225,18 @@ func dispatchChildren(box, page *Box, childContexts *[]*StackingContext, blocks 
 		}
 	}
 	return copyWithChildren(box, newChildren)
+}
+
+// clipsCell reports whether box is a table cell that only its overflow
+// makes a stacking context: a cell that is not positioned, with an opacity
+// of 1, no transform and an overflow other than visible.
+func clipsCell(box *Box) bool {
+	style := box.Style
+	return box.Is(KindTableCell) && !box.IsGridItem &&
+		isStr(style.Get("position"), "static") &&
+		num(style.Get("opacity")) >= 1 &&
+		!hasTransform(style) &&
+		!isStr(style.Get("overflow"), "visible")
 }
 
 // hasTransform reports whether the style has a transform: the value of

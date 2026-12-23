@@ -203,10 +203,11 @@ func TestDrawings(t *testing.T) {
 	}
 	docs := sheets(t, d)
 	// the columns of 50.47 points and the rows of 12.36 points, the
-	// default height of Arial of 10 points, 103 dots
+	// default height of Arial of 10 points, 103 dots, and the chart 0.48
+	// points left of and above the gridlines
 	for _, want := range []string{
 		`src="media/image1.png"`,
-		`<div class="ph pl" style="left:0pt;top:1pt;width:201.87pt;height:74.16pt">Chart</div>`,
+		`<div class="ph pl" style="left:-0.48pt;top:0.52pt;width:201.87pt;height:74.16pt">Chart</div>`,
 	} {
 		if !strings.Contains(docs[0], want) {
 			t.Errorf("expected %q in the sheet:\n%s", want, docs[0])

@@ -63,6 +63,9 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 // a \vbox. ivy raises an \hbox: under \centering, as in a caption, the
 // engine set the \vbox to the width of the line.
 //
+// \AmS is the logo of the AMS, as amsgen.sty and testmath.tex define it.
+// The engine left it out, and the first page of testmath.tex had no logo.
+//
 // \TeX, \LaTeX, \LaTeXe, \em, \emph, \dots and \textsuperscript are robust,
 // as in latex.ltx. A \section or a \caption writes its title to the
 // contents with its macros expanded, and the contents set it again from
@@ -174,6 +177,7 @@ const ivyLaTeX = `\catcode64=11
 \protected\def\LaTeX{L\kern-.36em{\setbox\z@\hbox{T}\setbox\tw@\hbox{\gotex@ivysfsize A}%
   \dimen@\ht\z@\advance\dimen@-\ht\tw@\raise\dimen@\box\tw@}\kern-.15em\TeX}
 \protected\def\LaTeXe{\mbox{\LaTeX\kern.15em2$_{\textstyle\varepsilon}$}}
+\protected\def\AmS{{$\mathcal A$\kern-.1667em\lower.5ex\hbox{$\mathcal M$}\kern-.125em$\mathcal S$}}
 \protected\def\em{\gotex@ivyem}
 \protected\def\emph#1{{\em #1}}
 \protected\def\textellipsis{.\kern\fontdimen3\font.\kern\fontdimen3\font.\kern\fontdimen3\font}

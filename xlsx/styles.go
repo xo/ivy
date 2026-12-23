@@ -341,9 +341,11 @@ func (s *styles) fill(n roxmltree.Node) color.NRGBA {
 }
 
 // borderStyles maps the styles of the borders of SpreadsheetML to a width
-// in points and a line of CSS.
+// in points and a line of CSS. Excel 2024 prints a hair border one dot of
+// 600 dots per inch wide and solid, as the sheet "hair" of c105-grid.xlsx
+// of the review shows.
 var borderStyles = map[string]sheet.Border{
-	"hair":             {Width: 0.5, Line: "dotted"},
+	"hair":             {Width: 0.12, Line: "solid"},
 	"thin":             {Width: 0.75, Line: "solid"},
 	"medium":           {Width: 1.5, Line: "solid"},
 	"thick":            {Width: 2.25, Line: "solid"},

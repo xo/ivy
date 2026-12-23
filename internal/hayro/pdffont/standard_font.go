@@ -242,6 +242,12 @@ type standardKind struct {
 	//
 	// Port: upstream draws such a font with a standard font.
 	symbolic *cmapSubtable
+	// mac is the (1,0) cmap subtable of a nonsymbolic TrueType font that the
+	// file names and does not embed, when the font has no subtable of
+	// Unicode, or nil.
+	//
+	// Port: upstream draws such a font with a standard font.
+	mac *cmapSubtable
 }
 
 // newStandardKind is StandardKind::new in hayro-font src/standard_font.rs.
@@ -293,6 +299,9 @@ func newStandardKindWith(dict syntax.Dict, baseFont StandardFont, fallback bool,
 	}
 	if named {
 		k.symbolic = symbolicSubtable(dict, descriptor, program)
+		if k.symbolic == nil {
+			k.mac = macSubtable(dict, program)
+		}
 	}
 	for code := range 256 {
 		k.codeToGlyph[code] = k.lookupGlyph(uint8(code))
@@ -326,6 +335,30 @@ func symbolicSubtable(dict, descriptor syntax.Dict, program *fontProgram) *cmapS
 	return nil
 }
 
+// macSubtable returns the (1,0) cmap subtable of program, for a TrueType
+// font of dict, when program has no subtable of Unicode, or nil. A
+// nonsymbolic TrueType font without a (3,1) subtable maps the name of a code
+// to its code in MacRomanEncoding, and that code through the (1,0) subtable
+// (ISO 32000-1, 9.6.6.4). Wingdings has only a (1,0) and a (3,0) subtable.
+//
+// Port: upstream has no such function.
+func macSubtable(dict syntax.Dict, program *fontProgram) *cmapSubtable {
+	if subtype, _ := dict.Get[syntax.Name](syntax.KeySubtype); subtype != syntax.KeyTrueType {
+		return nil
+	}
+	var mac *cmapSubtable
+	for _, sub := range program.cmapSubtables() {
+		switch {
+		case sub.platform == cmapPlatformUnicode,
+			sub.platform == cmapPlatformWindows && (sub.encodingID == 1 || sub.encodingID == 10):
+			return nil
+		case sub.platform == cmapPlatformMacintosh && sub.encodingID == 0 && mac == nil:
+			mac = &sub
+		}
+	}
+	return mac
+}
+
 // codeToPSName is StandardKind::code_to_ps_name in hayro-font
 // src/standard_font.rs.
 func (k *standardKind) codeToPSName(code uint8) (string, bool) {
@@ -347,7 +380,10 @@ func (k *standardKind) mapCode(code uint8) GlyphID {
 // src/standard_font.rs.
 //
 // Port: a font with a symbolic subtable maps the code through that subtable
-// first, as trueTypeEmbedded.lookupGlyph does for an embedded font.
+// first, and a font with a mac subtable maps the name of the code through
+// that subtable first, as trueTypeEmbedded.lookupGlyph does for an embedded
+// font. The glyph of Unicode of the name came from the (3,0) subtable of
+// Wingdings, at the wrong code: a star for the box of 0xA8.
 func (k *standardKind) lookupGlyph(code uint8) GlyphID {
 	if k.symbolic != nil {
 		for _, offset := range [...]uint32{0x0000, 0xF000, 0xF100, 0xF200} {
@@ -359,6 +395,17 @@ func (k *standardKind) lookupGlyph(code uint8) GlyphID {
 	c, ok := k.codeToPSName(code)
 	if !ok {
 		return GlyphIDNotdef
+	}
+	if k.mac != nil {
+		m, ok := macOSRomanGetInverse(c)
+		if !ok {
+			m, ok = macRomanGetInverse(c)
+		}
+		if ok {
+			if g, ok := k.mac.mapCode(uint32(m)); ok && g != GlyphIDNotdef {
+				return g
+			}
+		}
 	}
 	if g, ok := k.program.glyphByName(c); ok {
 		return g

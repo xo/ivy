@@ -214,6 +214,14 @@ type writer struct {
 	tables      []tableSpan
 	rec         *tableSpan
 	top, bottom float64
+	// left is the width of the border at the left of the first cell of
+	// the table that the writer writes, or -1 before its first cell.
+	// shifts holds the rules that move the tables of Excel onto the grid
+	// of Excel, by the ids of the tables (gridShift).
+	left   float64
+	shifts []string
+	// running is the range of the rows that the writer writes (edges).
+	running Range
 	// rowFonts holds the fonts of the lines of normal height of the cells
 	// of the row that the writer writes. lineSets holds the sets of these
 	// fonts of the rows, lineIndex the index of each set by its key, and
@@ -573,14 +581,40 @@ func (w *writer) printable() (float64, float64) {
 const excelInset = 0.96
 
 // excelOrigin is how far Excel 2024 puts the text of a cell right of and
-// below the place that its padding and its line give it, in points: 4.5
-// dots. Excel draws the gridlines, the borders and the pictures of a sheet
-// from the margins, as the layout does, but the text of the cells of 88
-// sheets of the corpus with one page is 0.57 points lower and 0.51 points
-// more to the right in Excel than in the layout without excelOrigin, the
-// median of each. Excel moves the text by the same distance at 50%, 100%
-// and 200%.
+// below the place that its padding and its line give it from the margins,
+// in points: 4.5 dots. The text of the cells of 88 sheets of the corpus
+// with one page is 0.57 points lower and 0.51 points more to the right in
+// Excel than in the layout without excelOrigin, the median of each. Excel
+// moves the text by the same distance at 50%, 100% and 200%.
 const excelOrigin = 4.5 * 72 / printDPI
+
+// textOrigin returns how far the text of a cell goes right of and below
+// the place that its padding and its line give it in the cell, in points:
+// the gridlines take the grid of excelOrigin on each side (grid).
+func (w *writer) textOrigin() (x, y float64) {
+	gx, gy := w.grid()
+	return excelOrigin - gx, excelOrigin - gy
+}
+
+// grid returns how far the gridlines of a sheet of Excel fall right of the
+// left margin and below the top margin, in points: excelGrid, or 0 on a
+// side where Excel centers the cells on the page. The paths and the text
+// of poi/xls/legal-portrait.xls, which Excel centers across and down, and
+// of the 3 sheets of poi/xls/57925.xls, which Excel centers across, print
+// as Excel prints them without excelGrid.
+func (w *writer) grid() (x, y float64) {
+	if !w.wb.Excel {
+		return 0, 0
+	}
+	x, y = excelGrid, excelGrid
+	if w.sh.Page.CenterH {
+		x = 0
+	}
+	if w.sh.Page.CenterV {
+		y = 0
+	}
+	return x, y
+}
 
 // inset returns the width and the height of a page that its cells do not
 // take: excelInset for Excel, else 0.
@@ -1112,6 +1146,9 @@ func (w *writer) css(b *strings.Builder) {
 	}
 	b.WriteString("}\n")
 	b.WriteString("table.sh+table.sh{break-before:page}\n")
+	for _, rule := range w.shifts {
+		b.WriteString(rule)
+	}
 	b.WriteString("tr{break-inside:avoid;height:" + pt(w.rowHeight(nil)*s) + "}\n")
 	b.WriteString("tr.pb{break-before:page}\n")
 	// a cell of Excel takes its padding from its style (styleCSS)
@@ -1186,7 +1223,7 @@ func (w *writer) styleCSS(b *strings.Builder, st *Style, own bool) {
 		if line == "" {
 			line = "solid"
 		}
-		b.WriteString("border-" + side + ":" + pt(borderWidth(bd, s)) + " " + line + " " + hex(bd.Color) + ";")
+		b.WriteString("border-" + side + ":" + pt(w.borderWidth(bd, s)) + " " + line + " " + hex(bd.Color) + ";")
 	}
 	switch st.HAlign {
 	case "center", "centerContinuous", "distributed":
@@ -1277,17 +1314,19 @@ const excelTextTop = 3.5 * 72 / printDPI
 //     and the gap keeps its place at the bottom, and Excel cuts its top,
 //     as the rows of 72 to 115 dots of Calibri of 11 points of
 //     c90-scale.xlsx and the rows of 6 to 10 points of c90-low.xlsx of the
-//     review show.
+//     review show. In a row with Row.ThickBottom, which thick is, the text
+//     goes up by thickLift.
 //
 // The rules put the baselines of Calibri, Cambria, Arial, Verdana and Times
 // New Roman of 8 to 22 points within 0.25 points of Excel, at 50%, 100%
 // and 200%. They move Calibri of 11 points at the bottom 0.66 points up,
-// and at the top 2.48 points down. Then the text goes down by excelOrigin.
-func (w *writer) textShift(cell *Cell, st *Style, height, shrunk, lineH float64) float64 {
+// and at the top 2.48 points down. Then the text goes down by textOrigin.
+func (w *writer) textShift(cell *Cell, st *Style, height, shrunk, lineH float64, thick bool) float64 {
 	if !w.wb.Excel || w.sh.Lines == nil || st.Rotation != 0 {
 		return 0
 	}
 	s := w.scale
+	_, origin := w.textOrigin()
 	def := w.style(0).Font
 	defSize := def.Size
 	if !(defSize > 0) {
@@ -1333,7 +1372,7 @@ func (w *writer) textShift(cell *Cell, st *Style, height, shrunk, lineH float64)
 	// k of the cell inside the cell
 	inside := func(k int) float64 {
 		if bd := st.Borders[k]; bd.Width > 0 {
-			return borderWidth(bd, s) / 2
+			return w.borderWidth(bd, s) / 2
 		}
 		if w.sh.Gridlines {
 			return max(0.5, 0.5*s) / 2
@@ -1342,9 +1381,9 @@ func (w *writer) textShift(cell *Cell, st *Style, height, shrunk, lineH float64)
 	}
 	switch st.VAlign {
 	case "top":
-		return excelOrigin + bx.above + bx.lead + excelTextTop - (inside(0) + half + up)
+		return origin + bx.above + bx.lead + excelTextTop - (inside(0) + half + up)
 	case "center":
-		return excelOrigin + ((bx.above-bx.below)-(bx.ascent-bx.descent))/2
+		return origin + ((bx.above-bx.below)-(bx.ascent-bx.descent))/2
 	case "", "bottom":
 		below := bx.below + bx.lead + extra
 		db, ok := w.sh.Lines.box(def, defSize*s)
@@ -1358,17 +1397,34 @@ func (w *writer) textShift(cell *Cell, st *Style, height, shrunk, lineH float64)
 			gap = 10*s - 4.5
 		}
 		gap = max(0, gap) * 72 / printDPI
-		shift := excelOrigin + inside(2) + half - up - (below + gap)
+		shift := origin + inside(2) + half - up - (below + gap)
 		if height*s >= bx.winAbove+bx.lead+bx.below+extra+gap {
 			// the baseline of the box at the top of the cell, less the
 			// baseline that the layout gives the text at the bottom
-			top := excelOrigin + bx.winAbove + bx.lead - (height*s - inside(2) - half + up)
+			top := origin + bx.winAbove + bx.lead - (height*s - inside(2) - half + up)
 			shift = max(shift, top)
+		}
+		if thick {
+			lift := thickLift
+			if wraps(st) {
+				lift *= 2
+			}
+			shift -= lift * s
 		}
 		return shift
 	}
 	return 0
 }
+
+// thickLift is how far Excel 2024 prints a line of text at the bottom of
+// a cell of a row with Row.ThickBottom higher than in another row, at 100%,
+// in points: 8 dots, and 16 dots for a text that wraps. It prints the text
+// at the top and in the middle of the cell at the same place. The rows of
+// 12, 12.75 and 20 points of bold Arial of 9 points of c105-thick.xlsx of
+// the review, with no border and with a medium and a thick border, and the
+// first row of the sheet "Pilot Loans" of poi/xls/42464-exp-ptg-ok.xls
+// print so.
+const thickLift = 8.0 * 72 / printDPI
 
 // sidePadding returns the padding of the side k of a cell of the style st,
 // 1 for the right and 3 for the left, at the scale of the cells, in points.
@@ -1380,18 +1436,19 @@ func (w *writer) sidePadding(st *Style, k int) float64 {
 	s := w.scale
 	pad := w.padding(st, s)
 	if bd := st.Borders[k]; bd.Width > 0 {
-		pad -= borderWidth(bd, s) / 2
+		pad -= w.borderWidth(bd, s) / 2
 	} else if w.sh.Gridlines {
 		pad -= max(0.5, 0.5*s) / 2
 	}
 	if st.Indent > 0 && (k == 1) == (st.HAlign == "right") {
 		pad += st.Indent
 	}
-	// the text moves right by excelOrigin
+	// the text moves right by textOrigin
+	origin, _ := w.textOrigin()
 	if k == 3 {
-		pad += excelOrigin
+		pad += origin
 	} else {
-		pad -= excelOrigin
+		pad -= origin
 	}
 	return max(0, pad)
 }
@@ -1434,9 +1491,16 @@ func wraps(st *Style) bool {
 }
 
 // borderWidth returns the width in points of the border bd at the scale
-// s: at least half a point, so that a border shows at a small scale.
-func borderWidth(bd Border, s float64) float64 {
-	width := max(bd.Width*s, 0.5)
+// s: at least half a point, so that a border shows at a small scale. A
+// border of Excel thinner than half a point keeps its width: Excel prints
+// the hair borders of poi/xls/landscape-a4-drawing.xls one dot wide, 0.12
+// points.
+func (w *writer) borderWidth(bd Border, s float64) float64 {
+	low := 0.5
+	if w.wb.Excel {
+		low = min(low, bd.Width)
+	}
+	width := max(bd.Width*s, low)
 	if bd.Line == "double" {
 		width = max(width, 2.25*s)
 	}
@@ -1452,12 +1516,15 @@ func (w *writer) pageRule(b *strings.Builder) {
 	bottom := max(0, p.Bottom) + max(p.FooterArea, 0)*w.areaScale()
 	// The cells start at the top margin and at the left margin, and the
 	// inset goes to the bottom margin and to the right margin, so that a
-	// page holds the rows and the columns that Excel prints on it. The
+	// page holds the rows and the columns that Excel prints on it. Excel
+	// puts the gridlines right of and below the margins (grid), so the
+	// margins of a sheet of Excel take the grid from the inset. The
 	// header and the footer stay at their places in the margins, which
 	// take the inset.
 	in := w.inset()
+	gx, gy := w.grid()
 	b.WriteString("@page{size:" + pt(pw) + " " + pt(ph) + ";margin:" +
-		pt(top) + " " + pt(max(0, p.Right)+in) + " " + pt(bottom+in) + " " + pt(max(0, p.Left)) + ";")
+		pt(top+gy) + " " + pt(max(0, p.Right)+in-gx) + " " + pt(bottom+in-gy) + " " + pt(max(0, p.Left)+gx) + ";")
 	header, footer := w.sh.Header, w.sh.Footer
 	if header.Empty() && footer.Empty() && w.sh.Name != "" {
 		// The name of the sheet, small and light, tells a reader which
@@ -1587,6 +1654,12 @@ func (w *writer) tableOf(r Range, band []int, titles bool) error {
 	b := &w.body
 	span := tableSpan{start: b.Len()}
 	b.WriteString(`<table class="sh"`)
+	shift := ""
+	if w.wb.Excel {
+		shift = "g" + strconv.Itoa(len(w.tables))
+		b.WriteString(` id="` + shift + `"`)
+	}
+	w.left = -1
 	total := w.headW
 	for _, c := range band {
 		total += w.colWidth(c)
@@ -1644,8 +1717,63 @@ func (w *writer) tableOf(r Range, band []int, titles bool) error {
 	span.rowsEnd = b.Len()
 	b.WriteString("</tbody></table>")
 	span.end = b.Len()
+	if shift != "" {
+		w.gridShift(shift, &span)
+	}
 	w.tables = append(w.tables, span)
 	return err
+}
+
+// excelGrid is how far Excel 2024 prints the gridlines of a sheet right of
+// the left margin and below the top margin, in points: 4 dots of 600 dots
+// per inch, the half of excelInset. Excel prints each border with its
+// middle on the gridline, at 50%, 100% and 200%. The text of a cell takes
+// its place from the gridline, whatever the width of the border. The
+// layout puts the first gridline of a table at half the width of the
+// border of its first row below its top, and at half the width of the
+// border of its first cell right of its left, so that the borders do not
+// stick out of the table. The pages of the sheets of c105-grid.xlsx of the
+// review, with no border, a thin, a medium and a thick border and the
+// gridlines, print so.
+const excelGrid = excelInset / 2
+
+// gridShift adds the rule of the table of the id name, which moves the
+// table of span up and left by the half of the widths of its borders at the
+// top and at the left, so that its first gridline falls on the margin of
+// the page. The rule @page moves the margins by the grid (pageRule). The
+// table moves on each page, so that a page whose first row has a border of
+// another width keeps the difference of the halves. A table that Excel
+// centers on a side stays at its place on that side: the layout centers
+// its borders, and Excel its gridlines, which is the same.
+func (w *writer) gridShift(name string, span *tableSpan) {
+	top, left := 0.0, max(0, w.left)
+	if w.headH > 0 || w.headW > 0 {
+		hd := max(0.5, headingBorder*w.scale)
+		if w.headH > 0 {
+			top = hd
+		}
+		if w.headW > 0 {
+			left = hd
+		}
+	}
+	if w.headH == 0 {
+		switch {
+		case span.heads > 0:
+			top = span.headTop
+		case len(span.rows) > 0:
+			top = span.rows[0].top
+		}
+	}
+	if w.sh.Page.CenterV {
+		top = 0
+	}
+	if w.sh.Page.CenterH {
+		left = 0
+	}
+	if top <= 0 && left <= 0 {
+		return
+	}
+	w.shifts = append(w.shifts, "#"+name+"{position:relative;top:"+pt(-top/2)+";left:"+pt(-left/2)+"}\n")
 }
 
 // headingBorder is the width in points of the lines around the headings of
@@ -1772,6 +1900,7 @@ type mergeState struct {
 // skipTitles leaves out the rows of the print titles.
 func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 	sh := w.sh
+	w.running = r
 	// The merges that cross the range and the band.
 	var merges []*mergeState
 	for _, m := range sh.Merges {
@@ -2071,17 +2200,27 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			}
 		}
 		wrap := wraps(st)
+		// geo is st with the borders that the layout draws at the top
+		// and at the bottom of the cell, and last the row at its bottom
+		last := i
+		if rowspan > 1 {
+			last = min(m.m.Row1, MaxRows-1)
+		}
+		geo := st
+		if w.wb.Excel {
+			geo = w.edges(st, srcRow, last, band[k:k+colspan])
+		}
 		// box is the block of the lines of a text that wraps in rows
 		// that keep their heights, or the zero box
 		var box wrapBox
 		if hasText && w.sh.FixedRows {
 			if wrap && st.Rotation == 0 {
-				box = w.wrapBox(cell, st, h)
+				box = w.wrapBox(cell, geo, h)
 				lineH = box.line
 				// the block starts at the top of the cell (wrapped)
 				inline = append(inline, "vertical-align:top")
 			}
-			if lh := w.lineHeight(cell, st, h, wrap); lh > 0 {
+			if lh := w.lineHeight(cell, geo, h, wrap); lh > 0 {
 				inline = append(inline, "line-height:"+pt(lh))
 				normal, lineH = false, lh
 			}
@@ -2113,7 +2252,9 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		}
 		shift := 0.0
 		if hasText && !marks {
-			shift = round2(w.textShift(cell, st, h, shrunk, lineH))
+			bottom := w.sh.row(last)
+			thick := bottom != nil && bottom.ThickBottom
+			shift = round2(w.textShift(cell, geo, h, shrunk, lineH, thick))
 		}
 		// low is set for a text whose font is larger than its row, in a
 		// cell that does not cut its text: a block of the height of the
@@ -2123,7 +2264,7 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		// points fit in a row of 12.75 points.
 		low := hasText && !marks && box.n == 0 && lineH > 0 && (!clipped || len(imgs) > 0)
 		if low {
-			size, avail := w.room(cell, st, h)
+			size, avail := w.room(cell, geo, h)
 			low = lineH >= avail-0.01 && size*w.scale > avail
 		}
 		if low {
@@ -2400,7 +2541,7 @@ func (w *writer) room(cell *Cell, st *Style, h float64) (size, avail float64) {
 	borders := 0.0
 	for _, k := range []int{0, 2} {
 		if bd := st.Borders[k]; bd.Width > 0 {
-			borders += borderWidth(bd, s) / 2
+			borders += w.borderWidth(bd, s) / 2
 		} else if w.sh.Gridlines {
 			borders += max(0.5, 0.5*s) / 2
 		}
@@ -2483,6 +2624,60 @@ func (w *writer) wrapped(cell *Cell, st *Style, box wrapBox, shift float64) {
 	b.WriteString(`<div class="` + class + `" style="` + style + `">`)
 	w.content(cell, st, true)
 	b.WriteString("</div></div>")
+}
+
+// edges returns st, or a copy of st with the borders that the layout draws
+// at the top and at the bottom of a cell from the row top to the row
+// bottom in the columns cols: where the cell above or below it has a wider
+// border on that side, the collapsed border of the layout takes it, and
+// the cell keeps less room inside. The rows above and below are those of
+// the rows that the writer writes, and conditional formats do not count.
+func (w *writer) edges(st *Style, top, bottom int, cols []int) *Style {
+	s := w.scale
+	width := func(bd Border) float64 {
+		if bd.Width > 0 {
+			return w.borderWidth(bd, s)
+		}
+		if w.sh.Gridlines {
+			return max(0.5, 0.5*s)
+		}
+		return 0
+	}
+	// next returns the first row from i on, by step, that shows, or -1
+	next := func(i, step int) int {
+		for n := 0; n < 64 && i >= w.running.Row0 && i <= w.running.Row1; n, i = n+1, i+step {
+			if w.rowHeight(w.sh.row(i)) > 0 {
+				return i
+			}
+		}
+		return -1
+	}
+	var out *Style
+	for side, j := range [2]int{next(top-1, -1), next(bottom+1, 1)} {
+		if j < 0 {
+			continue
+		}
+		k, other := 2*side, 2-2*side
+		row := w.sh.row(j)
+		for _, c := range cols {
+			nb := w.style(w.cellStyle(row, row.cell(c), c)).Borders[other]
+			cur := st.Borders[k]
+			if out != nil {
+				cur = out.Borders[k]
+			}
+			if width(nb) > width(cur)+0.001 {
+				if out == nil {
+					copied := *st
+					out = &copied
+				}
+				out.Borders[k] = nb
+			}
+		}
+	}
+	if out == nil {
+		return st
+	}
+	return out
 }
 
 // line returns the height that Excel prints for a line of the text of a
@@ -2614,6 +2809,16 @@ func (w *writer) imagesAt(i, k int, band []int, m *mergeState) []placed {
 			out = append(out, placed{img: img, dx: dx, dy: dy})
 		}
 	}
+	if gx, gy := w.grid(); (gx > 0 || gy > 0) && w.scale > 0 {
+		// Excel puts the pictures and the shapes on the grid of the
+		// margins, left of and above its gridlines: the pictures of
+		// poi/xls/basic-expense-template-2011.xls print within 0.04
+		// points of the margins
+		for j := range out {
+			out[j].dx -= gx / w.scale
+			out[j].dy -= gy / w.scale
+		}
+	}
 	return out
 }
 
@@ -2652,13 +2857,33 @@ func (w *writer) image(p placed) {
 			w.frameSlice(p)
 			return
 		}
-		b.WriteString(`<div class="cl" style="width:` + pt(p.clipW*s) + ";height:" + pt(p.clipH*s) + `">`)
+		// the clip takes in the part of the picture left of and above
+		// the gridlines (gridReach)
+		gx, gy := w.grid()
+		left, top := w.gridReach(p.dx, gx), w.gridReach(p.dy, gy)
+		pos = "left:" + pt((p.dx-left)*s) + ";top:" + pt((p.dy-top)*s) + ";width:" + pt(img.Width*s) + ";height:" + pt(img.Height*s)
+		b.WriteString(`<div class="cl" style="left:` + pt(left*s) + ";top:" + pt(top*s) + ";width:" + pt((p.clipW-left)*s) +
+			";height:" + pt((p.clipH-top)*s) + `">`)
 		w.imageTag(img, pos)
 		b.WriteString("</div>")
 		w.strip(p)
 		return
 	}
 	w.imageTag(img, pos)
+}
+
+// gridReach returns d, the offset of a picture from the corner of its cell
+// in points of the sheet, when the picture starts in the grid g of Excel
+// before the gridline of the cell, and 0 otherwise. Excel puts the
+// pictures on the margins and the gridlines excelGrid past them (grid), so
+// the picture at the first row or column of a page starts before the
+// gridline, and the clip of the slice takes that part in, as Excel prints
+// the picture of page 4 of poi/xls/drawings.xls.
+func (w *writer) gridReach(d, g float64) float64 {
+	if d < 0 && w.scale > 0 && -d*w.scale <= g+0.01 {
+		return d
+	}
+	return 0
 }
 
 // strip draws the picture of the slice p again in a strip of 2 points

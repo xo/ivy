@@ -225,7 +225,9 @@ DPI/96. Chrome 159 gives the frame of the viewer the size of the tab in
 device pixels and not in CSS pixels, so at another scale the viewer is
 smaller or larger than the tab. The tab gets its size before it opens the
 file, because the viewer does not draw the page again when the size of the
-tab changes. The
+tab changes. The viewer takes a zoom of at most 500%, so Chrome draws no
+page above 480 dpi. At a larger `-dpi`, each page of Chrome fails with an
+error, and the cache keeps the error. The
 command waits until the element `pdf-viewer` of the viewer has the pages of
 the file, shows the page with `goToPage`, and asks the viewer for the place
 of the page on the screen with `getPageScreenRect`, until the place stays
@@ -252,9 +254,21 @@ note of the manifest. The PDF file of a conversion has no password.
 
 Chrome runs with the environment of the other programs, with the
 configuration of fontconfig of "The fonts", and with `TMPDIR` in a new
-folder of the temporary folder of the system. Chrome makes a socket in
-`TMPDIR`, and the path of a socket must be short. The cache key of a page
-of Chrome holds the tag `pdfium4` and the key of the program of Chrome.
+folder `ivy-chrome-*` of the temporary folder of the system. Chrome makes a
+socket in `TMPDIR`, and the path of a socket must be short. The folder also
+holds the profile of Chrome, which can take 400 MB. The cache key of a page
+of Chrome holds the tag `pdfium5` and the key of the program of Chrome.
+
+The run removes the folders of Chrome when it ends. At the first SIGINT,
+SIGTERM or SIGHUP, the run ends Chrome and removes its folders at once,
+and then stops as soon as the documents that run stop. A second signal
+stops the run at once. A run that the kernel kills, such as with SIGKILL
+or when it runs out of memory, cannot remove its folders. So each folder
+holds a file `.ivy-review-owner` with the host, the process id and the PID
+namespace of its run. Each start of Chrome removes each folder
+`ivy-chrome-*` of a run on this host and in this namespace that stopped,
+and each such folder without an owner file that is older than 48 hours. The tests
+`TestChromeSignal` and `TestSweepRunFolders` make sure of it.
 
 One Chrome serves the whole run, and each page opens a tab of its own. If a
 tab has not finished after 30 seconds, the command opens a new tab, which
@@ -926,7 +940,10 @@ The cache holds these folders:
   `TMPDIR` of the programs, and the temporary files of the conversions. A
   result moves from it into `refs/` with a rename on one file system, so
   the cache never holds a part of a result. The run deletes its folder at
-  its end. If a run was killed, delete its folder when no run is active.
+  its end. The folder holds an owner file, as the folders of Chrome do
+  (see "Chrome"). The next run removes the folder of a run that was
+  killed, and the folders without an owner file that are older than 48
+  hours.
 
 If a reference program fails, the cache keeps the failure, because
 LibreOffice and calibre are slow. A failed conversion stays as `error.txt`

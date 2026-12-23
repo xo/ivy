@@ -55,6 +55,12 @@ func (e *Engine) doVerbatim() {
 		line++
 	}
 	e.addVSpaceToPage(sep) // ivy: \@endparenv
+	// ivy: \@endparenv ends with \@endpetrue, so \end{verbatim} runs \@doendpe,
+	// and a paragraph that follows with no blank line is not indented. The
+	// environment reads its own \end, so it runs \@doendpe here.
+	if !e.envUndefined("@doendpe") {
+		e.push([]tok{csTok("@doendpe")})
+	}
 }
 
 // doVerb implements \verb<c>…<c>: the delimiter is the first character after the

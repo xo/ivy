@@ -96,7 +96,7 @@ func (b *builder) fill(gp props, solid bool) drawingml.Paint {
 				bg = c
 			}
 		}
-		return drawingml.Paint{Kind: drawingml.PaintPattern, Pattern: hatchPattern(h), Color: fg.WithAlpha(alpha), Background: bg.WithAlpha(alpha)}
+		return drawingml.Paint{Kind: drawingml.PaintHatch, Hatch: hatch(h), Color: fg.WithAlpha(alpha), Background: bg.WithAlpha(alpha)}
 	}
 	return drawingml.Paint{Kind: drawingml.PaintNone}
 }
@@ -131,33 +131,23 @@ var refPoints = map[string]string{
 	"bottom-left": "bl", "bottom": "b", "bottom-right": "br",
 }
 
-// hatchPattern returns the pattern of DrawingML that looks like the hatch
-// h: lines in its direction, crossed for a double or a triple hatch.
-func hatchPattern(h roxmltree.Node) string {
+// hatch returns the hatch of draw:hatch h. Its distance is 0.1 cm when
+// it has none, and a double hatch has two sets of lines and a triple hatch
+// three, as LibreOffice draws them.
+func hatch(h roxmltree.Node) drawingml.Hatch {
 	rot, _ := angleTenths(at(h, nsDraw, "rotation"))
-	rot = math.Mod(math.Mod(rot, 180)+180, 180)
-	double := at(h, nsDraw, "style") != "single"
-	switch {
-	case rot < 22.5 || rot >= 157.5:
-		if double {
-			return "cross"
-		}
-		return "ltHorz"
-	case rot < 67.5:
-		if double {
-			return "diagCross"
-		}
-		return "ltUpDiag"
-	case rot < 112.5:
-		if double {
-			return "cross"
-		}
-		return "ltVert"
+	d, ok := length(at(h, nsDraw, "distance"))
+	if !ok || d <= 0 {
+		d = 72 / 25.4
 	}
-	if double {
-		return "diagCross"
+	lines := 1
+	switch at(h, nsDraw, "style") {
+	case "double":
+		lines = 2
+	case "triple":
+		lines = 3
 	}
-	return "ltDnDiag"
+	return drawingml.Hatch{Distance: d, Angle: rot, Lines: lines}
 }
 
 // angleTenths parses an angle of a gradient or a hatch: a number in tenths
@@ -398,6 +388,7 @@ func (b *builder) shadow(gp props) *drawingml.Shadow {
 func (b *builder) table(t roxmltree.Node, w, h float64, m okage.Transform) {
 	tab := &drawingml.Table{}
 	cells := 0
+	var rows []roxmltree.Node
 	for c := range t.Children() {
 		if !c.IsElement() {
 			continue
@@ -416,45 +407,52 @@ func (b *builder) table(t roxmltree.Node, w, h float64, m okage.Transform) {
 				}
 			}
 		case "table-row", "table-header-rows", "table-rows":
-			rows := []roxmltree.Node{c}
-			if c.TagName().Name() != "table-row" {
-				rows = rows[:0]
-				for r := range c.Children() {
-					if is(r, nsTable, "table-row") {
-						rows = append(rows, r)
-					}
-				}
+			if c.TagName().Name() == "table-row" {
+				rows = append(rows, c)
+				continue
 			}
-			for _, r := range rows {
-				rp := b.st.props(b.st.chain("table-row", at(r, nsTable, "style-name")), "table-row-properties", nil)
-				row := drawingml.TableRow{}
-				if v, ok := length(rp.get("style:row-height")); ok {
-					row.Height = v
-				} else if v, ok := length(rp.get("style:min-row-height")); ok {
-					row.Height = v
+			for r := range c.Children() {
+				if is(r, nsTable, "table-row") {
+					rows = append(rows, r)
 				}
-				for cell := range r.Children() {
-					if !is(cell, nsTable, "table-cell") {
-						continue
-					}
-					cells++
-					if cells > 1<<14 {
-						break
-					}
-					row.Cells = append(row.Cells, b.cell(cell))
-				}
-				tab.Rows = append(tab.Rows, row)
 			}
 		}
 	}
-	// the rows grow to the height of the frame, as LibreOffice draws them
-	rows := 0.0
-	for _, r := range tab.Rows {
-		rows += r.Height
+	tmpl := b.template(t, len(rows), len(tab.Cols))
+	for ri, r := range rows {
+		rp := b.st.props(b.st.chain("table-row", at(r, nsTable, "style-name")), "table-row-properties", nil)
+		row := drawingml.TableRow{}
+		if v, ok := length(rp.get("style:row-height")); ok {
+			row.Height = v
+		} else if v, ok := length(rp.get("style:min-row-height")); ok {
+			row.Height = v
+		}
+		ci := 0
+		for cell := range r.Children() {
+			switch {
+			case is(cell, nsTable, "covered-table-cell"):
+				ci++
+				continue
+			case !is(cell, nsTable, "table-cell"):
+				continue
+			}
+			cells++
+			if cells > 1<<14 {
+				break
+			}
+			row.Cells = append(row.Cells, b.cell(cell, tmpl(ri, ci)))
+			ci++
+		}
+		tab.Rows = append(tab.Rows, row)
 	}
-	if rows > 0 && rows < h {
+	// the rows grow to the height of the frame, as LibreOffice draws them
+	height := 0.0
+	for _, r := range tab.Rows {
+		height += r.Height
+	}
+	if height > 0 && height < h {
 		for i := range tab.Rows {
-			tab.Rows[i].Height *= h / rows
+			tab.Rows[i].Height *= h / height
 		}
 	}
 	// columns without a width share the width of the frame
@@ -474,9 +472,61 @@ func (b *builder) table(t roxmltree.Node, w, h float64, m okage.Transform) {
 	b.scene.AddTable(tab, w, h, m, nil)
 }
 
-// cell reads table:table-cell.
-func (b *builder) cell(c roxmltree.Node) drawingml.TableCell {
-	chain := b.st.chain("table-cell", at(c, nsTable, "style-name"))
+// template returns the function that gives the style of the table
+// template of the table t for the cell of a row and a column, or "". The
+// table has rows rows and cols columns. The first and the last rows, then
+// the first and the last columns, then the odd rows and the odd columns
+// take their style, as LibreOffice gives them, and the other cells take the
+// style of the body.
+func (b *builder) template(t roxmltree.Node, rows, cols int) func(row, col int) string {
+	tmpl, ok := b.st.templates[at(t, nsTable, "template-name")]
+	if !ok {
+		return func(int, int) string { return "" }
+	}
+	use := func(name string) bool {
+		return at(t, nsTable, "use-"+name+"-styles") == "true"
+	}
+	styles := map[string]string{}
+	for e := range tmpl.Children() {
+		if e.IsElement() {
+			styles[e.TagName().Name()] = at(e, nsTable, "style-name")
+		}
+	}
+	firstRow, lastRow := use("first-row"), use("last-row")
+	firstCol, lastCol := use("first-column"), use("last-column")
+	bandRows, bandCols := use("banding-rows"), use("banding-columns")
+	return func(row, col int) string {
+		var part string
+		switch {
+		case firstRow && row == 0:
+			part = "first-row"
+		case lastRow && row == rows-1:
+			part = "last-row"
+		case firstCol && col == 0:
+			part = "first-column"
+		case lastCol && col == cols-1:
+			part = "last-column"
+		case bandRows && row%2 == 1:
+			part = "odd-rows"
+		case bandCols && col%2 == 1:
+			part = "odd-columns"
+		}
+		if name := styles[part]; name != "" {
+			return name
+		}
+		return styles["body"]
+	}
+}
+
+// cell reads table:table-cell. The style tmpl of the table template, if it
+// is not empty, comes under the style of the cell.
+func (b *builder) cell(c roxmltree.Node, tmpl string) drawingml.TableCell {
+	chain := b.st.chain("table-cell", tmpl)
+	if tmpl == "" {
+		chain = b.st.chain("table-cell", at(c, nsTable, "style-name"))
+	} else {
+		chain = b.st.chainOn(chain, "table-cell", at(c, nsTable, "style-name"))
+	}
 	gp := b.st.props(chain, "graphic-properties", nil)
 	cp := b.st.props(chain, "table-cell-properties", nil)
 	// the insets of a cell of Impress without padding: 0.25 cm across and

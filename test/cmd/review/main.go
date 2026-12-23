@@ -75,7 +75,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -126,7 +125,7 @@ func run(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	ctx, stop := review.SignalContext(ctx)
 	defer stop()
 	repo, err := findRepo()
 	if err != nil {

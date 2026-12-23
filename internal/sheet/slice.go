@@ -73,11 +73,15 @@ func (w *writer) slice(obj layout.Object, key string, x, y, ow, oh float64, p pl
 		w.slices = make(map[string]layout.Object)
 	}
 	name := key + "~" + w.id + "~" + strconv.Itoa(len(w.slices)+1)
-	s := &slice{obj: obj, w: p.clipW, h: p.clipH + sliceReach, x: x, y: y + sliceReach, ow: ow, oh: oh}
+	// the slice reaches left of the gridline for the part of the object
+	// there (gridReach)
+	gx, _ := w.grid()
+	reach := -w.gridReach(x, gx)
+	s := &slice{obj: obj, w: p.clipW + reach, h: p.clipH + sliceReach, x: x + reach, y: y + sliceReach, ow: ow, oh: oh}
 	w.slices[name] = s
 	sc := w.scale
 	bw, bh := s.Size()
-	w.body.WriteString(`<img style="position:absolute;left:` + pt(-sliceMargin*sc) + ";top:" + pt(-(sliceMargin+sliceReach)*sc) +
+	w.body.WriteString(`<img style="position:absolute;left:` + pt(-(sliceMargin+reach)*sc) + ";top:" + pt(-(sliceMargin+sliceReach)*sc) +
 		";width:" + pt(bw*sc) + ";height:" + pt(bh*sc) + `" src="` + html.EscapeString(layout.ObjectURL(name)) + `" alt="">`)
 }
 

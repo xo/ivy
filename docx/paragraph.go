@@ -80,7 +80,7 @@ func (c *converter) openFrame(e roxmltree.Node, tc *cellStyle, frame *string) {
 	}
 	c.closeFrame(frame)
 	if key != "" {
-		c.w.WriteString(`<div style="` + attrText(style) + `">`)
+		c.w.WriteString(`<div class="frame" style="` + attrText(style) + `">`)
 	}
 	*frame = key
 }
@@ -96,9 +96,10 @@ func (c *converter) closeFrame(frame *string) {
 // frameOf returns the key and the style of the frame of the paragraph p,
 // from the w:framePr of its properties, or "" for a paragraph that is not
 // in such a frame. The paragraphs of the same key share the frame. Only a
-// frame at a position from the margin or from the page, with text around
-// it or above and below it, in the body of a section of one column, is a
-// frame here. It floats at its position, see pageFloatCSS (D60). A frame
+// frame at a position from the margin, from the page or from the text,
+// with text around it or above and below it, in the body of a section of
+// one column, is a frame here. It floats at its position, see
+// pageFloatCSS (D60). A frame
 // of the width of its text takes the width of the column. A frame of a
 // drop cap in the text floats at the left, and a drop cap in the margin
 // stays a paragraph.
@@ -137,7 +138,22 @@ func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 		return "", ""
 	}
 	sec := c.sections[c.section]
-	position := c.position(attr("vAnchor"), attr("yAlign"), number(attr("y"), 0)/20)
+	position := ""
+	switch y, align := number(attr("y"), 0)/20, attr("yAlign"); attr("vAnchor") {
+	case "text":
+		// A frame at a place from the text is below the top of the
+		// paragraph after it, which is the place of the frame in the
+		// flow (libreoffice/docx/tdf124423.docx).
+		if align == "" || align == "inline" {
+			position = "line " + pt(min(max(y, -maxDrawingSize), maxDrawingSize))
+		}
+	case "":
+		// Word places a frame without w:vAnchor from the margin, as
+		// pcVert 0 of MS-DOC does (libreoffice/docx/tdf112287.docx).
+		position = c.position("margin", align, y)
+	default:
+		position = c.position(attr("vAnchor"), align, y)
+	}
 	if position == "" || sec.cols > 1 {
 		return "", ""
 	}
@@ -158,6 +174,14 @@ func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 	case h > 0:
 		s.set("min-height", pt(h))
 	}
+	if h > 0 {
+		// The last paragraph fills the height of the frame, so that the
+		// box of its borders is the frame, as in Word
+		// (libreoffice/docx/tdf112287.docx). See the class frame of the
+		// style sheet.
+		s.set("display", "flex")
+		s.set("flex-direction", "column")
+	}
 	pageFloatCSS(&s, x, w, colWidth, [4]float64{vs, hs, vs, hs}, attr("wrap") != "notBeside", position)
 	var k strings.Builder
 	for _, name := range [...]string{"w", "h", "hRule", "wrap", "vAnchor", "hAnchor", "x", "xAlign", "y", "yAlign", "hSpace", "vSpace"} {
@@ -165,6 +189,12 @@ func (c *converter) frameOf(p roxmltree.Node) (key, style string) {
 		k.WriteByte(0)
 	}
 	return k.String(), s.String()
+}
+
+// inFrame reports whether the paragraph p is in a frame, see frameOf.
+func (c *converter) inFrame(p roxmltree.Node) bool {
+	key, _ := c.frameOf(p)
+	return key != ""
 }
 
 // textFrame returns the key and the style of a frame at the top of the
@@ -403,6 +433,15 @@ func (c *converter) boxKey(n roxmltree.Node) (props, string, bool) {
 		b.WriteString(v + "|")
 	}
 	b.WriteString(pp["ind.left"] + "|" + pp["ind.right"])
+	// The paragraphs of another frame, or of no frame, have a box of
+	// their own (libreoffice/docx/tdf124423.docx).
+	if ppr, ok := child(n, "pPr"); ok {
+		if fp, ok := child(ppr, "framePr"); ok {
+			for a := range fp.Attributes() {
+				b.WriteString("|" + a.Name() + "=" + a.Value())
+			}
+		}
+	}
 	return pp, b.String(), on
 }
 
@@ -631,8 +670,9 @@ func hasSectPr(p roxmltree.Node) bool {
 }
 
 // endsBeforePage reports whether the paragraph p only ends a section of
-// the body, with nothing in it, and the next section starts a new page. Its
-// line shows nothing, and the layout leaves it out. Word keeps such a
+// the body, with nothing in it, and the next section starts a new page or
+// has another number of columns. Its line shows nothing, and the layout
+// leaves it out. Word keeps such a
 // paragraph on the page of its section, even when the bottom of the page
 // has no room for its line, and the line would otherwise make a blank page
 // before the next section.
@@ -643,7 +683,11 @@ func (c *converter) endsBeforePage(p roxmltree.Node) bool {
 	if parent, ok := p.ParentElement(); !ok || parent.TagName().Name() != "body" {
 		return false
 	}
-	return c.sections[c.section+1].typ != "continuous"
+	next := c.sections[c.section+1]
+	// Word gives no line to such a paragraph before a continuous section
+	// of another number of columns either
+	// (libreoffice/docx/tdf135343-column-section-break-c15.docx).
+	return next.typ != "continuous" || next.cols != c.sections[c.section].cols
 }
 
 // endPageBreak returns the page break at the end of the paragraph p, after
@@ -944,6 +988,7 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 	joinPrev, joinNext, prevAfter := c.boxJoins(p)
 	boxed := ppr["shd"] != "" && ppr["shd"] != "none"
 	topSpace, hasTop := 0.0, false
+	bottomSpace, hasBottom := 0.0, false
 	for _, side := range [...]string{"top", "right", "bottom", "left"} {
 		key := side
 		switch {
@@ -965,6 +1010,8 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 		switch side {
 		case "top":
 			topSpace, hasTop = space, true
+		case "bottom":
+			bottomSpace, hasBottom = space, true
 		case "left":
 			left -= space + width
 		case "right":
@@ -974,10 +1021,16 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 			s.set("padding-"+side, pt(space))
 		}
 	}
-	if joinNext {
+	switch {
+	case joinNext:
 		if after > 0 {
 			s.set("padding-bottom", pt(after))
 		}
+		after = 0
+	case hasBottom && after > 0 && c.margin == "" && c.inFrame(p):
+		// The box of the borders of the last paragraph of a frame holds
+		// its spacing after, as in Word (libreoffice/docx/tdf124423.docx).
+		s.set("padding-bottom", pt(bottomSpace+after))
 		after = 0
 	}
 	switch {
@@ -1286,25 +1339,28 @@ func (c *converter) linePitch() float64 {
 }
 
 // marker writes the marker of a paragraph of a list, with the properties
-// mr, in a paragraph whose runs have the properties rpr. A line that is not
+// mr, in a paragraph with the properties ppr whose runs have the properties
+// rpr. A line that is not
 // "" is the line-height of the marker. The line "bottom" puts the marker at
 // the bottom of the line, in a paragraph of pictures.
 func (c *converter) marker(text string, lvl *level, ppr, mr, rpr props, line string) {
 	var s css
-	hanging := ppr.num("ind.hanging", 0) / 20
-	suffix := ""
+	suffix, tab := "", false
 	switch lvl.suffix {
 	case "space":
 		suffix = " "
 	case "nothing":
 	default:
-		if hanging > 0 {
-			s.set("display", "inline-block")
-			s.set("min-width", pt(markerTab(ppr)-(ppr.num("ind.left", 0)/20-hanging)))
-			s.set("text-indent", "0")
-		} else {
-			suffix = "\t"
-		}
+		tab = true
+	}
+	if hanging := ppr.num("ind.hanging", 0) / 20; tab && c.nowrap && hanging > 0 {
+		// Before a picture as wide as the rest of the line, the layout
+		// does not move the tab to its stop, and Word does. The number is
+		// then a box that ends at the stop (poi/docx/chartex.docx).
+		s.set("display", "inline-block")
+		s.set("min-width", pt(markerTab(ppr)-(ppr.num("ind.left", 0)/20-hanging)))
+		s.set("text-indent", "0")
+		tab = false
 	}
 	switch line {
 	case "":
@@ -1322,6 +1378,15 @@ func (c *converter) marker(text string, lvl *level, ppr, mr, rpr props, line str
 	}
 	c.w.WriteString(`<span style="` + attrText(style) + `">`)
 	escapeSymbols(c.w, text+suffix)
+	if tab {
+		// The tab after the number goes to the next tab stop, which can
+		// be the hanging indent (tabStops). A number wider than the
+		// hanging indent pushes the text to the stop after it, as in
+		// Word (libreoffice/docx/text-number-list.docx). The tab draws
+		// nothing, so it gives no height to the line, whatever font of
+		// the list of fonts draws it.
+		c.w.WriteString(`<span style="line-height: 0">` + "\t" + `</span>`)
+	}
 	c.w.WriteString("</span>")
 }
 

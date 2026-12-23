@@ -321,16 +321,18 @@ func (b *builder) chain(sh *shape) odraw.Chain {
 		c = append(c, &ms.Props)
 	case sh.placeholder != 0:
 		// a placeholder whose master has no placeholder for it has no
-		// fill, as PowerPoint draws it (poi/ppt/44296.ppt)
-		c = append(c, &noFill)
+		// fill and no line, as PowerPoint draws it (poi/ppt/44296.ppt)
+		c = append(c, &noFillLine)
 	}
 	return c
 }
 
-// noFill holds the property of a shape without a fill.
-var noFill = func() odraw.Props {
+// noFillLine holds the properties of a shape without a fill and without a
+// line.
+var noFillLine = func() odraw.Props {
 	var p odraw.Props
 	p.Set(odraw.PropFillBools, odraw.FillUseFilled)
+	p.Set(odraw.PropLineBools, odraw.LineUseLine)
 	return p
 }()
 

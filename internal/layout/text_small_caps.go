@@ -6,6 +6,7 @@
 package layout
 
 import (
+	"math"
 	"strings"
 	"unicode"
 
@@ -17,13 +18,26 @@ import (
 // size of the text.
 const smallCapsScale = 0.8
 
+// smallCapsSize returns the size in pixels of a synthetic small capital of
+// the text of style: smallCapsScale of its size. Word rounds that size to
+// the nearest half point, so a text with -ivy-line-break word or word97
+// does the same, as for the title of page 8 of poi/doc/53446.doc.
+func smallCapsSize(style *Style) float64 {
+	size := num(style.Get("font_size")) * smallCapsScale
+	if wordLineBreak(style) == "" {
+		return size
+	}
+	// A pixel is 0.75 point.
+	return max(math.Round(size*0.75*2)/2/0.75, 0)
+}
+
 // splitSmallCaps gives the letters of each text box under box that a
 // synthetic small capital draws a text box of their own: the letters in
 // capitals, at smallCapsScale of the size of the text. A text box with
 // font-variant-caps small-caps draws its lowercase letters so, and one
 // with all-small-caps all its letters. The face of the text must lack the
-// OpenType feature of the value, smcp or c2sc. The other letters keep the
-// size of the text.
+// OpenType feature of the value, smcp or c2sc, unless the text has the
+// line breaks of Word. The other letters keep the size of the text.
 func splitSmallCaps(box *Box) {
 	if !box.IsParent() {
 		return
@@ -63,13 +77,18 @@ func smallCapsRuns(box *Box) []*Box {
 	small := func(r rune) bool {
 		return unicode.IsLower(r) || all && unicode.IsUpper(r)
 	}
-	if strings.IndexFunc(box.Text, small) < 0 || hasSmallCaps(box.Style, all) {
+	if strings.IndexFunc(box.Text, small) < 0 {
+		return nil
+	}
+	// Word draws its own small capitals, even with a face that has them,
+	// such as Times New Roman 7.
+	if wordLineBreak(box.Style) == "" && hasSmallCaps(box.Style, all) {
 		return nil
 	}
 	normal := box.Style.Copy()
 	normal.Set("font_variant_caps", String("normal"))
 	smaller := normal.Copy()
-	smaller.Set("font_size", Float(num(box.Style.Get("font_size"))*smallCapsScale))
+	smaller.Set("font_size", Float(smallCapsSize(box.Style)))
 	var runs []*Box
 	start, inSmall := 0, false
 	add := func(end int) {

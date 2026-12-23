@@ -358,6 +358,7 @@ func (b *book) readSheetData(sh *sheet.Sheet, n roxmltree.Node, rows *sheet.Exce
 		}
 		row.Fit = !flag(rn, "customHeight", false)
 		row.Hidden = row.Hidden || flag(rn, "hidden", false)
+		row.ThickBottom = flag(rn, "thickBot", false)
 		if flag(rn, "customFormat", false) {
 			if s := integer(rn, "s", 0); s > 0 && s < len(b.styles.cells) {
 				row.Style = s

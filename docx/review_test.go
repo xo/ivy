@@ -482,7 +482,7 @@ func TestDropCap(t *testing.T) {
 	body := `<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="3" w:wrap="around" w:vAnchor="text" w:hAnchor="text" w:hSpace="72"/></w:pPr>` +
 		`<w:r><w:rPr><w:sz w:val="96"/></w:rPr><w:t>D</w:t></w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`
 	html, _ := convertHTML(t, fixture.DOCX(body))
-	if !strings.Contains(html, `<div style="float: left; margin-right: 3.6pt"><p`) {
+	if !strings.Contains(html, `<div class="frame" style="float: left; margin-right: 3.6pt"><p`) {
 		t.Errorf("expected the drop cap in a float:\n%s", html)
 	}
 }
@@ -1265,7 +1265,7 @@ func TestTextFrame(t *testing.T) {
 			body := `<w:p><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="` + tt.y + `"/></w:pPr>` +
 				`<w:r><w:t>1</w:t></w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`
 			html, _ := convertHTML(t, fixture.DOCX(body))
-			if got := strings.Contains(html, `<div style="float: right; margin-left: 0pt">`); got != tt.want {
+			if got := strings.Contains(html, `<div class="frame" style="float: right; margin-left: 0pt">`); got != tt.want {
 				t.Errorf("float = %t, want %t, in the xhtml:\n%s", got, tt.want, html)
 			}
 		})

@@ -261,12 +261,35 @@ func tailorWordBreaks(runes []rune, attrs []LogAttr, rule string) {
 	}
 }
 
+// browserOpenBreaks reports whether the text of style breaks before an
+// opening bracket as Chromium does (tailorBrowserBreaks): with
+// -ivy-font-fallback: browser and white-space: normal. The text of a pre
+// block keeps the breaks of UAX #14.
+func browserOpenBreaks(style *Style) bool {
+	return style != nil && isStr(style.Get("font_fallback"), "browser") &&
+		isStr(style.Get("white_space"), "normal")
+}
+
+// tailorBrowserBreaks tailors the opportunities to break a line of UAX #14
+// in the attributes of runes as Chromium does: a line can break before "{"
+// or "[" after "=", which rule LB30 of UAX #14 forbids. Chromium breaks
+// "yfa={FilterID}" of 7zip/chm/7zip.chm before "{". UAX #14 already lets a
+// line break before them after "}" or "]".
+func tailorBrowserBreaks(runes []rune, attrs []LogAttr) {
+	for i := 1; i < len(runes); i++ {
+		if (runes[i] == '{' || runes[i] == '[') && runes[i-1] == '=' {
+			attrs[i].IsLineBreak = true
+		}
+	}
+}
+
 // canBreakTextStyle is CanBreakText for a text of style, with the line
-// breaks of -ivy-line-break.
+// breaks of -ivy-line-break and of the browser (tailorBrowserBreaks).
 func canBreakTextStyle(text string, style *Style) bool {
 	lang := str(style.Get("lang"))
 	rule := wordLineBreak(style)
-	if rule == "" {
+	browser := browserOpenBreaks(style)
+	if rule == "" && !browser {
 		return CanBreakText(text, lang)
 	}
 	length := runeLen(text)
@@ -275,6 +298,9 @@ func canBreakTextStyle(text string, style *Style) bool {
 	}
 	attrs := getLogAttrs(text, lang)
 	tailorWordBreaks([]rune(text), attrs, rule)
+	if browser {
+		tailorBrowserBreaks([]rune(text), attrs)
+	}
 	_, ok := getNextBreakPoint(sliceAttrs(attrs, 1, length))
 	return ok
 }

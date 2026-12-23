@@ -788,6 +788,9 @@ func (l *TextLayout) LogAttrs() []LogAttr {
 		if rule := wordLineBreak(l.Style); rule != "" {
 			tailorWordBreaks([]rune(l.Text), l.attrs, rule)
 		}
+		if browserOpenBreaks(l.Style) {
+			tailorBrowserBreaks([]rune(l.Text), l.attrs)
+		}
 	}
 	return l.attrs
 }

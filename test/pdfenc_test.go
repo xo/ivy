@@ -334,6 +334,9 @@ var pdfencDiffers = map[string]string{
 	"poi/doc/cap-stanford-edu-profiles-viewbiosketch-facultyid-4009-name-.doc": denseDiffers,
 	"poi/ppt/backgrounds.ppt":                                                  "Poppler draws the tiles of the background at another phase than ivy and MuPDF",
 	"poi/xls/36947.xls":                                                        thinStrokes,
+	"poi/xls/external-name.xls":                                                thinStrokes,
+	"poi/xls/landscape-a4-drawing.xls":                                         thinStrokes,
+	"poi/xlsx/structured-refs-lots-with-lookups.xlsx":                          thinStrokes,
 	"poi/xlsx/poc-shared-strings.xlsx": "a crafted file whose cells hold the most text that the limits let through: " +
 		"small dense text, as textDiffers says",
 	"repo/pdf/font-type3-widths-with-matrix.pdf": "the glyphs of the Type 3 font are image masks, which the written file holds as " +

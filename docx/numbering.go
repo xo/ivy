@@ -7,6 +7,7 @@ import (
 	"github.com/xo/okage/roxmltree"
 
 	"github.com/xo/ivy/internal/ooxml"
+	"github.com/xo/ivy/internal/wordnum"
 )
 
 // maxLevels is the number of levels of a list in WordprocessingML.
@@ -296,7 +297,49 @@ func formatNumber(n int, format string) string {
 	case "none":
 		return ""
 	}
+	if nfc, ok := numberFormats[format]; ok {
+		return wordnum.Format(n, nfc)
+	}
 	return strconv.Itoa(n)
+}
+
+// numberFormats maps the other number formats of WordprocessingML
+// (ECMA-376 Part 1, 17.18.59) onto the formats of MS-DOC 2.9.158, which
+// wordnum writes, such as the numbers of Chinese, Japanese and Korean.
+var numberFormats = map[string]int{
+	"hex":                          8,
+	"chicago":                      9,
+	"ideographDigital":             10,
+	"japaneseCounting":             11,
+	"aiueo":                        12,
+	"iroha":                        13,
+	"decimalFullWidth":             14,
+	"japaneseLegal":                16,
+	"japaneseDigitalTenThousand":   17,
+	"decimalEnclosedCircle":        18,
+	"decimalFullWidth2":            19,
+	"aiueoFullWidth":               20,
+	"irohaFullWidth":               21,
+	"ganada":                       24,
+	"chosung":                      25,
+	"decimalEnclosedFullstop":      26,
+	"decimalEnclosedParen":         27,
+	"decimalEnclosedCircleChinese": 28,
+	"ideographEnclosedCircle":      29,
+	"ideographTraditional":         30,
+	"ideographZodiac":              31,
+	"ideographZodiacTraditional":   32,
+	"taiwaneseCounting":            33,
+	"ideographLegalTraditional":    34,
+	"taiwaneseCountingThousand":    35,
+	"taiwaneseDigital":             36,
+	"chineseCounting":              37,
+	"chineseLegalSimplified":       38,
+	"chineseCountingThousand":      39,
+	"koreanDigital":                41,
+	"koreanCounting":               42,
+	"koreanLegal":                  43,
+	"koreanDigital2":               44,
 }
 
 // roman writes n in lower case Roman numerals, or in decimal outside 1 to

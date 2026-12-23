@@ -640,8 +640,9 @@ func TestExcelLines(t *testing.T) {
 		// three lines of 14.52 points at half the size
 		`<div class="wb" style="max-height:21.78pt;line-height:7.26pt">one two three</div>`,
 		// the padding of Calibri of 5.5 points, a quarter of a digit of
-		// 23 dots and 4 dots, and the indent of two steps
-		`padding-left:18.21pt;`,
+		// 23 dots and 4 dots, and the indent of two steps, less the
+		// 0.48 points of excelGrid in the margin
+		`padding-left:17.73pt;`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected %q in the sheet:\n%s", want, doc)

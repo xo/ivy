@@ -123,3 +123,24 @@ func TestStackingZIndex(t *testing.T) {
 		})
 	}
 }
+
+// TestStackingCellOverflow makes sure that a table cell whose overflow is
+// not visible stays in the blocks and cells of the table, so that the table
+// paints its background below the borders, as in CSS 2.1 Appendix E and
+// Chromium. The context of the cell paints its content.
+func TestStackingCellOverflow(t *testing.T) {
+	pages := renderPages(t, `
+      <table style="border-collapse: collapse">
+        <tr> <td style="overflow: hidden; background: red"><p>a</p></td> </tr>
+      </table>`)
+	page := pages[0]
+	html := only(t, page)
+	sc := stackingContextFromBox(html, page, nil, map[*Box]*StackingContext{})
+	const want = "('html', ['body', 'table', 'table'], [('td', ['p'], [])])"
+	if got := serializeStacking(sc); got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	if !sc.ZeroZContexts[0].inTable {
+		t.Errorf("the context of the cell is not in its table")
+	}
+}

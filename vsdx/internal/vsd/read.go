@@ -40,6 +40,10 @@ func Read(ctx context.Context, docstream []byte, lim ivy.Limits) (*Document, err
 			Masters: make(map[int]*Master),
 		},
 	}
+	// masterNames holds the IDs of the names of each master, and names the
+	// names by their IDs
+	var masterNames []nameIDX
+	var names map[int]string
 	for _, s := range d.TopLevelStreams() {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("reading the visio document: %w", err)
@@ -70,9 +74,20 @@ func Read(ctx context.Context, docstream []byte, lim ivy.Limits) (*Document, err
 			}
 		case typeStencils:
 			for i, c := range s.Children {
-				if c != nil && c.Pointer.Type == typeStencilPage {
+				switch {
+				case c == nil:
+				case c.Pointer.Type == typeStencilPage:
 					objs := r.readPage(c)
 					r.doc.Masters[i] = &Master{ID: i, Sheet: pageSheet(objs), Shapes: tree(objs, r.lim.MaxDepth)}
+				case c.Pointer.Type == typeNameIDX:
+					masterNames = readNameIDX(c.Contents, r.lim.MaxObjects)
+				}
+			}
+		case typeNames:
+			names = make(map[int]string)
+			for i, c := range s.Children {
+				if c != nil && c.Pointer.Type == typeNameEntry && len(c.Contents) >= 4 && len(names) < r.lim.MaxObjects {
+					names[i] = r.decodeName(c.Contents[4:])
 				}
 			}
 		case typePages:
@@ -83,7 +98,43 @@ func Read(ctx context.Context, docstream []byte, lim ivy.Limits) (*Document, err
 			}
 		}
 	}
+	for _, n := range masterNames {
+		if m, ok := r.doc.Masters[n.master]; ok {
+			m.Name, m.NameU = names[n.name], names[n.nameU]
+		}
+	}
 	return r.doc, nil
+}
+
+// nameIDX is an entry of the index of the names of the masters: the IDs of
+// the name and of the universal name of the master with the index master
+// in the stream of the masters.
+type nameIDX struct {
+	name, nameU, master int
+}
+
+// readNameIDX reads the index of the names of the masters: the count of
+// the entries in 4 bytes, then 13 bytes for each entry, the ID of the
+// name, the ID of the universal name and the index of the master, each in
+// 4 bytes, and a byte. The masters of poi/vsd/44501e.vsd show the layout:
+// the name 12 of its list of names is "Generalization Arrow", and the
+// entry of the master 0, the line end that the formula
+// USE("Generalization Arrow") names, gives the name 12.
+func readNameIDX(data []byte, limit int) []nameIDX {
+	if len(data) < 4 {
+		return nil
+	}
+	n := min(int(binary.LittleEndian.Uint32(data)), (len(data)-4)/13, limit)
+	out := make([]nameIDX, 0, max(n, 0))
+	for i := range max(n, 0) {
+		b := data[4+13*i:]
+		out = append(out, nameIDX{
+			name:   int(int32(binary.LittleEndian.Uint32(b))),
+			nameU:  int(int32(binary.LittleEndian.Uint32(b[4:]))),
+			master: int(int32(binary.LittleEndian.Uint32(b[8:]))),
+		})
+	}
+	return out
 }
 
 // reader holds the state of Read.
@@ -557,7 +608,7 @@ func (r *reader) readCellChunk(o *object, l *list, c *hdgf.Chunk, id int) {
 			if r.version > 6 {
 				start = starts[1]
 			}
-			readFormulas(def, data, start, cells)
+			readFormulas(def, data, start, r.version, cells)
 		}
 	}
 	switch typ {

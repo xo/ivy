@@ -76,8 +76,10 @@ func drawStackingContext(s *stream, stackingContext *StackingContext) {
 		// Point 1 is done in drawPage.
 
 		// Point 2.
-		if box.Is(KindBlock) || box.Kind == KindMargin || box.Is(KindInlineBlock) || box.Is(KindTableCell) ||
-			box.IsFlexContainer() || box.IsGridContainer() || box.IsReplaced() {
+		// The table of a cell that only clips its content paints the
+		// background and the borders of the cell.
+		if !stackingContext.inTable && (box.Is(KindBlock) || box.Kind == KindMargin || box.Is(KindInlineBlock) ||
+			box.Is(KindTableCell) || box.IsFlexContainer() || box.IsGridContainer() || box.IsReplaced()) {
 			setMaskBorder(s, box)
 			// The canvas background was removed by layout_backgrounds.
 			drawBackground(s, box.Background, true)

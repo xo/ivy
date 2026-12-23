@@ -72,7 +72,12 @@ const FloatPlacementSubstrate = `
 %
 % Measured against tectonic, ink to ink from a figure[h]'s caption to the next line of
 % text: reference 17.28pt, ours 9.60 with the \medskip \end@float carried.
-\long\def\gotex@inlinefloat#1{\par\addvspace\intextsep\begingroup\gotex@singlespace\def\end@float{\par\endgroup\addvspace\intextsep}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
+%
+% ivy: the box of the float is as tall as the float, so the glue between the line
+% above it and the box is \lineskip, and nothing comes between the box and the
+% first line of the float. The caption above a table took \baselineskip, 4pt more
+% than pdfLaTeX.
+\long\def\gotex@inlinefloat#1{\par\addvspace\intextsep\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\addvspace\intextsep}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
 \def\@float#1{\gotex@floatbegin{#1}}
 `
 
@@ -333,13 +338,22 @@ func (e *Engine) pagesWithFloats() []*boxNode {
 		pages = append(pages, e.assemblePage(vlist, len(pages)+1))
 	}
 
+	forcedBreak := false // ivy: the page before ended at a forced break
 	for start < len(text) || len(deferred) > 0 || fi < len(floats) {
+		carried := len(deferred) // ivy: the \@deferlist of the pages before
 		// Absorb every float whose anchor has been reached into the deferred queue.
 		for fi < len(floats) && floats[fi].at <= start {
 			flTrace("absorbé: flottant %d, ancre %d <= start %d, haut %s, place %q",
 				fi, floats[fi].at, start, spToStr(fh(floats[fi])), floats[fi].f.place)
 			deferred = append(deferred, floats[fi])
 			fi++
+		}
+		// ivy: TeX breaks the page when the line after the break arrives, so a
+		// float between the two came while the page before was still open, and
+		// \@addtocurcol put it on the \@deferlist. After a forced break, or on
+		// the first page, the float comes on this page.
+		if len(pages) > 0 && !forcedBreak {
+			carried = len(deferred)
 		}
 		flTrace("tour: start=%d/%d, fi=%d/%d, en attente=%d, pages=%d",
 			start, len(text), fi, len(floats), len(deferred), len(pages))
@@ -384,6 +398,48 @@ func (e *Engine) pagesWithFloats() []*boxNode {
 				break
 			}
 			continue
+		}
+
+		// ivy: \@startcolumn of latex.ltx runs \@tryfcolumn on the deferred floats
+		// before it takes any of them for the top or the bottom of the page. When
+		// the deferred floats fill \floatpagefraction of the page, they make a page
+		// of floats. The engine tried a page of floats only when no float went on
+		// top, so the two figures of page 10 of latex2e/tex/testmath.tex went on
+		// top of a page of text. Only the floats on the \@deferlist count.
+		if carried > 0 && deferred[0].c.allowPage {
+			h, cnt := 0, 0
+			for _, af := range deferred[:carried] {
+				if cnt > 0 {
+					h += e.floatSep()
+				}
+				h += fh(af)
+				cnt++
+				if cnt >= totalMax || h >= floatPageMin {
+					break
+				}
+			}
+			if h >= floatPageMin {
+				var pageFloats []anchoredFloat
+				ph := 0
+				for len(pageFloats) < carried && len(pageFloats) < totalMax && deferred[0].c.allowPage {
+					need := fh(deferred[0])
+					if len(pageFloats) > 0 {
+						need += e.floatSep()
+					}
+					if len(pageFloats) > 0 && ph+need > vsize {
+						break
+					}
+					ph += need
+					pageFloats = append(pageFloats, deferred[0])
+					deferred = deferred[1:]
+				}
+				emitFloatPage(pageFloats)
+				if len(pages) >= maxPages {
+					e.notePageLimit()
+					break
+				}
+				continue
+			}
 		}
 
 		// Choose top floats: reached floats that allow top, within \topfraction and
@@ -647,6 +703,12 @@ func (e *Engine) pagesWithFloats() []*boxNode {
 			if len(pages) >= maxPages {
 				e.notePageLimit()
 				break
+			}
+		}
+		forcedBreak = false
+		if end < len(text) {
+			if p, ok := text[end].(penaltyNode); ok && p.penalty <= -10000 {
+				forcedBreak = true
 			}
 		}
 		next := pageTop(text, end) // ivy: see ivy_pagebreak.go

@@ -796,6 +796,12 @@ groups:
 	maxContentWidths := make([]float64, gridWidth)
 	intrinsicPercentages := make([]float64, gridWidth)
 
+	// Port: upstream gives a column the largest max-content width of its
+	// cells. Chromium gives a column with a cell of a fixed width, such as
+	// <th width=80>, only the max-content widths of such cells, so that the
+	// text of its other cells wraps (constrainedColumns).
+	browser := isStr(table.Style.Get("font_fallback"), "browser")
+
 	// Intermediate content widths for span 1
 	for i := range gridWidth {
 		for _, groups := range [...][]*Box{columnGroups, columns} {
@@ -805,6 +811,7 @@ groups:
 				intrinsicPercentages[i] = max(intrinsicPercentages[i], percentageContribution(group))
 			}
 		}
+		constrained, constrainedMax := false, 0.0
 		for _, cell := range zippedGrid[i] {
 			if cell == nil {
 				continue
@@ -815,10 +822,16 @@ groups:
 				minContentWidths[i] = max(minContentWidths[i], minWidth)
 				maxContentWidths[i] = max(maxContentWidths[i], maxWidth)
 				intrinsicPercentages[i] = max(intrinsicPercentages[i], percentageContribution(cell))
+				if _, fixed := nonPercentLength(cell.Style.Get("width")); fixed && browser {
+					constrained, constrainedMax = true, max(constrainedMax, maxWidth)
+				}
 			} else {
 				colspanCells = append(colspanCells, cell)
 				colspans[cell.table().Colspan-1] = true
 			}
+		}
+		if constrained {
+			maxContentWidths[i] = max(minContentWidths[i], constrainedMax)
 		}
 	}
 

@@ -46,6 +46,7 @@ p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; wid
 .rtl > * { direction: ltr }
 table.rtl td { direction: ltr }
 .fit p { white-space: pre }
+.frame > :last-child { flex-grow: 1 }
 table { border-collapse: collapse; border-spacing: 0; box-decoration-break: clone }
 td { padding: 0; vertical-align: top; border: none; box-decoration-break: clone }
 td { overflow-wrap: normal }
@@ -498,7 +499,7 @@ func (c *converter) wordRules() string {
 	if c.compatMode >= 15 {
 		s.set("-ivy-trailing-height", "none")
 	}
-	return "html { " + s.String() + " }\n"
+	return "html { " + s.String() + " }\n" + c.separatorRules()
 }
 
 // fontTable reads the generic family of each font of the font table, and

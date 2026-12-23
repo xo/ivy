@@ -43,6 +43,9 @@ const (
 	typeFieldList       = 0x66
 	typeTextField       = 0xa1
 	typeNameList        = 0x2c
+	typeNames           = 0x32
+	typeNameEntry       = 0x33
+	typeNameIDX         = 0xc9
 	typeName            = 0x2d
 	typeOLEData         = 0x1f
 	typeFontFace        = 0xd7
@@ -82,8 +85,11 @@ type chunkDef struct {
 	// "" for the cells of a sheet or of another section.
 	row   string
 	cells []cellDef
-	// formulas reports a chunk whose formulas the package reads.
-	formulas bool
+	// formulas reports a chunk whose formulas the package reads, and
+	// formulaCells names the only cells whose formulas it keeps, or is nil
+	// for each cell.
+	formulas     bool
+	formulaCells []string
 }
 
 // num returns a definition of a number after the byte of its unit.
@@ -134,8 +140,9 @@ var chunkDefs = map[uint32]chunkDef{
 		num("TxtPinX", 1), num("TxtPinY", 10), num("TxtWidth", 19), num("TxtHeight", 28),
 		num("TxtLocPinX", 37), num("TxtLocPinY", 46), num("TxtAngle", 55),
 	}},
-	// Line
-	0x85: {cells: []cellDef{
+	// Line, with the formulas of the arrows, such as USE("Generalization
+	// Arrow") for the custom line end 254
+	0x85: {formulas: true, formulaCells: []string{"BeginArrow", "EndArrow"}, cells: []cellDef{
 		num("LineWeight", 1), col("LineColor", 9), byt("LinePattern", 14), num("Rounding", 16),
 		byt("EndArrowSize", 24), byt("BeginArrow", 25), byt("EndArrow", 26), byt("LineCap", 27), byt("BeginArrowSize", 28),
 	}},
@@ -194,7 +201,7 @@ var blockStarts = map[uint32][2]int{
 	0x9b: {69, 69}, 0x9d: {38, 38}, 0x9c: {69, 69},
 	0x8a: {20, 20}, 0x8b: {20, 20}, 0x8c: {29, 29}, 0x8d: {38, 38}, 0x8f: {56, 56}, 0x90: {56, 56},
 	0xa5: {46, 46}, 0xa6: {28, 28}, typeNURBSTo: {61, 61}, typePolylineTo: {29, 29},
-	0x95: {73, 123}, typeMisc: {23, 45},
+	0x95: {73, 123}, typeMisc: {23, 45}, 0x85: {35, 35},
 }
 
 // formatNum formats a number as the value of a cell.

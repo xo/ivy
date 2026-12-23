@@ -564,6 +564,7 @@ func tableLayout(lc *layoutContext, table *Box, bottomSpace float64, skip skipSt
 			row.PositionX = rowsLeftX
 			row.PositionY = positionY
 			row.Width = rowsWidth
+			reported := len(lc.reportedFootnotes)
 			// Place cells at the top of the row and layout their content.
 			var newRowChildren []*Box
 			for indexCell, cell := range row.Children {
@@ -893,8 +894,10 @@ func tableLayout(lc *layoutContext, table *Box, bottomSpace float64, skip skipSt
 			// Break if this row overflows the page, unless there is no
 			// other content on the page.
 			overflow := lc.overflowsPage(bottomSpace, nextPositionY)
-			if !pageIsEmpty && overflow {
+			moved := movedFootnotes(lc, table, reported)
+			if !pageIsEmpty && (overflow || len(moved) > 0) {
 				removePlaceholders(lc, row.Children, absoluteBoxes, fixedBoxes)
+				lc.keepFootnotes(moved)
 				newGroupChildren, resumeAt = tableFindEarlierPageBreak(lc, row, indexRow,
 					newGroupChildren, originalPageIsEmpty, absoluteBoxes, fixedBoxes)
 				if resumeAt == nil {
@@ -1217,6 +1220,38 @@ func tableLayout(lc *layoutContext, table *Box, bottomSpace float64, skip skipSt
 // tableColumnCells is get_column_cells, the nested function of
 // table_layout in weasyprint/layout/table.py: it returns the function that
 // gives the cells of table that start in column.
+// movedFootnotes returns the footnotes that the layout of a row of table
+// moved to the next page, with the line breaks of Word on table, or nil.
+// The layout of the row added them to the reported footnotes from the
+// index from. A line of the row moves its own footnote that does not fit,
+// and a block of the row that avoids a break inside moves the last
+// footnote of the page, of an earlier row, see reportLastFootnote.
+//
+// Port: upstream keeps the row on the page and moves the footnote to the
+// next page, as 'auto' of footnote-policy lets it. Word keeps a footnote
+// on the page of the row of its reference, and moves the row to the next
+// page, as in libreoffice/docx/tdf152298.docx.
+func movedFootnotes(lc *layoutContext, table *Box, from int) []*Box {
+	if from >= len(lc.reportedFootnotes) || wordLineBreak(table.Style) == "" {
+		return nil
+	}
+	return slices.Clone(lc.reportedFootnotes[from:])
+}
+
+// keepFootnotes puts the footnotes of moved, in the order of the page,
+// back on the page, when the layout still moves them to the next page.
+func (lc *layoutContext) keepFootnotes(moved []*Box) {
+	var back []*Box
+	for i := len(moved) - 1; i >= 0; i-- {
+		if slices.Contains(lc.reportedFootnotes, moved[i]) {
+			back = append(back, moved[i])
+		}
+	}
+	if len(back) > 0 {
+		lc.restoreFootnotes(back)
+	}
+}
+
 func tableColumnCells(table, column *Box) func() []*Box {
 	return func() []*Box {
 		var cells []*Box

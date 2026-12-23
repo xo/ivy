@@ -39,6 +39,10 @@ Xafter the list, in the same paragraph.
 \begin{itemize}\item Two.\end{itemize}
 
 Yafter a blank line.
+\begin{verbatim}
+Code.
+\end{verbatim}
+Zafter the verbatim.
 \end{document}`, goFaces)
 	// the text right after the list goes on without an indent, and a blank
 	// line starts an indented paragraph
@@ -49,6 +53,7 @@ Yafter a blank line.
 		{'B', true},
 		{'X', false},
 		{'Y', true},
+		{'Z', false},
 	}
 	for _, test := range tests {
 		indented, found := indentedLine(doc, test.ch)
@@ -138,5 +143,73 @@ func TestIvyOpenBox(t *testing.T) {
 	// the open box is four rules, where a filled square is one
 	if n := strings.Count(list, "fill"); n < 4 {
 		t.Errorf("expected the four rules of the open box, got:\n%s", list)
+	}
+}
+
+// TestIvyFootnoteLeading makes sure that the lines of a note take the
+// \baselineskip of \footnotesize, and not the one of the text.
+func TestIvyFootnoteLeading(t *testing.T) {
+	t.Parallel()
+	class := []byte(`\ProvidesClass{article}
+\renewcommand\footnotesize{\@setfontsize\footnotesize{8pt}{9.5}}
+\renewcommand\@makefntext[1]{\parindent 1em\noindent\hbox to 1.8em{\hss\@makefnmark}#1}`)
+	doc, err := Compile(t.Context(), []byte(`\documentclass{article}\begin{document}
+Body.\footnote{Xone\\Ytwo}
+\end{document}`), RunOptions{
+		Faces:   latinModern(t),
+		Resolve: func(name string) ([]byte, bool) { return class, name == "article.cls" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := drawGlyphs(t, doc, 0)
+	x, y := findGlyph(t, gs, "X"), findGlyph(t, gs, "Y")
+	if d := y.y - x.y; !near(d, 9.5, 0.25) {
+		t.Errorf("expected the lines of the note 9.50 apart, got %.2f", d)
+	}
+}
+
+// TestIvyAmSLogo makes sure that \AmS sets its three letters.
+func TestIvyAmSLogo(t *testing.T) {
+	t.Parallel()
+	doc := ivyCompile(t, `\documentclass{article}\begin{document}\AmS-\LaTeX\end{document}`, latinModern(t))
+	gs := drawGlyphs(t, doc, 0)
+	if len(gs) < 8 {
+		t.Errorf("expected the logo of the AMS before the one of LaTeX, got: %q", glyphText(gs))
+	}
+}
+
+// TestIvyFloatPage makes sure that deferred floats that fill
+// \floatpagefraction of a page make a page of floats, before any of them
+// goes on top of a page of text.
+func TestIvyFloatPage(t *testing.T) {
+	t.Parallel()
+	// the figures of a class float, as in article.cls
+	class := []byte(`\ProvidesClass{article}
+\def\figure{\@float{figure}}\def\endfigure{\end@float}`)
+	// the first figure goes on top of the first page, and the two others
+	// do not fit in \topfraction with it, so they wait for the next page
+	src := `\documentclass{article}\begin{document}
+\begin{figure}\rule{1pt}{8cm}\caption{One}\end{figure}
+\begin{figure}\rule{1pt}{8cm}\caption{Two}\end{figure}
+\begin{figure}\rule{1pt}{8cm}\caption{Three}\end{figure}
+` + strings.Repeat("Alpha.\n\n", 46) + `Zulu.
+\end{document}`
+	doc, err := Compile(t.Context(), []byte(src), RunOptions{
+		Faces:   latinModern(t),
+		Resolve: func(name string) ([]byte, bool) { return class, name == "article.cls" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := doc.PageCount(); n < 3 {
+		t.Fatalf("expected three pages, got %d", n)
+	}
+	gs := drawGlyphs(t, doc, 1)
+	if _, ok := find(gs, 0, "T"); !ok {
+		t.Errorf("expected both figures on the second page, got: %q", glyphText(gs))
+	}
+	if _, ok := find(gs, 0, "A"); ok {
+		t.Errorf("expected a page of floats, got the text: %q", glyphText(gs))
 	}
 }

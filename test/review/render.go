@@ -368,9 +368,9 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 	if err := os.MkdirAll(runs, 0o755); err != nil {
 		return nil, fmt.Errorf("making the temporary folder of the cache: %w", err)
 	}
-	home, err := os.MkdirTemp(runs, "run-")
+	home, err := makeRunFolder(runs, "run-")
 	if err != nil {
-		return nil, fmt.Errorf("making a temporary folder: %w", err)
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(home) }()
 	env, notes, err := toolEnv(ctx, opts, home)
@@ -378,6 +378,9 @@ func Render(ctx context.Context, entries []Entry, opts RenderOptions) (*Report, 
 		return nil, err
 	}
 	defer env.closeChrome()
+	// the end of ctx, such as at a signal, ends Chrome and removes its
+	// folders at once, before the documents that run stop
+	defer context.AfterFunc(ctx, env.closeChrome)()
 	defer env.pageSrv.close()
 	defer env.pdfjs.close()
 	rep := &Report{

@@ -1225,3 +1225,40 @@ func TestFirstLineFirstLetter(t *testing.T) {
 	inlineCheckFont(t, "first_line_text", children[1], "normal", 700)
 	inlineCheckFont(t, "next_line_text", only(t, lines[1]), "normal", 400)
 }
+
+// TestTextIndentRTL makes sure that the text indent of a right to left
+// block is at the start edge of its first line, the right edge. A negative
+// indent puts the start of the line, such as a bullet, past that edge.
+func TestTextIndentRTL(t *testing.T) {
+	for _, tc := range []struct {
+		style, text string
+		x           []float64
+	}{
+		{"text-indent: 20px", "abc def", []float64{10}},
+		{"text-indent: -20px", "abc def ghi jkl", []float64{10, 70}},
+		{"text-indent: 20px; text-align: center", "abc def", []float64{5}},
+	} {
+		pages := renderPages(t, `
+          <style>
+            @page { size: 300px }
+            body { margin: 0; font: 10px weasyprint }
+            p { direction: rtl; width: 100px; `+tc.style+` }
+          </style>
+          <p>`+tc.text+`</p>`)
+		var xs []float64
+		var walk func(b *Box)
+		walk = func(b *Box) {
+			if b.Kind == KindLine {
+				xs = append(xs, b.Children[0].PositionX)
+				return
+			}
+			for _, c := range b.Children {
+				walk(c)
+			}
+		}
+		walk(pages[0])
+		if fmt.Sprint(xs) != fmt.Sprint(tc.x) {
+			t.Errorf("%s: the lines start at %v, want %v", tc.style, xs, tc.x)
+		}
+	}
+}

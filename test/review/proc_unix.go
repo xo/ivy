@@ -3,6 +3,7 @@
 package review
 
 import (
+	"errors"
 	"os/exec"
 	"syscall"
 )
@@ -24,4 +25,11 @@ func killRest(cmd *exec.Cmd) {
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
+}
+
+// running reports whether the process pid runs. A process of another user
+// runs too.
+func running(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }

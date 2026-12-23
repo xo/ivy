@@ -1627,6 +1627,33 @@ func TestTableRowSplit(t *testing.T) {
 	}
 }
 
+// TestTableBrowserConstrainedColumn makes sure that a column with a cell of
+// a fixed width takes only the max-content widths of such cells with
+// -ivy-font-fallback: browser, as in Chromium, so that the long text of
+// its other cells wraps. Without it, the column takes the max-content
+// width of the long text.
+func TestTableBrowserConstrainedColumn(t *testing.T) {
+	for _, tt := range []struct {
+		fallback string
+		width    float64
+	}{
+		{"auto", 90},
+		{"browser", 40},
+	} {
+		t.Run(tt.fallback, func(t *testing.T) {
+			_, table := tableRender(t, `
+      <body style="width: 200px; font: 10px weasyprint; -ivy-font-fallback: `+tt.fallback+`">
+      <table style="border-spacing: 0">
+        <tr><th style="width: 40px; padding: 0"></th><td style="padding: 0">x</td></tr>
+        <tr><td style="padding: 0">aaaa aaaa</td><td style="padding: 0">x</td></tr>
+      </table>
+    `)
+			rows := table.Children[0].Children
+			tableEq(t, "td_1.width", rows[1].Children[0].Width, tt.width)
+		})
+	}
+}
+
 func TestTableInlineAtomicNowrap(t *testing.T) {
 	// Regression test for #2661.
 	page := tablePage(t, `

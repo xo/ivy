@@ -340,6 +340,30 @@ func TestRTLAlign(t *testing.T) {
 	}
 }
 
+// TestRTLMargins checks that marL and marR of a paragraph from right to left
+// are the padding at its right and at its left, because they are the margins
+// at the start and the end of its lines.
+func TestRTLMargins(t *testing.T) {
+	for _, tt := range []struct {
+		rtl  bool
+		exp  string
+		exp2 string
+	}{
+		{false, "padding-left:10pt;", "padding-right:20pt;"},
+		{true, "padding-right:10pt;", "padding-left:20pt;"},
+	} {
+		p := &Paragraph{}
+		p.Style.RTL.Set(tt.rtl)
+		p.Style.MarL.Set(10)
+		p.Style.MarR.Set(20)
+		var sb strings.Builder
+		writeParagraph(&sb, p, testTheme, 1, 0, true, true, &TextBody{})
+		if s := sb.String(); !strings.Contains(s, tt.exp) || !strings.Contains(s, tt.exp2) {
+			t.Errorf("rtl %t: expected %s and %s, got %s", tt.rtl, tt.exp, tt.exp2, s)
+		}
+	}
+}
+
 // TestTextStroke checks that a:ln of the properties of a run gives the run
 // -ivy-text-stroke in the color of its paint and its width, at the scale of
 // the autofit, that a line of the width 0 is the thinnest line, and that a

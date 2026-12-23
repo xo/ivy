@@ -38,8 +38,10 @@ type drawing struct {
 	// of the foreground pages.
 	pages []*pageRef
 	fore  []int
-	// masterParts maps the ID of each master to its part.
+	// masterParts maps the ID of each master to its part, and masterNames
+	// the name and the universal name of each master to its ID.
 	masterParts map[string]string
+	masterNames map[string]string
 
 	mu sync.Mutex
 	// masters holds the masters that a page read, by their IDs.
@@ -129,6 +131,7 @@ func readDrawing(ctx context.Context, d *Document) (*drawing, error) {
 		colors:      make(map[int]drawingml.RGBA),
 		faces:       make(map[string]string),
 		masterParts: make(map[string]string),
+		masterNames: make(map[string]string),
 		masters:     make(map[string]*master),
 	}
 	for i, c := range defaultColors {
@@ -345,6 +348,7 @@ func (dr *drawing) readMasters(name string) error {
 		if e.TagName().Name() != "Master" || len(dr.masterParts) >= dr.lim.MaxObjects {
 			continue
 		}
+		dr.addMasterName(ooxml.Attr(e, "ID"), ooxml.Attr(e, "Name"), ooxml.Attr(e, "NameU"))
 		for c := range elements(e) {
 			if c.TagName().Name() != "Rel" {
 				continue
@@ -355,6 +359,16 @@ func (dr *drawing) readMasters(name string) error {
 		}
 	}
 	return nil
+}
+
+// addMasterName records the name and the universal name of the master
+// with the ID id. The first master of a name keeps it.
+func (dr *drawing) addMasterName(id string, names ...string) {
+	for _, n := range names {
+		if _, ok := dr.masterNames[n]; n != "" && !ok && len(dr.masterNames) < dr.lim.MaxObjects {
+			dr.masterNames[n] = id
+		}
+	}
 }
 
 // master returns the master with the ID id, which it reads once. It

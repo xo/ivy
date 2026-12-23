@@ -210,7 +210,11 @@ func (e *Engine) footnoteTextBody(mark string, text []tok) []tok {
 	if m := e.eq["@makefntext"]; m != nil && m.kind == mMacro {
 		body = append(body, csTok("@makefntext"), chTok('{', catBegin))
 		body = append(body, text...)
-		body = append(body, chTok('}', catEnd), chTok('}', catEnd))
+		// ivy: the \par ends the paragraph inside the group, at the
+		// \baselineskip of \footnotesize, as the \insert of \@footnotetext
+		// ends it. After the brace, the lines of a note took the leading
+		// of the text: 12pt in place of 9.5pt in a document of 10pt.
+		body = append(body, chTok('}', catEnd), csTok("par"), chTok('}', catEnd))
 		return body
 	}
 	// ⛔ No class, no \@makefntext: latex.ltx DEFINES none — it only calls it (:13198),
@@ -220,7 +224,7 @@ func (e *Engine) footnoteTextBody(mark string, text []tok) []tok {
 	// document's even when the note's layout is ours.
 	body = append(body, csTok("@makefnmark"), chTok(' ', catSpace))
 	body = append(body, text...)
-	body = append(body, chTok('}', catEnd))
+	body = append(body, csTok("par"), chTok('}', catEnd)) // ivy: see above
 	return body
 }
 

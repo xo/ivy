@@ -347,7 +347,10 @@ type rowInfo struct {
 	// fit is set when a person did not set the height (fUnsynced), so that
 	// Excel can fit the row to its cells when it opens the file.
 	fit bool
-	xf  int
+	// thick is fExDes: the row or the row below has a thick border
+	// between them (sheet.Row.ThickBottom).
+	thick bool
+	xf    int
 }
 
 // colInfo is a record COLINFO (MS-XLS 2.4.53).
@@ -594,13 +597,14 @@ func (w *workbook) sheetRecord(sh *rawSheet, rec record, add func(cell), pending
 		height := float64(r.u16()&0x7FFF) / 20
 		r.skip(4)
 		flags := r.u16()
-		xf := int(r.u16() & 0x0FFF)
+		ext := r.u16()
+		xf := int(ext & 0x0FFF)
 		if r.bad || row > maxRow {
 			return
 		}
 		// Excel can fit a row without fUnsynced to its cells when it
 		// opens the file (toSheet)
-		ri := rowInfo{hidden: flags&0x0020 != 0, fit: flags&0x0040 == 0}
+		ri := rowInfo{hidden: flags&0x0020 != 0, fit: flags&0x0040 == 0, thick: ext&0x2000 != 0}
 		// miyRw is the height of the row that Excel shows, whether a person
 		// set it (fUnsynced) or Excel fitted it to the cells
 		if height > 0 && height < 410 {

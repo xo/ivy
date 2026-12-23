@@ -11,6 +11,7 @@ package layout
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -944,6 +945,59 @@ func TestReportedFootnoteKeepLines(t *testing.T) {
 					t.Errorf("page %d: got %d lines and %d footnotes, want %d and %d",
 						i+1, lines, notes, tt.lines[i], tt.notes[i])
 				}
+			}
+		})
+	}
+}
+
+// TestTableRowFootnoteWord is not a port. It checks that a table row
+// goes to the next page under the line breaks of Word when its footnote
+// does not fit on the page, or when a block of the row that avoids a break
+// inside fits only if the footnote of an earlier row moves. Word keeps the
+// footnote on the page of the row of its reference. Otherwise the footnote
+// moves to the next page, and the row stays.
+func TestTableRowFootnoteWord(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		lineBreak string
+		height    string
+		rows      string
+		want      string
+		notes     string
+	}{
+		{"own auto", "auto", "10px", `<tr><td>c<span>de f g h i j</span></td></tr>`, "a b c 1", ""},
+		{"own word", "word", "10px", `<tr><td>c<span>de f g h i j</span></td></tr>`, "a b", ""},
+		{"earlier auto", "auto", "11px", `<tr><td>c<span>de</span></td></tr><tr><td><div>xx yy</div></td></tr>`, "a b c 1 xx yy", ""},
+		{"earlier word", "word", "11px", `<tr><td>c<span>de</span></td></tr><tr><td><div>xx yy</div></td></tr>`, "a b c 1", "1. de"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pages := pageRender(t, `
+        <style>
+          @page { size: 9px `+tt.height+` }
+          table { font-family: weasyprint; font-size: 2px; line-height: 1;
+            border-spacing: 0; -ivy-line-break: `+tt.lineBreak+` }
+          td { padding: 0 }
+          div { break-inside: avoid }
+          span { float: footnote }
+        </style>
+        <table><tr><td>a</td></tr><tr><td>b</td></tr>`+tt.rows+`</table>`, 2)
+			texts := func(boxes []*Box) string {
+				var texts []string
+				for _, b := range boxes {
+					b.Descendants(func(box *Box) bool {
+						if box.Kind == KindText && box.Text != "" {
+							texts = append(texts, box.Text)
+						}
+						return true
+					})
+				}
+				return strings.Join(texts, " ")
+			}
+			if got := texts(pages[0].Children[:1]); got != tt.want {
+				t.Errorf("got %q on page 1, want %q", got, tt.want)
+			}
+			if got := texts(pages[0].Children[1:]); got != tt.notes {
+				t.Errorf("got the notes %q on page 1, want %q", got, tt.notes)
 			}
 		})
 	}

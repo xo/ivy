@@ -76,3 +76,31 @@ func TestDrawListStyleImageNone(t *testing.T) {
       </style>
       <ul><li>`)
 }
+
+// TestDrawListSymbolBrowser makes sure that -ivy-font-fallback: browser
+// draws the disc of an outside marker as Chromium does. The font has an
+// ascent of 12px at 15px, so the disc is 4px wide, its top is 6px below the
+// top of the line, and its left edge is 15px before the text.
+func TestDrawListSymbolBrowser(t *testing.T) {
+	assertPixels(t, "list_symbol_browser", `
+        ________________________
+        ________________________
+        ________________________
+        ________________________
+        ________________________
+        ________________________
+        ______KK________________
+        _____KKKK_______________
+        _____KKKK_______________
+        ______KK________________
+        ________________________
+        ________________________
+    `, `
+      <style>
+        @page { size: 24px 12px }
+        body { margin: 0; font: 15px/1 weasyprint; color: black;
+               -ivy-font-fallback: browser }
+        ul { margin: 0 0 0 20px; padding: 0 }
+      </style>
+      <ul><li></li></ul>`)
+}

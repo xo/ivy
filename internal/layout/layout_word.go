@@ -305,7 +305,8 @@ func lineMultipleHas(style *Style, keyword string) bool {
 // lastLineSpace returns the extra space below the text of the line box
 // line of box that 'last' of -ivy-line-multiple leaves out, or 0. The
 // extra space of a line of a multiple m above 1 is the part of its height
-// above a single line, its height times (1 - 1/m), see leadingShift.
+// above a single line, its height times (1 - 1/m), see leadingShift, or
+// the space below a picture of the line, see multipleSpace.
 // LibreOffice leaves it out below the last line of a page in the flow of
 // the page, so that line stays on the page when its text fits. When the
 // setting AddParaLineSpacingToTableCells of the document is false, it
@@ -315,6 +316,9 @@ func lastLineSpace(box, line *Box) float64 {
 	m, last, ok := lineMultipleOf(box.Style)
 	if !ok || !last || m <= 1 || line.Height <= 0 || line.extra().lastCut {
 		return 0
+	}
+	if space := line.extra().multipleSpace; space > 0 {
+		return min(space, line.Height)
 	}
 	return line.Height * (1 - 1/m)
 }

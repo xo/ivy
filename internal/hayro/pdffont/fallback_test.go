@@ -285,6 +285,91 @@ func TestSymbolicNamedTrueType(t *testing.T) {
 	}
 }
 
+// macSymbolGoRegular returns Go Regular with the cmap table of Wingdings: a
+// (1,0) subtable that maps the codes 0xA8 and 0xAE to the glyphs of ® and Æ,
+// and a (3,0) subtable that maps the same glyphs at 0xF0A8 and 0xF0AE. It
+// has no subtable of Unicode, and a post table of version 3, without the
+// names of the glyphs.
+func macSymbolGoRegular(t *testing.T, registered, ae GlyphID) []byte {
+	t.Helper()
+	be := binary.BigEndian
+	var c []byte
+	u16 := func(v ...uint16) {
+		for _, x := range v {
+			c = be.AppendUint16(c, x)
+		}
+	}
+	// the header and the records of the two subtables
+	u16(0, 2)
+	u16(1, 0, 0, 20)
+	u16(3, 0, 0, 44)
+	// the (1,0) subtable, of format 6, for the codes 0xA8 to 0xAE
+	u16(6, 24, 0, 0xA8, 7, uint16(registered), 0, 0, 0, 0, 0, uint16(ae))
+	// the (3,0) subtable, of format 4, with a segment for each code
+	u16(4, 40, 0, 6, 4, 1, 2)
+	u16(0xF0A8, 0xF0AE, 0xFFFF, 0)
+	u16(0xF0A8, 0xF0AE, 0xFFFF)
+	u16(uint16(registered)-0xF0A8, uint16(ae)-0xF0AE, 1)
+	u16(0, 0, 0)
+	data := bytes.Clone(goregular.TTF)
+	for len(data)%4 != 0 {
+		data = append(data, 0)
+	}
+	found := 0
+	for i := range int(be.Uint16(data[4:])) {
+		rec := data[12+16*i:]
+		switch string(rec[:4]) {
+		case "cmap":
+			be.PutUint32(rec[8:], uint32(len(data)))
+			be.PutUint32(rec[12:], uint32(len(c)))
+			found++
+		case "post":
+			be.PutUint32(data[be.Uint32(rec[8:]):], 0x00030000)
+			found++
+		}
+	}
+	if found != 2 {
+		t.Fatal("Go Regular has no table cmap or post")
+	}
+	return append(data, c...)
+}
+
+// TestMacNamedTrueType checks that a nonsymbolic TrueType font that the file
+// names and does not embed, and whose font has no cmap subtable of Unicode,
+// such as Wingdings, maps the name of a code through the (1,0) subtable, as
+// PDFium and pdf.js draw the boxes of pdfjs/pdf/issue7454.pdf.
+func TestMacNamedTrueType(t *testing.T) {
+	t.Parallel()
+	plain, err := newSfntProgram(goregular.TTF, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, ok1 := plain.unicodeGlyph('®')
+	ae, ok2 := plain.unicodeGlyph('Æ')
+	if !ok1 || !ok2 {
+		t.Fatal("Go Regular has no glyph for ® or Æ")
+	}
+	font := macSymbolGoRegular(t, registered, ae)
+	resolve := func(q *FontQuery) (FontData, uint32, bool) {
+		if q.Named && q.Fallback.PostScriptName == "Wingdings" {
+			return font, 0, true
+		}
+		return defaultResolver(q)
+	}
+	f, ok := NewFontCache().Font(dict(t, `<</Type /Font /Subtype /TrueType /BaseFont /Wingdings
+		/Encoding /MacRomanEncoding /FirstChar 168 /LastChar 168 /Widths [500]
+		/FontDescriptor <</Type /FontDescriptor /FontName /Wingdings /Flags 32>>>>`), resolve, cmapResolver)
+	if !ok {
+		t.Fatal("cannot read the font")
+	}
+	// MacRomanEncoding names the code 0xA8 registered, whose code in the
+	// (1,0) subtable is 0xA8, and whose character U+00AE is at 0xF0AE in
+	// the (3,0) subtable
+	if got := f.MapCode(0xA8); got != registered {
+		t.Errorf("expected the glyph %d of the (1,0) subtable, got %d", registered, got)
+	}
+}
+
 // scriptToUnicode is a ToUnicode CMap that maps the codes of scriptFont to
 // two Arabic letters, a Latin letter, a Thai letter and a character of the
 // Private Use Area.

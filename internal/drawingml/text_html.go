@@ -307,11 +307,17 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	strut, strutFamily := strutSize(p, size, scale), fontFamily(run.Latin.Or(""), run.Generic.Or(""), theme)
 	sb.WriteString(`<p style="`)
 	fmt.Fprintf(sb, "font-size:%spt;font-family:%s;", num(strut), strutFamily)
+	// marL and marR are the margins at the start and the end of the line, so
+	// they change sides in a paragraph from right to left.
+	start, end := "padding-left", "padding-right"
+	if s.RTL.Or(false) {
+		start, end = end, start
+	}
 	if v := s.MarL.Or(0); v != 0 {
-		fmt.Fprintf(sb, "padding-left:%spt;", num(max(v, 0)))
+		fmt.Fprintf(sb, "%s:%spt;", start, num(max(v, 0)))
 	}
 	if v := s.MarR.Or(0); v > 0 {
-		fmt.Fprintf(sb, "padding-right:%spt;", num(v))
+		fmt.Fprintf(sb, "%s:%spt;", end, num(v))
 	}
 	if v := s.Indent.Or(0); v != 0 {
 		fmt.Fprintf(sb, "text-indent:%spt;", num(v))

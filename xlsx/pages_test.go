@@ -161,7 +161,7 @@ func TestWorkbookHTML(t *testing.T) {
 	for _, want := range []string{
 		// A4 in landscape, with the margins of the sheet, and the inset
 		// of Excel, 0.96 points: 0.54 points at the top and at the left
-		"@page{size:841.89pt 595.28pt;margin:72pt 36.96pt 72.96pt 36pt;",
+		"@page{size:841.89pt 595.28pt;margin:72.48pt 36.48pt 72.48pt 36.48pt;",
 		// the header goes 2.52 points under the header margin, as high
 		// as Excel prints a line of Arial of 12 points that wraps
 		`@top-left{content:"Report";vertical-align:top;padding-top:31.32pt;white-space:pre;font-family:"Arial", sans-serif;font-size:12pt;font-weight:bold;}`,
@@ -348,17 +348,20 @@ func TestImageAndChart(t *testing.T) {
 	for _, want := range []string{
 		// the image covers 4 rows of 14.52 points and 2 columns of 51.57
 		// points, and each row shows its slice, with a strip across the
-		// edge of the row when the image goes on in the next row
-		`<td class="a"><div class="cl" style="width:103.13pt;height:14.52pt"><img style="position:absolute;left:0pt;top:0pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div>` +
-			`<div class="cl" style="left:0.75pt;top:13.52pt;width:98.5pt;height:2pt"><img style="position:absolute;left:-0.75pt;top:-13.52pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
-		`<td class="a"><div class="cl" style="width:103.13pt;height:14.52pt"><img style="position:absolute;left:0pt;top:-43.56pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
+		// edge of the row when the image goes on in the next row, 0.48
+		// points left of and above the gridlines (grid), which the clips
+		// take in (gridReach)
+		`<td class="a"><div class="cl" style="left:-0.48pt;top:-0.48pt;width:103.61pt;height:15pt"><img style="position:absolute;left:0pt;top:0pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div>` +
+			`<div class="cl" style="left:0.75pt;top:13.52pt;width:98.02pt;height:2pt"><img style="position:absolute;left:-1.23pt;top:-14pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
+		`<td class="a"><div class="cl" style="left:-0.48pt;top:0pt;width:103.61pt;height:14.52pt"><img style="position:absolute;left:0pt;top:-44.04pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
 		// each row shows the slice of the chart in a box with a margin of
-		// 4 points, which reaches 1 point into the row above
-		`<img style="position:absolute;left:-4pt;top:-5pt;width:162.7pt;height:23.52pt" src="ivy-object:chart2~1~5" alt="">`,
+		// 4 points, which reaches 1 point into the row above and 0.48
+		// points left of the gridline
+		`<img style="position:absolute;left:-4.48pt;top:-5pt;width:163.18pt;height:23.52pt" src="ivy-object:chart2~1~5" alt="">`,
 		// the fill and the border of a frame are a slice too, and its
 		// label goes over them
-		`<img style="position:absolute;left:-4pt;top:-5pt;width:111.13pt;height:23.52pt" src="ivy-object:frame~1~1" alt="">`,
-		`<div class="cl" style="top:-1pt;width:103.13pt;height:15.52pt"><div class="ph pl" style="left:0pt;top:1pt;width:100pt;height:50pt">Chart: Sales</div></div>`,
+		`<img style="position:absolute;left:-4.48pt;top:-5pt;width:111.61pt;height:23.52pt" src="ivy-object:frame~1~1" alt="">`,
+		`<div class="cl" style="top:-1pt;width:103.13pt;height:15.52pt"><div class="ph pl" style="left:-0.48pt;top:0.52pt;width:100pt;height:50pt">Chart: Sales</div></div>`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected %q in the sheet:\n%s", want, doc)
@@ -562,9 +565,10 @@ func TestParse(t *testing.T) {
 }
 
 // TestTextShift checks that the text of a cell goes to the baseline where
-// Excel prints it: Calibri of 11 points, with the metrics of Carlito, 0.17
-// points up at the bottom of a cell, 1.05 points down at the top, and 0.56
-// points down in the middle, with excelOrigin of 0.54 points in each.
+// Excel prints it: Calibri of 11 points, with the metrics of Carlito, 0.65
+// points up at the bottom of a cell, 0.57 points down at the top, and 0.08
+// points down in the middle, with textOrigin of 0.06 points in each. The
+// margins of the page hold the other 0.48 points (excelGrid).
 func TestTextShift(t *testing.T) {
 	if officeFonts() == nil {
 		t.Skip("no module github.com/xo/ivy/fonts")
@@ -591,9 +595,9 @@ func TestTextShift(t *testing.T) {
 	}
 	doc := string(buf)
 	for _, want := range []string{
-		`<span class="t" style="top:-0.17pt">bottom</span>`,
-		`<span class="t" style="top:1.05pt">top</span>`,
-		`<span class="t" style="top:0.56pt">center</span>`,
+		`<span class="t" style="top:-0.65pt">bottom</span>`,
+		`<span class="t" style="top:0.57pt">top</span>`,
+		`<span class="t" style="top:0.08pt">center</span>`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected %q in the sheet:\n%s", want, doc)
@@ -633,8 +637,9 @@ func TestCroppedPicture(t *testing.T) {
 	_, docs := sourceOf(t, d)
 	doc := docs[0]
 	// the picture draws as an object of the scene, 20 points into the row
-	// of 60 points at the scale of 0.968 of the rows of Calibri
-	for _, want := range []string{"ivy-object:shape", "top:19.36pt"} {
+	// of 60 points at the scale of 0.968 of the rows of Calibri, less the
+	// 0.48 points of the grid
+	for _, want := range []string{"ivy-object:shape", "top:18.88pt"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected %q in the sheet:\n%s", want, doc)
 		}

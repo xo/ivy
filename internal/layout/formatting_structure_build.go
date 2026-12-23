@@ -603,6 +603,13 @@ func (b *builder) markerToBox(element *Element, quoteDepth *int, counterValues m
 			counterType := style.Get("list_style_type")
 			if markerText := b.counterStyle.RenderMarker(counterType, counterValue); markerText != "" {
 				box = anonymousTextFrom(box, markerText)
+				// Port: upstream draws the glyph of the symbol. Chromium
+				// paints a disc, a circle or a square of its own size.
+				if isStr(style.Get("font_fallback"), "browser") &&
+					isStr(parentStyle.Get("list_style_position"), "outside") &&
+					isStrIn(counterType, "disc", "circle", "square") {
+					box.symbolMarker = str(counterType)
+				}
 				children = append(children, box)
 			}
 		}

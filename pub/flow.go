@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
 
 	"github.com/xo/okage"
@@ -35,6 +36,14 @@ const (
 	minBandWidth  = 24
 	minBandHeight = 1
 )
+
+// minLinePitch is the smallest line of the grid of a frame, in points,
+// below which the parts of the frame leave out the grid.
+const minLinePitch = 1
+
+// lineFactor is the height of a line of single spacing of a paragraph
+// without a line factor, for a size of 1, as drawingml draws it.
+const lineFactor = 1.2
 
 // placed is a shape of the storage Escher with its box, in EMUs from the
 // center of its page.
@@ -125,6 +134,7 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 	if len(frames) == 0 {
 		frames = []int{cs.Seq}
 	}
+	pitch := linePitch(paras)
 	var boxes []drawingml.FlowBox
 	var slots []slot
 	for _, seq := range frames {
@@ -137,7 +147,7 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 		c := b.chain(p.shape)
 		b.bodyStyle(&bs, fs, c)
 		for _, col := range d.columns(b, p, &bs) {
-			bands := d.bands(b, col, fs)
+			bands := d.bands(b, col, fs, pitch)
 			anchor := ""
 			if len(bands) == 1 {
 				// a frame without shapes in it aligns its text
@@ -217,11 +227,65 @@ func (d *Document) columns(b *builder, p placed, bs *drawingml.BodyStyle) []odra
 	return cols
 }
 
+// linePitch returns the height in points of a line of the paragraph of
+// paras with the most text, the body of a story, or 0. A line of single
+// spacing is the line factor of the paragraph times the size of its
+// first run with text.
+func linePitch(paras []drawingml.Paragraph) float64 {
+	best, pitch := 0, 0.0
+	for i := range paras {
+		p := &paras[i]
+		n := 0
+		size := 0.0
+		for _, r := range p.Runs {
+			if r.Text == "" {
+				continue
+			}
+			if size == 0 {
+				size = r.Style.Size.Or(0)
+			}
+			n += len(r.Text)
+		}
+		if n <= best || size <= 0 {
+			continue
+		}
+		line := size * p.Style.LineFactor.Or(lineFactor)
+		switch ls := p.Style.LineSpacing; {
+		case ls.OK && ls.V.Points:
+			line = ls.V.Pt
+		case ls.OK:
+			line *= ls.V.Pct
+		}
+		if line > 0 {
+			best, pitch = n, line
+		}
+	}
+	return pitch
+}
+
+// onGrid returns the first line at or below y of the grid of lines of the
+// height pitch from top. A y within a 100th of a point above a line is on
+// that line. A pitch under minLinePitch leaves y as it is.
+func onGrid(y, top, pitch float64) float64 {
+	if pitch < minLinePitch {
+		return y
+	}
+	return top + math.Ceil((y-top)/pitch-0.01/pitch)*pitch
+}
+
 // bands returns the parts of the column in of the shape fs that hold its
 // text, from the top: the column without the shapes that the text goes
 // around. Beside a shape, the text goes on each side that has room for
 // it, the left side first.
-func (d *Document) bands(b *builder, in odraw.Rect, fs *contents.Shape) []odraw.Rect {
+//
+// Publisher sets the text line by line, on a grid of lines of the height
+// pitch from the top of the column. A line that crosses a shape without
+// room beside it moves down by whole lines. So a part below a shape
+// starts on the first line of the grid below the shape: the first column
+// of story 2 of poi/pub/sample-newsletter.pub starts 3 points below its
+// heading, and the third one 6 points below it. A pitch of 0 leaves out
+// the grid.
+func (d *Document) bands(b *builder, in odraw.Rect, fs *contents.Shape, pitch float64) []odraw.Rect {
 	var outs []odraw.Rect
 	for _, seq := range fs.Wrap {
 		q, ok := d.placed[seq]
@@ -243,7 +307,8 @@ func (d *Document) bands(b *builder, in odraw.Rect, fs *contents.Shape) []odraw.
 	}
 	ys := []float64{in.Top, in.Bottom}
 	for _, r := range outs {
-		ys = append(ys, max(in.Top, min(r.Top, in.Bottom)), max(in.Top, min(r.Bottom, in.Bottom)))
+		bottom := onGrid(r.Bottom, in.Top, pitch)
+		ys = append(ys, max(in.Top, min(r.Top, in.Bottom)), max(in.Top, min(bottom, in.Bottom)))
 	}
 	slices.Sort(ys)
 	ys = slices.Compact(ys)

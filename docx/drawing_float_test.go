@@ -21,7 +21,7 @@ func TestPageFloatFiles(t *testing.T) {
 	}{
 		{"t-late", []string{"float: left; margin: 0pt 9pt 0pt -5.4pt; -ivy-float-position: page 144pt; -ivy-float-break: anchor"}},
 		{"t-page2", []string{"-ivy-float-position: page 144pt"}},
-		{"f-late", []string{"width: 216pt; height: 144pt; float: left; margin: 0pt 9pt 0pt 0pt; -ivy-float-position: page 144pt"}},
+		{"f-late", []string{"width: 216pt; height: 144pt; display: flex; flex-direction: column; float: left; margin: 0pt 9pt 0pt 0pt; -ivy-float-position: page 144pt"}},
 		{"s-late", []string{"float: left; margin-left: 0pt; margin-right: 9pt; margin-bottom: 0pt; margin-top: 0pt; -ivy-float-position: page 144pt"}},
 		{"f-bottom", []string{"-ivy-float-position: margin bottom"}},
 		{"t-bottom", []string{"-ivy-float-position: margin bottom"}},

@@ -75,12 +75,14 @@ func value(s *series, i int) float64 {
 	return math.NaN()
 }
 
-// seriesName returns the name of a series, or "Series n".
+// seriesName returns the name of a series. A series without a name is
+// "Series" and its index plus 1, without a space, as Excel and PowerPoint
+// name it: the series of c:idx 1 is "Series2", whatever its c:order.
 func seriesName(s *series) string {
 	if s.name != "" {
 		return s.name
 	}
-	return "Series " + strconv.Itoa(s.index+1)
+	return "Series" + strconv.Itoa(s.index+1)
 }
 
 // catName returns the name of the category i of a series.

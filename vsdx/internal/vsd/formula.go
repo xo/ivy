@@ -3,8 +3,10 @@ package vsd
 import (
 	"encoding/binary"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // A binary file keeps the formula of a cell as a block after the fixed
@@ -28,7 +30,9 @@ const (
 	tokInt      = 0x62
 	tokSheetRef = 0x74
 	tokCellRef  = 0x75
+	tokCallN    = 0x7b
 	tokCall     = 0x80
+	tokCallN2   = 0x81
 	tokNoop2    = 0xe4
 	tokEnd      = 0xfe
 )
@@ -42,7 +46,11 @@ var cellRefs = map[uint32]string{
 }
 
 // funcs maps the ID of a function to its name and to its count of
-// arguments.
+// arguments, or -1 for a function whose call gives the count. The token
+// tokCall calls a function of a fixed count, and the tokens tokCallN and
+// tokCallN2 give the count in 4 bytes before the ID. The line end of
+// poi/vsd/44501e.vsd gives the ID of USE: USE("Generalization Arrow") is
+// the string, then tokCallN, the count 1 and the ID 0x4000008b.
 var funcs = map[uint32]struct {
 	name string
 	args int
@@ -50,14 +58,16 @@ var funcs = map[uint32]struct {
 	0x40000011: {"SQRT", 1},
 	0x40000012: {"ATAN2", 2},
 	0x40000041: {"GUARD", 1},
+	0x4000008b: {"USE", -1},
 }
 
 // maxFormulaTerms bounds the terms of a formula.
 const maxFormulaTerms = 256
 
-// decodeFormula decodes the tokens of a formula. It returns false for a
-// formula with a token that it does not know.
-func decodeFormula(b []byte) (string, bool) {
+// decodeFormula decodes the tokens of a formula of a file of the version.
+// It returns false for a formula with a token that it does not know. The
+// strings of Visio 6 are left out, as their layout is not known.
+func decodeFormula(b []byte, version int) (string, bool) {
 	var stack []string
 	pop := func(n int) ([]string, bool) {
 		if len(stack) < n {
@@ -95,6 +105,23 @@ func decodeFormula(b []byte) (string, bool) {
 			}
 			i += 8
 			stack = append(stack, strconv.FormatFloat(v, 'f', -1, 64))
+		case t == tokString:
+			// the count of the characters in a byte, the characters in
+			// UTF-16LE, then a character 0
+			if i >= len(b) || version <= 6 {
+				return "", false
+			}
+			n := int(b[i])
+			i++
+			if i+2*n+2 > len(b) {
+				return "", false
+			}
+			u := make([]uint16, n)
+			for k := range u {
+				u[k] = binary.LittleEndian.Uint16(b[i+2*k:])
+			}
+			i += 2*n + 2
+			stack = append(stack, `"`+strings.ReplaceAll(string(utf16.Decode(u)), `"`, `""`)+`"`)
 		case t == tokBool:
 			if i >= len(b) {
 				return "", false
@@ -128,16 +155,31 @@ func decodeFormula(b []byte) (string, bool) {
 			}
 			i += 8
 			stack = append(stack, "Sheet."+strconv.Itoa(int(id))+"!"+name)
-		case t == tokCall:
+		case t == tokCall || t == tokCallN || t == tokCallN2:
+			n := -1
+			if t != tokCall {
+				if i+4 > len(b) {
+					return "", false
+				}
+				c := binary.LittleEndian.Uint32(b[i:])
+				if c > maxFormulaTerms {
+					return "", false
+				}
+				n = int(c)
+				i += 4
+			}
 			if i+4 > len(b) {
 				return "", false
 			}
 			fn, ok := funcs[binary.LittleEndian.Uint32(b[i:])]
-			if !ok {
+			if !ok || n < 0 && fn.args < 0 || n >= 0 && fn.args >= 0 && n != fn.args {
 				return "", false
 			}
 			i += 4
-			args, ok := pop(fn.args)
+			if n < 0 {
+				n = fn.args
+			}
+			args, ok := pop(n)
 			if !ok {
 				return "", false
 			}
@@ -160,16 +202,16 @@ func operand(s string) string {
 
 // readFormulas reads the blocks of the formulas of a chunk of def from
 // data, from the offset start, into cells.
-func readFormulas(def chunkDef, data []byte, start int, cells map[string]Cell) {
+func readFormulas(def chunkDef, data []byte, start, version int, cells map[string]Cell) {
 	for b := data[min(start, len(data)):]; len(b) >= 6; {
 		n := int(binary.LittleEndian.Uint32(b))
 		if n < 6 || n > len(b) {
 			return
 		}
 		typ, ix := b[4], int(b[5])
-		if typ == 2 && ix < len(def.cells) {
+		if typ == 2 && ix < len(def.cells) && (def.formulaCells == nil || slices.Contains(def.formulaCells, def.cells[ix].name)) {
 			name := def.cells[ix].name
-			if f, ok := decodeFormula(b[6:n]); ok {
+			if f, ok := decodeFormula(b[6:n], version); ok {
 				if c, ok := cells[name]; ok {
 					c.F = f
 					cells[name] = c

@@ -103,6 +103,8 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 	}
 	var pic *picture
 	switch {
+	case w > 0 && len(entries) == 0 && linkedPicture(sh):
+		pic = p.brokenLink(w, h)
 	case w > 0:
 		if pic = p.plainPicture(ctx, sh, pics, w, h); pic == nil {
 			if obj, ok := p.shapeObject(ctx, sh, w, h, pics); ok {
@@ -206,6 +208,40 @@ func (p *parser) olePicture(id uint32) *picture {
 	pic := p.word6Picture(meta[:8], meta[8:], w, h)
 	p.olePictures[id] = pic
 	return pic
+}
+
+// The properties of a picture frame that links to a file: the name of the
+// file, and the flags of the link, of which msoblipflagLinkToFile says that
+// the picture is in the file (MS-ODRAW 2.3.23.6 and 2.3.23.7).
+const (
+	propPibName      = 0x0105
+	propPibFlags     = 0x0106
+	blipLinkedToFile = 0x08
+)
+
+// linkedPicture reports whether the shape sh shows a picture of a file
+// that the document links to.
+func linkedPicture(sh *odraw.Shape) bool {
+	flags, _ := sh.Props.Get(propPibFlags)
+	return sh.Type == odraw.SptPictureFrame && flags&blipLinkedToFile != 0 && sh.Props.Complex(propPibName) != nil
+}
+
+// brokenLink returns a picture of w by h points for a picture that links to
+// a file that the document does not hold. Word draws a black frame for it,
+// with a red cross in a grey box at its top left
+// (poi/doc/bug51890.doc).
+func (p *parser) brokenLink(w, h float64) *picture {
+	num := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="` + num(w) + `pt" height="` + num(h) + `pt" viewBox="0 0 ` + num(w) + " " + num(h) + `">` +
+		`<rect x="0.375" y="0.375" width="` + num(max(w-0.75, 0)) + `" height="` + num(max(h-0.75, 0)) + `" fill="none" stroke="#000" stroke-width="0.75"/>`
+	if w >= 16 && h >= 16 {
+		svg += `<rect x="5.5" y="5.5" width="9" height="10" fill="#fff" stroke="#999" stroke-width="1"/>` +
+			`<path d="M7.5 8L12.5 13M12.5 8L7.5 13" stroke="#f00" stroke-width="1.5"/>`
+	}
+	svg += `</svg>`
+	name := "media/" + strconv.Itoa(len(p.media)+1) + ".svg"
+	p.media = append(p.media, media{name: name, data: []byte(svg)})
+	return &picture{name: name, width: w, height: h}
 }
 
 // pibProps returns the properties of a picture frame that shows the entry

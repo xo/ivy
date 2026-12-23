@@ -208,18 +208,24 @@ const (
 // The escapes of a path that the package reads (MSOPATHESCAPE, MS-ODRAW
 // 2.4.31).
 const (
+	escAngleEllipseTo = 0x01
+	escAngleEllipse   = 0x02
 	escArcTo          = 0x03
 	escArc            = 0x04
 	escClockwiseArcTo = 0x05
 	escClockwiseArc   = 0x06
+	escQuadrantX      = 0x07
+	escQuadrantY      = 0x08
+	escQuadBezier     = 0x09
 	escNoFill         = 0x0A
 	escNoLine         = 0x0B
 )
 
-// arc is an arc of the escapes msopathEscapeArcTo, msopathEscapeArc and
-// their clockwise forms: a part of the ellipse at cx, cy with the radii rx
-// and ry, in the space of the geometry. The y axis goes down, so the
-// clockwise direction is the one of the growing angles, as on the page.
+// arc is an arc of the escapes msopathEscapeArcTo, msopathEscapeArc,
+// their clockwise forms and msopathEscapeAngleEllipse: a part of the
+// ellipse at cx, cy with the radii rx and ry, in the space of the geometry.
+// The y axis goes down, so the clockwise direction is the one of the
+// growing angles, as on the page.
 type arc struct {
 	cx, cy, rx, ry float64
 	clockwise      bool
@@ -230,8 +236,9 @@ type arc struct {
 // page maps a point of the space of the geometry onto the box. When join
 // is set, a line goes from the current point to the start of the arc, and
 // otherwise the arc starts a new subpath. An arc whose two rays are the
-// same is the whole ellipse, as the arcs of GDI are.
-func (a arc) add(pb *okage.PathBuilder, page func(x, y float64) (float32, float32), x0, y0, x1, y1 float64, join bool) {
+// same is the whole ellipse, as the arcs of GDI are. add returns the end
+// of the arc, in the space of the geometry.
+func (a arc) add(pb *okage.PathBuilder, page func(x, y float64) (float32, float32), x0, y0, x1, y1 float64, join bool) (float64, float64) {
 	// the angle of the ellipse of the point where a ray meets it
 	angle := func(x, y float64) float64 {
 		return math.Atan2((y-a.cy)*a.rx, (x-a.cx)*a.ry)
@@ -247,6 +254,14 @@ func (a arc) add(pb *okage.PathBuilder, page func(x, y float64) (float32, float3
 	if !a.clockwise {
 		sweep = -sweep
 	}
+	return a.sweep(pb, page, t0, sweep, join)
+}
+
+// sweep adds to pb the part of the ellipse of the arc that starts at the
+// angle t0 and turns by the angle sweep, in radians: clockwise on the page
+// when sweep is positive. page and join are those of add. sweep returns
+// the end of the part, in the space of the geometry.
+func (a arc) sweep(pb *okage.PathBuilder, page func(x, y float64) (float32, float32), t0, sweep float64, join bool) (float64, float64) {
 	at := func(t float64) (float32, float32) {
 		return page(a.cx+a.rx*math.Cos(t), a.cy+a.ry*math.Sin(t))
 	}
@@ -258,6 +273,9 @@ func (a arc) add(pb *okage.PathBuilder, page func(x, y float64) (float32, float3
 	}
 	// a cubic curve for each part of at most 90 degrees
 	parts := int(math.Ceil(math.Abs(sweep) / (math.Pi / 2)))
+	if parts == 0 {
+		return a.cx + a.rx*math.Cos(t0), a.cy + a.ry*math.Sin(t0)
+	}
 	step := sweep / float64(parts)
 	k := 4.0 / 3 * math.Tan(step/4)
 	for i := range parts {
@@ -270,6 +288,8 @@ func (a arc) add(pb *okage.PathBuilder, page func(x, y float64) (float32, float3
 		x3, y3 := at(tb)
 		pb.CubicTo(x1, y1, x2, y2, x3, y3)
 	}
+	t1 := t0 + sweep
+	return a.cx + a.rx*math.Cos(t1), a.cy + a.ry*math.Sin(t1)
 }
 
 // custom returns the paths of the custom geometry of the properties c: its
@@ -294,6 +314,17 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 		}
 		return float64(int32(u))
 	}
+	// coord16 returns the value of a coordinate of a vertex of 4 bytes. The
+	// values from 0x8000 to 0x807F take the value of a formula, as the
+	// values from 0x80000000 do in a vertex of 8 bytes. Word writes
+	// vertices of 8 bytes when a path uses a formula, so no file of Word
+	// shows this form.
+	coord16 := func(u uint16) float64 {
+		if u >= guideRef>>16 && u-guideRef>>16 < maxGuides {
+			return coord(guideRef + uint32(u-guideRef>>16))
+		}
+		return float64(int16(u))
+	}
 	// geo returns the vertex i in the space of the geometry
 	geo := func(i int) (float64, float64, bool) {
 		if i < 0 || i >= len(verts) {
@@ -307,25 +338,19 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 		case len(v) >= 8:
 			return coord(le.Uint32(v)), coord(le.Uint32(v[4:])), true
 		}
-		return float64(int16(le.Uint16(v))), float64(int16(le.Uint16(v[2:]))), true
+		return coord16(le.Uint16(v)), coord16(le.Uint16(v[2:])), true
 	}
 	// page maps a point of the space of the geometry onto the box
 	page := func(x, y float64) (float32, float32) {
 		return float32((x - left) * sx), float32((y - top) * sy)
-	}
-	pt := func(i int) (float32, float32, bool) {
-		x, y, ok := geo(i)
-		if !ok {
-			return 0, 0, false
-		}
-		px, py := page(x, y)
-		return px, py, true
 	}
 	segs := Array(c.Complex(PropSegmentInfo), 2)
 	var paths []drawingml.Path
 	pb := okage.NewPathBuilder()
 	fill, stroke := true, true
 	started := false
+	// curX and curY are the current point, in the space of the geometry
+	var curX, curY float64
 	flush := func() {
 		if !started {
 			return
@@ -340,17 +365,38 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 		pb = okage.NewPathBuilder()
 		fill, stroke, started = true, true, false
 	}
+	moveTo := func(x, y float64) {
+		px, py := page(x, y)
+		pb.MoveTo(px, py)
+		curX, curY, started = x, y, true
+	}
+	// lineTo draws a line to x, y, or starts a subpath there
+	lineTo := func(x, y float64) {
+		if !started {
+			moveTo(x, y)
+			return
+		}
+		px, py := page(x, y)
+		pb.LineTo(px, py)
+		curX, curY = x, y
+	}
+	cubicTo := func(x1, y1, x2, y2, x3, y3 float64) {
+		ax, ay := page(x1, y1)
+		bx, by := page(x2, y2)
+		ex, ey := page(x3, y3)
+		pb.CubicTo(ax, ay, bx, by, ex, ey)
+		curX, curY = x3, y3
+	}
+	// quadTo draws a quadratic curve to x, y with the control point qx, qy
+	quadTo := func(qx, qy, x, y float64) {
+		cubicTo(curX+(qx-curX)*2/3, curY+(qy-curY)*2/3, x+(qx-x)*2/3, y+(qy-y)*2/3, x, y)
+	}
 	vi := 0
 	if len(segs) == 0 {
 		// without segments, the vertices make one line
 		for i := range verts {
-			x, y, _ := pt(i)
-			if i == 0 {
-				pb.MoveTo(x, y)
-			} else {
-				pb.LineTo(x, y)
-			}
-			started = true
+			x, y, _ := geo(i)
+			lineTo(x, y)
 		}
 		flush()
 		return paths, len(paths) > 0
@@ -364,30 +410,24 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 		typ, n := int(v>>13), int(v&0x1FFF)
 		switch typ {
 		case segMoveTo:
-			if x, y, ok := pt(vi); ok {
-				pb.MoveTo(x, y)
-				started = true
+			if x, y, ok := geo(vi); ok {
+				moveTo(x, y)
 			}
 			vi++
 		case segLineTo:
 			for k := 0; k < max(n, 1) && vi < len(verts); k++ {
-				if x, y, ok := pt(vi); ok {
-					if !started {
-						pb.MoveTo(x, y)
-						started = true
-					} else {
-						pb.LineTo(x, y)
-					}
+				if x, y, ok := geo(vi); ok {
+					lineTo(x, y)
 				}
 				vi++
 			}
 		case segCurveTo:
 			for k := 0; k < max(n, 1) && vi < len(verts); k++ {
-				x1, y1, ok1 := pt(vi)
-				x2, y2, ok2 := pt(vi + 1)
-				x3, y3, ok3 := pt(vi + 2)
+				x1, y1, ok1 := geo(vi)
+				x2, y2, ok2 := geo(vi + 1)
+				x3, y3, ok3 := geo(vi + 2)
 				if ok1 && ok2 && ok3 && started {
-					pb.CubicTo(x1, y1, x2, y2, x3, y3)
+					cubicTo(x1, y1, x2, y2, x3, y3)
 				}
 				vi += 3
 			}
@@ -420,8 +460,77 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 						clockwise: esc == escClockwiseArcTo || esc == escClockwiseArc,
 					}
 					join := started && (esc == escArcTo || esc == escClockwiseArcTo)
-					a.add(pb, page, x2, y2, x3, y3, join)
+					curX, curY = a.add(pb, page, x2, y2, x3, y3, join)
 					started = true
+				}
+			case escAngleEllipseTo, escAngleEllipse:
+				// three vertices for each ellipse: the center, the radii,
+				// and the start angle and the sweep in 1/65536 of a
+				// degree, counterclockwise, as Word writes them
+				for k := 0; k+3 <= n; k += 3 {
+					x0, y0, ok0 := geo(vi + k)
+					rx, ry, ok1 := geo(vi + k + 1)
+					start, sweep, ok2 := geo(vi + k + 2)
+					if !ok0 || !ok1 || !ok2 {
+						break
+					}
+					a := arc{cx: x0, cy: y0, rx: math.Abs(rx), ry: math.Abs(ry)}
+					join := started && esc == escAngleEllipseTo
+					// the y axis goes down, so a counterclockwise angle is
+					// negative for sweep
+					curX, curY = a.sweep(pb, page, -fdRadians(start), -fdRadians(sweep), join)
+					started = true
+				}
+			case escQuadrantX, escQuadrantY:
+				// a quarter of an ellipse to each vertex, which starts
+				// along the x axis or the y axis, and then along the
+				// other axis in turn
+				for k := range n {
+					x, y, ok := geo(vi + k)
+					if !ok {
+						break
+					}
+					if !started {
+						moveTo(x, y)
+						continue
+					}
+					// the corner of the box of the quarter that the two
+					// tangents meet at
+					qx, qy := x, curY
+					if (esc == escQuadrantY) == (k%2 == 0) {
+						qx, qy = curX, y
+					}
+					cubicTo(curX+(qx-curX)*kappa, curY+(qy-curY)*kappa, x+(qx-x)*kappa, y+(qy-y)*kappa, x, y)
+				}
+			case escQuadBezier:
+				// the control points of quadratic curves, and their end,
+				// as in a glyph of TrueType: the middle of two control
+				// points is a point of the path
+				var ps [][2]float64
+				for k := range n {
+					x, y, ok := geo(vi + k)
+					if !ok {
+						break
+					}
+					ps = append(ps, [2]float64{x, y})
+				}
+				if len(ps) == 0 {
+					break
+				}
+				last := ps[len(ps)-1]
+				if !started {
+					moveTo(last[0], last[1])
+				}
+				if len(ps) == 1 {
+					lineTo(last[0], last[1])
+					break
+				}
+				for i := range len(ps) - 1 {
+					ex, ey := last[0], last[1]
+					if i < len(ps)-2 {
+						ex, ey = (ps[i][0]+ps[i+1][0])/2, (ps[i][1]+ps[i+1][1])/2
+					}
+					quadTo(ps[i][0], ps[i][1], ex, ey)
 				}
 			}
 			vi += n
@@ -434,4 +543,13 @@ func custom(c Chain, w, h float64) ([]drawingml.Path, bool) {
 	}
 	flush()
 	return paths, len(paths) > 0
+}
+
+// kappa is the distance of the control points of a cubic curve that draws
+// a quarter of an ellipse, as a part of the radius.
+const kappa = 0.5522847498
+
+// fdRadians returns in radians an angle in 1/65536 of a degree.
+func fdRadians(v float64) float64 {
+	return v / 65536 * math.Pi / 180
 }

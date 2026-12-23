@@ -106,6 +106,24 @@ func TestDefaultRowHeight(t *testing.T) {
 	}
 }
 
+// TestThickBottom reads thickBot of a row, which raises the text at the
+// bottom of its cells in Excel.
+func TestThickBottom(t *testing.T) {
+	book := fixture.XLSXBook{Sheets: []fixture.XLSXSheet{{
+		Name: "Rows",
+		Body: `<sheetData><row r="1" thickBot="1"><c r="A1"><v>1</v></c></row>` +
+			`<row r="2" thickTop="1"><c r="A2"><v>2</v></c></row></sheetData>`,
+	}}}
+	wb, err := open(t, fixture.XLSX(book), ivy.Config{}).workbook(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := wb.Sheets[0].Rows
+	if len(rows) != 2 || !rows[0].ThickBottom || rows[1].ThickBottom {
+		t.Errorf("expected thickBot on the first row only, got %+v", rows)
+	}
+}
+
 // abs returns the absolute value of v.
 func abs(v int) int {
 	if v < 0 {

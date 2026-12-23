@@ -278,6 +278,12 @@ type Box struct {
 	// no tab stops.
 	isTab bool
 
+	// symbolMarker is "disc", "circle" or "square" for the text box of an
+	// outside list marker of that type, with -ivy-font-fallback: browser.
+	// drawText draws the symbol as Chromium paints it, in place of the
+	// glyph (drawSymbolMarker). Upstream draws the glyph.
+	symbolMarker string
+
 	// notFloated is set when the box is a flex or a grid item, whose method
 	// is_floated upstream replaces by a function that returns False.
 	notFloated bool
@@ -355,6 +361,11 @@ type boxExtra struct {
 	// lastCut is set on a line box that lost the extra space of 'last' of
 	// -ivy-line-multiple. See lastLineSpace.
 	lastCut bool
+	// multipleSpace is set on a line box that a box of vertical-align top
+	// or bottom makes higher than its strut: the extra space of
+	// -ivy-line-multiple below that box. See multipleSpace and
+	// lastLineSpace.
+	multipleSpace float64
 	// rowPart is set on a line box that is not the first part of its row
 	// next to a float of -ivy-wrap-flow (D63). See iterLineBoxes.
 	rowPart bool

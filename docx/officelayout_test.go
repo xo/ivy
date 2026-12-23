@@ -30,14 +30,14 @@ func TestMarkerTabStop(t *testing.T) {
 	for _, tt := range []struct {
 		name, tabs, want string
 	}{
-		{"indent", ``, "min-width: 18pt"},
-		{"tab", `<w:tabs><w:tab w:val="clear" w:pos="360"/><w:tab w:val="num" w:pos="252"/></w:tabs>`, "min-width: 12.6pt"},
+		{"indent", ``, "-ivy-tab-stops: 18pt left"},
+		{"tab", `<w:tabs><w:tab w:val="clear" w:pos="360"/><w:tab w:val="num" w:pos="252"/></w:tabs>`, "-ivy-tab-stops: 12.6pt left, 18pt left"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			body := `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="9"/></w:numPr>` + tt.tabs + `</w:pPr><w:r><w:t>Text</w:t></w:r></w:p>`
 			html, _ := convertHTML(t, fixture.DOCX(body, numbering))
-			if !strings.Contains(html, tt.want) {
-				t.Errorf("expected %q:\n%s", tt.want, html)
+			if !strings.Contains(html, tt.want) || !strings.Contains(html, "-"+tabEnd+"Text") {
+				t.Errorf("expected %q and the tab after the number:\n%s", tt.want, html)
 			}
 		})
 	}

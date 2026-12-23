@@ -252,6 +252,44 @@ func TestDrawTable(t *testing.T) {
 	drawExpect(t, img, 260, 180, drawRed)
 }
 
+// TestDrawTableTemplate checks the styles of a table template: the first
+// row, the odd rows and the body, under the style of a cell without a fill.
+func TestDrawTableTemplate(t *testing.T) {
+	styles := drawStyles + `<table:table-template text:style-name="tmpl"><table:first-row table:style-name="c1"/><table:odd-rows table:style-name="c2"/><table:body table:style-name="c3"/></table:table-template>
+<style:style style:name="c1" style:family="table-cell"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style>
+<style:style style:name="c2" style:family="table-cell"><style:graphic-properties draw:fill="solid" draw:fill-color="#0000ff"/></style:style>
+<style:style style:name="c3" style:family="table-cell"><style:graphic-properties draw:fill="solid" draw:fill-color="#00ff00"/></style:style>
+<style:style style:name="own" style:family="table-cell"><style:graphic-properties style:repeat="repeat"/></style:style>
+<style:style style:name="row" style:family="table-row"><style:table-row-properties style:row-height="30pt"/></style:style>`
+	row := `<table:table-row table:style-name="row"><table:table-cell table:style-name="own"/></table:table-row>`
+	page := `><draw:frame svg:x="100pt" svg:y="100pt" svg:width="200pt" svg:height="90pt"><table:table table:template-name="tmpl" table:use-first-row-styles="true" table:use-banding-rows-styles="true">
+<table:table-column/>` + row + row + row + `</table:table></draw:frame>`
+	img := drawRender(t, (&fixture.ODP{AutomaticStyles: styles, Pages: []string{page}}).Bytes(), 0)
+	drawExpect(t, img, 200, 115, drawRed)
+	drawExpect(t, img, 200, 145, drawBlue)
+	drawExpect(t, img, 200, 175, drawGreen)
+}
+
+// TestDrawHatch checks a hatch: its lines over its background, 10 points
+// from each other.
+func TestDrawHatch(t *testing.T) {
+	styles := drawStyles + `<draw:hatch draw:name="h" draw:style="single" draw:color="#000000" draw:distance="10pt" draw:rotation="0"/>
+<style:style style:name="hatched" style:family="graphic"><style:graphic-properties draw:fill="hatch" draw:fill-hatch-name="h" draw:fill-hatch-solid="true" draw:fill-color="#00ff00" draw:stroke="none"/></style:style>`
+	page := `><draw:rect draw:style-name="hatched" svg:x="100pt" svg:y="100pt" svg:width="100pt" svg:height="100pt"/>`
+	img := drawRender(t, (&fixture.ODP{AutomaticStyles: styles, Pages: []string{page}}).Bytes(), 0)
+	box := image.Rect(100, 100, 200, 200)
+	// a line 0.1 points wide darkens a pixel only a little
+	green, lines := drawCount(img, box, drawGreen, 40), 0
+	for y := 100; y < 200; y++ {
+		if !drawNear(img, 150, y, drawGreen, 2) {
+			lines++
+		}
+	}
+	if green < 7000 || lines < 8 || lines > 24 {
+		t.Errorf("expected a green background with about 10 lines, got %d green pixels and %d lines", green, lines)
+	}
+}
+
 func TestDrawLibreOffice(t *testing.T) {
 	buf, err := os.ReadFile(filepath.Join("testdata", "sample.odp"))
 	if err != nil {

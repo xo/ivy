@@ -2,6 +2,7 @@ package drawpage
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -98,6 +99,8 @@ type styles struct {
 	// gradients, hatches, images, dashes, markers and opacities hold the
 	// named elements of office:styles, such as draw:gradient.
 	gradients, hatches, images, dashes, markers, opacities map[string]roxmltree.Node
+	// templates holds table:table-template by name.
+	templates map[string]roxmltree.Node
 	// fonts maps the name of style:font-face to its family.
 	fonts map[string]string
 	// layouts holds style:page-layout by name.
@@ -120,6 +123,7 @@ func newStyles() *styles {
 		dashes:    map[string]roxmltree.Node{},
 		markers:   map[string]roxmltree.Node{},
 		opacities: map[string]roxmltree.Node{},
+		templates: map[string]roxmltree.Node{},
 		fonts:     map[string]string{},
 		layouts:   map[string]roxmltree.Node{},
 		masters:   map[string]roxmltree.Node{},
@@ -203,6 +207,12 @@ func (s *styles) addStyles(sec roxmltree.Node) {
 			keep(s.opacities, name, e)
 		case "page-layout":
 			keep(s.layouts, name, e)
+		case "table-template":
+			// ODF 1.2 names a template with text:style-name, and ODF 1.3
+			// with table:name
+			if n := first(at(e, nsTable, "name"), at(e, nsText, "style-name")); n != "" {
+				keep(s.templates, n, e)
+			}
 		}
 	}
 }
@@ -244,6 +254,23 @@ func (s *styles) chain(family, name string) []roxmltree.Node {
 		list[i], list[j] = list[j], list[i]
 	}
 	return list
+}
+
+// chainOn returns the chain base, followed by the style of the family with
+// the name and its parents, the root first. The default style of the
+// family is not in it.
+func (s *styles) chainOn(base []roxmltree.Node, family, name string) []roxmltree.Node {
+	var list []roxmltree.Node
+	for range maxStyleDepth {
+		n, ok := s.style(family, name)
+		if !ok {
+			break
+		}
+		list = append(list, n)
+		name = at(n, nsStyle, "parent-style-name")
+	}
+	slices.Reverse(list)
+	return append(slices.Clip(base), list...)
 }
 
 // props returns the properties of the element kind, such as

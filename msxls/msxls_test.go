@@ -480,6 +480,42 @@ func FuzzOpen(f *testing.F) {
 	})
 }
 
+func TestRowThickAndStandard(t *testing.T) {
+	// a record DEFAULTROWHEIGHT without fUnsynced of 14.1 points, not a
+	// whole number of pixels, gives the rows without a record the 17
+	// pixels of Arial of 10 points, as Excel prints the rows 2, 3, 5 and 21
+	// of poi/xls/test-excel-5.xls. The first row has fExDes.
+	var b biff
+	b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(0x100c9, 0x406))
+	b.record(recFont, u16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 0, 0}, []byte{5, 0}, []byte("Arial"))
+	b.record(recXF, u16(0, 0), make([]byte, 16))
+	pos := b.record(recBoundSheet, u32(0), []byte{0, 0}, []byte{5, 0}, []byte("Heights"))
+	b.record(recEOF)
+	binary.LittleEndian.PutUint32(b.buf[pos+4:], uint32(len(b.buf)))
+	b.record(recBOF, u16(biff8, bofWorksheet, 0, 0), u32(0, 0))
+	b.record(recDefaultRowHeight, u16(0, 282))
+	b.record(recRow, u16(0, 0, 1, 255, 0, 0, 0, 15|0x2000))
+	b.record(recRow, u16(2, 0, 1, 255, 0, 0, 0, 15))
+	b.record(recNumber, u16(0, 0, 0), float(1))
+	b.record(recNumber, u16(2, 0, 0), float(2))
+	b.record(recEOF)
+	d, err := Open(t.Context(), bytes.NewReader(fixture.CFB(fixture.CFBEntry{Name: "Workbook", Data: b.buf})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := d.wb.book(t.Context(), "", d.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh := book.Sheets[0]
+	if len(sh.Rows) != 2 || !sh.Rows[0].ThickBottom || sh.Rows[1].ThickBottom {
+		t.Errorf("expected fExDes on the first row only, got %+v", sh.Rows)
+	}
+	if got := sh.DefaultRowHeight; math.Abs(got-12.36) > 0.001 {
+		t.Errorf("expected the default height of Arial of 10 points, 12.36, got %v", got)
+	}
+}
+
 func TestRowHeightsKept(t *testing.T) {
 	// a sheet of a file of Excel whose record DEFAULTROWHEIGHT, without
 	// fUnsynced, gives a whole number of pixels, at most the 17 pixels of
@@ -500,7 +536,9 @@ func TestRowHeightsKept(t *testing.T) {
 		{"lower", 0x100c9, 0, 240, `<tr style="height:29.04pt"><td class="n c">1</td>`},
 		{"fitted", 0x100c9, 1, 255, `<tbody><tr><td class="n c">1</td>`},
 		{"higher", 0x100c9, 0, 300, `<tr style="height:12.36pt"><td class="n c">1</td>`},
-		{"pixels", 0x100c9, 0, 264, `<tr style="height:12.36pt"><td class="n c">1</td>`},
+		// 13.2 points are not a whole number of pixels, and the sheet
+		// takes the default height of Arial of 10 points
+		{"pixels", 0x100c9, 0, 264, `<tbody><tr><td class="n c">1</td>`},
 		{"other", 0, 0, 255, `<tbody><tr><td class="n c">1</td>`},
 	} {
 		t.Run(test.name, func(t *testing.T) {

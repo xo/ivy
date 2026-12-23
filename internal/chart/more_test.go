@@ -176,3 +176,14 @@ func TestOneCategoryBars(t *testing.T) {
 		t.Errorf("expected the legend Second, First, got %d entries", len(es))
 	}
 }
+
+// TestSeriesName checks the name of a series without a name: Excel and
+// PowerPoint name the series of c:idx 1 "Series2", without a space.
+func TestSeriesName(t *testing.T) {
+	if name := seriesName(&series{index: 1}); name != "Series2" {
+		t.Errorf("expected Series2, got %q", name)
+	}
+	if name := seriesName(&series{index: 1, name: "Sales"}); name != "Sales" {
+		t.Errorf("expected Sales, got %q", name)
+	}
+}

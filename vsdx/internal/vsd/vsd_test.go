@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -47,10 +48,16 @@ func TestDecodeFormula(t *testing.T) {
 		{"two terms", tokens(1.0, 2.0, tokEnd), "", false},
 		{"no end", tokens(1.0), "", false},
 		{"short operator", tokens(1.0, tokAdd, tokEnd), "", false},
+		{"use", tokens(tokString, 3, 0x41, 0, 0x22, 0, 0x62, 0, 0, 0, tokCallN, uint32(1), uint32(0x4000008b), tokEnd), `USE("A""b")`, true},
+		{"use of two", tokens(tokString, 0, 0, 0, tokString, 0, 0, 0, tokCallN, uint32(2), uint32(0x4000008b), tokEnd), `USE("","")`, true},
+		{"guard of a count", tokens(1.0, tokCallN2, uint32(1), uint32(0x40000041), tokEnd), "GUARD(1)", true},
+		{"guard of a wrong count", tokens(1.0, 1.0, tokCallN2, uint32(2), uint32(0x40000041), tokEnd), "", false},
+		{"use without a count", tokens(tokString, 0, 0, 0, 0x80, uint32(0x4000008b), tokEnd), "", false},
+		{"short string", tokens(tokString, 3, 0x41, 0), "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := decodeFormula(tt.b)
+			got, ok := decodeFormula(tt.b, 11)
 			if got != tt.want || ok != tt.ok {
 				t.Errorf("expected %q, %v, got: %q, %v", tt.want, tt.ok, got, ok)
 			}
@@ -68,12 +75,59 @@ func TestReadFormulas(t *testing.T) {
 	data = append(data, block...)
 	cells := make(map[string]Cell)
 	readCells(def, data, cells)
-	readFormulas(def, data, 19, cells)
+	readFormulas(def, data, 19, 11, cells)
 	if got := cells["X"]; got.V != "1" || got.F != "Width*1" {
 		t.Errorf("expected the cell X 1 with Width*1, got: %+v", got)
 	}
 	if got := cells["Y"]; got.V != "2" || got.F != "" {
 		t.Errorf("expected the cell Y 2, got: %+v", got)
+	}
+	if _, ok := decodeFormula(tokens(tokString, 0, 0, 0, tokEnd), 6); ok {
+		t.Error("expected no string in a formula of Visio 6")
+	}
+}
+
+// TestReadFormulasLine checks that a chunk Line keeps only the formulas of
+// its arrows, such as USE("Generalization Arrow").
+func TestReadFormulasLine(t *testing.T) {
+	def := chunkDefs[0x85]
+	data := make([]byte, 35)
+	data[25] = 254
+	use := tokens(tokString, 1, 0x47, 0, 0, 0, tokCallN, uint32(1), uint32(0x4000008b), tokEnd)
+	weight := tokens(1.0, tokEnd)
+	for ix, f := range map[byte][]byte{5: use, 0: weight} {
+		block := binary.LittleEndian.AppendUint32(nil, uint32(6+len(f)))
+		data = append(append(append(data, block...), 2, ix), f...)
+	}
+	cells := make(map[string]Cell)
+	readCells(def, data, cells)
+	readFormulas(def, data, 35, 11, cells)
+	if got := cells["BeginArrow"]; got.V != "254" || got.F != `USE("G")` {
+		t.Errorf("expected the cell BeginArrow 254 with USE, got: %+v", got)
+	}
+	if got := cells["LineWeight"]; got.F != "" {
+		t.Errorf("expected the cell LineWeight without a formula, got: %+v", got)
+	}
+}
+
+func TestReadNameIDX(t *testing.T) {
+	data := binary.LittleEndian.AppendUint32(nil, 3)
+	for _, e := range [][3]uint32{{12, 13, 0}, {14, 14, 2}} {
+		for _, v := range e {
+			data = binary.LittleEndian.AppendUint32(data, v)
+		}
+		data = append(data, 0)
+	}
+	got := readNameIDX(data, 100)
+	want := []nameIDX{{12, 13, 0}, {14, 14, 2}}
+	if !slices.Equal(got, want) {
+		t.Errorf("expected %v, got: %v", want, got)
+	}
+	if got := readNameIDX(data, 1); len(got) != 1 {
+		t.Errorf("expected 1 entry within the limit, got: %v", got)
+	}
+	if got := readNameIDX(data[:3], 100); got != nil {
+		t.Errorf("expected no entry, got: %v", got)
 	}
 }
 

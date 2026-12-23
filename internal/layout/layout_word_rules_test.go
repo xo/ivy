@@ -142,6 +142,35 @@ func TestLineBreakWord(t *testing.T) {
 	}
 }
 
+// TestBrowserOpenBreaks checks that a line of the browser rules breaks
+// before "{" or "[" after "=", as Chromium does, and keeps the breaks of
+// UAX #14 after "}" or "]" and in a pre-wrap text.
+func TestBrowserOpenBreaks(t *testing.T) {
+	// A line breaks before "{" or "[" after "=" or "}" with
+	// -ivy-font-fallback: browser, as in Chromium, and not in pre-wrap
+	// text or by UAX #14.
+	for _, tt := range []struct {
+		name, fallback, space, text string
+		want                        []string
+	}{
+		{"auto", "auto", "normal", "aa={bbbb}", []string{"aa={bbbb}"}},
+		{"browser brace", "browser", "normal", "aa={bbbb}", []string{"aa=", "{bbbb}"}},
+		{"browser bracket", "browser", "normal", "aa}[bbbb]", []string{"aa}", "[bbbb]"}},
+		{"browser brackets", "browser", "normal", "aa][bbbb]", []string{"aa]", "[bbbb]"}},
+		{"browser letter", "browser", "normal", "aaa[bbbb]", []string{"aaa[bbbb]"}},
+		{"browser pre-wrap", "browser", "pre-wrap", "aa={bbbb}", []string{"aa={bbbb}"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pages := renderPages(t, wordStyle+`<p style="width: 120px; -ivy-font-fallback: `+tt.fallback+
+				`; white-space: `+tt.space+`">`+tt.text+`</p>`)
+			_, body := pageBody(t, pages[0])
+			if got := lineTexts(body.Children[0]); strings.Join(got, "|") != strings.Join(tt.want, "|") {
+				t.Errorf("got the lines %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBreakJustify(t *testing.T) {
 	// The line "a a" of 60px that ends in the break is justified with
 	// 'justify', to the right edge at 40 + 100, but the last line is not.

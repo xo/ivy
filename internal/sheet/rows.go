@@ -203,6 +203,21 @@ func (e *ExcelRows) IsDefault(ht float64) bool {
 	return math.Abs(ht-float64(e.screen)*72/screenDPI) < 0.01
 }
 
+// Standard returns the height that Excel prints for a row without a record
+// of a sheet whose default height is ht points on the screen, in points:
+// the height of ht when it is a whole number of pixels, and else the
+// default height of the default font. Excel 2024 gives the sheets of 13,
+// 13.2, 14.1, 14.5 and 15.85 points of the corpus the standard height of
+// their font, such as the rows 2, 3, 5 and 21 of poi/xls/test-excel-5.xls,
+// and keeps the default height of 11.25, 12, 13.5, 14.25 and 15 points.
+func (e *ExcelRows) Standard(ht float64) float64 {
+	px := ht * screenDPI / 72
+	if !(ht > 0) || math.Abs(px-math.Round(px)) >= 0.01 {
+		return e.Default()
+	}
+	return e.Printed(ht)
+}
+
 // KeepsRows reports whether Excel keeps the heights of the rows of a sheet
 // whose default height is ht points on the screen, when Excel wrote the
 // file: ht is a whole number of pixels and not more than S. Excel fits
@@ -284,7 +299,12 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 		for k := range r.Cells {
 			c := &r.Cells[k]
 			tall, isMerged := merged[[2]int{r.Index, c.Col}]
-			if tall {
+			if tall || grow && c.Text == "" && len(c.Runs) == 0 {
+				// an empty cell does not make a row grow: Excel prints
+				// the row 7 of 12 points of the sheet "MYRCT" of
+				// poi/xls/angelo-edu-content-files-19555-nsse-2011-multiyear-benchmark.xls,
+				// whose empty cells are of Times New Roman of 11
+				// points, 12 points high
 				continue
 			}
 			st := &DefaultStyle

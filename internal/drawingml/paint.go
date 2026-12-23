@@ -33,6 +33,9 @@ const (
 	PaintPattern
 	// PaintGroup draws the fill of the group of the shape, as a:grpFill.
 	PaintGroup
+	// PaintHatch draws the lines of a hatch of OpenDocument (draw:hatch)
+	// over a background.
+	PaintHatch
 )
 
 // Paint is the fill of a shape, of a line or of text.
@@ -46,6 +49,8 @@ type Paint struct {
 	// Pattern is the name of the preset of a pattern, such as "pct50" or
 	// "dnDiag".
 	Pattern string
+	// Hatch is the hatch of a hatch paint.
+	Hatch Hatch
 	// Gradient is the gradient of a gradient paint.
 	Gradient Gradient
 	// Picture is the picture of a picture paint. It is nil when the
@@ -59,6 +64,18 @@ type Paint struct {
 	Tile *Tile
 	// Opacity multiplies the alpha of a picture, from 0 to 1.
 	Opacity float64
+}
+
+// Hatch is a hatch of OpenDocument: parallel lines.
+type Hatch struct {
+	// Distance is the distance between two lines, in points.
+	Distance float64
+	// Angle is the direction of the lines, in degrees, counterclockwise
+	// from the x axis.
+	Angle float64
+	// Lines is 1 for single lines, 2 for lines crossed at 90 degrees, and
+	// 3 for crossed lines with a third set at 45 degrees.
+	Lines int
 }
 
 // Gradient is a gradient of DrawingML.
@@ -169,7 +186,7 @@ func (pt Paint) Mean() RGBA {
 	switch pt.Kind {
 	case PaintSolid:
 		return pt.Color
-	case PaintPattern:
+	case PaintPattern, PaintHatch:
 		return pt.Color.Mix(pt.Background, 0.5)
 	case PaintGradient:
 		if len(pt.Gradient.Stops) > 0 {
@@ -396,10 +413,64 @@ func (pt *Paint) FillPath(ctx context.Context, dev display.Device, p *okage.Path
 		}
 	case PaintPattern:
 		dev.FillPath(p, rule, pt.patternShader())
+	case PaintHatch:
+		pt.fillHatch(dev, p, rule, box, scale)
 	case PaintPicture:
 		return pt.fillPicture(ctx, dev, p, rule, box, scale)
 	}
 	return nil
+}
+
+// maxHatchLines is the number of lines of one direction of a hatch that
+// fillHatch draws at most.
+const maxHatchLines = 4096
+
+// hatchWidth is the width of a line of a hatch, in points: LibreOffice
+// draws the lines as hairlines, which its PDF files make 0.1 points wide
+// (page 6 of libreoffice/odp/shapes-test.odp).
+const hatchWidth = 0.1
+
+// fillHatch fills p with a hatch paint: its background, then its lines,
+// which go through the center of the box, as LibreOffice draws them.
+func (pt *Paint) fillHatch(dev display.Device, p *okage.Path, rule okage.FillRule, box okage.Rect, scale float64) {
+	if pt.Background.A > 0 {
+		dev.FillPath(p, rule, okage.SolidColor(pt.Background.Okage()))
+	}
+	h := pt.Hatch
+	if pt.Color.A <= 0 || !(h.Distance > 0) || scale <= 0 {
+		return
+	}
+	// a line at least one device pixel from the next
+	dist := max(h.Distance, 1/scale)
+	cx, cy := float64(box.X()+box.Width()/2), float64(box.Y()+box.Height()/2)
+	r := math.Hypot(float64(box.Width()), float64(box.Height())) / 2
+	n := min(int(math.Ceil(r/dist)), maxHatchLines)
+	pb := okage.NewPathBuilder()
+	for i, ang := range [...]float64{0, 90, 45} {
+		if i >= max(h.Lines, 1) {
+			break
+		}
+		// the direction of the lines and the normal along which they repeat,
+		// with the y axis down
+		a := (h.Angle + ang) * math.Pi / 180
+		dx, dy := math.Cos(a), -math.Sin(a)
+		nx, ny := -dy, dx
+		for k := -n; k <= n; k++ {
+			ox, oy := cx+nx*dist*float64(k), cy+ny*dist*float64(k)
+			pb.MoveTo(float32(ox-dx*r), float32(oy-dy*r))
+			pb.LineTo(float32(ox+dx*r), float32(oy+dy*r))
+		}
+	}
+	lines, ok := pb.Finish()
+	if !ok {
+		return
+	}
+	st := okage.DefaultStroke()
+	st.Width = hatchWidth
+	dev.Save()
+	defer dev.Restore()
+	dev.ClipPath(p, rule)
+	dev.StrokePath(lines, st, okage.SolidColor(pt.Color.Okage()))
 }
 
 // fillPicture fills p with a picture paint.

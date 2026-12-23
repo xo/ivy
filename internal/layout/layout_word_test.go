@@ -5,6 +5,7 @@ package layout
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -286,6 +287,44 @@ func TestLineMultipleTextBottom(t *testing.T) {
 			line := only(t, body.Children[0])
 			assertNear(t, "the height of the line", line.Height, tt.height)
 			assertNear(t, "the top of the box", line.Children[0].PositionY, 0)
+		})
+	}
+}
+
+// TestLineMultipleBottomBox checks that a line of a multiple m above 1
+// adds m - 1 single lines below a box of vertical-align bottom that is
+// higher than its strut, as Word does below a picture. The single line of
+// the font weasyprint of 20px is 20px high. Without the line breaks of
+// Word, the line is as high as the box.
+func TestLineMultipleBottomBox(t *testing.T) {
+	for _, tt := range []struct {
+		multiple string
+		height   float64
+	}{
+		{"none", 100},
+		{"1", 100},
+		{"1.5", 110},
+		{"2", 120},
+		{"3 last", 140},
+		{"2 auto", 100},
+	} {
+		t.Run(tt.multiple, func(t *testing.T) {
+			lineHeight, lineBreak, multiple := "1", "word", tt.multiple
+			if rest, ok := strings.CutSuffix(multiple, " auto"); ok {
+				lineBreak, multiple = "auto", rest
+			}
+			if f, err := strconv.ParseFloat(strings.Fields(multiple)[0], 64); err == nil {
+				lineHeight = strconv.FormatFloat(f, 'f', -1, 64)
+			}
+			pages := renderPages(t, `<style>@page { size: 300px } body { margin: 0 }
+				p { margin: 0; font: 20px weasyprint; line-height: `+lineHeight+`; -ivy-line-multiple: `+multiple+`;
+				  -ivy-line-break: `+lineBreak+` }
+				span { display: inline-block; width: 10px; height: 100px; vertical-align: bottom }</style>
+				<p>a<span></span></p>`)
+			_, body := pageBody(t, pages[0])
+			line := only(t, body.Children[0])
+			assertNear(t, "the height of the line", line.Height, tt.height)
+			assertNear(t, "the top of the box", line.Children[1].PositionY, 0)
 		})
 	}
 }

@@ -386,9 +386,23 @@ var linePatterns = [...][]float64{
 }
 
 // arrows are the arrows at the ends of the line of a shape, with their
-// sizes from 0 to 6.
+// sizes from 0 to 6, and the masters that draw the custom line ends.
 type arrows struct {
 	begin, beginSize, end, endSize int
+	beginEnd, endEnd               *customEnd
+}
+
+// customArrow is the line end that a master draws, which the formula
+// USE("name") of the cell of the line end names.
+const customArrow = 254
+
+// customEnd is a line end that a master draws: the geometry of the first
+// shape of the master, in inches from its pin, LocPinX and LocPinY, and
+// its fill. The x axis of the master points along the line, toward the
+// end of the line.
+type customEnd struct {
+	fill, line []subpath
+	paint      drawingml.Paint
 }
 
 // line returns the line of the shape and its arrows, from the cells
@@ -457,7 +471,67 @@ func (b *builder) line(s *shape, q quickStyle) (drawingml.Line, arrows) {
 		end:       b.themedInt(s, "EndArrow", 0, themeOK, ex.end),
 		endSize:   b.themedInt(s, "EndArrowSize", 2, themeOK, ex.endSize),
 	}
+	if a.begin == customArrow {
+		a.beginEnd = b.customEnd(s, "BeginArrow")
+	}
+	if a.end == customArrow {
+		a.endEnd = b.customEnd(s, "EndArrow")
+	}
 	return l, a
+}
+
+// customEnd returns the line end that the formula USE("name") of the cell
+// with the name of the shape s names, or nil: the first shape of the
+// master with that name.
+func (b *builder) customEnd(s *shape, name string) *customEnd {
+	c, _, ok := b.chain(s, category(name)).cell(name)
+	if !ok {
+		return nil
+	}
+	n, ok := useName(c.f)
+	if !ok {
+		return nil
+	}
+	id, ok := b.dr.masterNames[n]
+	if !ok {
+		return nil
+	}
+	ms := b.dr.master(id)
+	if ms == nil || ms.err != nil || len(ms.shapes) == 0 {
+		return nil
+	}
+	sh := ms.shapes[0]
+	w, h := b.num(sh, "Width", 0), b.num(sh, "Height", 0)
+	if !(w > 0 && h > 0) {
+		return nil
+	}
+	fill, line := b.geometry(sh, w, h)
+	m := translate(-b.num(sh, "LocPinX", w/2), -b.num(sh, "LocPinY", h/2))
+	move := func(subs []subpath) []subpath {
+		out := make([]subpath, len(subs))
+		for i, sp := range subs {
+			out[i] = subpath{start: m.apply(sp.start), closed: sp.closed, segs: make([]seg, len(sp.segs))}
+			for k, sg := range sp.segs {
+				out[i].segs[k] = seg{op: sg.op, p: [3]pt{m.apply(sg.p[0]), m.apply(sg.p[1]), m.apply(sg.p[2])}}
+			}
+		}
+		return out
+	}
+	return &customEnd{fill: move(fill), line: move(line), paint: b.fill(sh, b.quick(sh))}
+}
+
+// useName returns the name of the master of the formula USE("name"), and
+// false for any other formula.
+func useName(f string) (string, bool) {
+	f = strings.TrimSpace(f)
+	if len(f) < 7 || !strings.EqualFold(f[:4], "USE(") || f[4] != '"' || !strings.HasSuffix(f, `")`) {
+		return "", false
+	}
+	n := f[5 : len(f)-2]
+	if strings.Contains(strings.ReplaceAll(n, `""`, ""), `"`) {
+		return "", false
+	}
+	return strings.ReplaceAll(n, `""`, `"`), true
 }
 
 // themedInt returns the integer of the cell with the name, the value of
@@ -577,6 +651,34 @@ func drawArrow(dev display.Device, kind, size int, tip, from pt, w float64, sh o
 	dev.StrokePath(p, st, sh)
 }
 
+// draw draws the line end of the size at the point tip, pointing away from
+// the point from, with its fill and with the line of the width w points
+// and the shader sh, onto dev. The master draws the end of the size 2 at
+// its own size, 9 by 11.25 points for the hollow triangle of the
+// generalizations of poi/vsd/44501e.vsd, as Visio does. The other sizes and
+// a wide line scale it as they scale the arrows of drawArrow.
+func (ce *customEnd) draw(dev display.Device, size int, tip, from pt, w float64, sh okage.Shader) {
+	d := tip.sub(from)
+	l := math.Hypot(d.x, d.y)
+	if l == 0 {
+		return
+	}
+	ux, uy := d.x/l, d.y/l
+	k := 72 * arrowLength[min(max(size, 0), len(arrowLength)-1)] / arrowLength[2] * max(1, w/1.5)
+	// the x axis of the master goes along the line, and its y axis, which
+	// points up, to the left of it on the page, whose y axis points down
+	m := affine{a: k * ux, b: k * uy, c: k * uy, d: -k * ux, e: tip.x, f: tip.y}
+	if p := path(ce.fill, m, func(sp *subpath) bool { return sp.closed }); p != nil && ce.paint.Visible() {
+		dev.FillPath(p, okage.FillRuleWinding, okage.SolidColor(ce.paint.Mean().Okage()))
+	}
+	if p := path(ce.line, m, func(*subpath) bool { return true }); p != nil {
+		st := okage.DefaultStroke()
+		st.Width = float32(max(w, 0.75))
+		st.LineJoin = okage.LineJoinMiter
+		dev.StrokePath(p, st, sh)
+	}
+}
+
 // solidArrow reports an arrow of the kind that drawArrow fills with no
 // hole at its tip, such as a triangle. An open arrow of two lines and a
 // circle are not.
@@ -603,6 +705,13 @@ func trimArrows(subs []subpath, a arrows, m affine, w float64) []subpath {
 		return arrowLength[min(max(size, 0), len(arrowLength)-1)] * max(1, w/1.5) / 2
 	}
 	begin, end := cut(a.begin, a.beginSize), cut(a.end, a.endSize)
+	// a line end of a master covers the end of the line with its fill
+	if a.beginEnd != nil {
+		begin = 0
+	}
+	if a.endEnd != nil {
+		end = 0
+	}
 	if begin == 0 && end == 0 {
 		return subs
 	}
@@ -663,10 +772,16 @@ func (b *builder) addArrows(subs []subpath, l drawingml.Line, a arrows, m affine
 	w := l.Width
 	b.scene.Add(frame, func(_ context.Context, dev display.Device, _ float64) error {
 		sh := okage.SolidColor(col.Okage())
-		if a.begin > 0 {
+		switch {
+		case a.beginEnd != nil:
+			a.beginEnd.draw(dev, a.beginSize, m.apply(begin), m.apply(beginFrom), w, sh)
+		case a.begin > 0:
 			drawArrow(dev, a.begin, a.beginSize, m.apply(begin), m.apply(beginFrom), w, sh)
 		}
-		if a.end > 0 {
+		switch {
+		case a.endEnd != nil:
+			a.endEnd.draw(dev, a.endSize, m.apply(end), m.apply(endFrom), w, sh)
+		case a.end > 0:
 			drawArrow(dev, a.end, a.endSize, m.apply(end), m.apply(endFrom), w, sh)
 		}
 		return nil

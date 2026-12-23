@@ -135,7 +135,8 @@ func (w *writer) inTall(i int) bool {
 }
 
 // borders adds the borders of a cell of the style of the index style to
-// the widest borders of the row.
+// the widest borders of the row, and keeps the border at the left of the
+// first cell of the table.
 func (w *writer) borders(style int) {
 	if w.rec == nil {
 		return
@@ -143,7 +144,7 @@ func (w *writer) borders(style int) {
 	st := w.style(style)
 	side := func(k int) float64 {
 		if bd := st.Borders[k]; bd.Width > 0 {
-			return round2(borderWidth(bd, w.scale))
+			return round2(w.borderWidth(bd, w.scale))
 		}
 		if w.sh.Gridlines {
 			return round2(max(0.5, 0.5*w.scale))
@@ -152,6 +153,9 @@ func (w *writer) borders(style int) {
 	}
 	w.top = max(w.top, side(0))
 	w.bottom = max(w.bottom, side(2))
+	if w.left < 0 {
+		w.left = side(3)
+	}
 }
 
 // cellLines adds the fonts of the lines of the text of a cell of the style

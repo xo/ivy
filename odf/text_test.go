@@ -706,7 +706,7 @@ func TestTextListTabStop(t *testing.T) {
 		// the paragraph keeps its own indent, and the label ends at 7
 		// points, where the line starts
 		`margin-left: 18pt; text-indent: -11pt`,
-		`<span style="display: inline-block; width: 0; text-indent: 0"><span style="display: inline-block; transform: translateX(-100%)`,
+		`<span style="display: inline-block; width: 0; text-indent: 0"><span style="display: inline-block; white-space: nowrap; transform: translateX(-100%)`,
 		`<span style="display: inline-block; width: 29pt"></span>Item`,
 	} {
 		if !strings.Contains(html, want) {

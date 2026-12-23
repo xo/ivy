@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"math"
 	"slices"
-	"strconv"
 
 	"github.com/xo/okage"
 	"github.com/xo/okage/svg"
@@ -316,10 +315,7 @@ func (cv *canvas) entries() []entry {
 	start := len(out)
 	for _, p := range c.plots {
 		for _, s := range p.series {
-			name := s.name
-			if name == "" {
-				name = "Series " + strconv.Itoa(s.index+1)
-			}
+			name := seriesName(s)
 			e := entry{text: name, fill: s.color, noFill: s.noFill, stroke: cv.outline(s), p: p, s: s}
 			// the key of a ribbon of a 3D line is a box, as the key of a bar
 			if p.kind == kindLine && !p.ribbon3D || p.kind == kindScatter && !p.bubbles || p.kind == kindRadar && !p.filled {

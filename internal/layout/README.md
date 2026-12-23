@@ -846,7 +846,10 @@ style sheet names each one with the prefix `-ivy-`, such as
    line goes above the text, and half goes below it. `docx`, `msdoc` and
    `rtf` give `center` to the text of an East Asian font, as Word puts
    about 1.03 em of its single line above the baseline and 0.27 em below
-   it (D111).
+   it (D111). With the line breaks of Word, a box of `vertical-align: top`
+   or `bottom` that is higher than the line, such as a picture, keeps the
+   extra space of a multiple above 1 below it. Word adds m - 1 single
+   lines of the font below such a picture.
 8. `-ivy-page-top-space` is `keep`, the initial value, or `discard`. With
    `discard`, a block of the flow of the root box that starts a page
    other than the first, after a break that is not forced, has no space

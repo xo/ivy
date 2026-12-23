@@ -233,6 +233,42 @@ func TestBands(t *testing.T) {
 	}
 }
 
+// TestLineGrid checks the grid of lines of a story: its pitch comes from
+// the paragraph with the most text, and the part of a frame below a shape
+// starts on a line of the grid.
+func TestLineGrid(t *testing.T) {
+	var short, long drawingml.Paragraph
+	short.Runs = []drawingml.Run{{Text: "head"}}
+	short.Runs[0].Style.Size.Set(20)
+	long.Runs = []drawingml.Run{{Text: "a longer body"}}
+	long.Runs[0].Style.Size.Set(10)
+	if got := linePitch([]drawingml.Paragraph{short, long}); math.Abs(got-12) > 1e-9 {
+		t.Errorf("expected a pitch of 12 points, got: %v", got)
+	}
+	long.Style.LineSpacing.Set(drawingml.Spacing{Points: true, Pt: 15})
+	if got := linePitch([]drawingml.Paragraph{short, long}); got != 15 {
+		t.Errorf("expected a pitch of 15 points, got: %v", got)
+	}
+	if got := linePitch(nil); got != 0 {
+		t.Errorf("expected no pitch, got: %v", got)
+	}
+	for _, c := range []struct {
+		y, want float64
+	}{
+		{35, 40},
+		{40, 40},
+		{40.005, 40},
+		{40.5, 50},
+	} {
+		if got := onGrid(c.y, 10, 10); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("expected %v on the grid for %v, got: %v", c.want, c.y, got)
+		}
+	}
+	if got := onGrid(35, 10, 0); got != 35 {
+		t.Errorf("expected no grid for a pitch of 0, got: %v", got)
+	}
+}
+
 // TestWrapBothSides checks that the text of a frame goes on both sides of
 // a shape in the middle of the frame, as Publisher puts it.
 func TestWrapBothSides(t *testing.T) {

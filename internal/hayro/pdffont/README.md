@@ -135,7 +135,10 @@ Each difference is marked with `Port:` in the code. These are the main ones:
    gives a font of the program for it, such as Liberation Sans for Arial.
    The package `pdf` resolves these queries with `ivy.Config.Fonts` and the
    fonts of the system. The 14 standard fonts, Symbol and ZapfDingbats
-   keep their substitutes.
+   keep their substitutes. A TrueType font of such a query maps its codes
+   as an embedded font does: a symbolic font through its (3,0) subtable,
+   and a nonsymbolic font without a subtable of Unicode, such as
+   Wingdings, through its (1,0) subtable.
 8. A CID font of a CJK collection (Japan1, GB1, CNS1 or Korea1) that the
    file does not embed also holds the substitute of a standard font, its
    latin font. A character that the CJK font of the resolver does not draw,

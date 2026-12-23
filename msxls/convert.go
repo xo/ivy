@@ -64,7 +64,9 @@ var (
 )
 
 // borderStyles are the widths in points and the lines of the styles of a
-// border (MS-XLS 2.5.11).
+// border (MS-XLS 2.5.11). Excel 2024 prints a hair border one dot of 600
+// dots per inch wide, as the borders of poi/xls/landscape-a4-drawing.xls
+// show.
 var borderStyles = [14]sheet.Border{
 	{},
 	{Width: 0.75, Line: "solid"},
@@ -73,7 +75,7 @@ var borderStyles = [14]sheet.Border{
 	{Width: 0.75, Line: "dotted"},
 	{Width: 2.25, Line: "solid"},
 	{Width: 2.25, Line: "double"},
-	{Width: 0.5, Line: "solid"},
+	{Width: 0.12, Line: "solid"},
 	{Width: 1.5, Line: "dashed"},
 	{Width: 0.75, Line: "dashed"},
 	{Width: 1.5, Line: "dashed"},
@@ -369,11 +371,15 @@ func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Dig
 		Footer:           sheet.ParseHeaderFooter(raw.footer),
 	}
 	sh.Page.ScaleHeaderFooter = raw.scaleHeaderFooter()
-	// the height of a row without a record ROW, or the default height of
-	// the default font
-	if raw.defHeight > 0 {
+	// the height of a row without a record ROW: the height of
+	// DEFAULTROWHEIGHT with fUnsynced, the standard height that Excel
+	// gives one without it, or the default height of the default font
+	switch {
+	case raw.defHeight > 0 && raw.defSet:
 		sh.DefaultRowHeight = rows.Printed(raw.defHeight)
-	} else {
+	case raw.defHeight > 0:
+		sh.DefaultRowHeight = rows.Standard(raw.defHeight)
+	default:
 		sh.DefaultRowHeight = rows.Default()
 	}
 	if raw.stdWidth > 0 {
@@ -420,7 +426,7 @@ func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Dig
 	sh.Rows = make([]sheet.Row, 0, len(indexes))
 	for _, r := range indexes {
 		info := raw.rows[r]
-		row := sheet.Row{Index: r, Height: rows.Printed(info.height), Hidden: info.hidden, Fit: info.fit, Style: styleOf(info.xf)}
+		row := sheet.Row{Index: r, Height: rows.Printed(info.height), Hidden: info.hidden, Fit: info.fit, ThickBottom: info.thick, Style: styleOf(info.xf)}
 		if w.other && info.fit {
 			// Excel fits again each row of a file of another program, of
 			// any height: it prints the rows of 18 pixels of Arial of 10

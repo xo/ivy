@@ -132,13 +132,14 @@ func TestConvert(t *testing.T) {
 		`<span style="font-weight: bold; background-color: #ffff00">strong</span>`,
 		`text-decoration-line: line-through; vertical-align: super">sup</span>`,
 		` inserted`,
-		// The bullet of Symbol is a bullet of Unicode.
-		`min-width: 18pt; text-indent: 0`,
-		`>•</span>Bullet`,
-		`>1.</span>One`,
-		`>1.a)</span>One A`,
-		`>2.</span>Two`,
-		`>5.</span>Five`,
+		// The bullet of Symbol is a bullet of Unicode. A tab after the
+		// number goes to the hanging indent.
+		`-ivy-tab-stops: 36pt left`,
+		"•" + tabEnd + "Bullet",
+		"1." + tabEnd + "One",
+		"1.a)" + tabEnd + "One A",
+		"2." + tabEnd + "Two",
+		"5." + tabEnd + "Five",
 		`<a href="https://example.com/a?b=1&amp;c=2">link</a>`,
 		` cached`,
 		`<span class="fn"><p `,
