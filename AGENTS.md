@@ -172,7 +172,7 @@ On 2026-11-25 the repository holds these files:
 | `docs/upstream/upstreams.tsv` | the projects that ivy copies or ports, with their commits |
 | `docs/decisions/` | the decisions, one file each, with an index |
 | `docs/gallery/` | the pages of the gallery of `README.md`, which `go run ./cmd/gallery` in the folder `test` draws from the corpus of the review |
-| `.golangci.yml`, `.github/workflows/test.yml` | the linters and CI |
+| `.golangci.yml`, `.github/workflows/test.yml`, `.github/workflows/macos.yml` | the linters and CI. The test on macOS has its own workflow, which does not stop a release |
 | `*.go` in the root | the package `ivy`: the document API of D11, and the tests of the documents, the skills and the imports |
 | `odf/`, `docx/`, `xlsx/`, `pptx/`, `iwork/`, `ora/`, `ps/`, `camera/`, `comic/`, `psd/` | the formats of phase 1, each with its tests and its `testdata/`. Phase 5 gives the pages of `odf`, `docx`, `xlsx` and `pptx`: the texts and the sheets through the layout, and the slides and the drawings on the display list |
 | `rtf/` | RTF, as RTF 1.9.1 describes it, converted into HTML and CSS for the layout |

@@ -16,7 +16,8 @@ concurrency:
 jobs:
   # The module that a user imports is pure Go (D1), so each runner tests it
   # with cgo off, as a program that imports it builds. CI does not run the
-  # test module in test/, which needs the oracles (D13).
+  # test module in test/, which needs the oracles (D13). macOS has its own
+  # workflow in macos.yml, because GitHub often has no macOS runner.
   test:
     name: test ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -26,7 +27,6 @@ jobs:
         include:
           - {name: linux/amd64, os: ubuntu-latest}
           - {name: linux/arm64, os: ubuntu-24.04-arm}
-          - {name: macos/arm64, os: macos-latest}
           - {name: windows/amd64, os: windows-latest}
     env:
       CGO_ENABLED: "0"
