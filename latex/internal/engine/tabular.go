@@ -143,7 +143,7 @@ func (e *Engine) doTabular() {
 	pos := e.scanOptBracketVPos() // [t]/[b]/[c] before the column spec; default c
 	aligns, pwidths, vrules := e.scanColSpec()
 	items := e.collectTabularBody("tabular")
-	e.place(alignParbox(e.buildTabularBox(aligns, pwidths, vrules, items), pos, e.axisHeight()))
+	e.placeTabular(alignParbox(e.buildTabularBox(aligns, pwidths, vrules, items), pos, e.axisHeight())) // ivy: see ivy_tabular.go
 }
 
 // doTabularStar typesets a tabular* environment: \begin{tabular*}{W}[pos]{spec}.
@@ -172,7 +172,7 @@ func (e *Engine) doTabularStar() {
 	// After the repack, not before: hpack derives the outer box's height and depth
 	// from its contents, so an anchor set on the inner box would be re-read rather
 	// than kept, and the [pos] would silently be the widening's business.
-	e.place(alignParbox(box, pos, e.axisHeight()))
+	e.placeTabular(alignParbox(box, pos, e.axisHeight())) // ivy: see ivy_tabular.go
 }
 
 // doTabularx typesets a tabularx environment: \begin{tabularx}{W}{spec}. Unlike
@@ -187,7 +187,7 @@ func (e *Engine) doTabularx() {
 	aligns, pwidths, vrules := e.scanColSpec()
 	items := e.collectTabularBody("tabularx")
 	e.resolveXWidths(width, aligns, pwidths, vrules, items)
-	e.place(alignParbox(e.buildTabularBox(aligns, pwidths, vrules, items), pos, e.axisHeight()))
+	e.placeTabular(alignParbox(e.buildTabularBox(aligns, pwidths, vrules, items), pos, e.axisHeight())) // ivy: see ivy_tabular.go
 }
 
 // buildTabularBox turns the parsed column spec and collected body items into the

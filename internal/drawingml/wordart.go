@@ -141,7 +141,7 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 	db := fontdb.Of(s.cfg)
 	faces := map[faceKey]*font.Face{}
 	var lines []artLine
-	widest, total := float32(0), float32(0)
+	widest, advWidest, total := float32(0), float32(0), float32(0)
 	budget := maxWordArtRunes
 	for i := range tb.Paragraphs {
 		p := &tb.Paragraphs[i]
@@ -191,8 +191,15 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 		if !(b.Width() > 0) || !(b.Height() > 0) {
 			continue
 		}
-		lines = append(lines, artLine{runs: runs, b: b, size: size, align: p.Style.Align.Or("l")})
+		l := artLine{runs: runs, b: b, size: size, align: p.Style.Align.Or("l")}
+		// PowerPoint fits the advance of the line to the box, with the
+		// spaces at its end: "Text Wave 1 " of page 2 of
+		// libreoffice/pptx/tdf114848.pptx ends 15 pixels short of the
+		// right of its box
+		l.left, l.right = min(0, b.Left()), max(pen, b.Right())
+		lines = append(lines, l)
 		widest = max(widest, b.Width())
+		advWidest = max(advWidest, l.right-l.left)
 		total += b.Height()
 	}
 	if len(lines) == 0 || widest == 0 {
@@ -218,18 +225,18 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 	sy := float32(h) / (last - first)
 	var out []artPath
 	for i, l := range lines {
-		b := l.b
-		sx := float32(w) / widest
+		lw := l.right - l.left
+		sx := float32(w) / advWidest
 		x := float32(0)
 		switch l.align {
 		case "just", "dist", "justLow":
-			sx = float32(w) / b.Width()
+			sx = float32(w) / lw
 		case "ctr":
-			x = (float32(w) - b.Width()*sx) / 2
+			x = (float32(w) - lw*sx) / 2
 		case "r":
-			x = float32(w) - b.Width()*sx
+			x = float32(w) - lw*sx
 		}
-		t := okage.TransformFromRow(sx, 0, 0, sy, x-b.Left()*sx, (bases[i]-first)*sy)
+		t := okage.TransformFromRow(sx, 0, 0, sy, x-l.left*sx, (bases[i]-first)*sy)
 		for _, r := range l.runs {
 			if q, ok := r.path.Transform(t); ok {
 				r.path = q
@@ -251,10 +258,13 @@ func (s *Scene) wordArt(tb *TextBody, theme *Theme, w, h float64) []artPath {
 // at their sizes on one baseline, their bounds, the largest size of a run
 // and the alignment.
 type artLine struct {
-	runs  []artPath
-	b     okage.Rect
-	size  float32
-	align string
+	runs []artPath
+	b    okage.Rect
+	// left and right are the ends of the advance of the line, with the
+	// ink that passes them.
+	left, right float32
+	size        float32
+	align       string
 }
 
 // archCurves holds the preset text warps whose text follows one arc of the

@@ -171,9 +171,27 @@ func TestWarps(t *testing.T) {
 			t.Errorf("type %d: expected (%g, %g) at (%g, %g), got (%g, %g)", tt.typ, tt.x, tt.y, tt.u, tt.v, x, y)
 		}
 	}
-	for _, typ := range []int{SptTextEffectMin, 142, 147, 152, 166} {
+	for _, typ := range []int{SptTextEffectMin, 147, 151} {
 		if warpOf(typ, Chain{&Props{}}, 0.25, 200, 100) != nil {
 			t.Errorf("type %d: expected plain text without a warp", typ)
+		}
+	}
+}
+
+// TestEnvelopeTypes checks that the rings, the curves and the mixes of
+// inflate and deflate bend their text between the curves of their preset
+// text warps of ECMA-376, with the default adjust values of the warps.
+func TestEnvelopeTypes(t *testing.T) {
+	for typ := range envelopeNames {
+		wp := warpOf(typ, Chain{&Props{}}, 0.25, 200, 100)
+		if wp == nil {
+			t.Errorf("type %d: expected a warp", typ)
+			continue
+		}
+		for _, uv := range [][2]float64{{0, 0}, {0.5, 0.5}, {1, 1}} {
+			if x, y := wp(uv[0], uv[1]); math.IsNaN(x) || math.IsNaN(y) || x < -0.1 || x > 1.1 || y < -0.1 || y > 1.1 {
+				t.Errorf("type %d: (%g, %g) maps out of the box to (%g, %g)", typ, uv[0], uv[1], x, y)
+			}
 		}
 	}
 }

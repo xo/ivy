@@ -248,8 +248,8 @@ func (b *builder) paraStyle(p *pf, c *cf) drawingml.ParaStyle {
 	}
 	switch {
 	case p.hasBullet.ok && p.hasBullet.v:
-		ch, font := b.bullet(p)
-		ps.Bullet.Set(drawingml.Bullet{Kind: drawingml.BulletChar, Char: ch})
+		ch, font, adv := b.bullet(p)
+		ps.Bullet.Set(drawingml.Bullet{Kind: drawingml.BulletChar, Char: ch, Advance: adv})
 		ps.BulletFont.Set(font)
 		if p.bulletHasColor.v && p.bulletColor.ok {
 			if col, ok := b.textColor(p.bulletColor.v); ok {
@@ -285,10 +285,11 @@ var (
 	}
 )
 
-// bullet returns the character of the bullet of p and its font. A
-// character of a symbol font takes its character of Unicode and the font
-// of the text.
-func (b *builder) bullet(p *pf) (string, string) {
+// bullet returns the character of the bullet of p, its font, and its
+// advance in ems in a symbol font, or 0. A character of a symbol font takes
+// its character of Unicode and the font of the text, with the advance of
+// the symbol font when drawingml.SymbolAdvance knows it.
+func (b *builder) bullet(p *pf) (string, string, float64) {
 	ch := uint16(0x2022)
 	if p.bulletChar.ok && p.bulletChar.v != 0 {
 		ch = p.bulletChar.v
@@ -302,24 +303,25 @@ func (b *builder) bullet(p *pf) (string, string) {
 	if code >= 0xF000 && code <= 0xF0FF {
 		code -= 0xF000
 	}
+	adv, _ := drawingml.SymbolAdvance(font, rune(code))
 	switch {
 	case strings.HasPrefix(lower, "wingdings"):
 		if s, ok := wingdingsBullets[code]; ok {
-			return s, ""
+			return s, "", adv
 		}
-		return "•", ""
+		return "•", "", 0
 	case lower == "symbol":
 		if r, ok := symbolChar(code); ok {
-			return string(r), ""
+			return string(r), "", adv
 		}
-		return "•", ""
+		return "•", "", 0
 	case ch >= 0xF000 && ch <= 0xF0FF:
-		return "•", ""
+		return "•", "", 0
 	}
 	if ch < 0x20 || (ch >= 0xD800 && ch < 0xE000) {
-		return "•", font
+		return "•", font, 0
 	}
-	return string(rune(ch)), font
+	return string(rune(ch)), font, 0
 }
 
 // textBody converts a text with its style, in a shape with the properties

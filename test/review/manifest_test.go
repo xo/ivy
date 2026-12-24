@@ -13,13 +13,14 @@ func TestReadManifest(t *testing.T) {
 		"\n" +
 		"pdf/a.pdf\tPDF\thttps://example.com/a.pdf\t" + strings.ToUpper(sum) + "\t4\tMIT\texample\tpassword=XYZ; two columns\n" +
 		"repo/sample.docx\tdocx\trepo:docx/testdata/sample.docx\n" +
-		"b.txt\ttxt\thttps://example.com/b.txt\t\t\t\t\t\r\n"
+		"b.txt\ttxt\thttps://example.com/b.txt\t\t\t\t\t\r\n" +
+		"c.txt\ttxt\thttps://example.com/c.txt\t\t\t\t\tpages=100; a long book\n"
 	entries, err := ReadManifest(strings.NewReader(in))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 3 {
-		t.Fatalf("expected 3 entries, got: %d", len(entries))
+	if len(entries) != 4 {
+		t.Fatalf("expected 4 entries, got: %d", len(entries))
 	}
 	a := entries[0]
 	if a.Name != "pdf/a.pdf" || a.Kind != "pdf" || a.SHA256 != sum || a.Size != 4 || a.License != "MIT" || a.Source != "example" || a.Line != 4 {
@@ -27,6 +28,12 @@ func TestReadManifest(t *testing.T) {
 	}
 	if got := a.Password(); got != "XYZ" {
 		t.Errorf("expected the password XYZ, got: %q", got)
+	}
+	if got := a.Pages(); got != 0 {
+		t.Errorf("expected no first pages, got: %d", got)
+	}
+	if got := entries[3].Pages(); got != 100 {
+		t.Errorf("expected 100 first pages, got: %d", got)
 	}
 	b := entries[1]
 	if p, ok := b.RepoPath(); !ok || p != "docx/testdata/sample.docx" {

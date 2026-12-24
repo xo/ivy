@@ -351,16 +351,16 @@ func TestImageAndChart(t *testing.T) {
 		// edge of the row when the image goes on in the next row, 0.48
 		// points left of and above the gridlines (grid), which the clips
 		// take in (gridReach)
-		`<td class="a"><div class="cl" style="left:-0.48pt;top:-0.48pt;width:103.61pt;height:15pt"><img style="position:absolute;left:0pt;top:0pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div>` +
-			`<div class="cl" style="left:0.75pt;top:13.52pt;width:98.02pt;height:2pt"><img style="position:absolute;left:-1.23pt;top:-14pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
-		`<td class="a"><div class="cl" style="left:-0.48pt;top:0pt;width:103.61pt;height:14.52pt"><img style="position:absolute;left:0pt;top:-44.04pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
+		`<td class="a"><div class="cl" style="left:-0.48pt;top:-0.48pt;width:103.61pt;height:15pt"><img style="position:absolute;z-index:1;left:0pt;top:0pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div>` +
+			`<div class="cl" style="left:0.75pt;top:13.52pt;width:98.02pt;height:2pt"><img style="position:absolute;z-index:1;left:-1.23pt;top:-14pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
+		`<td class="a"><div class="cl" style="left:-0.48pt;top:0pt;width:103.61pt;height:14.52pt"><img style="position:absolute;z-index:1;left:0pt;top:-44.04pt;width:100pt;height:50pt" src="xl/media/image1.png" alt=""></div></td>`,
 		// each row shows the slice of the chart in a box with a margin of
 		// 4 points, which reaches 1 point into the row above and 0.48
 		// points left of the gridline
-		`<img style="position:absolute;left:-4.48pt;top:-5pt;width:163.18pt;height:23.52pt" src="ivy-object:chart2~1~5" alt="">`,
+		`<img style="position:absolute;z-index:1;left:-4.48pt;top:-5pt;width:163.18pt;height:23.52pt" src="ivy-object:chart2~1~5" alt="">`,
 		// the fill and the border of a frame are a slice too, and its
 		// label goes over them
-		`<img style="position:absolute;left:-4.48pt;top:-5pt;width:111.61pt;height:23.52pt" src="ivy-object:frame~1~1" alt="">`,
+		`<img style="position:absolute;z-index:1;left:-4.48pt;top:-5pt;width:111.61pt;height:23.52pt" src="ivy-object:frame~1~1" alt="">`,
 		`<div class="cl" style="top:-1pt;width:103.13pt;height:15.52pt"><div class="ph pl" style="left:-0.48pt;top:0.52pt;width:100pt;height:50pt">Chart: Sales</div></div>`,
 	} {
 		if !strings.Contains(doc, want) {

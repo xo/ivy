@@ -171,3 +171,38 @@ func (e *Engine) displayParagraph() {
 	}
 	e.beginParagraph(true)
 }
+
+// bracketParagraph starts the paragraph of \[ and of the environment
+// displaymath. Without amsmath, \[ of the LaTeX kernel does this in vertical
+// mode:
+//
+//	\nointerlineskip\makebox[.6\linewidth]{}$$
+//
+// The line above the display then has no interline glue and no height, and
+// it is so long that the display takes \abovedisplayskip and
+// \belowdisplayskip, not the short skips of displayParagraph. The engine set
+// such a display about 2pt too low and the text below it 4pt too high.
+// amsmath makes \[ an equation*, which starts the paragraph of
+// displayParagraph.
+func (e *Engine) bracketParagraph() {
+	if e.amsDisplays() || !e.hasClass || e.inPar || e.restrictedH || e.suppressParskip {
+		e.displayParagraph()
+		return
+	}
+	e.prevDepth = ignoreDepth
+	e.beginParagraph(true)
+	w := int(int64(e.lineWidthValue()) * 6 / 10)
+	e.parList = append(e.parList, &boxNode{kind: hbox, width: w})
+}
+
+// amsDisplays reports whether amsmath gives the displays, so that \[ is an
+// equation*. mathtools and empheq load amsmath, and so do the classes of
+// the AMS.
+func (e *Engine) amsDisplays() bool {
+	for _, name := range []string{"amsmath", "mathtools", "empheq", "amsart", "amsbook", "amsproc"} {
+		if e.pkgRequested[name] || e.loadedPackages[name] {
+			return true
+		}
+	}
+	return false
+}

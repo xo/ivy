@@ -26,15 +26,51 @@ import (
 // such as Calibri: its baseline is 0.086 em lower in PowerPoint. The shift
 // is negative when the text moves down. It is 0 for 'normal', and for a
 // font without Windows metrics.
+//
+// With the multiple m of a spacing in percent, PowerPoint puts the
+// baseline of a line above a single line at 0.75 of the line below its
+// top, for each font. The baseline of a line of a single line, or below
+// one, is the line less the part of a single line below its baseline, and
+// at least 0.75 of the line. Tahoma of 24 points at 110% has its baseline
+// 23.75 points below the top of a line of 31.68 points, where the share of
+// usWinAscent gives 26.26 points, and at 90% 21 points below the top of a
+// line of 25.92 points (ls.ppt of round 21 of the review).
 func baselineShift(style *Style, lineHeight, baseline float64) float64 {
-	if !isStr(style.Get("line_baseline"), "win") || !(lineHeight > 0) {
+	m, ok := lineBaselineWin(style)
+	if !ok || !(lineHeight > 0) {
 		return 0
 	}
 	ratio, ok := winRatio(style)
 	if !ok {
 		return 0
 	}
+	switch {
+	case m > 1:
+		return baseline - lineHeight*powerPointBaseline
+	case m > 0:
+		single := lineHeight / m
+		return baseline - max(lineHeight-single*(1-ratio), lineHeight*powerPointBaseline)
+	}
 	return baseline - lineHeight*ratio
+}
+
+// powerPointBaseline is the share of the height of a line above a single
+// line that PowerPoint puts above its baseline.
+const powerPointBaseline = 0.75
+
+// lineBaselineWin returns the multiple of -ivy-line-baseline of a style,
+// or 0 for 'win' without a number, and false for another value.
+func lineBaselineWin(style *Style) (float64, bool) {
+	switch v := style.Get("line_baseline").(type) {
+	case String:
+		return 0, v == "win"
+	case Tuple:
+		if len(v) == 2 && isStr(v[0], "win") {
+			m, ok := v[1].(Float)
+			return float64(m), ok
+		}
+	}
+	return 0, false
 }
 
 // winRatio returns the share of usWinAscent in usWinAscent and

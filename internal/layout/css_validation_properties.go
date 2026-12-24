@@ -361,6 +361,7 @@ func init() {
 	property("line-normal", validateLineNormal)
 	property("font-fallback", validateFontFallback)
 	property("font-metrics", validateFontMetrics)
+	property("font-charset", validateFontCharset)
 	property("orphans-widows", validateOrphansWidowsMode)
 	property("text-outline", validateTextOutline)
 	property("advance-grid", validateAdvanceGrid)

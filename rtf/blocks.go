@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/xo/ivy/internal/ebook"
@@ -77,6 +78,13 @@ func pt(twips int) string {
 // num formats a number for CSS, with 2 decimals at most.
 func num(v float64) string {
 	return strconv.FormatFloat(float64(int64(v*100+map[bool]float64{true: -0.5, false: 0.5}[v < 0]))/100, 'f', -1, 64)
+}
+
+// lineNum returns the value of line-height of the multiple v of the font
+// size, with 4 decimals, as the package docx gives it. num keeps 2, which
+// makes a line of Calibri 0.3% too low.
+func lineNum(v float64) string {
+	return strconv.FormatFloat(math.Round(v*1e4)/1e4, 'f', -1, 64)
 }
 
 // css builds the declarations of a style attribute.
@@ -409,7 +417,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 	switch {
 	case pitch > 0 && (p.line == 0 || p.line == 240 && p.lineMultiple):
 		// each line takes the lines of the grid of its runs
-		s.set("line-height", num(ratio))
+		s.set("line-height", lineNum(ratio))
 		s.set("-ivy-line-grid", num(pitch)+"pt")
 	case pitch > 0 && p.line > 0 && p.lineMultiple:
 		mult := 1.0
@@ -425,7 +433,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 			s.set("-ivy-line-multiple", num(mult))
 		}
 	case p.line > 0 && p.lineMultiple:
-		s.set("line-height", num(min(float64(p.line)/240, 10)*ratio))
+		s.set("line-height", lineNum(min(float64(p.line)/240, 10)*ratio))
 		// Word puts the line gap of a single line above its text, and
 		// the extra space of the lines below it
 		multiple := lineMultiple(min(float64(p.line)/240, 10), eastAsianName(name))
@@ -442,7 +450,7 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 		s.set("line-height", pt(-p.line))
 		s.set("-ivy-line-rule", "exact")
 	default:
-		s.set("line-height", num(ratio))
+		s.set("line-height", lineNum(ratio))
 		s.set("-ivy-line-multiple", lineMultiple(1, eastAsianName(name)))
 	}
 	switch p.align {
@@ -555,13 +563,18 @@ func lineMultiple(mult float64, eastAsian bool) string {
 	return num(mult)
 }
 
-// lineMark returns the mark of the height of a single line of the font f
-// for the style of a run of the text s, or "". The properties of the
-// paragraph of the run are known only at its end, where runLines replaces
-// the mark. The mark of a font of East Asia ends with "c" (eastAsianLine).
-// Hangul in a font of East Asia of another language takes the line of the
-// Korean font of Word (hangulFont).
-func (c *converter) lineMark(f int, s string) string {
+// lineMark returns the mark of the height of a single line of the font of
+// a run of the text s with the properties p (lineFont), for the style of
+// the run, or "". The properties of the paragraph of the run are known
+// only at its end, where runLines replaces the mark. The mark of a font of
+// East Asia ends with "c" (eastAsianLine). Hangul in a font of East Asia of
+// another language takes the line of the Korean font of Word (hangulFont).
+// The mark also holds the font of the run, its size in half points and the
+// number of its characters that are not spaces, which give the font of the
+// lines of the paragraph. The size of a raised or a lowered run is 0,
+// as such a run does not give it.
+func (c *converter) lineMark(p charProps, s string) string {
+	f := c.lineFont(p, s)
 	ratio, ok := c.lineRatio(f)
 	eastAsian := c.eastAsianLine(f)
 	if word, found := c.hangulFont(f, s); found {
@@ -576,6 +589,17 @@ func (c *converter) lineMark(f int, s string) string {
 	if eastAsian {
 		mark += "c"
 	}
+	size := p.size
+	if p.vertical != 0 {
+		size = 0
+	}
+	n := 0
+	for _, r := range s {
+		if !unicode.IsSpace(r) {
+			n++
+		}
+	}
+	mark += " " + strconv.Itoa(p.font) + " " + strconv.Itoa(size) + " " + strconv.Itoa(n)
 	return lineMarkSep + mark + lineMarkSep
 }
 
@@ -604,13 +628,24 @@ func (c *converter) hangulFont(f int, s string) (string, bool) {
 }
 
 // runLines replaces the marks of lineMark in the HTML of a paragraph with
-// the properties p, whose mark has the properties ch. Word gives a line
+// the properties p, whose mark has the properties ch, and returns the
+// properties of the font of the lines of the paragraph. Word gives a line
 // the height of the tallest font in it, so a run of another font has the
 // height of a line of its own font, times the multiple of the spacing of
-// the lines. Lines of a height in points leave the marks out.
-func (c *converter) runLines(para string, p paraProps, ch charProps) string {
+// the lines. Lines of a height in points leave the marks out. Word gives
+// the font of the mark only to a line without text, so a paragraph with
+// text takes the font and the size of most of its text, as in the package
+// docx (libreoffice/rtf/tdf108947.rtf). A paragraph that ends with a line
+// break keeps the font of its mark, which its last line, without text,
+// takes.
+func (c *converter) runLines(para string, p paraProps, ch charProps) (string, charProps) {
 	if !strings.Contains(para, lineMarkSep) {
-		return para
+		return para, ch
+	}
+	if !endsWithBreak(strings.ReplaceAll(para, lineMarkSep, "")) {
+		if f, size, ok := mostText(para); ok {
+			ch.font, ch.size = f, size
+		}
 	}
 	mult := 0.0
 	switch {
@@ -636,7 +671,8 @@ func (c *converter) runLines(para string, p paraProps, ch charProps) string {
 		}
 		end += start + 1
 		b.WriteString(para[:start])
-		mark, eastAsian := strings.CutSuffix(para[start+1:end], "c")
+		mark, _, _ := strings.Cut(para[start+1:end], " ")
+		mark, eastAsian := strings.CutSuffix(mark, "c")
 		if ratio, err := strconv.ParseFloat(mark, 64); err == nil && mult > 0 && ratio != own {
 			b.WriteString("; line-height: " + strconv.FormatFloat(ratio*mult, 'f', 4, 64))
 		}
@@ -649,7 +685,43 @@ func (c *converter) runLines(para string, p paraProps, ch charProps) string {
 		para = para[end+1:]
 	}
 	b.WriteString(strings.ReplaceAll(para, lineMarkSep, ""))
-	return b.String()
+	return b.String(), ch
+}
+
+// mostText returns the font and the size in half points of most of the
+// text of the runs of the marks of lineMark in the HTML of a paragraph. It
+// returns false when no run of a known font and size has text, and when
+// most of the text has the line of a font of East Asia, which the line of
+// the paragraph does not take (eastAsianLine).
+func mostText(para string) (font, size int, ok bool) {
+	type key struct {
+		font, size int
+		eastAsian  bool
+	}
+	count := map[key]int{}
+	var best key
+	most := 0
+	for i, part := range strings.Split(para, lineMarkSep) {
+		if i%2 == 0 {
+			continue
+		}
+		fields := strings.Fields(part)
+		if len(fields) != 4 {
+			continue
+		}
+		f, err1 := strconv.Atoi(fields[1])
+		sz, err2 := strconv.Atoi(fields[2])
+		n, err3 := strconv.Atoi(fields[3])
+		if err1 != nil || err2 != nil || err3 != nil || sz <= 0 || n <= 0 {
+			continue
+		}
+		k := key{f, sz, strings.HasSuffix(fields[0], "c")}
+		count[k] += n
+		if count[k] > most {
+			best, most = k, count[k]
+		}
+	}
+	return best.font, best.size, most > 0 && !best.eastAsian
 }
 
 // tabStops returns the value of -ivy-tab-stops of a paragraph with the
@@ -720,6 +792,11 @@ func (c *converter) endParagraph(s *state) {
 	if frame != t.frame {
 		c.openFrame(t, frame)
 	}
+	if t.breakNext == "page" && c.floatsBeforeBreak(t, out) {
+		// the paragraph held only its shapes, and its mark stays on the
+		// line of the break, so the break goes to the next paragraph
+		return
+	}
 	var bx box
 	if joinBox(&t.box, out, s.par, frame, t.breakNext) {
 		// the paragraph before shares the box, with no border at its
@@ -735,14 +812,15 @@ func (c *converter) endParagraph(s *state) {
 	}
 	at := out.Len()
 	brk := t.breakNext
-	out.WriteString(`<p style="` + attrText(c.paraStyle(s.par, s.chr, brk, bx)) + `"`)
-	rest := out.Len()
-	out.WriteString(">")
-	t.breakNext = ""
 	// a paragraph that holds only shapes that float has the line of its
 	// mark, as in Word
 	floats := t.floats > 0 && t.floats == t.para.Len() && t.marker == ""
-	if para := c.runLines(marker(t), s.par, s.chr); para == "" {
+	para, line := c.runLines(marker(t), s.par, s.chr)
+	out.WriteString(`<p style="` + attrText(c.paraStyle(s.par, line, brk, bx)) + `"`)
+	rest := out.Len()
+	out.WriteString(">")
+	t.breakNext = ""
+	if para == "" {
 		out.WriteString("<br/>")
 	} else {
 		out.WriteString(para)
@@ -754,6 +832,7 @@ func (c *converter) endParagraph(s *state) {
 		}
 	}
 	out.WriteString("</p>")
+	t.lastOut, t.lastEnd = out, out.Len()
 	t.para.Reset()
 	t.floats = 0
 	t.box = lastBox{}
@@ -762,11 +841,46 @@ func (c *converter) endParagraph(s *state) {
 			html := string(out.Bytes()[at:])
 			t.box = lastBox{
 				out: out, at: at, html: html, rest: html[rest-at:],
-				par: s.par, chr: s.chr, brk: brk, bx: bx, frame: frame,
+				par: s.par, chr: line, brk: brk, bx: bx, frame: frame,
 			}
 			break
 		}
 	}
+}
+
+// floatsBeforeBreak moves the shapes that float at the start of the
+// current paragraph of t, after a page break, to the end of the paragraph
+// of the break, which is the last paragraph of out. Word places them from
+// the line of the break, before the break, and keeps there the mark of a
+// paragraph that holds only such shapes
+// (libreoffice/rtf/tdf153613-anchored-after-pg-break5.rtf). It reports
+// whether the paragraph held only the shapes, and then resets it.
+func (c *converter) floatsBeforeBreak(t *target, out *bytes.Buffer) bool {
+	para := t.para.String()
+	at := min(t.floats, len(para))
+	if at == 0 || t.marker != "" || t.box.out != nil || t.lastOut != out || t.lastEnd != out.Len() {
+		return false
+	}
+	html := out.String()
+	end := len(html) - len("</p>")
+	if !strings.HasSuffix(html, "</p>") {
+		return false
+	}
+	end -= len("<br/>")
+	if !strings.HasSuffix(html[:end+len("<br/>")], "<br/>") {
+		end += len("<br/>")
+	}
+	out.Reset()
+	out.WriteString(html[:end] + para[:at] + html[end:])
+	t.lastEnd = out.Len()
+	t.para.Reset()
+	t.para.WriteString(para[at:])
+	t.floats = 0
+	if para[at:] != "" {
+		return false
+	}
+	t.para.Reset()
+	return true
 }
 
 // box is the place of a paragraph in a box of borders that it shares with

@@ -121,6 +121,10 @@
 //   - -ivy-advance-grid rounds the advance of each glyph to a multiple of
 //     a length, as PowerPoint rounds it to 1/8 pt before it breaks the
 //     lines, see TextLayout.gridAdvance (D116).
+//   - -ivy-font-charset gives the charset of Windows of the font of the
+//     text, which selects the font that Office draws for a font that
+//     neither the program nor Windows has, see
+//     FontConfiguration.scaledChain (D104).
 //
 // It also adds the keyword -ivy-internal-center of text-align, which
 // centers a th as Chromium does, see computeTextAlign.
@@ -182,6 +186,7 @@ var ivyProperties = map[string]bool{
 	"advance-grid":        true,
 	"font-metrics":        true,
 	"line-grid":           true,
+	"font-charset":        true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -309,13 +314,29 @@ func validateLineMultiple(tokens []tinycss2.Node, _ string) (Value, error) {
 	return value, nil
 }
 
-// validateLineBaseline validates -ivy-line-baseline: 'normal' or 'win'.
-// With 'win', the baseline of a line is at the share of the height of the
-// line that the Windows ascent of the font takes of the Windows ascent and
-// descent, as in PowerPoint (D71). The property is inherited.
-var validateLineBaseline = singleKeyword(func(keyword string) bool {
-	return keyword == "normal" || keyword == "win"
-})
+// validateLineBaseline validates -ivy-line-baseline: 'normal', or 'win'
+// and an optional number that is above 0, such as 'win 1.1'. With 'win',
+// the baseline of a line is at the share of the height of the line that
+// the Windows ascent of the font takes of the Windows ascent and descent,
+// as in PowerPoint (D71). The number is the multiple of a single line that
+// the line is, its spacing in percent over 100, which moves the baseline
+// as PowerPoint does, see baselineShift. The property is inherited.
+func validateLineBaseline(tokens []tinycss2.Node, _ string) (Value, error) {
+	switch getSingleKeyword(tokens) {
+	case "normal":
+		return String("normal"), nil
+	case "win":
+		return String("win"), nil
+	}
+	if len(tokens) != 2 || getKeyword(tokens[0]) != "win" {
+		return nil, nil
+	}
+	n, ok := getNumber(tokens[1], false, false).(Dimension)
+	if !ok || !(n.Value > 0) {
+		return nil, nil
+	}
+	return Tuple{String("win"), Float(n.Value)}, nil
+}
 
 // validateLineNormal validates -ivy-line-normal: 'auto' or 'browser'.
 // With 'browser', the normal line height of a font is the sum of its
@@ -337,6 +358,26 @@ var validateLineNormal = singleKeyword(func(keyword string) bool {
 var validateFontMetrics = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "win"
 })
+
+// validateFontCharset validates -ivy-font-charset: 'auto' or an integer
+// from 0 to 255, the charset of Windows of the font of the text, as a word
+// processor or a sheet names it, such as 128 for SHIFTJIS. The charset
+// selects the font that Office draws for a font that neither the program
+// nor Windows has (ivyfont.OfficeCharsetSubstitute, D104). The property is
+// inherited.
+func validateFontCharset(tokens []tinycss2.Node, _ string) (Value, error) {
+	if getSingleKeyword(tokens) == "auto" {
+		return String("auto"), nil
+	}
+	if len(tokens) != 1 {
+		return nil, nil
+	}
+	n, ok := getNumber(tokens[0], false, false).(Dimension)
+	if !ok || n.Value != math.Trunc(n.Value) || n.Value < 0 || n.Value > 255 {
+		return nil, nil
+	}
+	return Float(n.Value), nil
+}
 
 // validateFontFallback validates -ivy-font-fallback: 'auto' or 'browser'.
 // With 'browser', a character that no font of the text draws takes a font

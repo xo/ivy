@@ -66,6 +66,21 @@ func (e Entry) Password() string {
 	return ""
 }
 
+// Pages returns the number of first pages that the note gives as pages=N,
+// or 0 when it gives none. render renders only these first pages of the
+// document, and its last page, as -pages does.
+func (e Entry) Pages() int {
+	for f := range strings.FieldsSeq(e.Note) {
+		f = strings.TrimRight(f, ";,")
+		if p, ok := strings.CutPrefix(f, "pages="); ok {
+			if n, err := strconv.Atoi(p); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
 // Path returns the path of the file of the entry: in the repository repo,
 // or in the cache folder cache.
 func (e Entry) Path(repo, cache string) string {

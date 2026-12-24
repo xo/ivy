@@ -672,8 +672,61 @@ func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Them
 			num(width), num(size), base64.StdEncoding.EncodeToString(b.Picture), num(size*pictureBullet), space)
 		return
 	}
+	glyph := html.EscapeString(text)
+	if adv, ok := bulletAdvance(b, s.BulletFont.Or("")); ok {
+		// The character of a symbol font draws with the font of the text,
+		// but it keeps the advance of the symbol font, as PowerPoint draws
+		// the bullet "u" of Wingdings of poi/ppt/54332a.ppt
+		glyph = fmt.Sprintf(`<span style="display:inline-block;min-width:%spt">%s</span>`, num(math.Round(adv*size*1000)/1000), glyph)
+	}
 	fmt.Fprintf(sb, `<span class="b" style="min-width:%spt;font-size:%spt;font-family:%s;color:%s">%s%s</span>`,
-		num(width), num(size), fontFamily(font, generic, theme), color.CSS(), html.EscapeString(text), space)
+		num(width), num(size), fontFamily(font, generic, theme), color.CSS(), glyph, space)
+}
+
+// wingdingsAdvances holds the advances of the characters of Wingdings that
+// bullets use, in ems, by their codes. They come from the table hmtx of
+// wingding.ttf of Windows.
+var wingdingsAdvances = map[rune]float64{
+	0x2d: 1.1714, 0x6c: 0.7466, 0x6e: 0.7466, 0x6f: 0.8911, 0x70: 0.8911,
+	0x71: 0.8911, 0x74: 0.7466, 0x75: 0.9863, 0x76: 0.8911, 0x77: 0.5776,
+	0x9f: 0.4575, 0xa1: 0.8911, 0xa2: 0.8911, 0xa7: 0.4575, 0xa8: 0.8911,
+	0xd8: 0.7944, 0xe0: 0.9795, 0xe8: 1.0674, 0xf0: 0.8911, 0xfb: 0.6353,
+	0xfc: 0.7856,
+}
+
+// SymbolAdvance returns the advance in ems of the character of the code
+// r of the symbol font, from 0x20 to 0xFF, when the package knows it: the
+// characters of Wingdings of wingdingsAdvances, the bullet of Symbol (0xB7,
+// 0.46 em) and the triangle of Wingdings 3 (0x7D, 0.53 em, from the PDF
+// files of Office).
+func SymbolAdvance(font string, r rune) (float64, bool) {
+	switch strings.ToLower(font) {
+	case "wingdings":
+		a, ok := wingdingsAdvances[r]
+		return a, ok
+	case "symbol":
+		return 0.46, r == 0xb7
+	case "wingdings 3":
+		return 0.53, r == 0x7d
+	}
+	return 0, false
+}
+
+// bulletAdvance returns the advance in ems of the bullet b in the symbol
+// font, when the bullet draws with the font of the text: Bullet.Advance,
+// or SymbolAdvance of a character of a symbol font.
+func bulletAdvance(b Bullet, font string) (float64, bool) {
+	if b.Kind != BulletChar {
+		return 0, false
+	}
+	if b.Advance > 0 {
+		return b.Advance, true
+	}
+	r, _ := utf8.DecodeRuneInString(b.Char)
+	if r >= 0xf000 && r <= 0xf0ff {
+		r -= 0xf000
+	}
+	return SymbolAdvance(font, r)
 }
 
 // writeRunStyle writes the declarations of CSS of the style of a run.

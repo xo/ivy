@@ -109,6 +109,37 @@ func TestShrinkTurned(t *testing.T) {
 	}
 }
 
+// TestUpright checks that a text of one line turned by 90 degrees takes
+// the width of a line in its cell, goes up from the bottom of its cell,
+// and goes to the right with the alignment General in a sheet of Excel, as
+// Excel prints the headings of the row 5 of poi/xlsx/47737.xlsx.
+func TestUpright(t *testing.T) {
+	sh := &Sheet{Name: "Up", DefaultColWidth: 20, DefaultRowHeight: 15, Page: DefaultPage}
+	w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: true}, sh, ivy.Limits{}.WithDefaults())
+	w.scale = 1
+	cell := &Cell{Text: "Heading", Kind: KindText}
+	st := &Style{Font: Font{Family: "Arial", Size: 10}, Rotation: 90}
+	css := w.rotateCSS(cell, st)
+	m := regexp.MustCompile(`^margin-left:-([0-9.]+)pt;margin-right:-([0-9.]+)pt;transform:translateY\(-([0-9.]+)pt\) rotate\(-90deg\)$`).FindStringSubmatch(css)
+	if m == nil || m[1] != m[2] || m[1] != m[3] {
+		t.Errorf("expected equal margins and a shift up, got: %s", css)
+	}
+	if got := w.align(cell, st); got != "right" {
+		t.Errorf("expected the alignment right, got: %q", got)
+	}
+	st.VAlign = "center"
+	if css := w.rotateCSS(cell, st); !strings.HasSuffix(css, ";transform:rotate(-90deg)") {
+		t.Errorf("expected no shift of a centered text, got: %s", css)
+	}
+	st.Rotation = 45
+	if css := w.rotateCSS(cell, st); css != "transform:rotate(-45deg)" {
+		t.Errorf("expected a plain rotation at 45 degrees, got: %s", css)
+	}
+	if got := w.align(cell, st); got != "" {
+		t.Errorf("expected the alignment General at 45 degrees, got: %q", got)
+	}
+}
+
 // TestRowAtScale checks that a row of 109 dots prints as 55 dots at 50%
 // and 76 dots at 70%, as Excel prints the rows of 13.5 points of Calibri of
 // 11 points.

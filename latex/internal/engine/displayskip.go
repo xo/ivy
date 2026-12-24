@@ -102,7 +102,16 @@ func (e *Engine) placeDisplay(boxes []*boxNode) {
 	// the left of where the display begins (tex.web:22578-22585, and
 	// predisplaysize.go for the measurement that said this was never happening).
 	above, below := "abovedisplayskip", "belowdisplayskip"
-	if !e.alignDisplay && useShortDisplaySkips(e.lastLinePreDisplaySize(), displayLeftEdge(boxes[0])) {
+	pre := e.lastLinePreDisplaySize()
+	if e.suppressParskip {
+		// ivy: no text came after the display before this one, so the
+		// paragraph that TeX resumed is empty. TeX then sets no line, and
+		// \predisplaysize is -\maxdimen (tex.web §1145), which gives the
+		// short skips. The engine measured the box of the display before,
+		// and set two displays in a row 10pt too far apart.
+		pre = -1073741823 // -\maxdimen
+	}
+	if !e.alignDisplay && useShortDisplaySkips(pre, displayLeftEdge(boxes[0])) {
 		above, below = "abovedisplayshortskip", "belowdisplayshortskip"
 	}
 	// ivy: TeX puts \predisplaypenalty above the skip and changes the widow

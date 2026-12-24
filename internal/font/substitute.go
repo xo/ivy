@@ -78,6 +78,15 @@ var officeSubstitutes = map[string]string{
 	"helv":   "Arial",
 }
 
+// officeCharsetSubstitutes maps the family of a font of officeSubstitutes,
+// in lower case, to the family that Office draws for it in each charset of
+// Windows that it knows (D104). Word draws Arial Unicode MS as Arial in a
+// document of the charset 0 (ANSI), and Excel draws it as MS Gothic with
+// the charset 128 (SHIFTJIS).
+var officeCharsetSubstitutes = map[string]map[int]string{
+	"arial unicode ms": {0: "Arial", 128: "MS Gothic"},
+}
+
 // OfficeSubstitute returns the family of the font of the Windows VM of the
 // review that Office draws for the font family, which neither the VM nor
 // the fonts of ivy have, such as MS Gothic for Arial Unicode MS, and true
@@ -91,6 +100,18 @@ var officeSubstitutes = map[string]string{
 func OfficeSubstitute(family string) (string, bool) {
 	s, ok := officeSubstitutes[strings.ToLower(strings.TrimSpace(family))]
 	return s, ok
+}
+
+// OfficeCharsetSubstitute returns OfficeSubstitute of the font family in
+// the charset of Windows of the font, such as Arial for Arial Unicode MS
+// in the charset 0 and MS Gothic in the charset 128 (D104). A charset that
+// is below 0, or that the table does not hold for the family, gives the
+// substitute of OfficeSubstitute.
+func OfficeCharsetSubstitute(family string, charset int) (string, bool) {
+	if s, ok := officeCharsetSubstitutes[strings.ToLower(strings.TrimSpace(family))][charset]; ok {
+		return s, true
+	}
+	return OfficeSubstitute(family)
 }
 
 // windowsBases are the fonts that Windows gives the names of its character

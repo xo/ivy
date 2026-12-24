@@ -66,6 +66,7 @@ const (
 	recMulBlank             = 0x00BE
 	recBlank                = 0x0201
 	recDefaultRowHeight     = 0x0225
+	recWindow2              = 0x023E
 	recHeaderFooter         = 0x089C
 	recXFExt                = 0x087D
 	recName                 = 0x0018

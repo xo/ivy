@@ -466,14 +466,18 @@ func (e *Engine) emitTOCEntryTokens(b *tocTokens, entries []tocEntry) {
 			// ivy: \l@chapter of report.cls and book.cls says \vskip, which
 			// adds to the 40pt under the heading of the contents, where
 			// \addvspace took the larger of the two (ivy_pagebreak.go).
+			// ivy: and the entry opens with the penalty of its class, as
+			// \addpenalty\@secpenalty or \addpenalty{-\@highpenalty}, and
+			// the space stretches by 1pt (tocPenalty).
+			e.tocPenalty(b, en)
 			if tocVskip(en) {
 				b.cs("vskip")
-				b.text(strconv.FormatFloat(shape.vspaceBefore, 'f', -1, 64) + "em")
+				b.text(strconv.FormatFloat(shape.vspaceBefore, 'f', -1, 64) + "em plus 1pt")
 				b.cs("relax")
 			} else {
 				b.cs("addvspace")
 				b.begin()
-				b.text(strconv.FormatFloat(shape.vspaceBefore, 'f', -1, 64) + "em")
+				b.text(strconv.FormatFloat(shape.vspaceBefore, 'f', -1, 64) + "em plus 1pt")
 				b.end()
 			}
 		}

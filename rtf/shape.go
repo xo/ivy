@@ -478,7 +478,11 @@ func (c *converter) textBoxCSS(s *css) {
 // a shape with text above and below is a block, and a shape that the text
 // does not wrap is placed on the page. A shape at a position from the
 // margin or from the page, with text around it or above and below it,
-// floats at that position, in a section of one column (D60). A shape with
+// floats at that position, in a section of one column (D60). So does a
+// shape that the text wraps around at a position from its paragraph,
+// which can be above the paragraph and cover another shape, as Word
+// places the pictures of
+// libreoffice/rtf/tdf153613-anchored-after-pg-break5.rtf. A shape with
 // text above and below it then has a margin to the right side of the
 // column, so that no line fits beside it. The text wraps around a shape on
 // the sides of its \shpwrk, so that the text is on both sides of a shape
@@ -594,6 +598,9 @@ func (c *converter) floatCSS(s *css, w, h float64, pic bool) {
 		case position != "":
 			s.set("margin-top", num(distT)+"pt")
 			s.set("-ivy-float-position", position)
+		case by == originColumn && cols == 1:
+			s.set("margin-top", num(distT)+"pt")
+			s.set("-ivy-float-position", "block "+num(y)+"pt")
 		case by == originColumn && y > 0:
 			s.set("margin-top", num(y)+"pt")
 		}

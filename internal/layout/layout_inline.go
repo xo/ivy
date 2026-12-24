@@ -1105,7 +1105,7 @@ func adjustLineHeight(box *Box) {
 		shift = leadingShift(box.Style, lineHeight, strutTextHeight(box.Style))
 	}
 	// Port: upstream has no -ivy-line-baseline, see baselineShift.
-	if isStr(box.Style.Get("line_baseline"), "win") {
+	if _, win := lineBaselineWin(box.Style); win {
 		shift = baselineShift(box.Style, lineHeight, box.Baseline)
 	}
 	box.Baseline -= shift
@@ -1514,7 +1514,7 @@ func splitTextBoxWidth(lc *layoutContext, box *Box, availableWidth *float64, ski
 		halfLeading := (lineHeight - m.Height) / 2
 		// Port: upstream has no -ivy-line-multiple, see adjustLineHeight.
 		shift := leadingShift(box.Style, lineHeight, m.Height)
-		if isStr(box.Style.Get("line_baseline"), "win") {
+		if _, win := lineBaselineWin(box.Style); win {
 			// Port: upstream has no -ivy-line-baseline, see baselineShift.
 			shift = baselineShift(box.Style, lineHeight, halfLeading+m.Baseline)
 		}

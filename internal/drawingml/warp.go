@@ -527,6 +527,16 @@ func envelopeWarp(tw TextWarp, w, h float64) Warp {
 	}
 }
 
+// PresetEnvelope returns the warp of the preset text warp name of
+// ECMA-376 whose paths are the tops and the bottoms of bands of text, such
+// as textRingInside, textCurveUp or textDeflateInflate, in a box of w by h
+// points, or nil for another warp. adjust holds its values adj1 and adj2,
+// or NaN for the defaults of presetTextWarpDefinitions.xml. The text runs
+// between the curves of each band, as envelopeWarp says.
+func PresetEnvelope(name string, adjust [2]float64, w, h float64) Warp {
+	return envelopeWarp(TextWarp{Preset: name, Adjust: adjust}, w, h)
+}
+
 // curveAt returns the function of the point at the share u of the curve
 // pts: across it when its x only goes one way, and along its length when
 // its x turns back.

@@ -45,7 +45,7 @@ func TestPanoseSubstitute(t *testing.T) {
 	for _, want := range []string{
 		`&quot;Futura Md BT&quot;, &quot;Century Gothic&quot;, sans-serif`,
 		`&quot;Ivy Missing Symbol&quot;, sans-serif`,
-		`line-height: 1.23;`,
+		`line-height: 1.2261;`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)
@@ -129,21 +129,25 @@ b\par
 	}
 }
 
-// TestRunLines checks that a run of a font with taller lines than the font
-// of the mark of its paragraph has the height of a line of its own font,
-// times the multiple of the spacing, and that lines of a height in points
-// leave it out, as in libreoffice/rtf/tdf108947.rtf. A font of the name
-// of a character set takes the font that Windows draws for it.
+// TestRunLines checks that a paragraph with text takes the font of most
+// of its text, as Word gives the font of the mark only to a line without
+// text (libreoffice/rtf/tdf108947.rtf). A paragraph that ends with a line
+// break keeps the font of its mark, and a run of a font with taller lines
+// than that font has the height of a line of its own font, times the
+// multiple of the spacing. Lines of a height in points leave it out. A font
+// of the name of a character set takes the font that Windows draws for it.
 func TestRunLines(t *testing.T) {
 	html, _ := convertHTML(t, []byte(`{\rtf1\ansi\deff0{\fonttbl{\f0 Times New Roman Cyr;}{\f1 Tahoma;}}
 \pard{\f1 single}\par
-\pard\sl480\slmult1{\f1 double}\par
-\pard\sl-300{\f1 exact}\par}`))
+\pard\sl480\slmult1{\f1 double}\line\par
+\pard\sl-300{\f1 exact}\line\par
+\pard{\f1 more}{\fs20 x}\par}`))
 	for _, want := range []string{
-		`font-family: &quot;Times New Roman&quot;`,
-		`font-size: 12pt; line-height: 1.2070">single`,
+		`<p style="font-family: &quot;Tahoma&quot;, serif; font-size: 12pt; line-height: 1.207; -ivy-line-multiple: 1"><span style="font-family: &quot;Tahoma&quot;, serif; font-size: 12pt">single`,
+		`<p style="font-family: &quot;Times New Roman&quot;, serif; font-size: 12pt; line-height: 2.2998;`,
 		`font-size: 12pt; line-height: 2.4140">double`,
 		`font-size: 12pt">exact`,
+		`<p style="font-family: &quot;Tahoma&quot;, serif; font-size: 12pt; line-height: 1.207;`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)

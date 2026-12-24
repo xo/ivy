@@ -499,6 +499,17 @@ func applyTap(t *tap, s sprm) {
 	}
 }
 
+// cellPadding returns the padding in twips of the cells of the row t at
+// the side k, 1 for the left or 3 for the right: that of the row, or else
+// half the space between the text of two cells.
+func cellPadding(t *tap, k int) int {
+	pad := t.gapHalf
+	if t.hasPadding[k] {
+		pad = t.padding[k]
+	}
+	return max(0, min(pad, 1440))
+}
+
 // floatBlock returns the style of a table or a frame that floats, of the
 // width at x in a column of the width col, all in twips, with the
 // alignment jc, top the distance from the top of its paragraph, and
@@ -792,20 +803,30 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page, marginTop int) {
 				pg = letter
 			}
 			switch first.dxaAbs {
-			case dxaAbsCenter, dxaAbsRight, dxaAbsOutside:
+			case dxaAbsCenter:
 				jc = 1
-				if first.dxaAbs != dxaAbsCenter {
-					jc = 2
-				}
 				if first.pcHorz == pcHorzPage {
-					// at the center or at the right of the page, as the
-					// table of libreoffice/doc/tdf80635-page-right-rtl.doc
-					// is in Word
-					jc, x = 0, (pg.width-width)*jc/2-pg.left
+					// at the center of the page
+					jc, x = 0, (pg.width-width)/2-pg.left
+				}
+			case dxaAbsRight, dxaAbsOutside:
+				// Word puts the end of the text of the last cell at the
+				// right side, and the edge of the table the padding of
+				// the cell to the right of it, as the table of
+				// libreoffice/doc/tdf80635-page-right-rtl.doc is at the
+				// right of the page in Word
+				jc, x = 0, pg.width-pg.left-pg.right-width+cellPadding(first, 3)
+				if first.pcHorz == pcHorzPage {
+					x = pg.width - pg.left - width + cellPadding(first, 3)
 				}
 			case dxaAbsInside:
 			default:
-				x += first.dxaAbs
+				// Word puts the text of the first cell at dxaAbs, and the
+				// left edge of the table at the padding of the cell to the
+				// left of that, whatever the first edge of the cells is.
+				// Word lays out so the test files float-t-*.doc, whose
+				// first edge is 0.
+				x = first.dxaAbs - cellPadding(first, 1)
 				if first.pcHorz == pcHorzPage {
 					x -= pg.left
 				}

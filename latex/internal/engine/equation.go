@@ -75,7 +75,11 @@ func (e *Engine) doEquationStar(name string) {
 			e.recordRefMeta(k)
 		}
 	}
-	e.displayParagraph() // ivy: see ivy_math.go
+	if name == "displaymath" { // ivy: see ivy_math.go
+		e.bracketParagraph()
+	} else {
+		e.displayParagraph()
+	}
 	e.endParagraph()
 	// ivy: centered as in doEquationBody. Only a \tag prints for a starred env.
 	e.placeEquation(m, m.width, e.eqNumberBox(meta, ""))

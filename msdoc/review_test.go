@@ -489,18 +489,6 @@ func TestShadingGroup(t *testing.T) {
 	}
 }
 
-// TestOverflowMargin checks that the last line of a page of a section
-// without a bottom margin does not pass the paper by its descent, as the
-// empty paragraph at the end of page 1 of poi/doc/bug51834.doc.
-func TestOverflowMargin(t *testing.T) {
-	if got := overflowStyle(page{bottom: 0}); got != "; -ivy-page-overflow: none" {
-		t.Errorf("a page without a bottom margin: got %q", got)
-	}
-	if got := overflowStyle(page{bottom: 1440}); got != "" {
-		t.Errorf("a page of a bottom margin of 1 inch: got %q", got)
-	}
-}
-
 // TestCellShapes checks that a picture in front of the text, which its
 // cell places, is at the center of the cell and not at a place from the
 // page, as the pictures of libreoffice/doc/tdf91632-layout-in-cell-d.doc.

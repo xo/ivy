@@ -126,6 +126,10 @@ name	kind	url	sha256	size	license	source	note
 - `sha256` and `size` are optional. If they are set, `fetch` and `render`
   compare them with the file.
 - `note` can give the password of the file as `password=XYZ`.
+- `note` can give `pages=N` for a long book. `render` then renders only
+  the first N pages of the document and its last page, as `-pages N` does.
+  A smaller `-pages` wins. `gutenberg/txt/pg24264.txt` has about 1000
+  pages, so the note keeps its review short.
 
 An empty line and a line that starts with `#` are skipped.
 

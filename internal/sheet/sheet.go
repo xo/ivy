@@ -99,6 +99,14 @@ type Sheet struct {
 	// prints them: the number of each row at its left and the letters of
 	// each column above it, on each page.
 	Headings bool
+	// RightToLeft prints the columns from right to left, as Excel prints a
+	// sheet that it shows from right to left: the column A is at the right
+	// of the page, and the left border of a cell is at its right. A text
+	// of the alignment General goes to the right of its cell when its
+	// first letter with a direction is of a script from right to left,
+	// such as Hebrew. A text goes past its cell into the next columns, on
+	// their side.
+	RightToLeft bool
 	// PrintAreas are the ranges to print. Without one, the page shows the
 	// cells that hold data or a visible style.
 	PrintAreas []Range

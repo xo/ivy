@@ -10,7 +10,7 @@ A unit is one package, or one file of a port with its tests. Claim a unit
 here before you start it, with the date. When the change is committed,
 delete the claim.
 
-No unit is in progress on 2026-12-23.
+No unit is in progress on 2026-12-24.
 
 ## Found by the visual review
 
@@ -252,7 +252,8 @@ found these faults. Each item names a file of the corpus.
 43. Bend the WordArt of a `wps` shape of `docx` with its preset text warp
     (`a:prstTxWarp` of `wps:bodyPr`). `docx` draws the text box of a shape
     through HTML, and only the shapes of `internal/drawingml` bend their
-    text (`internal/drawingml/wordart.go`). No file of the corpus has one.
+    text (`internal/drawingml/wordart.go`). Round 22 found one in
+    `tdf147485-forcepoint.docx`.
     Source: `docx`, 2026-11-29.
 44. Compare more WordArt of DrawingML with PowerPoint. The warps of
     `internal/drawingml` come from `presetTextWarpDefinitions.xml`, and only
@@ -441,14 +442,6 @@ found these faults. Each item names a file of the corpus.
       page area by about 0.016 pixels. Chromium then lays out the page at
       721 pixels on Letter and scales it by 0.74998, so the lines drift from
       page 39. This is item 15, shrink to fit.
-    - calibre sets the Arabic of `idpf/epub/regime-anticancer-arabic.epub`
-      in DejaVu Sans. Without the fonts of the system, ivy has only Noto
-      Naskh Arabic, which is smaller, so ivy gives 11 pages where calibre
-      gives 12.
-    - The style sheet of `7zip/chm/7zip.chm` has a brace that is never
-      closed, which the nesting of CSS of Chromium reads in another way.
-    - The cache key of the references holds the path of the repository, so
-      a review from a worktree runs calibre again.
     - The selector `:has(> a > b)` with two combinators never matches in
       cssselect2 of okage, and `:has(> a:has(> b))` does.
 
@@ -460,8 +453,6 @@ found these faults. Each item names a file of the corpus.
       poem. D34 rule 2 keeps them, and D84 keeps D34, so the text of
       `gutenberg/txt/pg11.txt` [A4 landscape] stays about 8 lines below
       calibre (21.71).
-    - Markdown wraps code lines where Chrome lets them run past the page.
-      This moves the pages.
     - Thai needs line breaks with a dictionary of words. calibre breaks
       inside words (`fbreaderj/fb2/minihelp.th.fb2`).
     - The pages of long books drift: Chrome leaves one line at the top of
@@ -470,9 +461,6 @@ found these faults. Each item names a file of the corpus.
       Round 15 fixed the half leading, the page area, the breaks before
       lists, the font sizes and the FB2 headings. Item 5 of "Left by round
       15 of the review" lists what is left.
-    - `gutenberg/txt/pg24264.txt` has about 55000 paragraphs, and its PDF
-      takes 1 GB to write. A review of the kind txt needs `-j 1` under a
-      cap of 6 GB.
 
     Source: the review, 2026-11-29.
 
@@ -647,13 +635,7 @@ Round 21 built most of the answers. These are not built yet:
    mixed fonts is the largest usWinAscent plus extra gap, plus the largest
    usWinDescent. The extra gap is the hhea line less the usWin line, when
    that is more than 0, and it goes above the text.
-3. D52: `msdoc`, `rtf` and `odf` keep the descent of point 1. Round 21
-   measured Word and changed only `docx`. Measure their documents too.
-4. D104: MS Gothic for Arial Unicode MS is only in the layout. Word draws
-   Arial for it in documents of charset 0, and only Excel, with charset 128,
-   draws MS Gothic. The sheets do not use the substitute, because their rows
-   of `54524.xlsx` came out 15 pixels high where Excel gives 18.
-5. The maintainers keep: the rule that Publisher never hyphenates a
+3. The maintainers keep: the rule that Publisher never hyphenates a
    centered paragraph, the change of round 20 to `7zip/chm/7zip.chm`, the
    review without Chrome above 480 dots for each inch, and
    `poi/emf/simple-emf-windows.emf` without a scored reference.
@@ -665,24 +647,39 @@ answers are not built yet:
 
 1. `docx` uses the rule `anchor` for a floating table in Word
    compatibility mode 14 too. Word splits the row at the margin, at 693.75
-   points, where `anchor-overflow` keeps it to 763 points.
+   points, where `anchor-overflow` keeps it to 763 points. Round 22 built it
+   and took it back, because `floattable-compat14.docx` went from 0.83 to
+   5.73. Word keeps the first row of that file whole past the margin. A test
+   on the VM that changes the height of the row must find the rule first.
 2. D119: `win` stays off in `docx` until the layout builds the rule of Word
    for a line of mixed fonts, item 2 of "Decided on 2026-12-23". Then a
    round turns `win` on and measures again.
 3. D104: the substitute of Arial Unicode MS depends on the charset: Arial
-   for charset 0, and MS Gothic for charset 128. The sheets pass the
-   charset to the layout, and then measure their rows with the substitute.
-   Until then the sheets keep their fonts.
-4. The review renders only the first pages of `gutenberg/txt/pg24264.txt`,
-   as it does for other long books.
-5. A round measures on the VM how Excel fits the rows of a binary file when
+   for charset 0, and MS Gothic for charset 128. Round 22 built the property
+   `-ivy-font-charset` and `OfficeCharsetSubstitute` in the layout. The
+   sheets and `docx` do not pass the charset yet: the charset of a font of
+   `xlsx`, the `bCharSet` of a FONT record of `xls`, and `w:charset` of the
+   font table of `docx`. Then the sheets measure their rows with the
+   substitute. Until then the sheets keep their fonts.
+4. A round measures on the VM how Excel fits the rows of a binary file when
    it opens it, and checks the rule of `ExcelRows.Strict`, which only grows
-   a row.
-6. A round draws each line end of Visio on the VM, and checks whether
-   PatternFlags 0x400 means a line end that does not scale.
-7. A round looks for a Japanese face under a permissive license with the
+   a row. Round 22 could not start the VM. The probe is in
+   `/home/ken/.cache/ivy-ci/r22-c119/vm/`: run `session.sh 1`, then
+   `waitsession.sh`. It also measures the default row height and the step
+   of an indent.
+5. A round draws each line end of Visio on the VM, and checks whether
+   PatternFlags 0x400 means a line end that does not scale. Round 22 could
+   not start the VM. The script is
+   `/home/ken/.cache/ivy-ci/r22-c121/vm/visioends.ps1`. Line end 5 of
+   `60973.vsdx` is 12.5 by 12.5 pixels in Visio, and ivy draws it 0.8 as
+   wide.
+6. A round looks for a Japanese face under a permissive license with the
    metrics of MS PGothic, for the fonts module. The maintainers approve the
-   face before it is added (D7, D24).
+   face before it is added (D7, D24). Round 22 found these faces and
+   measured none of them: Konatu (MIT), Ume P Gothic (the license of Ume),
+   Monapo and IPAPGothic (the IPA Font License), and BIZ UDPGothic (OFL).
+   The README of Konatu says that its widths match MS PGothic. MS PGothic
+   has 256 units to the em, an ascent of 220 and a descent of 36.
 
 The maintainers also decided on 2026-12-24:
 
@@ -695,6 +692,131 @@ The maintainers also decided on 2026-12-24:
   `7zip.chm` waits for the item of the automatic table.
 - The sheets keep Arial out of the advances of GDI, because
   `42464-exp-ptg-ok.xls` went from 7.15 to 17.87 with them.
+
+## Decided on 2026-12-24, after round 22
+
+The maintainers answered the questions of round 22 on 2026-12-24. These
+answers are not built yet:
+
+1. A unit can run `ivy-win11` beside the VMs `kmsd` and `kmsd-win11`, with
+   `ALLOW_MORE_VMS=1`. It runs one VM of ivy at a time and stops it after
+   use. The work on the VM of rounds 21 and 22 can go ahead.
+2. D121: `ivy.Config` gives the language of a document that names none.
+   The field goes in `docs/API.md` first. Then `text` uses it for
+   `gutenberg/txt/pg24264.txt`.
+3. A unit downloads Konatu and Ume P Gothic and measures them against MS
+   PGothic. The maintainers approve a face before it goes into the fonts
+   module.
+4. A unit measures on the VM whether Excel puts a General text in Hebrew or
+   Arabic on the right in a sheet from left to right, and the angles from 1
+   to 89 degrees of upright text.
+5. A unit sets `-ivy-line-baseline` in `pptx` and `msppt` and measures the
+   pages against PowerPoint. The change stays only if they get better.
+
+The maintainers keep the paragraph mark of `rtf` of round 22 and the
+Markdown reference of round 22. The item of `\sN` in "Left by round 22 of
+the review" fixes `tdf158978.rtf`.
+
+## Left by round 22 of the review
+
+Round 22 of the review, on 2026-12-24, worked on the same seven areas as
+round 21. The Windows VM did not start in this round, so no unit measured
+Office. Each item names its source document.
+
+1. The layout and the fonts:
+   - With `-ivy-font-metrics: win`, 44 documents of `docx` got better and 7
+     got worse, such as `tdf164499.docx` from 5.20 to 8.29 and
+     `stress016.docx` from 10.74 to 13.23. In `tdf164499.docx` a tab in
+     Calibri sits in a line of Times at 1.5 lines, and Word gives the line
+     1.5 times the line of Times only. A run of white space in another font
+     adds no height. The files for the VM are in
+     `/home/ken/.cache/ivy-ci/r22-c117/vm/files`.
+   - Word rounds the height of a line in `docx` to whole twips: Tahoma 12
+     gives 14.5 points, not 14.484. Line heights with 4 decimals made
+     `tdf128198-1.docx` worse, from 0.37 to 2.85, through its floating wrap.
+   - PowerPoint ends the text of the anchors b and ctr at the last baseline
+     plus the usWinDescent (`ls.ppt` at 110%).
+   - The space between lines of pictures with `multipleSpace` is about 2
+     pixels off (`issue-51265-3`, `tdf109137`).
+   - `overflow-wrap: anywhere` and `break-word` do not break across the
+     spans of the tokens of code (`unbreakableBefore` and `isLineStart` of
+     `layout_inline.go`). The test page is `w4.html` in the folder `wrap` of
+     the scratch files of c122. Since round 22 the Markdown reference wraps
+     the code in a block, so `readme.md` of goldmark went from 16.75 to
+     17.18 on A4. It went from 17.28 to 12.21 on Letter.
+   - Chrome does not split a row of text of a wide block table across pages.
+   - Chromium does not break after "/" before a letter (page 51 of the KF8
+     book of `pg11`, "org/").
+   - Han text with no language takes MS Gothic first, from the order of
+     Fontconfig. Then `fb2` can drop the language.
+   - `all: inherit` in `blockquote.calibre22` indents 2 em in Chrome and 1
+     em in ivy.
+   - "grouping" wraps in Chrome on Letter in `accessible-epub-3` (a book
+     area of 720.98 pixels).
+2. Word, RTF, Word 97 and OpenDocument text:
+   - `rtf`: a paragraph with text now takes the font and the size of most
+     of its text for its mark. This made `tdf158978.rtf` worse, from 1.22
+     to 2.66, because `\sN` applies the character words of the style, such
+     as `\fs20`, through `applyStyle` of `rtf/words.go`. Word keeps the
+     `\fs24` of the group.
+   - `odf`: a frame with `style:vertical-rel="char"` is 7.5 points low
+     (`page-remove-fly-table.odt`, which went from 3.13 to 3.71 when its
+     text became exact).
+   - `docx` and `msdoc`: the text of the frames of `float-f-late` and
+     `float-f-bottom` is 2.1 and 2.6 points off.
+   - The layout: a table of `\tpvpara` moves with its anchor, a page table
+     in mode 15 moves to the next page (`c111-float-deep-15`), and with
+     `tblOverlap` Word never puts a second table beside the first (x=306).
+3. The sheets:
+   - Excel prints the second page of a band of columns that holds only the
+     rows of the print titles, and ivy leaves it out: 3 pages against 4. The
+     header title is underlined in Excel and not in ivy
+     (`poi/xlsx/47737.xlsx`).
+   - On the page from right to left of `libreoffice/xlsx/tdf66668.xlsx`, the
+     lines of the white rectangles are in other places than in Excel. ivy
+     prints 2 pages of rows for each band, where LibreOffice prints 1.
+   - `56278.xlsx` gives 18 pages where Excel gives 23, and
+     `shared-formula-test.xls` gives 810 where Excel gives 956.
+4. PowerPoint and the charts:
+   - The rings and curves of the legacy WordArt types 142, 143, 152, 153,
+     166 and 167 now bend, but no one measured their adjust values.
+   - PowerPoint draws the missing cells of a table with thin black borders
+     (page 8 of `libre-office-100610-0.pptx`).
+   - A Wingdings bullet that maps to Unicode draws with the ink of the font
+     of the text: ● is 0.43 em, where "l" of Wingdings is 0.58 em (page 6
+     of `45541-header`).
+   - The entries of a legend on the right are 1.5 em apart in PowerPoint and
+     1.35 em in ivy (page 8 of aascu).
+   - The width of a horizontal title of a value axis, 0.155 of the chart,
+     comes from 2 files only. A title of more than one paragraph is joined
+     into one line.
+5. Visio, Publisher and the metafiles:
+   - The last line of a frame of Publisher can pass the bottom inset by
+     about 1 point (TB94 and TB95 of `sample-newsletter.pub`). The rule is
+     not known. Adding the inset to the height made it worse.
+   - Publisher 98: only `sample98.pub` exists, with text only, and
+     Publisher cannot save in that version.
+6. The fixed pages and LaTeX:
+   - MuPDF and PDFium smooth a small enlargement of an image, about 1.2
+     times, and ivy draws it with the nearest pixel
+     (`perf-images-inline.pdf` 5.66, `perf-images-repeated.pdf` 5.43).
+     pdf.js differs from both, so D78 point 2 does not allow the change.
+   - The rules of booktabs on page 4 of `repo/tex/report.tex` are 2 to 4
+     pixels off.
+   - The centered tabular of `t3/v.tex` is 5 pixels right of pdfLaTeX.
+   - pdfLaTeX keeps a paragraph whole around an [h] float (`t3/w.tex`).
+   - `\normalbaselineskip` reads 30 points, the `\footskip`, while the
+     pages are assembled. It must keep the value of the class.
+   - A page of fancyhdr must get the headrule also when all the fields of
+     the head are empty.
+   - `tiff8-preview.eps` is 22 by 11 pixels where Ghostscript gives 21 by
+     11 (5.95).
+   - xpstopng fills the VisualBrush of `mb02.xps` wrongly (27.48), and wpf
+     gives 3.4.
+   - ivy draws the scaled pages of the DjVu books 2 pixels wider than
+     ddjvu.
+7. The ebooks and the review:
+   - The language of `gutenberg/txt/pg24264.txt` needs the field of D121.
 
 ## Left by round 21 of the review
 
@@ -714,21 +836,18 @@ round 20. Each item names its source document.
      70). The worst page of the book on A4 went from 19.06 to 20.47 in round
      21, because the pages now line up with Chrome up to page 64.
    - PowerPoint places the baseline of a line with percent spacing above
-     100% at 0.75 of the line below its top. Below 100%, the baseline is at
+     100% at 0.75 of the line below its top. Round 22 built the property
+     `-ivy-line-baseline: win <m>` in the layout. `writeParagraph` of
+     `internal/drawingml/text_html.go` must set it when `tb.WinBaseline` is
+     set, and a round must measure the result. Below 100%, the baseline is at
      the larger of the line less the descent at 100% and 0.75 of the line.
      For the anchors b and ctr, the text ends at the last baseline plus the
      usWinDescent. ivy puts the baseline at usWinAscent over the sum of the
      two, so Tahoma 24 at 110% is 2.5 points low. The data is in
      `/home/ken/.cache/ivy-ci/r21-c113/vm/out1/out/lines.tsv`
      (`npe.ppt`).
-   - `rtf` gives every line of a paragraph the font of the paragraph mark as
-     the least height. Word uses the mark only on a line with no text
-     (`tdf108947.rtf`, `tdf158978.rtf`). The fix needs the fonts of the
-     runs of each paragraph in `runLines`.
    - The table of contents of `poi/docx/stress004.docx` has its tab stops
      on the wrong side in paragraphs from right to left.
-   - `libreoffice/xls/forum-mso-en4-368528.xls` is a sheet from right to
-     left, and ivy draws it from left to right (7.62).
    - A cell with its own fill or border still spills its text past a cell
      that holds a value (`poi/xlsx/50299.xlsx`, page 20). The layout must
      clip the text without spreading the fill.
@@ -746,21 +865,8 @@ round 20. Each item names its source document.
      (`floattable-compat14.docx`). The rule is not known.
    - Word cannot open `forcepoint92.doc`, so it has no Word reference.
 3. The sheets:
-   - `measuredRows` has no weight. Bold Century Gothic is 17 pixels at 10
-     points, where the regular face is 18, and 18 and 19 pixels at 9 and 11
-     points.
    - The foot space of 1.92 points of `42464-exp-ptg-ok.xls` is still open.
-   - The LibreOffice reference of `landscape-letter-form.ods` shows the date
-     of TODAY(), so a fault row can fit it.
 4. PowerPoint and the charts:
-   - The Wingdings bullet "u" is 0.72 em wide in PowerPoint, and ivy draws
-     it 0.375 em wide from a fallback font, so the text starts 6 pixels too
-     far left (`poi/ppt/54332a.ppt`, `54332b.ppt`).
-   - The title of the value axis on page 34 of `stress021.pptx` has
-     `rot="0" vert="horz"`. PowerPoint draws it horizontal on 3 lines, and
-     ivy draws it vertical (`internal/chart`, `plane.go`).
-   - On a horizontal value axis of `bar-chart.pptx`, PowerPoint picks a
-     major unit of 2, from 0 to 10, and ivy picks 1, from 0 to 9.
    - In a paragraph from right to left with a bullet, PowerPoint puts the
      first line about 11 pixels further from the bullet (page 11 of the
      ae-ac-uaeu deck). The rule is not known.
@@ -768,25 +874,24 @@ round 20. Each item names its source document.
    - PowerPoint cannot open the deck `6afff8...ppt`, so its pages 7 and 9
      have no PowerPoint reference.
 5. Visio, Publisher and the metafiles:
-   - The place where Publisher stores the type of the wrap of a shape is
-     not known.
+   - Publisher stores the type of the wrap of a shape in block 0x04 of the
+     chunk of the shape in the stream Contents, of type 0x10 and 2 bytes.
+     With no block, the wrap is Square. 0x0003 and 0x3003 mean Through, and
+     0x0000 and 0x3000 mean None. The bits 0x3000 are not known, and the
+     corpus has no Tight or TopAndBottom. `pub` does not read the block
+     yet.
    - The line ends of Visio other than 1, 4 and 13 are not measured. It is
      not known whether PatternFlags 0x400 means a line end that does not
      scale.
    - `60677.wmf` does not change, because MS PGothic is missing (D120).
 6. The fixed pages and LaTeX:
-   - `\[` without amsmath in vertical mode is 3 pixels too high above, and
-     6 pixels off below (`\makebox[.6\linewidth]`).
    - `testmath.tex` gives 38 pages where pdfLaTeX gives 41, because of item
      4 of "Work for okage".
    - The references of `calrgb.pdf` disagree on pages 6, 8 to 10, 12 and 15
      to 17, with a WhitePoint of [0.2 1 0.2]. ivy matches pdf.js.
 7. The ebooks and the review:
    - The language of `gutenberg/txt/pg24264.txt` needs `Source.Language`.
-   - The review of `pg24264.txt` ran 1 hour and 55 minutes with `-j 1` and
-     did not end on A4 landscape.
-   - The Arabic font of the regime-anticancer book, and the selector
-     `:has(> a > b)`, which needs okage.
+   - The selector `:has(> a > b)`, which needs okage.
 
 ## Left by round 20 of the review
 
@@ -1255,40 +1360,33 @@ Each item names a file of the corpus.
    reference, such as `latex2e/tex/rotex.tex` and
    `latex2e/tex/grfguide.tex`. Then run `render` with `-retry`. Source: the
    review of LaTeX, 2026-11-21.
-6. Give a tabular in vertical mode the `\parskip` of a paragraph. The engine
-   starts no paragraph for it, so the author block on page 1 of
-   `latex2e/tex/cfgguide.tex` is 6 points higher than in pdfLaTeX. The
-   engine sets the class ltxguide, which the base tree does not hold, in
-   `ivy_ltxguide.go`. Give a paragraph of an item `\parsep`, not the
-   `\parskip` outside the list. Source: the review of LaTeX, 2026-11-25 and
-   2026-11-29.
-7. Keep a box of `\vbox{\hbox{X}}` as wide as its content in a centered
+6. Keep a box of `\vbox{\hbox{X}}` as wide as its content in a centered
    paragraph. `contribute` of the engine wraps any box under a `\leftskip` of
    fil to `\hsize`. Source: the review of LaTeX, 2026-11-25.
-8. Make `\upshape` and `\normalfont` change only the shape, not the series and
+7. Make `\upshape` and `\normalfont` change only the shape, not the series and
    the family: `\textbf{\emph{x}}` loses its bold today. Add the italic
    correction after `\textit` and `\emph`, about 0.7 to 0.8 points, as
    pdfLaTeX does. Draw a roman bold italic with `lmroman10-bolditalic`, which
    the module fonts does not hold. Source: the review of LaTeX, 2026-11-25.
-9. Give a mark of `\section[short]{long}` the short title, and read the short
+8. Give a mark of `\section[short]{long}` the short title, and read the short
    title in a class that calls `\@sect` itself. Draw the leader dots of a
    contents entry in roman when its title switches to sans. Source: the review
    of LaTeX, 2026-11-25.
-10. Find the widths of `latex2e/tex/testmath.tex` that differ from pdfLaTeX,
-    such as `\eqref`. Its page breaks follow the heights of the displays:
-    ivy gave 39 pages where pdfLaTeX gives 41. okage v0.26.2 gives the
-    displays the heights of pdfLaTeX, so count the pages again. Source: the
-    review of LaTeX, 2026-11-25 and 2026-11-29.
-11. Leave out the extra `\baselineskip` above the first row of an alignment
+9. Find the widths of `latex2e/tex/testmath.tex` that differ from pdfLaTeX,
+   such as `\eqref`. Its page breaks follow the heights of the displays:
+   ivy gave 39 pages where pdfLaTeX gives 41. okage v0.26.2 gives the
+   displays the heights of pdfLaTeX, so count the pages again. Source: the
+   review of LaTeX, 2026-11-25 and 2026-11-29.
+10. Leave out the extra `\baselineskip` above the first row of an alignment
     display (gather, align) in `placeAlignmentDisplay`. A gather after a line
     is 45 pixels below it in ivy and 28 in pdfLaTeX. Let a display that is too
     wide shrink its math glue, as pdfLaTeX does. Source: the review of LaTeX,
     2026-11-25.
-12. Indent a paragraph that starts with math, and give the proof of amsthm
+11. Indent a paragraph that starts with math, and give the proof of amsthm
     `\topsep` 6pt plus 6pt in place of `\medskip`. Read the spaces, the
     indent, the punctuation and the head spec of `\newtheoremstyle`. Source:
     the review of LaTeX, 2026-11-25.
-13. Take `\fontdimen5` of each face of Latin Modern from the TFM of Computer
+12. Take `\fontdimen5` of each face of Latin Modern from the TFM of Computer
     Modern: lmr10 gives 4.31 points where cmr10 gives 4.30554. Place an [h]
     float with `\intextsep` (`repo/tex/report.tex` page 4). Put a footnote
     after the line that holds its mark, not after its paragraph. Set the

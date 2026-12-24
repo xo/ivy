@@ -204,6 +204,21 @@ func (e *Engine) footnoteTextBody(mark string, text []tok) []tok {
 	// gotex@singlespace first: setspace.sty:449-453 sets \baselinestretch before
 	// \footnotesize, so the note's leading is the font's own.
 	body := []tok{chTok('{', catBegin), csTok("gotex@singlespace"), csTok("footnotesize")}
+	// ivy: the \insert of \@footnotetext starts with no \parshape, as TeX
+	// starts every \insert (normal_paragraph, tex.web §1099), and
+	// \@parboxrestore sets \leftskip and \rightskip to zero and
+	// \parfillskip to 0pt plus 1fil. A note of an item took the \parshape
+	// of its list, so it was indented by the margins of the list
+	// (repo/tex/report.tex, page 3), and a note of a centered line was
+	// centered.
+	body = append(body, csTok("parshape"))
+	body = append(body, stringToToks("0 ")...)
+	body = append(body, csTok("leftskip"))
+	body = append(body, stringToToks("0pt ")...)
+	body = append(body, csTok("rightskip"))
+	body = append(body, stringToToks("0pt ")...)
+	body = append(body, csTok("parfillskip"))
+	body = append(body, stringToToks("0pt plus 1fil ")...)
 	body = append(body, csTok("def"), csTok("@thefnmark"), chTok('{', catBegin))
 	body = append(body, stringToToks(mark)...)
 	body = append(body, chTok('}', catEnd))
@@ -754,9 +769,9 @@ func (e *Engine) footskipGlue(blockDepth, footHeight int) (glueNode, bool) {
 // content stretched to \vsize between them. body is the content+footnotes vlist.
 func (e *Engine) assembleFancyPage(body []node) *boxNode {
 	var top []node
-	if h := e.fancyHeader(); h != nil {
+	if h, ruled := e.fancyHeader(); h != nil { // ivy: see ivy_fancyhdr.go
 		top = append(top, h)
-		if e.headRule > 0 {
+		if e.headRule > 0 && !ruled {
 			top = append(top,
 				glueNode{spec: glueSpec{width: 2 * unity}},
 				ruleNode{width: e.hsize, height: e.headRule},
@@ -799,18 +814,11 @@ func (e *Engine) assembleFancyPage(body []node) *boxNode {
 	block.textBlock = true
 	page := append(top, block)
 	if f := e.fancyFooter(); f != nil {
-		foot := f
-		if e.footRule > 0 {
-			// The rule travels WITH the foot, as it does inside fancyhdr's
-			// \@thefoot: \footskip is the distance to the whole foot assembly, so
-			// leaving the rule outside it would measure to the text line and put
-			// the rule above the block's own bottom.
-			foot = vpackSP([]node{
-				ruleNode{width: e.hsize, height: e.footRule},
-				glueNode{spec: glueSpec{width: 2 * unity}},
-				f,
-			}, packNatural, 0)
-		}
+		// The rule travels WITH the foot, as it does inside fancyhdr's
+		// \@thefoot: \footskip is the distance to the whole foot assembly, so
+		// leaving the rule outside it would measure to the text line and put
+		// the rule above the block's own bottom.
+		foot := e.fancyFootBox(f) // ivy: see ivy_fancyhdr.go
 		if g, ok := e.footskipGlue(block.depth, foot.height); ok {
 			page = append(page, g)
 		}

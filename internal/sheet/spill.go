@@ -18,14 +18,14 @@ import (
 const maxSpillCols = 256
 
 // spillsRight reports whether the text of a cell of the style st can go
-// past the cell to the right: text aligned left on one line, outside a
-// merged cell.
-func spillsRight(cell *Cell, st *Style) bool {
+// past the cell into the next columns: text aligned on the side of the
+// column A on one line, outside a merged cell (flow).
+func (w *writer) spillsRight(cell *Cell, st *Style) bool {
 	if cell == nil || cell.Kind != KindText || (cell.Text == "" && len(cell.Runs) == 0) ||
 		wraps(st) || st.Shrink || st.Rotation != 0 {
 		return false
 	}
-	switch st.HAlign {
+	switch w.flow(cell, st) {
 	case "", "left", "general":
 		return true
 	}
@@ -102,7 +102,7 @@ func (w *writer) spillEnd(row *Row, limit int) int {
 	}
 	cell := &row.Cells[k]
 	st := w.style(cell.Style)
-	if cell.Col > limit || !spillsRight(cell, st) {
+	if cell.Col > limit || !w.spillsRight(cell, st) {
 		return -1
 	}
 	c := w.textEnd(cell, st)
@@ -136,8 +136,11 @@ func (w *writer) textEnd(cell *Cell, st *Style) int {
 // poi/xlsx/45540-classic-header.xlsx. Page 2 of
 // libreoffice/xls/forum-mso-en4-109082.xls shows the texts that go past
 // its table.
+//
+// A sheet from right to left carries no text: the next band does not
+// show the rest of a text.
 func (w *writer) carry(row *Row, col0, f int) (*Cell, int) {
-	if row == nil || f <= col0 {
+	if row == nil || f <= col0 || w.sh.RightToLeft {
 		return nil, 0
 	}
 	if c := row.cell(f); c != nil && c.holds() {
@@ -152,7 +155,7 @@ func (w *writer) carry(row *Row, col0, f int) (*Cell, int) {
 	}
 	cell := &row.Cells[k]
 	st := w.style(cell.Style)
-	if !spillsRight(cell, st) || st.Fill.A != 0 || hasBorders(st) {
+	if !w.spillsRight(cell, st) || st.Fill.A != 0 || hasBorders(st) {
 		return nil, 0
 	}
 	if w.textWidth(cell, st) <= w.spanWidth(cell.Col, f)+0.5 {

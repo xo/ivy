@@ -746,6 +746,7 @@ var fontKeyProperties = [...]string{
 	"font_variant_alternates", "font_variant_east_asian",
 	"font_feature_settings", "font_variation_settings",
 	"font_language_override", "lang", "font_fallback", "font_metrics",
+	"font_charset",
 }
 
 // maxFamilies bounds the families of font-family that select the faces.
@@ -775,9 +776,10 @@ func (fc *FontConfiguration) chain(style *Style) []svg.FontKey {
 //
 // It also returns the ascent, the descent and the line gap in em of each
 // face of the chain that draws a family of the table of the fonts of
-// Windows through an alias or a substitute, or nil when the chain has none
-// (namedExtent). A style with the fallback of a browser keeps the metrics
-// of the face.
+// Windows through an alias or a substitute, or with -ivy-font-metrics:
+// win as the face of the generic family after that family, or nil when
+// the chain has none (namedExtent).
+// A style with the fallback of a browser keeps the metrics of the face.
 func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.FontKey]float64, map[svg.FontKey][3]float64) {
 	key := fontStyleCacheKey(style, false)
 	if ids, ok := fc.chains[key]; ok {
@@ -815,6 +817,9 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 	missing := ""
 	query := svg.FontQuery{Weight: weight, Stretch: stretch, Style: fstyle}
 	for _, family := range families {
+		// named is the family whose metrics the face takes: the family
+		// itself, or the missing family that a generic face draws
+		named := ""
 		id, ok := fc.query(family, query)
 		scale := 1.0
 		if !ok && family.Kind == svg.FontFamilyNamed {
@@ -830,7 +835,7 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 			// neither the program nor the Windows VM of the review has
 			// takes the font that Office draws for it, with the metrics
 			// of that font (D104).
-			if sub, found := ivyfont.OfficeSubstitute(family.Name); found {
+			if sub, found := ivyfont.OfficeCharsetSubstitute(family.Name, fontCharset(style)); found {
 				named := svg.FontFamily{Kind: svg.FontFamilyNamed, Name: sub}
 				if id, ok = fc.query(named, query); !ok {
 					id, ok = fc.eastAsianSubstitute(sub, styleLang(style), query, style)
@@ -860,6 +865,17 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 				}
 				advances[id] = windowsAdvanceFont{missing, weight >= 600}
 			}
+			// Port: as for the scale. With -ivy-font-metrics: win, the
+			// face also takes the usWinAscent and the usWinDescent of
+			// the missing family, as Word places the text of a font of
+			// Windows that the program lacks with the metrics of that
+			// font (c111-lines of round 21, Lucida Handwriting beside
+			// Courier New). With 'auto', the face keeps its metrics: the
+			// metrics of Century and Aptos made the docx documents of
+			// round 22 worse.
+			if win {
+				named = missing
+			}
 		}
 		missing = ""
 		if !slices.Contains(ids, id) {
@@ -871,11 +887,14 @@ func (fc *FontConfiguration) scaledChain(style *Style) ([]svg.FontKey, map[svg.F
 				scales[id] = scale
 			}
 			if family.Kind == svg.FontFamilyNamed && !browser {
+				named = family.Name
+			}
+			if named != "" {
 				// Port: Fontconfig gives an alias the metrics of its own
 				// face. ivy gives it the metrics of the font that the
 				// document names (D110).
-				e, ok := fc.namedExtent(id, family.Name)
-				if w, found := winExtent(family.Name); win && found {
+				e, ok := fc.namedExtent(id, named)
+				if w, found := winExtent(named); win && found {
 					e, ok = w, true
 				}
 				if ok {
@@ -954,6 +973,15 @@ func (fc *FontConfiguration) namedExtent(id svg.FontKey, name string) ([3]float6
 		return [3]float64{float64(m.Ascender) / upem, -float64(m.Descender) / upem, max(float64(m.LineGap)/upem, 0)}, true
 	}
 	return [3]float64{float64(m.WinAscent) / upem, float64(m.WinDescent) / upem, 0}, true
+}
+
+// fontCharset returns the charset of Windows of -ivy-font-charset of a
+// style, or -1 for 'auto'.
+func fontCharset(style *Style) int {
+	if v, ok := style.Get("font_charset").(Float); ok {
+		return int(v)
+	}
+	return -1
 }
 
 // winExtent returns the ascent and the descent in em of the font name of

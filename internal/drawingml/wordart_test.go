@@ -104,6 +104,35 @@ func TestEnvelopeWarps(t *testing.T) {
 	}
 }
 
+// TestWarpAdvance checks that the text of a warp fits its advance to the
+// box, with the spaces at its end, as PowerPoint draws "Text Wave 1 " on
+// page 2 of libreoffice/pptx/tdf114848.pptx: the ink ends short of the
+// right of the box.
+func TestWarpAdvance(t *testing.T) {
+	s := NewScene(ivy.Config{})
+	right := func(text string) float32 {
+		t.Helper()
+		c := &Colors{Theme: testTheme}
+		body := parse(t, `<a:txBody><a:bodyPr><a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp></a:bodyPr>`+
+			`<a:p><a:r><a:rPr sz="5400"/><a:t>`+text+`</a:t></a:r></a:p></a:txBody>`)
+		pr, _ := child(body, "bodyPr")
+		var list ListStyle
+		paths := s.wordArt(c.ParseTextBody(body, &list, nil, ParseBodyStyle(pr), Fields{}), testTheme, 300, 100)
+		if len(paths) == 0 {
+			t.Fatal("expected the paths of the text")
+		}
+		b, ok := paths[0].path.ComputeTightBounds()
+		if !ok {
+			t.Fatal("expected the bounds of the text")
+		}
+		return b.Right()
+	}
+	full, spaced := right("Text Wave 1"), right("Text Wave 1 ")
+	if !(full > 290) || !(spaced < full-5) {
+		t.Errorf("expected the text to end near 300 without a space and short of it with one, got %g and %g", full, spaced)
+	}
+}
+
 // TestArchText checks that the first baseline of the text of an arch runs
 // along the ellipse of the box, that the widest line of a WordArt object
 // fills the arc, and that the second line stacks out of the box.

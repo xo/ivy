@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"fmt"
 	"image/color"
 	"strconv"
 	"strings"
@@ -83,14 +84,18 @@ func TestCommentsAtEnd(t *testing.T) {
 
 func TestShapes(t *testing.T) {
 	sp := func(name, client string) string {
+		hidden := ""
+		if name == "Hidden" {
+			hidden = ` hidden="1"`
+		}
 		return `<xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
 			`<xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
-			`<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="` + name + `"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="609600" y="190500"/><a:ext cx="1219200" cy="571500"/></a:xfrm>` +
+			`<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="` + name + `"` + hidden + `/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="609600" y="190500"/><a:ext cx="1219200" cy="571500"/></a:xfrm>` +
 			`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></xdr:spPr></xdr:sp>` +
 			`<xdr:clientData` + client + `/></xdr:twoCellAnchor>`
 	}
 	drawing := `<?xml version="1.0" encoding="UTF-8"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ` +
-		`xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` + sp("Box", "") + sp("Tip", ` fPrintsWithSheet="0"`) + `</xdr:wsDr>`
+		`xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` + sp("Box", "") + sp("Tip", ` fPrintsWithSheet="0"`) + sp("Hidden", "") + `</xdr:wsDr>`
 	book := fixture.XLSXBook{
 		Sheets: []fixture.XLSXSheet{{
 			Name: "Shapes",
@@ -121,5 +126,51 @@ func TestShapes(t *testing.T) {
 	x, y := 50+int(images[0].Width/2)+int(wb.Sheets[0].ColWidth(0)), 54+int(wb.Sheets[0].RowHeight(0))+20
 	if got := nrgba(img.At(x, y)); !near(got, red) {
 		t.Errorf("expected the red shape at (%d, %d), got: %v", x, y, got)
+	}
+}
+
+// TestShapeOverCells checks that a white shape hides the text of the cells
+// under it, the cells of its row after its anchor too, as Excel prints the
+// white rectangles of libreoffice/xlsx/tdf66668.xlsx over the cells.
+func TestShapeOverCells(t *testing.T) {
+	sp := `<xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+		`<xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
+		`<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Box"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1219200" cy="571500"/></a:xfrm>` +
+		`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></xdr:spPr></xdr:sp>` +
+		`<xdr:clientData/></xdr:twoCellAnchor>`
+	drawing := `<?xml version="1.0" encoding="UTF-8"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ` +
+		`xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` + sp + `</xdr:wsDr>`
+	rows := ""
+	for r := 1; r <= 4; r++ {
+		rows += fmt.Sprintf(`<row r="%d"><c r="A%d" t="inlineStr"><is><t>XXXXXXXX</t></is></c><c r="B%d" t="inlineStr"><is><t>XXXXXXXX</t></is></c></row>`, r, r, r)
+	}
+	book := fixture.XLSXBook{
+		Sheets: []fixture.XLSXSheet{{
+			Name: "Shapes",
+			Body: `<sheetData>` + rows + `</sheetData><drawing r:id="rId1"/>`,
+			Rels: `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>`,
+		}},
+		Extra: []fixture.Entry{{Name: "xl/drawings/drawing1.xml", Data: []byte(drawing)}},
+	}
+	d := open(t, fixture.XLSX(book), ivy.Config{})
+	page, err := d.Page(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := ivy.RenderImage(t.Context(), page, 72, color.White)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ink := 0
+	for y := 50; y < 120; y++ {
+		for x := 50; x < 200; x++ {
+			c := nrgba(img.At(x, y))
+			if int(c.R)+int(c.G)+int(c.B) < 3*128 {
+				ink++
+			}
+		}
+	}
+	if ink != 0 {
+		t.Errorf("expected no text under the shape, got %d dark pixels", ink)
 	}
 }

@@ -375,14 +375,20 @@ func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64
 	// Before Word 2013, the text of the first cell lines up with the place
 	// of the table, so the table starts a cell margin to the left, as a
 	// table in the flow. Word 2013 and later put the edge of the table
-	// there.
+	// there. Before Word 2013, the text beside the table does not move with
+	// it: it starts rightFromText after the place of the table and its
+	// width, as Word lays out the test files float-t-*.docx, which name no
+	// compatibility mode.
+	shift := 0.0
 	if c.compatMode < 15 {
-		x -= tp.num("mar.left", 108) / 20
+		shift = tp.num("mar.left", 108) / 20
+		x -= shift
 	}
 	var dist [4]float64
 	for i, name := range [...]string{"topFromText", "rightFromText", "bottomFromText", "leftFromText"} {
 		dist[i] = min(max(number(attrOf(pp, name), 0)/20, 0), 720)
 	}
+	dist[1] += min(max(shift, 0), 720)
 	pageFloatCSS(s, x, w, colWidth, dist, true, position)
 	// The table keeps on its page the rows that fit below its anchor
 	// (D102). In compatibility mode 14, Word keeps whole the row that

@@ -319,7 +319,10 @@ func (p *tablePos) word(t token) bool {
 // files of LibreOffice 26.8. A position or the left alignment puts the
 // text of the first cell there, so the edge of the table is the padding
 // to the left of it, but not to the left of the page. The right alignment
-// keeps the distance of the text from the right side of the area. A table
+// puts the end of the text of the last cell at the right side of the
+// area, with no distance from the text, and the edge of the table the
+// padding to the right of it, as Word places the table of
+// rtf/testdata/float-t-page.rtf at the right of the page. A table
 // at a position from the margin or from the page floats there. A table at
 // its paragraph floats at the top of the next paragraph, with its
 // position as a margin above it. The text goes on both sides of a table
@@ -340,7 +343,7 @@ func (c *converter) tableFloatCSS(s *css, p tablePos, w, pad int) {
 	case 'c':
 		x = originX + (areaW-w)/2
 	case 'r', 'o':
-		x = originX + areaW - w - p.dist[1]
+		x = originX + areaW - w + pad
 	default:
 		x = max(originX+p.x-pad, -sec.left)
 	}

@@ -31,8 +31,8 @@ func TestFloatFiles(t *testing.T) {
 		pic         image.Rectangle
 		left, right bool
 	}{
-		{"s-mid", []string{"float: left; margin-left: 162pt; margin-right: 9pt; margin-bottom: 0pt; -ivy-wrap-flow: both 9pt"}, image.Rect(234, 113, 378, 185), true, true},
-		{"s-right", []string{"float: right; margin-right: 0pt; margin-left: 9pt; margin-bottom: 0pt; -ivy-wrap-flow: both 9pt"}, image.Rect(396, 113, 540, 185), true, false},
+		{"s-mid", []string{"float: left; margin-left: 162pt; margin-right: 9pt; margin-top: 0pt; -ivy-float-position: block 0pt; margin-bottom: 0pt; -ivy-wrap-flow: both 9pt"}, image.Rect(234, 113, 378, 185), true, true},
+		{"s-right", []string{"float: right; margin-right: 0pt; margin-left: 9pt; margin-top: 0pt; -ivy-float-position: block 0pt; margin-bottom: 0pt; -ivy-wrap-flow: both 9pt"}, image.Rect(396, 113, 540, 185), true, false},
 		{"s-largest", []string{"-ivy-wrap-flow: maximum 9pt"}, image.Rect(180, 113, 324, 185), false, true},
 		{"x-page", []string{"float: right; margin-right: 108pt; margin-left: 9pt; margin-top: 0pt; -ivy-float-position: page 144pt"}, image.Rectangle{}, false, false},
 		{"x-bottom", []string{"float: right; margin-right: 0pt; margin-left: 0pt; margin-top: 0pt; -ivy-float-position: page bottom"}, image.Rectangle{}, false, false},
@@ -44,7 +44,9 @@ func TestFloatFiles(t *testing.T) {
 		{"f-nowrap", []string{"float: left; margin: 0pt 162pt 0pt 162pt; -ivy-float-position: margin 144pt"}, image.Rectangle{}, false, false},
 		{"t-late", []string{`<table style="width: 216pt; float: left; margin: 0pt 9pt 0pt -5.4pt; -ivy-float-position: margin 72pt">`}, image.Rectangle{}, false, false},
 		{"t-bottom", []string{`<table style="width: 216pt; float: left; margin: 7.2pt 9pt 0pt -5.4pt; -ivy-float-position: margin bottom">`}, image.Rectangle{}, false, false},
-		{"t-page", []string{`<table style="width: 144pt; float: right; margin: 0pt -63pt 0pt 9pt; -ivy-float-position: page 144pt">`}, image.Rectangle{}, false, false},
+		// The text of the last cell ends at the right edge of the page,
+		// as in Word.
+		{"t-page", []string{`<table style="width: 144pt; float: right; margin: 0pt -77.4pt 0pt 9pt; -ivy-float-position: page 144pt">`}, image.Rectangle{}, false, false},
 		{"t-mid", []string{`<table style="width: 144pt; float: left; margin: 0pt 9pt 0pt 138.6pt; -ivy-wrap-flow: both 9pt; -ivy-float-position: margin 72pt">`}, image.Rectangle{}, false, false},
 		{"t-para", []string{`<table style="width: 144pt; float: left; margin: 18pt 9pt 0pt 138.6pt; -ivy-wrap-flow: both 9pt">`}, image.Rectangle{}, false, false},
 		{"s-tight", []string{"-ivy-wrap-flow: both 9pt; -ivy-wrap-shape: polygon(72pt 0pt, 144pt 72pt, 72pt 144pt, 0pt 72pt, 72pt 0pt)"}, image.Rect(234, 113, 378, 257), true, true},
@@ -127,19 +129,20 @@ func TestShapeFloat(t *testing.T) {
 		want         []string
 		not          string
 	}{
+		// a shape at its place from its paragraph
 		{"column", "", 1440, 0, 0, `\shpwr2`, "",
-			[]string{`<p style="[^"]*"><img`, "float: left; margin-left: 72pt; margin-right: 9pt; margin-bottom: 0pt; -ivy-wrap-flow: both 9pt; width: 144pt; height: 72pt"}, "-ivy-float-position"},
+			[]string{`<p style="[^"]*"><img`, "float: left; margin-left: 72pt; margin-right: 9pt; margin-top: 0pt; -ivy-float-position: block 0pt; margin-bottom: 0pt; -ivy-wrap-flow: both 9pt; width: 144pt; height: 72pt"}, ""},
 		{"margin", "", 0, 2880, 0, `\shpbxmargin\shpbymargin\shpwr2`, "",
 			[]string{"margin-top: 0pt; -ivy-float-position: margin 144pt"}, ""},
 		{"page", "", 0, 2880, 0, `\shpbxcolumn\shpbxignore\shpbypara\shpbyignore\shpwr2`, sp("posrelh", "0") + sp("posrelv", "1"),
 			[]string{"-ivy-float-position: page 144pt"}, ""},
-		{"ignore", "", 0, 2880, 0, `\shpbymargin\shpbyignore\shpwr2`, "", []string{"margin-top: 144pt"}, "-ivy-float-position"},
+		{"ignore", "", 0, 2880, 0, `\shpbymargin\shpbyignore\shpwr2`, "", []string{"-ivy-float-position: block 144pt"}, "margin 144pt"},
 		{"center", "", 0, 0, 0, `\shpbymargin\shpwr2`, sp("posv", "2"),
 			[]string{"-ivy-float-position: margin center"}, ""},
 		{"page center", "", 0, 0, 0, `\shpwr2`, sp("posh", "2") + sp("posrelh", "1"),
 			[]string{"float: left; margin-left: 162pt"}, ""},
 		{"distances", "", 0, 0, 0, `\shpwr4\shpwrk2`, sp("dxWrapDistLeft", "0") + sp("dxWrapDistRight", "254000") + sp("dyWrapDistBottom", "127000"),
-			[]string{"margin-right: 20pt; margin-bottom: 10pt; -ivy-wrap-flow: end 20pt"}, ""},
+			[]string{"margin-right: 20pt; margin-top: 0pt; -ivy-float-position: block 0pt; margin-bottom: 10pt; -ivy-wrap-flow: end 20pt"}, ""},
 		{"start", "", 4320, 0, 0, `\shpwr2\shpwrk1`, "", []string{"float: right; margin-right: 108pt", "-ivy-wrap-flow: start 9pt"}, ""},
 		{"above and below", "", 0, 720, 0, `\shpwr1`, "",
 			[]string{"display: block; margin-left: 0pt; padding-top: 36pt"}, "float"},
@@ -193,13 +196,13 @@ func TestShapeInLine(t *testing.T) {
 \pard\par
 }`)
 	html, _ := convertHTML(t, buf)
-	if n := strings.Count(html, "float"); n != 1 {
+	if n := strings.Count(html, "float:"); n != 1 {
 		t.Errorf("expected one float, got %d:\n%s", n, html)
 	}
 	for _, want := range []string{
 		`H </span><img src="media/1.png" alt="" style="width: 144pt; height: 72pt"/>`,
 		`A </span><img src="media/2.png" alt="" style="width: 144pt; height: 72pt"/>`,
-		`<span style="float: right; margin-right: 72pt; margin-left: 9pt; margin-bottom: 0pt; -ivy-wrap-flow: end 9pt; width: 144pt; height: 72pt; box-sizing: border-box; ` +
+		`<span style="float: right; margin-right: 72pt; margin-left: 9pt; margin-top: 0pt; -ivy-float-position: block 0pt; margin-bottom: 0pt; -ivy-wrap-flow: end 9pt; width: 144pt; height: 72pt; box-sizing: border-box; ` +
 			`padding: 3.6pt 7.2pt 3.6pt 7.2pt; background-color: #ff0000; border: 2pt solid #000000">`,
 		`C </span><img src="media/3.png" alt="" style="width: 144pt; height: 72pt"/><img src="media/4.png"`,
 		`In the box </span><img src="media/5.png"`,
@@ -215,6 +218,36 @@ func TestShapeInLine(t *testing.T) {
 	buf = bytes.Replace(buf, []byte("}}}}}text"), []byte("}}}}}"), 1)
 	if html, _ := convertHTML(t, buf); !strings.Contains(html, `"/><br/></p>`) {
 		t.Errorf("expected the line of the mark, got:\n%s", html)
+	}
+}
+
+// TestFloatsAfterPageBreak checks that the shapes that float at the start
+// of a paragraph after a page break go to the line of the break, as in
+// Word (libreoffice/rtf/tdf153613-anchored-after-pg-break5.rtf). The mark
+// of a paragraph that holds only such shapes stays there too, so the next
+// paragraph starts the new page.
+func TestFloatsAfterPageBreak(t *testing.T) {
+	buf := shapeFile("", 0, 0, 0, `\shpwr2`, "")
+	buf = bytes.Replace(buf, []byte(`\pard First `), []byte(`\pard One\par \page `), 1)
+	html, _ := convertHTML(t, buf)
+	if !matches(`One</span></p><p style="[^"]*"><img [^>]*float: left[^>]*/><br/></p><p style="break-before: page;[^"]*"><span[^>]*>text</span></p>`, html) {
+		t.Errorf("expected the shape on the line of the break, got:\n%s", html)
+	}
+	// the text after the shape stays after the break
+	buf = shapeFile("", 0, 0, 0, `\shpwr2`, "")
+	buf = bytes.Replace(buf, []byte(`\pard First `), []byte(`\pard One\par \page `), 1)
+	buf = bytes.Replace(buf, []byte(`text\par`), []byte(`text\par Two\par`), 1)
+	html, _ = convertHTML(t, buf)
+	if !matches(`<img [^>]*float: left[^>]*/><br/></p><p style="break-before: page;[^"]*"><span[^>]*>text</span></p><p style="[^"]*"><span[^>]*>Two`, html) {
+		t.Errorf("expected the text after the break, got:\n%s", html)
+	}
+	// a paragraph with only the shape gives the break to the next one
+	buf = shapeFile("", 0, 0, 0, `\shpwr2`, "")
+	buf = bytes.Replace(buf, []byte(`\pard First `), []byte(`\pard One\par \page `), 1)
+	buf = bytes.Replace(buf, []byte(`}}}}}text\par`), []byte(`}}}}}\par Two\par`), 1)
+	html, _ = convertHTML(t, buf)
+	if !matches(`<img [^>]*float: left[^>]*/><br/></p><p style="break-before: page;[^"]*"><span[^>]*>Two</span></p></div>`, html) {
+		t.Errorf("expected the break before the next paragraph, got:\n%s", html)
 	}
 }
 
@@ -276,7 +309,8 @@ func TestTableFloat(t *testing.T) {
 		{"page center", "", row(`\tphpg\tposxc\tpvmrg\tposyc`), "float: left; margin: 0pt 0pt 0pt 162pt; -ivy-wrap-flow: both 0pt; -ivy-float-position: margin center"},
 		{"page left", "", row(`\tphpg\tposxl\tpvpg\tposyb`), "float: left; margin: 0pt 0pt 0pt -72pt; -ivy-float-position: page bottom"},
 		{"margin top", "", row(`\tphmrg\tposxl\tpvpg\tposyt`), "float: left; margin: 0pt 0pt 0pt -5.4pt; -ivy-float-position: page top"},
-		{"margin right", "", row(`\tposxr\tposy720\tdfrmtxtRight360`), "float: right; margin: 0pt 18pt 0pt 0pt; -ivy-float-position: margin 36pt"},
+		// the text of the last cell ends at the margin, with no distance
+		{"margin right", "", row(`\tposxr\tposy720\tdfrmtxtRight360`), "float: right; margin: 0pt -5.4pt 0pt 0pt; -ivy-float-position: margin 36pt"},
 		{"negative", "", row(`\tposnegx-720\tposnegy-360`), "float: left; margin: 0pt 0pt 0pt -41.4pt; -ivy-float-position: margin -18pt"},
 		{"padding", "", row(`\trpaddl288\trpaddfl3\tposx2880\tposy0`), "margin: 0pt 0pt 0pt 129.6pt"},
 		{"inline", "", row(`\tposx2880\tposyil`), "-ivy-float-position: margin 0pt"},

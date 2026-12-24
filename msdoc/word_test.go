@@ -506,6 +506,9 @@ func TestFloatingTable(t *testing.T) {
 		{op: sprmTPc, operand: []byte{0x60}},
 		{op: sprmTDxaAbs, operand: u16s(0xF9DF)}, // -1569
 		{op: sprmTDyaAbs, operand: u16s(222)},
+		// the padding of the cells, which puts their text at the
+		// position of the table
+		{op: sprmTDxaGapHalf, operand: u16s(108)},
 	} {
 		applyTap(row, s)
 	}

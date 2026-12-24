@@ -300,6 +300,23 @@ func TestMeasuredFonts(t *testing.T) {
 	if got := e.Line(Font{Family: "Arial", Size: 8}); math.Abs(got-e.printed(15)) > 1e-9 {
 		t.Errorf("expected a line of Arial of 8 points of 15 pixels, got: %v points", got)
 	}
+	// Excel fits a row of bold Century Gothic of 10 points to 17 pixels,
+	// and a row of the regular face to 18, as c112-fonts.xlsx of round 21
+	// of the review shows. A bold face that the map does not hold takes
+	// the measures of the regular face.
+	for _, test := range []struct {
+		font Font
+		want float64
+	}{
+		{Font{Family: "Century Gothic", Size: 10, Bold: true}, 17},
+		{Font{Family: "Century Gothic", Size: 10}, 18},
+		{Font{Family: "Century Gothic", Size: 11, Bold: true}, 19},
+		{Font{Family: "Verdana", Size: 11, Bold: true}, 19},
+	} {
+		if got := e.Line(test.font); math.Abs(got-e.printed(test.want)) > 1e-9 {
+			t.Errorf("%v: expected a line of %v pixels, got: %v points", test.font, test.want, got)
+		}
+	}
 }
 
 // TestGDIWidths checks that a bold digit of Calibri of 11 points is 7

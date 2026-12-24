@@ -228,12 +228,12 @@ func (b *builder) themeFont(q quickStyle) (drawingml.RGBA, int, bool) {
 	if !ok || !p.color.IsElement() {
 		return drawingml.Black, 0, false
 	}
-	// the colors of the variant give the fills and the lines, and the text
-	// over them takes the dark color of the theme
-	ph := b.themeColor(0)
-	if q.fontColor >= 0 && q.fontColor < len(themeColors) {
-		ph = b.themeColor(q.fontColor)
-	}
+	// the cell QuickStyleFontColor gives the color of the placeholder of
+	// the font style: a color of the scheme, or of the variant for 100 to
+	// 106, as for the fills and the lines. Visio draws the title of the
+	// boundary of poi/vsdx/60489.vsdx, whose font style is phClr, in the
+	// first color of the variant.
+	ph := b.themeColor(q.fontColor)
 	c, ok := b.colors.WithPlaceholder(ph).In(p.color)
 	if !ok {
 		c = drawingml.Black

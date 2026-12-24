@@ -29,7 +29,9 @@ const documentName = "index.xhtml"
 // formatting of each element in its style attribute, and the rules of each
 // section after this style sheet. Word draws no ligature, and breaks a
 // word longer than the line at the end of the line, but not in a table.
-const styleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.15; -ivy-page-overflow: descent; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
+// The last line of a page stays on it only when it fits, also an empty
+// line, as in the files of Word (D52).
+const styleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.15; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
 body { margin: 0; counter-reset: note }
 p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 1; widows: 1; tab-size: 36pt }
 table { border-collapse: collapse; border-spacing: 0; table-layout: fixed }
@@ -397,6 +399,10 @@ type target struct {
 	// box is the last paragraph of the target, for the box of its
 	// borders.
 	box lastBox
+	// lastOut and lastEnd are the buffer of the last paragraph of the
+	// target and the end of that paragraph in it.
+	lastOut *bytes.Buffer
+	lastEnd int
 }
 
 // converter converts RTF into XHTML.
@@ -937,7 +943,7 @@ func (c *converter) flushRun(t *target) {
 	if style != "" || lang != "" {
 		t.para.WriteString(`<span` + lang)
 		if style != "" {
-			t.para.WriteString(` style="` + attrText(style) + c.lineMark(c.lineFont(t.runProps, t.run.String()), t.run.String()) + `"`)
+			t.para.WriteString(` style="` + attrText(style) + c.lineMark(t.runProps, t.run.String()) + `"`)
 		}
 		t.para.WriteString(">")
 	}

@@ -921,11 +921,19 @@ style sheet names each one with the prefix `-ivy-`, such as
     pixels, at least one pixel wide, as a viewer draws the hairlines of a
     grid. `csv` gives it to the gridlines of a sheet. The property is not
     inherited.
-13. `-ivy-line-baseline` is `normal`, the initial value, or `win`. With
-    `win`, the baseline of a line is at the height of the line times
-    usWinAscent over the sum of usWinAscent and usWinDescent of the font,
-    as PowerPoint puts it (D71). The text bodies of DrawingML,
-    `msppt` and `msxls` give it.
+13. `-ivy-line-baseline` is `normal`, the initial value, or `win` and an
+    optional number above 0, such as `win 1.1`. With `win`, the baseline
+    of a line is at the height of the line times usWinAscent over the sum
+    of usWinAscent and usWinDescent of the font, as PowerPoint puts it
+    (D71). The number is the multiple of a single line that the line is,
+    the spacing in percent of PowerPoint over 100. With a number above 1,
+    the baseline is at 0.75 of the height of the line below its top, for
+    each font. With a number of 1 or less, the part of the single line
+    below its baseline stays below the baseline, and the baseline is at
+    least at 0.75 of the line. The single line is the height of the line
+    over the number. PowerPoint places a line with a spacing in percent in
+    this way (`ls.ppt` of round 21 of the review). The text bodies of
+    DrawingML, `msppt` and `msxls` give it.
 14. `-ivy-text-outline` is `none`, the initial value, or a length that is
     not negative. With a length, the layout strokes the outlines of the
     glyphs of a text with that width in the color of the text, and does
@@ -1014,11 +1022,19 @@ style sheet names each one with the prefix `-ivy-`, such as
     gap of the table hhea that they do not cover. This also holds when the
     face is the font itself. A font of East Asia, a font without the code
     page Latin 1, Cambria Math and a font that the table does not hold keep
-    their metrics. Word gives a line of several fonts the largest
-    usWinAscent plus the largest usWinDescent of its fonts, and the layout
-    then gives the same line, because each inline box puts its line gap
-    above its text with `-ivy-line-multiple`. The Calibri text and the
-    Symbol bullets of `libreoffice/doc/floattable-then-table.doc` need it.
+    their metrics. Word gives a line of one font the larger of
+    usWinAscent plus usWinDescent and the ascender, the descender and the
+    line gap of the table hhea. Word gives a line of several fonts the
+    largest usWinAscent plus the extra gap, plus the largest usWinDescent.
+    The extra gap is the line of the table hhea less the line of
+    usWinAscent and usWinDescent, when that is more than 0, and it goes
+    above the text. The layout gives the same line, because each inline
+    box puts its line gap above its text with `-ivy-line-multiple`. The
+    face of a generic family that draws a font of the table that the
+    program lacks, such as Lucida Handwriting, takes the metrics of that
+    font too with `win`, and keeps its own with `auto`. The Calibri text
+    and the Symbol bullets of `libreoffice/doc/floattable-then-table.doc`
+    need it.
     `msdoc` gives it. The property is inherited. See `winExtent`.
 23. `-ivy-line-grid` is `none`, the initial value, or a length that is not
     negative, the pitch of a grid of lines. With a length, each line takes
@@ -1030,6 +1046,14 @@ style sheet names each one with the prefix `-ivy-`, such as
     (`libreoffice/rtf/cjklist24.rtf`). `rtf` gives it to a paragraph of
     single spacing in a section with a grid of lines. The property is
     inherited. See `snapLine`.
+24. `-ivy-font-charset` is `auto`, the initial value, or an integer from 0
+    to 255, the charset of Windows of the font of the text, such as 128
+    for SHIFTJIS. A format gives the charset that its font table or its
+    sheet names for the font. The charset selects the font that Office
+    draws for a font that neither the program nor the Windows VM of the
+    review has (D104): Arial Unicode MS is Arial in the charset 0, and MS
+    Gothic in the charset 128 and with `auto`. The property is inherited.
+    See `ivyfont.OfficeCharsetSubstitute`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the

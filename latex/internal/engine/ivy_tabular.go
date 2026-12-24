@@ -1,0 +1,17 @@
+// This file of ivy starts the paragraph of a tabular in vertical mode, as
+// LaTeX does. \@tabular of latex.ltx opens with \leavevmode, so a tabular
+// after a blank line starts a paragraph: \parskip goes above it, and the box
+// of \parindent goes before it. The engine put the box of the tabular on the
+// page with neither. The author block of \maketitle is such a tabular, and in
+// the class ltxguide, whose \parskip is \medskipamount, the engine set it 6pt
+// too high.
+
+package engine
+
+// placeTabular places the box of a tabular, tabular* or tabularx.
+func (e *Engine) placeTabular(n node) {
+	if e.inBody && !e.inPar && !e.restrictedH {
+		e.leaveVMode()
+	}
+	e.place(n)
+}

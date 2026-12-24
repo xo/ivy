@@ -61,7 +61,7 @@ func (w *writer) frameSlice(p placed) {
 	s := w.scale
 	b := &w.body
 	b.WriteString(`<div class="cl" style="top:` + pt(-sliceReach*s) + ";width:" + pt(p.clipW*s) + ";height:" + pt((p.clipH+sliceReach)*s) + `">`)
-	b.WriteString(`<div class="ph pl" style="left:` + pt(p.dx*s) + ";top:" + pt((p.dy+sliceReach)*s) + ";width:" + pt(img.Width*s) +
+	b.WriteString(`<div class="ph pl" style="` + w.side() + pt(p.dx*s) + ";top:" + pt((p.dy+sliceReach)*s) + ";width:" + pt(img.Width*s) +
 		";height:" + pt(img.Height*s) + `">` + html.EscapeString(img.Label) + `</div>`)
 	b.WriteString("</div>")
 }
@@ -81,7 +81,7 @@ func (w *writer) slice(obj layout.Object, key string, x, y, ow, oh float64, p pl
 	w.slices[name] = s
 	sc := w.scale
 	bw, bh := s.Size()
-	w.body.WriteString(`<img style="position:absolute;left:` + pt(-(sliceMargin+reach)*sc) + ";top:" + pt(-(sliceMargin+sliceReach)*sc) +
+	w.body.WriteString(`<img style="position:absolute;z-index:1;` + w.side() + pt(-(sliceMargin+reach)*sc) + ";top:" + pt(-(sliceMargin+sliceReach)*sc) +
 		";width:" + pt(bw*sc) + ";height:" + pt(bh*sc) + `" src="` + html.EscapeString(layout.ObjectURL(name)) + `" alt="">`)
 }
 

@@ -279,3 +279,130 @@ Zed.
 		t.Errorf("expected the line after an equation* in vertical mode 2pt above the line after one in a paragraph, got %.2f", y-eq)
 	}
 }
+
+// TestIvyBracketDisplay makes sure that \[ of the LaTeX kernel, without
+// amsmath, starts its paragraph in vertical mode with
+// \nointerlineskip\makebox[.6\linewidth]{}, so that the display takes the
+// long skips with no empty line above it. Two displays in a row take the
+// short skips between them, because TeX sets no line between them.
+func TestIvyBracketDisplay(t *testing.T) {
+	t.Parallel()
+	// place returns the y of the line after the displays.
+	place := func(pkg, before, body string) float32 {
+		doc := ivyCompile(t, `\documentclass{article}`+pkg+`\begin{document}
+\abovedisplayskip10pt\belowdisplayskip10pt
+\abovedisplayshortskip0pt\belowdisplayshortskip6pt
+`+before+body+`
+Zed.
+\end{document}`, latinModern(t))
+		gs := drawGlyphs(t, doc, 0)
+		return findGlyph(t, gs, "Z").y
+	}
+	const (
+		text = "Alpha\\hfill Bravo.\n"
+		one  = `\[Y = 2\]`
+		env  = `\begin{displaymath}Y = 2\end{displaymath}`
+		two  = `\[Y = 2\]` + "\n" + `\[Y = 3\]`
+		ams  = `\usepackage{amsmath}`
+	)
+	// pdfLaTeX gives the places, measured from the line after a display
+	// in a paragraph.
+	eq := place("", text, one)
+	if y := place("", text+"\n", one); !near(y-eq, 1.94, 0.3) {
+		t.Errorf("expected the line after \\[ in vertical mode 1.94pt below, got %.2f", y-eq)
+	}
+	if y := place("", text+"\n", env); !near(y-eq, 1.94, 0.3) {
+		t.Errorf("expected the line after displaymath in vertical mode 1.94pt below, got %.2f", y-eq)
+	}
+	// With amsmath, \[ is an equation*, with the empty line of 12pt and the
+	// short skips.
+	if y := place(ams, text+"\n", one); !near(y-eq, -1.99, 0.3) {
+		t.Errorf("expected the line after \\[ of amsmath in vertical mode 1.99pt above, got %.2f", y-eq)
+	}
+	// \belowdisplayshortskip, then \abovedisplayshortskip and \baselineskip
+	for _, pkg := range []string{"", ams} {
+		first := place(pkg, text+"\n", one)
+		if y := place(pkg, text+"\n", two); !near(y-first, 17.93, 0.3) {
+			t.Errorf("%s: expected the second display 17.93pt below the first, got %.2f", pkg, y-first)
+		}
+	}
+}
+
+// TestIvyTabularParagraph makes sure that a tabular in vertical mode starts
+// a paragraph, with \parskip above it and \parindent before it, as the
+// \leavevmode of \@tabular does.
+func TestIvyTabularParagraph(t *testing.T) {
+	t.Parallel()
+	place := func(parskip string) (x, y, indent float32) {
+		doc := ivyCompile(t, `\documentclass{article}\begin{document}
+\setlength{\parskip}{`+parskip+`}\setlength{\parindent}{15pt}
+Alpha.
+
+Bravo.
+
+\begin{tabular}{l}Zed\end{tabular}
+
+Charlie.
+\end{document}`, latinModern(t))
+		gs := drawGlyphs(t, doc, 0)
+		z, b := findGlyph(t, gs, "Z"), findGlyph(t, gs, "B")
+		return z.x, z.y, b.x
+	}
+	x0, y0, _ := place("0pt")
+	x6, y6, b := place("6pt")
+	if !near(y6-y0, 12, 0.5) {
+		t.Errorf("expected the tabular 12pt lower with a \\parskip of 6pt, got %.2f", y6-y0)
+	}
+	// \tabcolsep is 6pt, after the indent of the paragraph
+	if !near(x6, x0, 0.01) || !near(x6-b, 6, 0.5) {
+		t.Errorf("expected the tabular 6pt right of the indent at %.2f, got %.2f", b, x6)
+	}
+}
+
+// TestIvyFancyHead makes sure that the baseline of the head of fancyhdr is
+// \headsep and the depth of a strut above the top of the text, as the \strut
+// that fancyhdr puts in each field gives it, and that the rule under the head
+// moves nothing. The text of the page starts 1in from the top, and under
+// article 10pt \headsep is 25pt and the strut is 3.6pt deep. At 720 dpi,
+// pdfLaTeX sets the rule 3.5pt under the baseline of the head.
+func TestIvyFancyHead(t *testing.T) {
+	t.Parallel()
+	place := func(width string) (head, text float32) {
+		doc := ivyCompile(t, `\documentclass{article}
+\usepackage{fancyhdr}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{Kilo}\fancyfoot[C]{Xray}
+\renewcommand{\headrulewidth}{`+width+`}
+\begin{document}
+Alpha.
+\end{document}`, latinModern(t))
+		gs := drawGlyphs(t, doc, 0)
+		return findGlyph(t, gs, "K").y, findGlyph(t, gs, "A").y
+	}
+	head, text := place("0.4pt")
+	if want := float32(72.27 - 25 - 3.6); !near(head, want, 0.1) {
+		t.Errorf("expected the head at %.2f, got %.2f", want, head)
+	}
+	head0, text0 := place("0pt")
+	if !near(head0, head, 0.01) || !near(text0, text, 0.01) {
+		t.Errorf("expected the rule to move nothing, got the head at %.2f and %.2f, and the text at %.2f and %.2f", head0, head, text0, text)
+	}
+}
+
+// TestIvyFootnoteReset makes sure that a footnote starts at the margin with
+// no \parshape, \leftskip or \rightskip of the text around its mark, as
+// \@parboxrestore of LaTeX sets it.
+func TestIvyFootnoteReset(t *testing.T) {
+	t.Parallel()
+	doc := ivyCompile(t, `\documentclass{article}\begin{document}
+Alpha.\footnote{Kilo.}
+\begin{itemize}\item Bravo.\begin{itemize}\item Charlie.\footnote{Quebec.}\end{itemize}\end{itemize}
+\begin{center}Delta.\footnote{Xray.}\end{center}
+\end{document}`, latinModern(t))
+	gs := drawGlyphs(t, doc, 0)
+	k := findGlyph(t, gs, "K")
+	for _, s := range []string{"Q", "X"} {
+		if g := findGlyph(t, gs, s); !near(g.x, k.x, 0.5) {
+			t.Errorf("expected the note %s at x %.2f, as the first note, got %.2f", s, k.x, g.x)
+		}
+	}
+}

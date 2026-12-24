@@ -192,6 +192,28 @@ func tocVskip(en tocEntry) bool {
 	return en.kind == "toc" && tocLevelName[en.level] == "chapter"
 }
 
+// tocPenalty adds the penalty above the entry en of the contents. \l@part
+// and \l@section of article.cls open with \addpenalty\@secpenalty, which is
+// -300, and \l@part and \l@chapter of report.cls and book.cls with
+// \addpenalty{-\@highpenalty}. The page then breaks above such an entry, as
+// in pdfLaTeX. The engine had no penalty there, and the first page of the
+// contents of latex2e/tex/cfgguide.tex ended one line early.
+func (e *Engine) tocPenalty(b *tocTokens, en tocEntry) {
+	if en.kind != "toc" {
+		return
+	}
+	b.cs("addpenalty")
+	switch name := tocLevelName[en.level]; {
+	case name == "chapter", name == "part" && e.meaningOf(csTok("l@chapter")) != nil:
+		b.begin()
+		b.text("-")
+		b.cs("@highpenalty")
+		b.end()
+	default:
+		b.cs("@secpenalty")
+	}
+}
+
 // withHeadBand puts the band of the running head above out, the text block
 // of a page of the style empty, as for a page of the style plain. The page
 // is lifted by the band of the document (headBand), and an empty page

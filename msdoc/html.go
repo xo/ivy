@@ -325,7 +325,9 @@ func pt(twips int) string {
 // a justified line of such a file (poi/doc/bug50955.doc). Word draws no
 // ligature, and breaks a word longer than the line at the end of the line
 // (poi/doc/bug46610-2.doc). In a table, it breaks such a word only when
-// the columns do not fit their content, see cellStyle.
+// the columns do not fit their content, see cellStyle. The last line of a
+// page stays on it only when it fits, also an empty line, as Word breaks
+// page 8 of poi/doc/mark-authors-table.doc (D52).
 func (p *parser) css(pg page) string {
 	breakJustify := ""
 	if p.expandBreaks() {
@@ -347,7 +349,6 @@ html {
   font-size: 10pt;
   tab-size: %s;
   -ivy-tab-stops: auto;
-  -ivy-page-overflow: descent;
   -ivy-page-top-space: discard;
   -ivy-font-metrics: win;
   -ivy-line-break: word97;%s

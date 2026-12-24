@@ -175,8 +175,9 @@ func TestTallHeader(t *testing.T) {
 
 // TestCellWords checks the cells of libreoffice/rtf/landscape-a4-table.rtf:
 // \clpadt is the left padding, as Word reads it, \brdrw gives the width of
-// a border, and a paragraph takes the font size of its mark, which gives
-// the least height of its lines.
+// a border, and a paragraph with text takes the font size of its text, not
+// the size of its mark, as Word gives the font of the mark only to a line
+// without text.
 func TestCellWords(t *testing.T) {
 	doc := `{\rtf1\ansi\deff0{\fonttbl{\f0 Times New Roman;}{\f1 Arial;}}` +
 		`\trowd\clbrdrt\brdrs\brdrw30\clpadft3\clpadt108\clpadfr3\clpadr108\cellx1440` +
@@ -185,7 +186,7 @@ func TestCellWords(t *testing.T) {
 	for _, want := range []string{
 		"border-top: 1.5pt solid black",
 		"padding-left: 5.4pt; padding-right: 5.4pt",
-		`<p style="font-family: &quot;Arial&quot;, serif; font-size: 10pt; line-height: 1.15; -ivy-line-multiple: 1"><span style="font-family: &quot;Arial&quot;, serif; font-size: 8pt">small</span>`,
+		`<p style="font-family: &quot;Arial&quot;, serif; font-size: 8pt; line-height: 1.1499; -ivy-line-multiple: 1"><span style="font-family: &quot;Arial&quot;, serif; font-size: 8pt">small</span>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)

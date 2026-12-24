@@ -73,7 +73,8 @@ func readAnchor(n roxmltree.Node) anchor {
 
 // readDrawing reads the drawing part of a worksheet: its pictures, its
 // charts and its shapes, each anchored at a cell. A shape that does not
-// print, whose xdr:clientData has fPrintsWithSheet 0, is left out.
+// print, whose xdr:clientData has fPrintsWithSheet 0, is left out, and so
+// is a hidden one.
 func (b *book) readDrawing(sh *sheet.Sheet, part string) {
 	doc, err := b.parsePart(part)
 	if err != nil {
@@ -104,11 +105,15 @@ func (b *book) readDrawing(sh *sheet.Sheet, part string) {
 			case "pos":
 				from.dx, from.dy = number(c, "x", 0)/emuPerPoint, number(c, "y", 0)/emuPerPoint
 			case "pic", "graphicFrame":
-				objs = append(objs, c)
+				if !hiddenObject(c) {
+					objs = append(objs, c)
+				}
 			case "AlternateContent":
 				objs = append(objs, alternates(c)...)
 			case "sp", "grpSp", "cxnSp":
-				shape, hasShape = c, true
+				if !hiddenObject(c) {
+					shape, hasShape = c, true
+				}
 			case "clientData":
 				prints = flag(c, "fPrintsWithSheet", true)
 			}
@@ -174,6 +179,23 @@ func (b *book) readDrawing(sh *sheet.Sheet, part string) {
 		b.objects++
 		sh.Images = append(sh.Images, img)
 	}
+}
+
+// hiddenObject reports whether the object n of a drawing is hidden: Excel
+// does not show or print it. The frame of the comment of the cell A1 of
+// poi/xlsx/51850.xlsx is such a shape, and Excel prints no frame.
+func hiddenObject(n roxmltree.Node) bool {
+	for c := range n.Children() {
+		if !strings.HasPrefix(local(c), "nv") {
+			continue
+		}
+		for d := range c.Children() {
+			if local(d) == "cNvPr" {
+				return flag(d, "hidden", false)
+			}
+		}
+	}
+	return false
 }
 
 // alternates returns the objects of an mc:AlternateContent of a drawing,

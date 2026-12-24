@@ -164,22 +164,27 @@ func (e *Engine) fancyLine(l, c, r int) *boxNode {
 	lb := e.typesetFieldToHbox(e.fancyHF[l])
 	cb := e.typesetFieldToHbox(e.fancyHF[c])
 	rb := e.typesetFieldToHbox(e.fancyHF[r])
+	// ivy: each field ends with \strut (ivy_fancyhdr.go)
+	e.fancyStrut(lb, e.fancyHF[l])
+	e.fancyStrut(cb, e.fancyHF[c])
+	e.fancyStrut(rb, e.fancyHF[r])
 	return hpackSP([]node{lb, e.hfil(), cb, e.hfil(), rb}, packTo, e.hsize)
 }
 
 // fancyHeader / fancyFooter build the running header / footer for a page, or nil
 // when all three of the respective fields are empty.
-func (e *Engine) fancyHeader() *boxNode {
-	var line *boxNode
-	if len(e.fancyHF[fldHL])+len(e.fancyHF[fldHC])+len(e.fancyHF[fldHR]) == 0 {
-		line = e.latexHead() // no fancyhdr field: LaTeX's own \@oddhead, if any
-	} else {
-		line = e.fancyLine(fldHL, fldHC, fldHR)
+//
+// ivy: ruled reports whether the head holds the rule of \headrulewidth.
+func (e *Engine) fancyHeader() (head *boxNode, ruled bool) {
+	if len(e.fancyHF[fldHL])+len(e.fancyHF[fldHC])+len(e.fancyHF[fldHR]) > 0 {
+		// ivy: the head of fancyhdr, with its rule (ivy_fancyhdr.go)
+		return e.fancyHeadBox(e.fancyLine(fldHL, fldHC, fldHR)), true
 	}
+	line := e.latexHead() // no fancyhdr field: LaTeX's own \@oddhead, if any
 	if line == nil {
-		return nil
+		return nil, false
 	}
-	return e.headToHeadheight(line)
+	return e.headToHeadheight(line), false
 }
 
 // headToHeadheight is the \vbox the running head actually travels in.

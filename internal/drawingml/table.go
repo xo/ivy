@@ -106,13 +106,13 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 	cells := 0
 	for ri, r := range rows {
 		row := TableRow{Height: max(emu(numberAttr(r, "h", 0)), 0)}
-		ci := 0
+		var tcs []roxmltree.Node
 		for c := range r.Children() {
-			if !c.IsElement() || c.TagName().Name() != "tc" {
-				continue
+			if c.IsElement() && c.TagName().Name() == "tc" {
+				tcs = append(tcs, c)
 			}
-			col := ci
-			ci++
+		}
+		for col, c := range tcs {
 			if b, _ := boolAttr(c, "hMerge"); b {
 				continue
 			}
@@ -124,11 +124,29 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 				break
 			}
 			style := cellStyleAt(parts, flags, ri, col, len(rows), len(cols))
-			row.Cells = append(row.Cells, t.cell(c, &style, &list, pics))
+			cell := t.cell(c, &style, &list, pics)
+			cell.ColSpan = min(cell.ColSpan, 1+mergedAfter(tcs[col+1:]))
+			row.Cells = append(row.Cells, cell)
 		}
 		tab.Rows = append(tab.Rows, row)
 	}
 	t.Scene.AddTable(tab, w, h, m, t.Colors.Theme)
+}
+
+// mergedAfter returns the number of cells of tcs, from the first, that
+// a:tc merges into the cell before them with hMerge. A cell spans only the
+// columns of those cells: PowerPoint draws the cell "Vermelho" of
+// gridSpan="3" in one column on page 8 of poi/pptx/libre-office-100610-0.pptx,
+// where the row has no merged cells after it.
+func mergedAfter(tcs []roxmltree.Node) int {
+	n := 0
+	for _, c := range tcs {
+		if b, _ := boolAttr(c, "hMerge"); !b {
+			break
+		}
+		n++
+	}
+	return n
 }
 
 // cellStyleAt returns the style of the cell in the row r and the column c

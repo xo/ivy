@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/xo/ivy"
@@ -267,6 +268,18 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 		rowBreaks: make(map[int]bool),
 		colBreaks: make(map[int]bool),
 		dataEnd:   -1,
+	}
+	if sh.RightToLeft && len(wb.Styles) > 0 {
+		// Excel draws the left border of a cell at its right in a sheet
+		// from right to left, as the border of the column A of
+		// libreoffice/xlsx/tdf66668.xlsx prints at the right of the page
+		mirrored := *wb
+		mirrored.Styles = slices.Clone(wb.Styles)
+		for i := range mirrored.Styles {
+			b := &mirrored.Styles[i].Borders
+			b[1], b[3] = b[3], b[1]
+		}
+		w.wb = &mirrored
 	}
 	w.cutText = limitText(sh, lim.MaxMemory/textShare)
 	if sh.DefaultColWidth <= 0 {
@@ -1144,6 +1157,11 @@ func (w *writer) css(b *strings.Builder) {
 	if w.sh.Page.CenterH {
 		b.WriteString("margin-left:auto;margin-right:auto;")
 	}
+	if w.sh.RightToLeft {
+		// the layout puts the first column at the right, and the table
+		// at the right margin. The text of a cell keeps its own order.
+		b.WriteString("direction:rtl;margin-left:auto;")
+	}
 	b.WriteString("}\n")
 	b.WriteString("table.sh+table.sh{break-before:page}\n")
 	for _, rule := range w.shifts {
@@ -1157,6 +1175,9 @@ func (w *writer) css(b *strings.Builder) {
 		pad = "0"
 	}
 	b.WriteString("td{padding:" + pad + ";vertical-align:bottom;white-space:pre;text-align:left;overflow:visible;line-height:normal;")
+	if w.sh.RightToLeft {
+		b.WriteString("direction:ltr;")
+	}
 	if w.sh.Gridlines {
 		// the gridlines fall on whole pixels, as a spreadsheet draws them
 		b.WriteString("border:" + pt(max(0.5, 0.5*s)) + " solid " + gridColor + ";-ivy-stroke-adjust:pixels;")
@@ -1170,7 +1191,15 @@ func (w *writer) css(b *strings.Builder) {
 		b.WriteString("td.hd{padding:0;text-align:center;overflow:hidden;background-color:transparent;border:" +
 			pt(max(0.5, headingBorder*s)) + " solid #000000}\n")
 	}
-	b.WriteString("div.cl{position:absolute;left:0;top:0;overflow:hidden}\ndiv.wc{overflow:hidden;position:relative}\n")
+	// Excel draws the pictures, the shapes and the charts over the cells:
+	// the white rectangles of libreoffice/xlsx/tdf66668.xlsx hide the text
+	// of the cells under them. The z-index of 1 of each picture puts it
+	// over a cell that clips its text, which is a stacking context of its
+	// own, later in the table.
+	b.WriteString("div.cl{position:absolute;left:0;top:0;overflow:hidden;z-index:1}\ndiv.wc{overflow:hidden;position:relative}\n")
+	if w.sh.RightToLeft {
+		b.WriteString("div.cl{left:auto;right:0}\n")
+	}
 	b.WriteString("div.wt,div.wm,div.wb{position:absolute;left:0;right:0;overflow:hidden}\ndiv.wt{top:0}\n")
 	b.WriteString("div.wm{top:50%;transform:translateY(-50%)}\ndiv.wb{bottom:0}\n")
 	b.WriteString("div.db,img.ic{position:absolute}\nspan.t{position:relative}\n")
@@ -1178,7 +1207,7 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("span.r{display:inline-block}\nspan.cr{display:inline-block}\nspan.fl{float:left;position:relative}\nspan.pd{visibility:hidden}\n")
 	b.WriteString("span.sl,span.sb{display:inline-block;width:0}\nspan.sl>span,span.sb>span{display:inline-block}\n")
 	b.WriteString("span.sl>span{transform:translateX(-100%)}\nspan.sb>span{transform:translateX(-50%)}\n")
-	b.WriteString("div.ph{position:absolute;border:0.75pt solid #808080;background:#f2f2f2;color:#404040;font-size:9pt;white-space:normal;text-align:center;overflow:hidden}\ndiv.pl{border-color:transparent;background:none}\n")
+	b.WriteString("div.ph{position:absolute;z-index:1;border:0.75pt solid #808080;background:#f2f2f2;color:#404040;font-size:9pt;white-space:normal;text-align:center;overflow:hidden}\ndiv.pl{border-color:transparent;background:none}\n")
 	b.WriteString("p.note{margin:6pt 0 0;font-family:sans-serif;font-size:9pt;color:#606060}\n")
 	b.WriteString("div.cm{break-before:page;white-space:pre-wrap}\ndiv.cm p{margin:0 0 10pt}\n")
 	ids := make([]int, 0, len(w.used))
@@ -1523,8 +1552,13 @@ func (w *writer) pageRule(b *strings.Builder) {
 	// take the inset.
 	in := w.inset()
 	gx, gy := w.grid()
+	left, right := max(0, p.Left)+gx, max(0, p.Right)+in-gx
+	if w.sh.RightToLeft {
+		// the cells start at the right margin
+		left, right = max(0, p.Left)+in-gx, max(0, p.Right)+gx
+	}
 	b.WriteString("@page{size:" + pt(pw) + " " + pt(ph) + ";margin:" +
-		pt(top+gy) + " " + pt(max(0, p.Right)+in-gx) + " " + pt(bottom+in-gy) + " " + pt(max(0, p.Left)+gx) + ";")
+		pt(top+gy) + " " + pt(right) + " " + pt(bottom+in-gy) + " " + pt(left) + ";")
 	header, footer := w.sh.Header, w.sh.Footer
 	if header.Empty() && footer.Empty() && w.sh.Name != "" {
 		// The name of the sheet, small and light, tells a reader which
@@ -1772,6 +1806,10 @@ func (w *writer) gridShift(name string, span *tableSpan) {
 	}
 	if top <= 0 && left <= 0 {
 		return
+	}
+	if w.sh.RightToLeft {
+		// the first column is at the right
+		left = -left
 	}
 	w.shifts = append(w.shifts, "#"+name+"{position:relative;top:"+pt(-top/2)+";left:"+pt(-left/2)+"}\n")
 }
@@ -2136,6 +2174,8 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 				class = append(class, "n")
 			case cell.Kind == KindBool, cell.Kind == KindError:
 				class = append(class, "x")
+			case w.align(cell, st) == "right":
+				class = append(class, "n")
 			}
 		}
 		spill := w.spill(cell, st, m, k, text)
@@ -2159,10 +2199,10 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		}
 		clipped := cut || stop > 1 || m != nil || st.Wrap || (hasText && cell.Kind != KindText) ||
 			(k+1 < len(band) && text[k+1] && spill != "left") ||
-			(hasText && st.HAlign != "" && st.HAlign != "left" && st.HAlign != "general" && spill == "") ||
+			(hasText && w.flow(cell, st) != "" && w.flow(cell, st) != "left" && w.flow(cell, st) != "general" && spill == "") ||
 			// Excel cuts a text at the right edge of a band that another
 			// band follows
-			(w.wb.Excel && w.moreBands && hasText && k+colspan == len(band) && spillsRight(cell, st) && w.mayOverflow(cell, st, band[k:k+colspan]))
+			(w.wb.Excel && w.moreBands && hasText && k+colspan == len(band) && w.spillsRight(cell, st) && w.mayOverflow(cell, st, band[k:k+colspan]))
 		marks := res != nil && hasText && (res.bar != nil || res.icon != nil)
 		if len(imgs) > 0 || marks {
 			class = append(class, "a")
@@ -2311,14 +2351,14 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			switch {
 			case hashes != "":
 				b.WriteString(hashes)
-			case anchored(cell, st, m) && w.mayOverflow(cell, st, band[k:k+colspan]):
+			case w.anchored(cell, st, m) && w.mayOverflow(cell, st, band[k:k+colspan]):
 				// an inline block of no width takes the place of the end
 				// or the middle of the text, and its text moves back by
 				// the whole or the half of its width, so that it goes
 				// past the cell on the left or on both sides, or is cut
 				// on both sides as Excel cuts it
 				side := "l"
-				if st.HAlign != "right" {
+				if w.align(cell, st) != "right" {
 					side = "b"
 				}
 				b.WriteString(`<span class="s` + side + `"><span>`)
@@ -2357,7 +2397,8 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 // spill returns the side to which the text of the cell of the column
 // band[k] goes past the cell, into the empty cells next to it, as Excel
 // shows it: "right" for text that is aligned left, "left" for text that is
-// aligned right, "both" for centered text, or "" for none. text says which
+// aligned right, "both" for centered text, or "" for none. The sides are
+// those of flow: "right" is the side of the next columns. text says which
 // cells of the band hold text or a merged cell. Text that is aligned right
 // or centered stays in the band.
 func (w *writer) spill(cell *Cell, st *Style, m *mergeState, k int, text []bool) string {
@@ -2367,7 +2408,7 @@ func (w *writer) spill(cell *Cell, st *Style, m *mergeState, k int, text []bool)
 	}
 	prev := k > 0 && !text[k-1]
 	next := k+1 < len(text) && !text[k+1]
-	switch st.HAlign {
+	switch w.flow(cell, st) {
 	case "", "left", "general":
 		if next {
 			return "right"
@@ -2495,13 +2536,85 @@ func (w *writer) marks(res *condResult, h float64, cols []int) bool {
 }
 
 // anchored reports whether the text of a cell is aligned right or
-// centered on one line, and so holds its place at its end or at its middle
-// when it is wider than its cell.
-func anchored(cell *Cell, st *Style, m *mergeState) bool {
+// centered on one line on the page (align), and so holds its place at its
+// end or at its middle when it is wider than its cell.
+func (w *writer) anchored(cell *Cell, st *Style, m *mergeState) bool {
 	if cell == nil || m != nil || cell.Kind != KindText || wraps(st) || st.Shrink || st.Rotation != 0 {
 		return false
 	}
-	return st.HAlign == "right" || st.HAlign == "center" || st.HAlign == "centerContinuous"
+	a := w.align(cell, st)
+	return a == "right" || a == "center" || a == "centerContinuous"
+}
+
+// align returns the alignment of the text of a cell of the style st on the
+// page: the alignment of the style. In a sheet from right to left, a text
+// of the alignment General goes to the right when its first letter with a
+// direction is of a script from right to left, such as Hebrew, as Excel
+// reads the direction of a text from its letters. A text of the alignment
+// General that goes up goes to the right in every sheet of Excel. A number of the
+// alignment General goes to the right in every sheet, as the numbers of
+// libreoffice/xls/forum-mso-en4-368528.xls print.
+func (w *writer) align(cell *Cell, st *Style) string {
+	if cell == nil || cell.Kind != KindText || (st.HAlign != "" && st.HAlign != "general") {
+		return st.HAlign
+	}
+	// Excel puts a text of the alignment General that goes up, at 90
+	// degrees, at the right of its cell, as the headings of the columns
+	// A to F of poi/xlsx/47737.xlsx print
+	if w.wb.Excel && st.Rotation == 90 {
+		return "right"
+	}
+	if w.sh.RightToLeft && rtlText(cell) {
+		return "right"
+	}
+	return st.HAlign
+}
+
+// flow returns the alignment of the text of a cell of the style st along
+// the columns, where "left" is the side of the column A: the alignment on
+// the page (align), mirrored in a sheet from right to left. The text goes
+// past its cell to the side of its flow (spill).
+func (w *writer) flow(cell *Cell, st *Style) string {
+	a := w.align(cell, st)
+	if !w.sh.RightToLeft {
+		return a
+	}
+	switch a {
+	case "right":
+		return "left"
+	case "", "general", "left":
+		return "right"
+	}
+	return a
+}
+
+// rtlText reports whether the first letter of the text of a cell that has
+// a direction is of a script from right to left.
+func rtlText(cell *Cell) bool {
+	if len(cell.Runs) == 0 {
+		rtl, _ := firstStrong(cell.Text)
+		return rtl
+	}
+	for _, r := range cell.Runs {
+		if rtl, ok := firstStrong(r.Text); ok {
+			return rtl
+		}
+	}
+	return false
+}
+
+// firstStrong reports whether the first letter of s is of a script from
+// right to left, and whether s has a letter.
+func firstStrong(s string) (rtl, ok bool) {
+	for _, r := range s {
+		switch {
+		case unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko):
+			return true, true
+		case unicode.IsLetter(r):
+			return false, true
+		}
+	}
+	return false, false
 }
 
 // mayOverflow reports whether the text of a cell can be wider than its
@@ -2877,7 +2990,7 @@ func (w *writer) image(p placed) {
 	}
 	s := w.scale
 	img := p.img
-	pos := "left:" + pt(p.dx*s) + ";top:" + pt(p.dy*s) + ";width:" + pt(img.Width*s) + ";height:" + pt(img.Height*s)
+	pos := w.side() + pt(p.dx*s) + ";top:" + pt(p.dy*s) + ";width:" + pt(img.Width*s) + ";height:" + pt(img.Height*s)
 	b := &w.body
 	if p.slice {
 		if p.clipW <= 0 || p.clipH <= 0 {
@@ -2895,8 +3008,8 @@ func (w *writer) image(p placed) {
 		// the gridlines (gridReach)
 		gx, gy := w.grid()
 		left, top := w.gridReach(p.dx, gx), w.gridReach(p.dy, gy)
-		pos = "left:" + pt((p.dx-left)*s) + ";top:" + pt((p.dy-top)*s) + ";width:" + pt(img.Width*s) + ";height:" + pt(img.Height*s)
-		b.WriteString(`<div class="cl" style="left:` + pt(left*s) + ";top:" + pt(top*s) + ";width:" + pt((p.clipW-left)*s) +
+		pos = w.side() + pt((p.dx-left)*s) + ";top:" + pt((p.dy-top)*s) + ";width:" + pt(img.Width*s) + ";height:" + pt(img.Height*s)
+		b.WriteString(`<div class="cl" style="` + w.side() + pt(left*s) + ";top:" + pt(top*s) + ";width:" + pt((p.clipW-left)*s) +
 			";height:" + pt((p.clipH-top)*s) + `">`)
 		w.imageTag(img, pos)
 		b.WriteString("</div>")
@@ -2904,6 +3017,16 @@ func (w *writer) image(p placed) {
 		return
 	}
 	w.imageTag(img, pos)
+}
+
+// side returns the property of the place of a picture across its cell:
+// "left:", or "right:" in a sheet from right to left, where Excel
+// measures the place of a picture from the right edge of its cell.
+func (w *writer) side() string {
+	if w.sh.RightToLeft {
+		return "right:"
+	}
+	return "left:"
 }
 
 // gridReach returns d, the offset of a picture from the corner of its cell
@@ -2939,9 +3062,9 @@ func (w *writer) strip(p placed) {
 	}
 	s := w.scale
 	top := p.clipH - stripHalf
-	pos := "left:" + pt((p.dx-left)*s) + ";top:" + pt((p.dy-top)*s) + ";width:" + pt(img.Width*s) + ";height:" + pt(img.Height*s)
+	pos := w.side() + pt((p.dx-left)*s) + ";top:" + pt((p.dy-top)*s) + ";width:" + pt(img.Width*s) + ";height:" + pt(img.Height*s)
 	b := &w.body
-	b.WriteString(`<div class="cl" style="left:` + pt(left*s) + ";top:" + pt(top*s) + ";width:" + pt((right-left)*s) +
+	b.WriteString(`<div class="cl" style="` + w.side() + pt(left*s) + ";top:" + pt(top*s) + ";width:" + pt((right-left)*s) +
 		";height:" + pt(2*stripHalf*s) + `">`)
 	w.imageTag(img, pos)
 	b.WriteString("</div>")
@@ -2960,9 +3083,9 @@ func (w *writer) imageTag(img Image, pos string) {
 	b := &w.body
 	switch {
 	case img.Object != "":
-		b.WriteString(`<img style="position:absolute;` + pos + `" src="` + html.EscapeString(layout.ObjectURL(img.Object)) + `" alt="">`)
+		b.WriteString(`<img style="position:absolute;z-index:1;` + pos + `" src="` + html.EscapeString(layout.ObjectURL(img.Object)) + `" alt="">`)
 	case img.Path != "":
-		b.WriteString(`<img style="position:absolute;` + pos + `" src="` + html.EscapeString(img.Path) + `" alt="">`)
+		b.WriteString(`<img style="position:absolute;z-index:1;` + pos + `" src="` + html.EscapeString(img.Path) + `" alt="">`)
 	default:
 		b.WriteString(`<div class="ph" style="` + pos + `">` + html.EscapeString(img.Label) + `</div>`)
 	}
@@ -3143,6 +3266,42 @@ func splitAt(c *Cell, at int) (left, right Cell) {
 	return left, right
 }
 
+// rotateCSS returns the style of the span of a rotated text. A text of one
+// line that stands upright, at 90 or -90 degrees, and does not shrink,
+// takes the width of a line in its cell, and its end is at the edge of the cell of its vertical
+// alignment: Excel prints the headings of the row 5 of poi/xlsx/47737.xlsx
+// whole, in their narrow columns, from the bottom of their cells.
+func (w *writer) rotateCSS(cell *Cell, st *Style) string {
+	css := "transform:rotate(" + strconv.Itoa(-st.Rotation) + "deg)"
+	if (st.Rotation != 90 && st.Rotation != -90) || st.Wrap || st.Shrink || strings.ContainsAny(cell.Text, "\r\n") {
+		return css
+	}
+	size := st.Font.Size
+	if size <= 0 {
+		size = w.style(0).Font.Size
+	}
+	if size <= 0 {
+		size = 11
+	}
+	long := (w.textWidth(cell, st) - st.Indent - 2*cellPadding) * w.scale
+	d := (long - size*w.scale*rotatedLine) / 2
+	if d <= 0 {
+		return css
+	}
+	m := pt(-d)
+	switch st.VAlign {
+	case "top":
+		css = "transform:translateY(" + pt(d) + ") rotate(" + strconv.Itoa(-st.Rotation) + "deg)"
+	case "", "bottom":
+		css = "transform:translateY(" + m + ") rotate(" + strconv.Itoa(-st.Rotation) + "deg)"
+	}
+	return "margin-left:" + m + ";margin-right:" + m + ";" + css
+}
+
+// rotatedLine is the height of a line of text for each point of its font,
+// for the line-height normal of the fonts of Office.
+const rotatedLine = 1.15
+
 // content writes the text of a cell. wrap keeps the breaks of the lines of
 // a cell that wraps its text.
 func (w *writer) content(cell *Cell, st *Style, wrap bool) {
@@ -3177,7 +3336,7 @@ func (w *writer) content(cell *Cell, st *Style, wrap bool) {
 		b.WriteString(strings.Join(parts, "\n"))
 		return
 	case rot != 0 && rot >= -90 && rot <= 90:
-		b.WriteString(`<span class="r" style="transform:rotate(` + strconv.Itoa(-rot) + `deg)">`)
+		b.WriteString(`<span class="r" style="` + w.rotateCSS(cell, st) + `">`)
 		defer b.WriteString("</span>")
 	}
 	// Excel shows the empty last line of a text that wraps and ends in a

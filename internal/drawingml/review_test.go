@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/xo/okage"
+	"github.com/xo/okage/roxmltree"
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/fixture"
@@ -765,6 +766,42 @@ func TestTightBullets(t *testing.T) {
 	}
 }
 
+// TestSymbolBulletAdvance checks that a bullet of a symbol font that draws
+// with the font of the text keeps the advance of the symbol font: the "u"
+// of Wingdings of poi/ppt/54332a.ppt is 0.9863 em wide, and the text
+// starts after it.
+func TestSymbolBulletAdvance(t *testing.T) {
+	run := RunStyle{}
+	run.Size.Set(20)
+	for _, tc := range []struct {
+		bullet Bullet
+		font   string
+		want   string
+	}{
+		{Bullet{Kind: BulletChar, Char: ""}, "Wingdings", "min-width:19.726pt\">◆</span>"},
+		{Bullet{Kind: BulletChar, Char: "·"}, "Symbol", "min-width:9.2pt\">•</span>"},
+		{Bullet{Kind: BulletChar, Char: "◆", Advance: 0.5}, "", "min-width:10pt\">◆</span>"},
+	} {
+		p := Paragraph{Runs: []Run{{Text: "Network", Style: run}}}
+		p.Style.Bullet.Set(tc.bullet)
+		if tc.font != "" {
+			p.Style.BulletFont.Set(tc.font)
+		}
+		var sb strings.Builder
+		writeBullet(&sb, &p, &run, nil, 1, true)
+		if !strings.Contains(sb.String(), tc.want) {
+			t.Errorf("%q of %q: expected %s, got %s", tc.bullet.Char, tc.font, tc.want, sb.String())
+		}
+	}
+	var sb strings.Builder
+	p := Paragraph{Runs: []Run{{Text: "Network", Style: run}}}
+	p.Style.Bullet.Set(Bullet{Kind: BulletChar, Char: "•"})
+	writeBullet(&sb, &p, &run, nil, 1, true)
+	if strings.Contains(sb.String(), "inline-block") {
+		t.Errorf("expected a bullet of a font of text without an advance, got %s", sb.String())
+	}
+}
+
 // TestLineSizes checks that the element p of a paragraph takes the
 // smallest size of its runs, so that a line of 24 points after a run of 44
 // points is not 44 points high, and that a break makes an empty line as
@@ -1016,5 +1053,25 @@ func TestRTLLatinRuns(t *testing.T) {
 	end := strings.LastIndex(got, "</span></span></p>")
 	if arabic < 0 || ltr < arabic || end < strings.Index(got, " postulate.") {
 		t.Errorf("expected the Arabic run before the span, and the Latin runs in it: %s", got)
+	}
+}
+
+// TestSpanWithoutMerges checks that a cell spans only the columns of the
+// cells with hMerge after it, as PowerPoint draws "Vermelho" of
+// gridSpan="3" in one column on page 8 of poi/pptx/libre-office-100610-0.pptx.
+func TestSpanWithoutMerges(t *testing.T) {
+	row := parse(t, `<a:tr><a:tc gridSpan="3"><a:txBody><a:bodyPr/><a:p/></a:txBody></a:tc>`+
+		`<a:tc gridSpan="3"><a:txBody><a:bodyPr/><a:p/></a:txBody></a:tc><a:tc hMerge="1"/><a:tc hMerge="1"/>`+
+		`<a:tc gridSpan="2"><a:txBody><a:bodyPr/><a:p/></a:txBody></a:tc><a:tc hMerge="1"/><a:tc hMerge="1"/></a:tr>`)
+	var tcs []roxmltree.Node
+	for c := range row.Children() {
+		if c.IsElement() {
+			tcs = append(tcs, c)
+		}
+	}
+	for i, want := range map[int]int{0: 0, 1: 2, 4: 2} {
+		if got := mergedAfter(tcs[i+1:]); got != want {
+			t.Errorf("cell %d: expected %d merged cells after it, got %d", i, want, got)
+		}
 	}
 }

@@ -96,3 +96,36 @@ func TestOfficeSubstitute(t *testing.T) {
 		}
 	}
 }
+
+// TestOfficeCharsetSubstitute checks the substitute of Arial Unicode MS in
+// each charset (D104).
+func TestOfficeCharsetSubstitute(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		family  string
+		charset int
+		want    string
+	}{
+		{"Arial Unicode MS", 0, "Arial"},
+		{"arial unicode ms", 128, "MS Gothic"},
+		{"Arial Unicode MS", -1, "MS Gothic"},
+		{"Arial Unicode MS", 134, "MS Gothic"},
+		{"Helv", 0, "Arial"},
+		{"Arial", 0, ""},
+	} {
+		got, ok := OfficeCharsetSubstitute(tt.family, tt.charset)
+		if got != tt.want || ok != (tt.want != "") {
+			t.Errorf("OfficeCharsetSubstitute(%q, %d) = %q, %t, expected %q", tt.family, tt.charset, got, ok, tt.want)
+		}
+	}
+	for family, subs := range officeCharsetSubstitutes {
+		if _, ok := officeSubstitutes[family]; !ok {
+			t.Errorf("%q has substitutes by charset and no substitute", family)
+		}
+		for charset, sub := range subs {
+			if !WindowsHas(sub) {
+				t.Errorf("the VM does not have %q, the substitute of %q in the charset %d", sub, family, charset)
+			}
+		}
+	}
+}

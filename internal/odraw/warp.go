@@ -1,49 +1,76 @@
 package odraw
 
-import "github.com/xo/ivy/internal/drawingml"
+import (
+	"math"
+
+	"github.com/xo/ivy/internal/drawingml"
+)
 
 // This file bends the text of WordArt onto the shape of its type of text
 // effect (MS-ODRAW 2.4.24, the types 137 to 175). The types have the shapes
 // of the text warps of ECMA-376, such as textArchUp and textWave1, and the
 // adjust values of the shape change them, as LibreOffice draws them. The
-// warps are the preset text warps of internal/drawingml. The package draws
-// the types that it does not know as plain text: the rings, the buttons,
-// the curves and the two mixes of inflate and deflate.
+// warps are the preset text warps of internal/drawingml. The rings, the
+// curves and the two mixes of inflate and deflate run between the curves
+// of their preset text warps of ECMA-376, as PowerPoint draws
+// textRingInside and textRingOutside on page 2 of
+// libreoffice/pptx/tdf114848.pptx. The package draws the buttons as plain
+// text.
 
 // The types of text effects of MS-ODRAW 2.4.24 that the package bends.
 const (
-	sptTextStop             = 137
-	sptTextTriangle         = 138
-	sptTextTriangleInverted = 139
-	sptTextChevron          = 140
-	sptTextChevronInverted  = 141
-	sptTextArchUpCurve      = 144
-	sptTextArchDownCurve    = 145
-	sptTextCircleCurve      = 146
-	sptTextArchUpPour       = 148
-	sptTextArchDownPour     = 149
-	sptTextCirclePour       = 150
-	sptTextCascadeUp        = 154
-	sptTextCascadeDown      = 155
-	sptTextWave1            = 156
-	sptTextWave2            = 157
-	sptTextWave3            = 158
-	sptTextWave4            = 159
-	sptTextInflate          = 160
-	sptTextDeflate          = 161
-	sptTextInflateBottom    = 162
-	sptTextDeflateBottom    = 163
-	sptTextInflateTop       = 164
-	sptTextDeflateTop       = 165
-	sptTextFadeRight        = 168
-	sptTextFadeLeft         = 169
-	sptTextFadeUp           = 170
-	sptTextFadeDown         = 171
-	sptTextSlantUp          = 172
-	sptTextSlantDown        = 173
-	sptTextCanUp            = 174
-	sptTextCanDown          = 175
+	sptTextStop                  = 137
+	sptTextTriangle              = 138
+	sptTextTriangleInverted      = 139
+	sptTextChevron               = 140
+	sptTextChevronInverted       = 141
+	sptTextRingInside            = 142
+	sptTextRingOutside           = 143
+	sptTextArchUpCurve           = 144
+	sptTextArchDownCurve         = 145
+	sptTextCircleCurve           = 146
+	sptTextArchUpPour            = 148
+	sptTextArchDownPour          = 149
+	sptTextCirclePour            = 150
+	sptTextCurveUp               = 152
+	sptTextCurveDown             = 153
+	sptTextCascadeUp             = 154
+	sptTextCascadeDown           = 155
+	sptTextWave1                 = 156
+	sptTextWave2                 = 157
+	sptTextWave3                 = 158
+	sptTextWave4                 = 159
+	sptTextInflate               = 160
+	sptTextDeflate               = 161
+	sptTextInflateBottom         = 162
+	sptTextDeflateBottom         = 163
+	sptTextInflateTop            = 164
+	sptTextDeflateTop            = 165
+	sptTextDeflateInflate        = 166
+	sptTextDeflateInflateDeflate = 167
+	sptTextFadeRight             = 168
+	sptTextFadeLeft              = 169
+	sptTextFadeUp                = 170
+	sptTextFadeDown              = 171
+	sptTextSlantUp               = 172
+	sptTextSlantDown             = 173
+	sptTextCanUp                 = 174
+	sptTextCanDown               = 175
 )
+
+// envelopeNames maps the types of text effects whose text runs between the
+// curves of a preset text warp of ECMA-376 onto that warp. The warp takes
+// the default adjust values of presetTextWarpDefinitions.xml, because no
+// file of the corpus shows how PowerPoint maps the adjust values of these
+// types onto those of the warps.
+var envelopeNames = map[int]string{
+	sptTextRingInside:            "textRingInside",
+	sptTextRingOutside:           "textRingOutside",
+	sptTextCurveUp:               "textCurveUp",
+	sptTextCurveDown:             "textCurveDown",
+	sptTextDeflateInflate:        "textDeflateInflate",
+	sptTextDeflateInflateDeflate: "textDeflateInflateDeflate",
+}
 
 // warpDefaults holds the defaults of the adjust values of the types of
 // text effects that the package bends. Most of them are a y of the
@@ -152,6 +179,9 @@ var warpNames = map[int]string{
 // properties c, in a box of w by h points, for a text whose height is
 // aspect times its width, or nil for a type that draws its text plain.
 func warpOf(typ int, c Chain, aspect, w, h float64) drawingml.Warp {
+	if name, ok := envelopeNames[typ]; ok {
+		return drawingml.PresetEnvelope(name, [2]float64{math.NaN(), math.NaN()}, w, h)
+	}
 	v := warpValues(typ, c)
 	if v == nil {
 		return nil

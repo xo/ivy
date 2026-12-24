@@ -26,8 +26,11 @@ const odtDocumentName = "index.xhtml"
 // odtStyleSheet is the style sheet of the texts. The conversion writes the
 // formatting of each element in its style attribute, and the rules of each
 // master page after this style sheet. As in LibreOffice, a word that is
-// longer than its line breaks after the last letter that fits.
-const odtStyleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.17; -ivy-page-overflow: descent; -ivy-page-top-space: discard }
+// longer than its line breaks after the last letter that fits. The last
+// line of a page stays on it only when it fits, also an empty line, as
+// LibreOffice 26.8 lays out the test files of round 22 of the review
+// (D52).
+const odtStyleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.17; -ivy-page-top-space: discard }
 body { margin: 0; counter-reset: note }
 p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 2; widows: 2; margin-break: discard }
 table { border-collapse: collapse; border-spacing: 0; margin-break: discard; box-decoration-break: clone }

@@ -516,6 +516,37 @@ func TestRowThickAndStandard(t *testing.T) {
 	}
 }
 
+// TestRightToLeft checks that the record WINDOW2 with fRightToLeft gives a
+// sheet from right to left, as in
+// libreoffice/xls/forum-mso-en4-368528.xls, and that a sheet without it
+// stays from left to right.
+func TestRightToLeft(t *testing.T) {
+	for _, grbit := range []int{0x06B6, 0x06F6} {
+		var b biff
+		b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(0x100c9, 0x406))
+		b.record(recFont, u16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 0, 0}, []byte{5, 0}, []byte("Arial"))
+		b.record(recXF, u16(0, 0), make([]byte, 16))
+		pos := b.record(recBoundSheet, u32(0), []byte{0, 0}, []byte{3, 0}, []byte("RTL"))
+		b.record(recEOF)
+		binary.LittleEndian.PutUint32(b.buf[pos+4:], uint32(len(b.buf)))
+		b.record(recBOF, u16(biff8, bofWorksheet, 0, 0), u32(0, 0))
+		b.record(recNumber, u16(0, 0, 0), float(1))
+		b.record(recWindow2, u16(grbit, 0, 0, 64, 0, 0, 0, 0, 0))
+		b.record(recEOF)
+		d, err := Open(t.Context(), bytes.NewReader(fixture.CFB(fixture.CFBEntry{Name: "Workbook", Data: b.buf})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		book, err := d.wb.book(t.Context(), "", d.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := book.Sheets[0].RightToLeft, grbit&0x0040 != 0; got != want {
+			t.Errorf("grbit %#x: expected right to left %t, got %t", grbit, want, got)
+		}
+	}
+}
+
 func TestRowHeightsKept(t *testing.T) {
 	// a sheet of a file of Excel whose record DEFAULTROWHEIGHT, without
 	// fUnsynced, gives a whole number of pixels, at most the 17 pixels of

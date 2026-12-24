@@ -70,8 +70,8 @@ func TestLineGrid(t *testing.T) {
 	// the paragraph that \sect ends is empty
 	paras = append(paras[:4], paras[5])
 	for i, want := range []string{
-		"line-height: 1.22; -ivy-line-grid: 18pt",
-		"line-height: 1.22; -ivy-line-grid: 18pt",
+		"line-height: 1.2207; -ivy-line-grid: 18pt",
+		"line-height: 1.2207; -ivy-line-grid: 18pt",
 		"line-height: 36pt; -ivy-line-rule: exact; -ivy-line-multiple: 2",
 		"line-height: 1.22",
 		"line-height: 1.22",

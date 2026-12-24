@@ -16,8 +16,11 @@
 /* The page has the margins of @page alone. */
 body { margin: 0; background: #ffffff; }
 /* A line of code that is wider than the page wraps, as in ivy. On GitHub,
-   the block scrolls, and a page of paper cannot scroll. */
+   the block scrolls, and a page of paper cannot scroll. The code in the
+   block takes the wrap of the block, because the style sheet of GitHub
+   gives it white-space: pre and word-wrap: normal. */
 .markdown-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.markdown-body pre code, .markdown-body pre tt { white-space: inherit; overflow-wrap: inherit; }
 </style>
 <script>
 // A script or a style sheet of the page that does not load, or an error of

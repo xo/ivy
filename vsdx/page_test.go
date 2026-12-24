@@ -322,6 +322,64 @@ func TestThemedTextContrast(t *testing.T) {
 	}
 }
 
+func TestThemedTextPlaceholder(t *testing.T) {
+	// the font style of the theme gives phClr. QuickStyleFontColor picks
+	// the color of the placeholder: the first color of the variant when
+	// the cell is 100, its default, as Visio draws the title of
+	// poi/vsdx/60489.vsdx, and the color of the scheme for 0 to 7.
+	tests := []struct {
+		fontColor string
+		want      color.NRGBA
+	}{
+		{"", color.NRGBA{0, 0, 255, 255}},
+		{"100", color.NRGBA{0, 0, 255, 255}},
+		{"101", color.NRGBA{0, 255, 0, 255}},
+		{"0", color.NRGBA{0, 0, 0, 255}},
+		{"2", color.NRGBA{255, 0, 0, 255}},
+	}
+	for _, tt := range tests {
+		quick := []string{"LinePattern", "0", "FillPattern", "0", "QuickStyleFontMatrix", "1"}
+		if tt.fontColor != "" {
+			quick = append(quick, "QuickStyleFontColor", tt.fontColor)
+		}
+		v := onePage(`<Shape ID="1" Type="Shape">` + box(2, 2, 2, 1) + cells(quick...) +
+			`<Section N="Character"><Row IX="0">` + cells("Color", "Themed") + `</Row></Section>` +
+			`<Text>MMM</Text></Shape>`)
+		v.Theme = `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
+			`xmlns:vt="http://schemas.microsoft.com/office/visio/2012/theme"><a:themeElements>` +
+			`<a:clrScheme name="t"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>` +
+			`<a:accent1><a:srgbClr val="FF0000"/></a:accent1><a:extLst><a:ext uri="v"><vt:variationClrSchemeLst>` +
+			`<vt:variationClrScheme><vt:varColor1><a:srgbClr val="0000FF"/></vt:varColor1>` +
+			`<vt:varColor2><a:srgbClr val="00FF00"/></vt:varColor2></vt:variationClrScheme>` +
+			`</vt:variationClrSchemeLst></a:ext></a:extLst></a:clrScheme>` +
+			`<a:fmtScheme name="t"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>` +
+			`<a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst></a:fmtScheme>` +
+			`<a:extLst><a:ext uri="f"><vt:fontStylesGroup><vt:fontStyles><vt:fontProps style="0"><vt:color>` +
+			`<a:schemeClr val="phClr"/></vt:color></vt:fontProps></vt:fontStyles></vt:fontStylesGroup></a:ext></a:extLst>` +
+			`</a:themeElements></a:theme>`
+		d, err := Open(t.Context(), bytes.NewReader(v.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dr, err := d.drawing(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		shapes, err := dr.pageContents(dr.pages[0].part, &counter{max: 1000})
+		if err != nil || len(shapes) != 1 {
+			t.Fatalf("expected one shape, got: %d, %v", len(shapes), err)
+		}
+		b := dr.newBuilder(t.Context(), 0)
+		tb := b.textBody(shapes[0], b.quick(shapes[0]))
+		if tb == nil || len(tb.Paragraphs) != 1 || len(tb.Paragraphs[0].Runs) != 1 {
+			t.Fatalf("expected one run, got: %+v", tb)
+		}
+		if got := tb.Paragraphs[0].Runs[0].Style.Paint.V.Color.NRGBA(); got != tt.want {
+			t.Errorf("QuickStyleFontColor %q: expected the text in %v, got: %v", tt.fontColor, tt.want, got)
+		}
+	}
+}
+
 func TestMasterShapeBeforeGroup(t *testing.T) {
 	// a formula of the master group names its child (Sheet.6!Width), and
 	// the instance computes it before the package draws the child. The

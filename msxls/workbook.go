@@ -378,6 +378,9 @@ type rawSheet struct {
 	setup     []byte
 	fit       bool
 	gridlines bool
+	// rtl is set by the record WINDOW2 of a sheet that Excel shows from
+	// right to left
+	rtl bool
 	// headings is set by the record PRINTHEADERS: the pages print the
 	// headings of the rows and the columns
 	headings bool
@@ -686,6 +689,9 @@ func (w *workbook) sheetRecord(sh *rawSheet, rec record, add func(cell), pending
 		sh.addDrawing(r.segs[min(r.seg, len(r.segs)):])
 	case recWSBool:
 		sh.fit = r.u16()&0x0100 != 0
+	case recWindow2:
+		// fRightToLeft
+		sh.rtl = r.u16()&0x0040 != 0
 	case recPrintGridlines:
 		sh.gridlines = r.u16() != 0
 	case recPrintHeaders:

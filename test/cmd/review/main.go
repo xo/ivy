@@ -21,7 +21,8 @@
 // Each line names a document: name, kind, url, sha256, size, license,
 // source and note, separated by tabs. The url is an https URL, or "repo:"
 // and a path in the repository. A note can give the password of the file
-// as password=XYZ.
+// as password=XYZ, and the number of first pages that render renders as
+// pages=N.
 //
 // fetch downloads each file that is not in the cache, into the folder
 // files of the cache, and checks its size and its sha256. It tries a failed

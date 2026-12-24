@@ -803,7 +803,11 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 			counts = append(counts, n)
 		}
 	}
-	pages := selectPages(opts.Pages, counts...)
+	first := opts.Pages
+	if limit := e.Pages(); limit > 0 && (first <= 0 || first > limit) {
+		first = limit
+	}
+	pages := selectPages(first, counts...)
 	if d.Preview {
 		pages = []int{0}
 	}

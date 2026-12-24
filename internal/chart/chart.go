@@ -478,6 +478,10 @@ type axis struct {
 	// titleSpans holds the runs of the title, each with the style of its
 	// own properties, or is nil for a title without rich text.
 	titleSpans []span
+	// titleAt is the top left corner of the title, as fractions of the
+	// size of the chart, when hasTitleAt is set.
+	titleAt    [2]float64
+	hasTitleAt bool
 }
 
 // titleBlock returns the title of a as a block of one line.

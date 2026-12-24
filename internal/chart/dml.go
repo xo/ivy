@@ -661,6 +661,9 @@ func (p *dmlParser) axis(n roxmltree.Node) axis {
 			a.position = v
 		case "title":
 			a.setTitle(p.title(e))
+			if box, ok := p.layout(e); ok {
+				a.titleAt, a.hasTitleAt = [2]float64{box[0], box[1]}, true
+			}
 		case "numFmt":
 			if ooxml.Attr(e, "sourceLinked") != "1" && ooxml.Attr(e, "sourceLinked") != "true" {
 				a.format = ooxml.Attr(e, "formatCode")

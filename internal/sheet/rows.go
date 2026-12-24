@@ -131,6 +131,12 @@ type rowMetrics struct {
 // as the rows 1 and 2 of the sheet Data of poi/xls/ex45978.xls show. P is
 // the height of the face that GDI gives at 83 pixels for each em, 99 dots,
 // and 9 dots, as for Century Gothic of 9 and 11 points.
+//
+// The same probe gives S of bold Century Gothic, which is lower than S of
+// the regular face: 18, 17 and 19 pixels at 9, 10 and 11 points. P of the
+// bold face is tmHeight + tmExternalLeading + 8 that GDI gives at 75, 83
+// and 92 pixels for each em on Windows. A font that the map holds only
+// without bold takes the measures of the regular face when it is bold.
 var measuredRows = map[rowFont]rowMetrics{
 	{family: "dotum", size: 11}:                {121, 19},
 	{family: "돋움", size: 11}:                   {121, 19},
@@ -162,6 +168,11 @@ var measuredRows = map[rowFont]rowMetrics{
 	{family: "times new roman", size: 12}:      {126, 21},
 	{family: "verdana", size: 10}:              {108, 17},
 	{family: "verdana", size: 11}:              {119, 19},
+
+	// the bold faces
+	{family: "century gothic", size: 9, bold: true}:  {98, 18},
+	{family: "century gothic", size: 10, bold: true}: {108, 17},
+	{family: "century gothic", size: 11, bold: true}: {117, 19},
 }
 
 // A row that Excel fits keeps the height of its file when that height is
@@ -576,6 +587,9 @@ func (e *ExcelRows) hinted(f Font) bool {
 // else P of the face of the font and S of P.
 func (e *ExcelRows) metrics(f Font) rowMetrics {
 	key := rowFont{family: strings.ToLower(strings.TrimSpace(f.Family)), size: f.Size}
+	if m, ok := measuredRows[rowFont{family: key.family, size: key.size, bold: f.Bold}]; ok {
+		return m
+	}
 	if m, ok := measuredRows[key]; ok {
 		return m
 	}

@@ -362,6 +362,7 @@ func (w *workbook) toSheet(raw *rawSheet, rows *sheet.ExcelRows, digit sheet.Dig
 		Merges:           raw.merges,
 		Page:             raw.page,
 		Gridlines:        raw.gridlines,
+		RightToLeft:      raw.rtl,
 		Headings:         raw.headings,
 		FixedRows:        true,
 		RowScale:         rows.Scale(),

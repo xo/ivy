@@ -140,3 +140,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D118 | [A line thinner than a pixel covers its exact part](D118-a-line-thinner-than-a-pixel-covers-its-exact-part.md) | Decided. Amends D14 |
 | D119 | [A word processor sets its lines with the metrics of Windows](D119-a-word-processor-sets-its-lines-with-the-metrics-of-windows.md) | Decided. Amends D111 |
 | D120 | [A change can make a page worse when only a font is missing](D120-a-change-can-make-a-page-worse-when-only-a-font-is-missing.md) | Decided |
+| D121 | [The configuration gives the language of a document](D121-the-configuration-gives-the-language-of-a-document.md) | Decided |

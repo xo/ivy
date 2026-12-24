@@ -521,5 +521,12 @@ D60 answers question 24, D62 answers question 25, D63 answers question 26,
 D64 answers question 27, D65 answers question 28, D67 answers question 29,
 D71 answers question 30, D74 answers question 31, and D75 answers question
 32, D76 answers question 33, and D94 answers questions 34 to 38. D107
-answers question 39. No question is open. The next question is question 40.
+answers question 39. The next question is question 41.
+
+40. D78 point 2 lets the port of hayro change only when PDFium and pdf.js
+    agree. MuPDF and PDFium smooth an image that a page enlarges by about
+    1.2 times, and ivy and pdf.js take the nearest pixel. This gives
+    `perf-images-inline.pdf` 5.66 and `perf-images-repeated.pdf` 5.43 in
+    the review. Can ivy smooth such an enlargement as MuPDF and PDFium do,
+    when pdf.js does not? Source: round 22 of the review, 2026-12-24.
 

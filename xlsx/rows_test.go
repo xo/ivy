@@ -124,6 +124,31 @@ func TestThickBottom(t *testing.T) {
 	}
 }
 
+// TestRightToLeft reads rightToLeft of the first view of a sheet, as
+// libreoffice/xlsx/tdf66668.xlsx sets it.
+func TestRightToLeft(t *testing.T) {
+	for _, test := range []struct {
+		views string
+		want  bool
+	}{
+		{`<sheetViews><sheetView rightToLeft="true" workbookViewId="0"/></sheetViews>`, true},
+		{`<sheetViews><sheetView rightToLeft="0" workbookViewId="0"/></sheetViews>`, false},
+		{``, false},
+	} {
+		book := fixture.XLSXBook{Sheets: []fixture.XLSXSheet{{
+			Name: "RTL",
+			Body: test.views + `<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>`,
+		}}}
+		wb, err := open(t, fixture.XLSX(book), ivy.Config{}).workbook(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := wb.Sheets[0].RightToLeft; got != test.want {
+			t.Errorf("%q: expected %t, got %t", test.views, test.want, got)
+		}
+	}
+}
+
 // abs returns the absolute value of v.
 func abs(v int) int {
 	if v < 0 {

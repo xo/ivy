@@ -210,3 +210,57 @@ func TestNamedExtents(t *testing.T) {
 		}
 	}
 }
+
+// TestMissingExtents checks that the face of the generic family after a
+// font of the table of D111 that the program lacks gives the line the
+// usWinAscent and the usWinDescent of that font with -ivy-font-metrics:
+// win, as Word sets its line, and keeps its own metrics with 'auto'.
+// Lucida Handwriting has the usWinAscent 1964 and the usWinDescent 666 in
+// 2048 units of the em, and Liberation Serif, the face of serif, has the
+// ascent 1825 and the descent 443.
+func TestMissingExtents(t *testing.T) {
+	db, first := fontdb.Load(officeFonts(t), false, ivy.Limits{}.WithDefaults(), testLogger())
+	fc := NewFontConfiguration(db, FontConfigurationOptions{FirstFaces: first})
+	for _, tt := range []struct {
+		metrics         string
+		ascent, descent float64
+	}{
+		{"auto", 1825, 443},
+		{"win", 1964, 666},
+	} {
+		style := eastAsianStyleOf(fc, "", "Lucida Handwriting", "serif")
+		style.Set("font_size", Float(2048))
+		style.Set("font_metrics", String(tt.metrics))
+		line, _, _ := CreateLayout("Hxg", style, nil, 0).FirstLine()
+		if math.Abs(line.Ascent-tt.ascent) > 1e-6 || math.Abs(line.Height-tt.ascent-tt.descent) > 1e-6 {
+			t.Errorf("%s: expected an ascent of %g and a height of %g, got %g and %g",
+				tt.metrics, tt.ascent, tt.ascent+tt.descent, line.Ascent, line.Height)
+		}
+	}
+}
+
+// TestFontCharset checks that -ivy-font-charset selects the font that
+// Office draws for Arial Unicode MS: Arial in the charset 0, and MS Gothic
+// in the charset 128 and without a charset (D104).
+func TestFontCharset(t *testing.T) {
+	db, first := fontdb.Load(officeFonts(t), false, ivy.Limits{}.WithDefaults(), testLogger())
+	fc := NewFontConfiguration(db, FontConfigurationOptions{FirstFaces: first})
+	for _, tt := range []struct {
+		charset Value
+		sans    bool
+	}{
+		{Float(0), true},
+		{Float(128), false},
+		{String("auto"), false},
+	} {
+		style := eastAsianStyleOf(fc, "", "Arial Unicode MS")
+		style.Set("font_charset", tt.charset)
+		chain := fc.chain(style)
+		if len(chain) == 0 {
+			t.Fatalf("%v: no faces", tt.charset)
+		}
+		if got := familyOf(t, fc, chain[0]); (got == "Liberation Sans") != tt.sans {
+			t.Errorf("%v: the first face is %s", tt.charset, got)
+		}
+	}
+}

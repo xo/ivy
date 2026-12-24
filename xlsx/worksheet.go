@@ -84,6 +84,11 @@ func (b *book) readWorksheet(sh *sheet.Sheet, part string, index int) error {
 			if p, ok := child(n, "pageSetUpPr"); ok {
 				fit = flag(p, "fitToPage", false)
 			}
+		case "sheetViews":
+			// the first view, which Excel prints
+			if v, ok := child(n, "sheetView"); ok {
+				sh.RightToLeft = flag(v, "rightToLeft", false)
+			}
 		case "sheetFormatPr":
 			// the height of a row that the sheet does not list; a row
 			// that it lists without ht takes the height of its cells.

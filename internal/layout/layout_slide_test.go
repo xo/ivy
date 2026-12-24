@@ -26,6 +26,14 @@ func TestLineBaseline(t *testing.T) {
 		{"text", 20, "win", 0},
 		// A line lower than its text puts the top of the text above it.
 		{"low", 10, "win", -8},
+		// A line of 110% puts its baseline at 0.75 of its height, at 30px.
+		{"above", 40, "win 1.1", 14},
+		// A line of 90% keeps the 8px below the baseline of its single
+		// line of 40px, so the baseline is at 28px.
+		{"below", 36, "win 0.9", 12},
+		// A line of 70% has its baseline at least at 0.75 of its height,
+		// at 21px.
+		{"least", 28, "win 0.7", 5},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pages := renderPages(t, wordStyle+`<p style="line-height: `+fmt.Sprint(tt.lineHeight)+`px; -ivy-line-baseline: `+tt.baseline+`">a<span>b</span></p><p>c</p>`)

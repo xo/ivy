@@ -205,7 +205,7 @@ func TestPageFloatFiles(t *testing.T) {
 	}{
 		// The table is 9 points from the text at its right, and keeps the
 		// rows that fit below its anchor (D102).
-		{"t-late", []string{"margin: 0pt 9pt 0pt -5.65pt; -ivy-float-position: page 144pt; -ivy-float-break: anchor"}},
+		{"t-late", []string{"margin: 0pt 9pt 0pt -11.05pt; -ivy-float-position: page 144pt; -ivy-float-break: anchor"}},
 		{"t-page2", []string{"-ivy-float-position: page 144pt"}},
 		{"f-late", []string{"-ivy-float-position: page 142.25pt"}},
 		{"s-late", []string{"-ivy-float-position: page 144pt"}},

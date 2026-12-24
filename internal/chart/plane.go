@@ -255,7 +255,7 @@ func (pl *plane) scales() {
 	c := pl.c
 	lo, hi := pl.extent(false)
 	a := percentAxis(c.val, c.plots, false, lo)
-	n := intervals(pl.valueLength(), c.val.text, pl.horizontal, pl.cv.t.width(formatValue(rough(lo, hi), pl.fmt1), c.val.text), c.look == lookLibre)
+	n := intervals(pl.valueLength(), c.val.text, pl.horizontal, pl.labelWidth(lo, hi, pl.fmt1, c.val.text), c.look == lookLibre)
 	pl.vs = autoScale(lo, hi, a, n)
 	if pl.has2 {
 		lo2, hi2 := pl.extent(true)
@@ -267,9 +267,25 @@ func (pl *plane) scales() {
 	}
 	if pl.scatter {
 		xlo, xhi := pl.extentX()
-		n := intervals(pl.in.w(), c.cat.text, true, pl.cv.t.width(formatValue(rough(xlo, xhi), pl.fmtX), c.cat.text), false)
+		n := intervals(pl.in.w(), c.cat.text, true, pl.labelWidth(xlo, xhi, pl.fmtX, c.cat.text), false)
 		pl.xs = autoScale(xlo, xhi, c.cat, n)
 	}
+}
+
+// labelWidth returns the width of a label of a scale of the values from lo
+// to hi, in the format and the style st, for the number of the labels that
+// fit along a horizontal axis. The scale can end at the next round value
+// above the largest value, which can be wider: PowerPoint gives the values
+// up to 8.2 of poi/pptx/bar-chart.pptx the labels 0 to 10 with a major unit
+// of 2, and not 0 to 9 with a unit of 1.
+func (pl *plane) labelWidth(lo, hi float64, format string, st textStyle) float64 {
+	r := rough(lo, hi)
+	w := pl.cv.t.width(formatValue(r, format), st)
+	if !math.IsNaN(r) && !math.IsInf(r, 0) && r != 0 {
+		v := math.Copysign(niceStep(math.Abs(r)*1.05), r)
+		w = max(w, pl.cv.t.width(formatValue(v, format), st))
+	}
+	return w
 }
 
 // percentAxis returns the axis a of the plots of percentages, which ends at
@@ -550,7 +566,12 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 		}
 	}
 	if c.val.title != "" && !c.val.deleted {
-		valDepth += c.val.titleBlock().lineSize(0)*lineHeight + gapLabel
+		if b, ok := pl.flatValTitle(); ok {
+			w, _ := t.size(b)
+			valDepth += max(w, pl.cv.w*flatTitleShare) + gapLabel
+		} else {
+			valDepth += c.val.titleBlock().lineSize(0)*lineHeight + gapLabel
+		}
 	}
 	// The axis of categories, or of x.
 	var catDepth, catHalf float64
@@ -1007,7 +1028,21 @@ func (pl *plane) axes() {
 	}
 	if c.val.title != "" && !c.val.deleted {
 		b := c.val.titleBlock()
-		if pl.horizontal {
+		if fb, ok := pl.flatValTitle(); ok {
+			if at := c.val.titleAt; c.val.hasTitleAt {
+				// PowerPoint puts the title of page 34 of
+				// poi/pptx/stress021.pptx at the place of its
+				// c:manualLayout
+				t.draw(cv.dev, fb, at[0]*cv.w, at[1]*cv.h, alignStart, alignStart, 0)
+			} else {
+				// Word centers the title of
+				// libreoffice/docx/tdf134146.docx in the whole width
+				// that it can wrap to
+				w, _ := t.size(fb)
+				w = max(w, cv.w*flatTitleShare)
+				t.draw(cv.dev, fb, pl.out.x0+w/2, (in.y0+in.y1)/2, alignCenter, alignCenter, 0)
+			}
+		} else if pl.horizontal {
 			t.draw(cv.dev, b, (in.x0+in.x1)/2, pl.out.y1, alignCenter, alignEnd, 0)
 		} else {
 			t.draw(cv.dev, b, pl.out.x0, (in.y0+in.y1)/2, alignCenter, alignStart, 90)
@@ -1017,6 +1052,41 @@ func (pl *plane) axes() {
 		b := c.val2.titleBlock()
 		t.draw(cv.dev, b, pl.out.x1, (in.y0+in.y1)/2, alignCenter, alignStart, -90)
 	}
+}
+
+// flatTitleShare is the share of the width of the chart that a horizontal
+// title of a vertical axis can take before it wraps. PowerPoint wraps the
+// bold title of 14 points of page 34 of poi/pptx/stress021.pptx, in a
+// chart of 526 pixels, on 3 lines: the line "נפח החמצן" is 75 pixels wide,
+// and ivy draws the 2 words "שנפלט במ"ל" 85 pixels wide, which do not fit
+// in PowerPoint. That is a share from 0.143 to 0.162. Word wraps the title
+// of 10 points of libreoffice/docx/tdf134146.docx in a chart of 432 points
+// after "Horizontal, long", 64.5 points wide, and before "axis", at 82.1
+// points: a share from 0.149 to 0.19.
+const flatTitleShare = 0.155
+
+// flatValTitle returns the title of the vertical axis of values that the
+// file turns to horizontal, with rot="0" in its a:bodyPr, wrapped to its
+// share of the width of the chart, with each line centered. It returns
+// false for a title that draws turned.
+func (pl *plane) flatValTitle() (block, bool) {
+	a := &pl.c.val
+	if pl.horizontal || !a.titleText.hasRotation || a.titleText.rotation != 0 {
+		return block{}, false
+	}
+	maxW := pl.cv.w * flatTitleShare
+	b := a.titleBlock()
+	b.center = true
+	if b.spans != nil {
+		b.spans = pl.cv.t.wrapSpans(b.spans, b.st, maxW)
+		b.lines = spanLines(b.spans)
+	} else {
+		b.lines = pl.cv.t.wrap(a.title, b.st, maxW)
+	}
+	if len(b.lines) == 0 {
+		return block{}, false
+	}
+	return b, true
 }
 
 // valueEnd says whether the axis of values is at the end of the axis of

@@ -91,23 +91,6 @@ func WithConfig(cfg ivy.Config) Option {
 // layout.
 const documentName = "document.html"
 
-// minOverflowMargin is the least bottom margin in twips in which the
-// descent of the last line of a page can pass the bottom of the page
-// (D52): 2 points, about the descent of a line of 10 points.
-const minOverflowMargin = 40
-
-// overflowStyle returns the declaration of -ivy-page-overflow, with "; "
-// before it, for a section of the page pg, or "". The descent of the last
-// line of a page passes into the bottom margin (D52), but not past the
-// paper, as the empty paragraph at the end of page 1 of
-// poi/doc/bug51834.doc, whose bottom margin is 0, shows.
-func overflowStyle(pg page) string {
-	if pg.bottom < minOverflowMargin {
-		return "; -ivy-page-overflow: none"
-	}
-	return ""
-}
-
 // Document is an open Word document.
 type Document struct {
 	cfg     ivy.Config
@@ -284,7 +267,6 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 				style += "; break-before: right"
 			}
 		}
-		style += overflowStyle(secs[i].page.page)
 		if v := secs[i].page.lines.css(); v != "" {
 			style += "; -ivy-line-numbers: " + v + d.parser.lineNumberFont()
 		}

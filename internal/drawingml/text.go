@@ -144,6 +144,11 @@ type Bullet struct {
 	Kind BulletKind
 	// Char is the character of BulletChar.
 	Char string
+	// Advance is the advance in ems of a character of BulletChar that
+	// stands for a character of a symbol font, such as Wingdings, or 0.
+	// The bullet draws Char with the font of the text, and takes this
+	// advance.
+	Advance float64
 	// Scheme is the scheme of the numbers of BulletNumber, such as
 	// "arabicPeriod" or "romanUcParenR".
 	Scheme string
