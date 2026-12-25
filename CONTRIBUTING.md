@@ -83,4 +83,7 @@ stage the change for review. A maintainer commits.
 
 ## Releases
 
-A maintainer makes each release.
+A maintainer decides when ivy gets a release, and pushes its tag. The
+workflow `release.yml` then publishes the GitHub release, with the message
+of the tag as its text. CI has no Mac, so a maintainer tests ivy on macOS
+before a release. "Releases" in [`AGENTS.md`](AGENTS.md) gives the steps.

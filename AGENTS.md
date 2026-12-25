@@ -63,6 +63,7 @@ every other agent read the same rules. Edit this file, not `CLAUDE.md`.
 | working on a file that a password protects, or on DRM | D12 |
 | looking for work that is known and not done | [docs/BACKLOG.md](docs/BACKLOG.md) |
 | writing a document, a code comment, an error message or a commit message | the `simple-english` skill. Load it first. Then "Writing documentation" below |
+| preparing a release | "Releases" below |
 | writing or reviewing Go code | the `go-pedantry` skill. Load it first. Then "Hard rules" below |
 | adding or updating an agent skill | "Agent skills" in [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -172,7 +173,7 @@ On 2026-11-25 the repository holds these files:
 | `docs/upstream/upstreams.tsv` | the projects that ivy copies or ports, with their commits |
 | `docs/decisions/` | the decisions, one file each, with an index |
 | `docs/gallery/` | the pages of the gallery of `README.md`, which `go run ./cmd/gallery` in the folder `test` draws from the corpus of the review |
-| `.golangci.yml`, `.github/workflows/test.yml`, `.github/workflows/macos.yml` | the linters and CI. The test on macOS has its own workflow, which runs only when a maintainer starts it and does not stop a release |
+| `.golangci.yml`, `.github/workflows/test.yml`, `.github/workflows/macos.yml`, `.github/workflows/release.yml` | the linters, CI and the releases. The test on macOS has its own workflow, which runs only when a maintainer starts it and does not stop a release. CI vets the code for macOS on Linux. `release.yml` publishes the GitHub release of a tag `v*` |
 | `*.go` in the root | the package `ivy`: the document API of D11, and the tests of the documents, the skills and the imports |
 | `odf/`, `docx/`, `xlsx/`, `pptx/`, `iwork/`, `ora/`, `ps/`, `camera/`, `comic/`, `psd/` | the formats of phase 1, each with its tests and its `testdata/`. Phase 5 gives the pages of `odf`, `docx`, `xlsx` and `pptx`: the texts and the sheets through the layout, and the slides and the drawings on the display list |
 | `rtf/` | RTF, as RTF 1.9.1 describes it, converted into HTML and CSS for the layout |
@@ -262,6 +263,9 @@ for t in freebsd/amd64 linux/386 linux/arm linux/riscv64 linux/s390x \
   windows/386 js/wasm wasip1/wasm; do
   CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build ./... || echo "$t failed"
 done
+for a in arm64 amd64; do
+  CGO_ENABLED=0 GOOS=darwin GOARCH=$a go vet ./... || echo "darwin/$a failed"
+done
 ```
 
 Run them with the version of golangci-lint that `.github/workflows/test.yml`
@@ -274,6 +278,34 @@ not fit in an `int` of 32 bits, such as `1 << 31` or `math.MaxUint32`.
 Before you stage a change to a decoder, run its fuzz test for a minute, such
 as `go test -run '^$' -fuzz FuzzOpen -fuzztime 1m -fuzzminimizetime 2s ./psd`
 (D41).
+
+## Releases
+
+A maintainer decides when ivy gets a release. The workflow
+`.github/workflows/release.yml` publishes the GitHub release when a tag `v*`
+is pushed. The message of the tag is the text of the release. An agent
+cannot publish a release itself. To prepare one, follow these steps:
+
+1. Make sure that CI passed on the commit to release. CI has no Mac, so a
+   green run says nothing about macOS. Test ivy on macOS before a release,
+   on the macOS VM or with the workflow `macos.yml`, which a maintainer
+   starts from the Actions page. Both are Intel Macs. Nothing runs ivy on
+   arm64 macOS. CI only vets and builds the code for darwin/arm64 on Linux.
+2. Write the release notes to a file. Start them with a plain sentence, not
+   a list or a code block, because the release joins the first paragraph
+   into one line. Name no person.
+3. Give the notes to a maintainer. When a maintainer says so, make an
+   annotated tag on that commit with
+   `git tag -a --cleanup=whitespace -F notes.md v0.6.19 <commit>`. Without
+   `--cleanup=whitespace`, git drops each Markdown heading, because it
+   starts with `#`. The workflow stops on a lightweight tag.
+4. Push the tag with `git push origin v0.6.19`, as a command of its own. A
+   maintainer approves each push.
+5. Follow the run with `gh run list -R xo/ivy` and `gh run view`.
+
+The modules `fonts` and `artborders` have tags of their own, such as
+`fonts/v0.4.3`. These tags do not match `v*`, so they get no GitHub
+release. Push such a tag before the tag of ivy that requires it.
 
 ## Writing documentation
 

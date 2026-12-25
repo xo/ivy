@@ -2,7 +2,10 @@
 # because GitHub often has no macOS runner and then cancels the job. A
 # cancelled job marks the run as failed, also with continue-on-error, so
 # the workflow runs only when a maintainer starts it. A result of this
-# workflow does not stop a release.
+# workflow does not stop a release. The runner is an Intel Mac, because
+# GitHub has too few arm64 macOS runners. No workflow runs ivy on arm64
+# macOS. The workflow test only vets and builds the code for darwin/arm64 on
+# Linux.
 name: macos
 
 on:
@@ -17,8 +20,8 @@ concurrency:
 
 jobs:
   test:
-    name: test macos/arm64
-    runs-on: macos-latest
+    name: test macos/amd64
+    runs-on: macos-15-intel
     timeout-minutes: 60
     continue-on-error: true
     env:

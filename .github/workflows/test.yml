@@ -116,3 +116,14 @@ jobs:
             echo "$t"
             GOOS=${t%/*} GOARCH=${t#*/} go build ./...
           done
+
+      # No runner of this workflow is a Mac (macos.yml has the test on
+      # macOS), so a green run says nothing about a test on macOS. This step
+      # finds code that does not build or vet for macOS.
+      - name: Vet for macOS
+        run: |
+          for a in arm64 amd64; do
+            echo "darwin/$a"
+            GOOS=darwin GOARCH=$a go vet ./...
+            GOOS=darwin GOARCH=$a go build ./...
+          done

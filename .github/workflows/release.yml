@@ -1,0 +1,37 @@
+# This workflow publishes the GitHub release of a version of ivy. It starts
+# when a maintainer pushes an annotated tag v*, and the message of the tag
+# is the text of the release. A maintainer can also start it from the
+# Actions page for a tag that already exists. The tags of the modules fonts
+# and artborders, such as fonts/v0.4.3, do not match v*, so they get no
+# release.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to publish, such as v0.6.18
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: publish the release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # A lightweight tag has no text for the release, so the job stops on
+      # one.
+      - name: Publish the release
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git cat-file -t "refs/tags/$TAG")" = tag
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-from-tag
