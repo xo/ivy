@@ -178,10 +178,16 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 			}
 			u := unit(end.out)
 			scale, inset := s.Width, 0.0
-			if c.Default != nil {
+			switch {
+			case c.anchor != 0:
+				// ivy: the line ends under an arrow anchor (change 23)
+				if c.anchor == plusCapArrowAnchor {
+					inset = arrowAnchorInset * scale
+				}
+			case c.Default != nil:
 				scale *= c.Default.WidthScale
 				inset = c.Default.BaseInset * scale
-			} else {
+			default:
 				scale *= c.Arrow.WidthScale
 				inset = (c.Arrow.Height - c.Arrow.MiddleInset) * scale
 			}
@@ -192,11 +198,15 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 			}
 			if inset != 0 {
 				seg := toPen.Apply(Point{end.at.X - path.Points[end.other].X, end.at.Y - path.Points[end.other].Y})
-				if !end.line || math.Hypot(seg.X, seg.Y) <= inset || inset < 0 {
+				switch {
+				case end.line && math.Hypot(seg.X, seg.Y) > inset && inset > 0:
+					back := s.Transform.Apply(Point{-u.X * inset, -u.Y * inset})
+					trimmed.Points[end.index] = Point{end.at.X + back.X, end.at.Y + back.Y}
+				case c.anchor == 0:
 					return p.unsupported(r, "EMF+ custom line cap inset beyond a line segment")
 				}
-				back := s.Transform.Apply(Point{-u.X * inset, -u.Y * inset})
-				trimmed.Points[end.index] = Point{end.at.X + back.X, end.at.Y + back.Y}
+				// ivy: the anchor covers the end of a line that it
+				// cannot shorten (change 23)
 			}
 			draws = append(draws, capDraw{c, end, frame})
 		}
@@ -208,6 +218,13 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 	for _, d := range draws {
 		place := d.frame
 		place.Dx, place.Dy = d.end.at.X, d.end.at.Y
+		if d.cap.anchor != 0 {
+			// ivy: change 23
+			if err := p.backend.FillPath(anchorPath(d.cap.anchor, place), NonZero, s.Paint, clip); err != nil {
+				return err
+			}
+			continue
+		}
 		if a := d.cap.Arrow; a != nil {
 			b := pathBuilder{limit: 5}
 			sh := shape{&b, place}

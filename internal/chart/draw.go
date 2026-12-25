@@ -183,6 +183,9 @@ func (cv *canvas) draw() {
 	switch {
 	case c.unsupported != "" || len(c.plots) == 0:
 		cv.frame(plotBox)
+	case c.look != lookLibre && !c.hasSeries():
+		// Word draws only the chart area of a chart without series, as in
+		// libreoffice/docx/tdf123651.docx.
 	case c.plots[0].kind == kindPie && c.plots[0].flat3D:
 		cv.pie3D(c.pieRoom(pie3DArea(plotBox, inner, side, titled, area), inner))
 	case c.plots[0].kind == kindPie:
@@ -196,6 +199,16 @@ func (cv *canvas) draw() {
 	default:
 		cv.plane(plotBox, inner)
 	}
+}
+
+// hasSeries says whether a plot of the chart has a series.
+func (c *Chart) hasSeries() bool {
+	for _, p := range c.plots {
+		if len(p.series) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // rect fills and strokes a box. A transparent color draws nothing.

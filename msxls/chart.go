@@ -818,7 +818,7 @@ func (g *chartGroup) readType(typ uint16, b []byte) {
 // chartObject returns the object of the layout that draws the chart of the
 // records recs in a frame of w by h points, or nil.
 func (w *workbook) chartObject(look *chartLookup, recs []record, width, height float64, cfg ivy.Config) layout.Object {
-	if len(recs) == 0 || w.version < biff8 {
+	if len(recs) == 0 || w.version < biff5 {
 		return nil
 	}
 	c := readChart(recs, w)
@@ -1037,7 +1037,10 @@ func (x *chartXML) spPr(f *chartFmt, role string, index int) string {
 	case l == nil || l.auto:
 		switch role {
 		case "line":
-			b.WriteString(`<a:ln w="28575">` + solid(pal[paletteLines+index%8]) + "</a:ln>")
+			// Excel draws an automatic line of 1 point, as in
+			// poi/xls/44010-single-chart.xls on the Windows VM of the
+			// review.
+			b.WriteString(`<a:ln w="12700">` + solid(pal[paletteLines+index%8]) + "</a:ln>")
 		case "plot":
 			b.WriteString(`<a:ln w="9525">` + solid(pal[23]) + "</a:ln>")
 		default:
@@ -1610,6 +1613,9 @@ type sheetArea struct {
 // chartAreas returns the areas of the cells of a formula of a chart: areas
 // and references of 3D, joined by unions.
 func (w *workbook) chartAreas(rgce []byte) []sheetArea {
+	if w.version < biff8 {
+		return chartAreas5(rgce)
+	}
 	var out []sheetArea
 	itab := func(ixti int) int {
 		if ixti < 0 || ixti >= len(w.xti) {
@@ -1643,6 +1649,51 @@ func (w *workbook) chartAreas(rgce []byte) []sheetArea {
 				out = append(out, sheetArea{itab(int(le.Uint16(v))), sheet.Range{Row0: r, Col0: c, Row1: r, Col1: c}})
 			}
 			i += 7
+		default:
+			return out
+		}
+	}
+	return out
+}
+
+// chartAreas5 returns the areas of the cells of a formula of a chart of
+// BIFF5, as chartAreas does for BIFF8. A 3D token of BIFF5 has ixals, 8
+// bytes that are not used, itabFirst and itabLast, and then the rows of 14
+// bits and the columns of one byte. A negative ixals names a sheet of the
+// workbook by itabFirst, and the package does not read the cells of
+// another workbook.
+func chartAreas5(rgce []byte) []sheetArea {
+	var out []sheetArea
+	itab := func(v []byte) int {
+		if int16(le.Uint16(v)) >= 0 {
+			return -1
+		}
+		return int(le.Uint16(v[10:]))
+	}
+	for i := 0; i < len(rgce) && len(out) < maxPrintAreas; {
+		ptg := rgce[i]
+		base := ptg
+		if ptg >= 0x20 && ptg < 0x80 {
+			base = ptg&0x1F | 0x20
+		}
+		switch {
+		case ptg == ptgUnion, ptg == ptgRange, ptg == ptgParen:
+			i++
+		case base == ptgMemFunc:
+			i += 3
+		case base == ptgArea3d && i+21 <= len(rgce):
+			v := rgce[i+1:]
+			r0, r1 := int(le.Uint16(v[14:])&0x3FFF), int(le.Uint16(v[16:])&0x3FFF)
+			c0, c1 := int(v[18]), int(v[19])
+			if r0 <= r1 && c0 <= c1 {
+				out = append(out, sheetArea{itab(v), sheet.Range{Row0: r0, Col0: c0, Row1: r1, Col1: c1}})
+			}
+			i += 21
+		case base == ptgRef3d && i+18 <= len(rgce):
+			v := rgce[i+1:]
+			r, c := int(le.Uint16(v[14:])&0x3FFF), int(v[16])
+			out = append(out, sheetArea{itab(v), sheet.Range{Row0: r, Col0: c, Row1: r, Col1: c}})
+			i += 18
 		default:
 			return out
 		}

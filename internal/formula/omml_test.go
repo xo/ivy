@@ -99,9 +99,10 @@ func TestOMML(t *testing.T) {
 				`<m:mr><m:e>` + run("a") + `</m:e><m:e>` + run("b") + `</m:e></m:mr>` +
 				`<m:mr><m:e>` + run("c") + `</m:e><m:e>` + run("d") + `</m:e></m:mr></m:m>`,
 			want: texmath.List{texmath.Array{
-				Kind:  texmath.ArrayMatrix,
-				Rows:  [][]texmath.Node{{italic("a"), italic("b")}, {italic("c"), italic("d")}},
-				Align: []texmath.Align{texmath.AlignLeft, texmath.AlignLeft},
+				Kind:    texmath.ArrayMatrix,
+				Rows:    [][]texmath.Node{{italic("a"), italic("b")}, {italic("c"), italic("d")}},
+				Align:   []texmath.Align{texmath.AlignLeft, texmath.AlignLeft},
+				Stretch: 1.1724 / 1.2,
 			}},
 		},
 		{

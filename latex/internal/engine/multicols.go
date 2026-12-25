@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file multicols.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file multicols.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -17,7 +17,8 @@ package engine
 //
 // Column measure. Each column is (\hsize − (N−1)·\columnsep) / N wide, so the N
 // columns plus the N−1 inter-column gaps fill \hsize (integer truncation of the
-// division may leave a few sp of slack at the right edge, which is harmless).
+// division may leave a few sp of slack at the right edge, which is harmless). See
+// multicolWidth for the arithmetic at TeX's limits.
 //
 // Balancing (best-effort). Real LaTeX multicol balances iteratively, trying column
 // heights until the shortest arrangement is found. This implementation balances in
@@ -40,11 +41,24 @@ package engine
 // Degenerate N. N ≤ 1 is normal single-column typesetting: the preamble and body
 // tokens are simply handed back to the main loop at the current \hsize.
 
+// maxColumns is multicol's own limit on N.
+const maxColumns = 20
+
 // doMulticols implements \begin{multicols}{N}[preamble] … \end{multicols}.
 func (e *Engine) doMulticols() {
 	n := e.readBraceInt()
-	preamble, _ := e.scanOptBracketToks()
+	// multicol looks for the "[" with \@ifnextchar, which does not expand: a body that
+	// opens with an environment must not open its group before the multicols one.
+	preamble, _ := e.scanOptBracketToksNoExpand()
 	body := e.collectEnvBody("multicols")
+
+	// multicol.sty:149-156: an error above 20 columns, then 20 are used.
+	if n > maxColumns {
+		if !e.tolerant() {
+			e.fail("Package multicol Error: Too many columns.")
+		}
+		n = maxColumns
+	}
 
 	if n <= 1 {
 		// Degenerate: typeset preamble then body as ordinary single-column text.
@@ -59,13 +73,20 @@ func (e *Engine) doMulticols() {
 		e.contribute(span)
 	}
 
-	colWidth := (e.hsize - (n-1)*e.columnsep) / n
+	colWidth := e.multicolWidth(n)
 
 	// Typeset the whole body once, broken to the column measure.
-	savedHsize := e.hsize
-	e.hsize = colWidth
-	whole := e.typesetGroupToVbox(append([]tok{csTok("noindent")}, body...))
-	e.hsize = savedHsize
+	inner := append([]tok{csTok("noindent")}, body...)
+	inner = append(inner, csTok("par"))
+	var whole *boxNode
+	e.inMeasureGroup(func() {
+		// \linewidth is the column width inside the columns (pdflatex: 95pt for two
+		// columns in a 200pt minipage), even when a box or a wrapfigure around the
+		// environment stated its own.
+		e.setEngineDimen(saveHsize, &e.hsize, colWidth, false)
+		e.setEngineDimen(saveLineWidth, &e.lineWidth, colWidth, false)
+		whole = e.typesetGroupToVbox(inner)
+	})
 
 	// Slice the single-column vertical list into N balanced pieces and pack each
 	// as a column vbox fixed to the column measure.
@@ -97,6 +118,28 @@ func (e *Engine) doMulticols() {
 		row = append(row, b)
 	}
 	e.contribute(hpackSP(row, packNatural, 0))
+}
+
+// multicolWidth is the column measure of n columns, computed in the order of
+// multicol.sty:288-290:
+//
+//	\hsize\linewidth \advance\hsize\columnsep
+//	\advance\hsize-\col@number\columnsep
+//	\divide\hsize\col@number
+//
+// The product n·\columnsep is a <factor><internal dimen>, which TeX refuses beyond
+// \maxdimen ("Dimension too large", tex.web §460) and replaces by \maxdimen. The
+// sums are taken in 64 bits: int is 32 bits on 386 and arm, where 19 gaps of a
+// large \columnsep wrapped round to a positive width.
+func (e *Engine) multicolWidth(n int) int {
+	product := int64(n) * int64(e.columnsep)
+	if product > maxDimenSP || product < -maxDimenSP {
+		if !e.tolerant() {
+			e.fail("Dimension too large.")
+		}
+		product = max(min(product, maxDimenSP), -maxDimenSP)
+	}
+	return int((int64(e.hsize) + int64(e.columnsep) - product) / int64(n))
 }
 
 // balanceVList slices a vertical list into n pieces of roughly equal height. For

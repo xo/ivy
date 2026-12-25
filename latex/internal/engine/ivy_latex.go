@@ -107,11 +107,6 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 // paragraph, and the engine set the \mbox of \bysame on a line of its own
 // above the label of the item.
 //
-// \section[short]{title}, \subsection[short]{title} and
-// \caption[short]{title} write the short title to the contents and to the
-// lists of figures and tables, as LaTeX does. The engine took "[" for the
-// title, or wrote the long title.
-//
 // \ps@fancy sets the marks as fancyhdr does: \leftmark is the chapter, or
 // the section in a class without chapters. The engine draws the fields of
 // fancyhdr in Go, and its \leftmark stayed empty.
@@ -222,15 +217,6 @@ const ivyLaTeX = `\catcode64=11
 \def\@textsuperscript#1{{\leavevmode\gotex@ivysupraise\hbox{\gotex@ivysfsize#1}}}
 \protected\def\textsuperscript#1{\@textsuperscript{#1}}
 \long\def\@makefntext#1{\parindent 1em\noindent\hb@xt@1.8em{\hss\@makefnmark}#1}
-\let\gotex@ivyshort\relax
-\let\gotex@ivytocentry\@tocentry
-\def\@tocentry#1#2#3#4{\gotex@ivytocentry{#1}{#2}{#3}{\ifx\gotex@ivyshort\relax#4\else\gotex@ivyshort\fi}}
-\def\@gxsecopt#1#2#3#4#5[#6]#7{\gdef\gotex@ivyshort{#6}#5{#1}{#2}{#3}{#4}{#7}\global\let\gotex@ivyshort\relax}
-\def\gotex@ivyopt#1{\expandafter\let\csname gotex@ivy#1\expandafter\endcsname\csname #1\endcsname
-  \expandafter\def\csname #1\endcsname{\@ifnextchar[{\csname gotex@ivy#1opt\endcsname}{\csname gotex@ivy#1\endcsname}}%
-  \expandafter\def\csname gotex@ivy#1opt\endcsname[##1]##2{\gdef\gotex@ivyshort{##1}%
-    \csname gotex@ivy#1\endcsname{##2}\global\let\gotex@ivyshort\relax}}
-\gotex@ivyopt{@nsection}\gotex@ivyopt{@nsubsection}\gotex@ivyopt{gotex@caption@plain}
 \let\gotex@ivyenddocument\enddocument
 \def\enddocument{\gotex@ivysavetextwidth\gotex@ivyenddocument}
 \def\ps@fancy{\let\@mkboth\markboth

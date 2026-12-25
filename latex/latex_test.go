@@ -493,6 +493,29 @@ func TestNotText(t *testing.T) {
 	}
 }
 
+// TestLimits makes sure that the limits of ivy.Config bound the engine
+// (D125).
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	src := `\count1=0 \def\l{\advance\count1 by1 \expandafter\def\csname c\the\count1\endcsname{y}%
+\ifnum\count1<3000 \expandafter\l\fi}\l x\bye`
+	for _, test := range []struct {
+		lim ivy.Limits
+		err error
+	}{
+		{ivy.Limits{MaxObjects: 1000}, ivy.ErrLimit},
+		{ivy.Limits{}, nil},
+	} {
+		d, err := Open(t.Context(), strings.NewReader(src), WithConfig(ivy.Config{Fonts: fontsFS, Limits: test.lim}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.PageCount(t.Context()); !errors.Is(err, test.err) {
+			t.Errorf("expected %v with %+v, got: %v", test.err, test.lim, err)
+		}
+	}
+}
+
 func TestEmpty(t *testing.T) {
 	t.Parallel()
 	d := open(t, `\bye`)

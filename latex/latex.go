@@ -22,6 +22,13 @@
 // pages, because TeX numbers the pages and resolves the references of the
 // whole document. The context stops the run. A command that the engine does
 // not know is skipped, and the page is drawn without it.
+//
+// The limits of ivy.Config bound the run (D125). The steps of expansion,
+// the tokens of one macro and the control sequences that the document
+// defines count against MaxObjects, and the size of one paragraph counts
+// against MaxMemory. A document with too many tokens, control sequences or
+// nodes in a paragraph gives an error that wraps ivy.ErrLimit. A document
+// that takes too many steps stops there, and keeps the pages before.
 package latex
 
 import (
@@ -190,6 +197,11 @@ func (d *Document) run(ctx context.Context) (*engine.Doc, error) {
 		JobName:  jobName(d.opts.name),
 		MaxPages: lim.MaxObjects,
 		MaxDepth: lim.MaxDepth,
+		// the steps, the token lists and the control sequences count
+		// against MaxObjects, and the size of a paragraph against
+		// MaxMemory (D125)
+		MaxObjects: lim.MaxObjects,
+		MaxMemory:  lim.MaxMemory,
 	})
 	if err != nil {
 		// a run that its context stopped can run again

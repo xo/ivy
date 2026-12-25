@@ -185,3 +185,28 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     header outside a group is still malformed. PowerPoint draws the chart
     of `poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx`, whose
     EMF holds such a group. Upstream refuses the second header.
+22. `playback_nested.go` counts each slot of the object table of an
+    embedded metafile as a record of `PlayOptions.MaxEmbeddedRecords`, for
+    each draw of the metafile. Each draw allocates the table again, and a
+    metafile of a header and a table of 65535 objects costs about 3.5 MB.
+    Upstream counts only the records of the metafile, so many draws of
+    such a metafile spend memory without a limit (D125).
+23. `playback_plus_anchor.go`, `playback_plus.go`, `playback_plus_caps.go`
+    and `plus_caps.go` draw the EMF+ line caps that MS-EMFPLUS 2.1.1.17
+    does not size: the triangle and the square, round, diamond and arrow
+    anchors. Each one is a filled shape at the end of the figure, with the
+    sizes that GDI+ draws in `emf/testdata/emfplus-caps.emf`. The
+    triangle and the arrow anchor go half a width over the line, so that
+    no seam shows between them. The square
+    anchor is larger than the square of the width of the line that
+    MS-EMFPLUS gives it, as LibreOffice also draws it. The cap goes
+    through the code of the custom caps, so a dashed, compound or
+    translucent pen with such a cap is still reported. Upstream reports
+    the triangle and the round, diamond and arrow anchors, and draws the
+    square anchor as a square cap.
+24. `playback_plus.go` draws an EMF+ metafile image whose source
+    rectangle goes outside the image as the image alone, whatever the wrap
+    mode of its image attributes. GDI+ draws
+    `emf/testdata/emfplus-tile.emf` so for the wrap modes Tile,
+    TileFlipXY and Clamp with an opaque color. Before this change, ivy
+    reported the record. A bitmap keeps the wrap mode of change 17.

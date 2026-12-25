@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file kernelhelpers.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file kernelhelpers.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -522,9 +522,18 @@ const LaTeX2eKernelHelpers = `
 % not its size, is reset there; without this, every frame of a Rochester talk was
 % set at 14.4pt on 18pt lines. \normalsize also installs \@listI as \@listi
 % (size10.clo:47-53), over a style's preamble \def\@listi like tmlr.sty's.
+% Then the family is \familydefault's at medium upright (\process@table,
+% latex.ltx:9000): beamer sets \familydefault to \sfdefault, and its body is sans.
+% It comes AFTER \normalsize, at the size that set, so the family switch is the
+% last word whatever face the preamble left current. With no \familydefault at all
+% (a document with no class) the family is the roman, as in LaTeX, where
+% \familydefault is always defined (fontdef.dtx:593) and \process@table sets
+% \f@family from it (ltfssdcl.dtx:910): {\sffamily\begin{document} is roman text.
+% \gotex@normalfont reads a missing \familydefault as the roman without expanding it.
 \def\document{\gotex@bodybegins\gotex@wrapappendix\gotex@applybaselinestretch\gotex@setmeasure
   \catcode64=11 \@input{\jobname.aux}\if1\gotexatasked\else\catcode64=12 \fi\immediate\openout\@auxout=\jobname.aux
   \ifx\normalsize\@undefined\else\normalsize\fi
+  \gotex@normalfont
   \UseHook{begindocument/before}\@begindocumenthook
   \UseHook{begindocument}\UseHook{begindocument/end}\UseHook{env/document/begin}}
 % \enddocument also plants the LastPage label the lastpage package is loaded for,

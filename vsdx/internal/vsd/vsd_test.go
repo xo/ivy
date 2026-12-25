@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -361,5 +362,84 @@ func TestReadErrors(t *testing.T) {
 	}
 	if _, err := Read(t.Context(), []byte("not visio"), ivy.Limits{}); !errors.Is(err, ivy.ErrFormat) {
 		t.Errorf("expected %v, got: %v", ivy.ErrFormat, err)
+	}
+}
+
+// TestReadSharedPages makes sure that Read counts each use of a stream of
+// chunks against the limits: the pointers of 64 pages name the stream of
+// one page, which Read reads once for each pointer (D125).
+func TestReadSharedPages(t *testing.T) {
+	v := drawing(11)
+	first := v.Pages[0]
+	first.BackPage = -1
+	v.Pages = slices.Repeat([]fixture.VSDPage{first}, 64)
+	doc := v.Document()
+	// the pointers of the pages: the type 0x15, then 4 bytes of 0, the
+	// offset, the length and the format 0xd1 of a foreground page
+	var ptrs []int
+	for i := 0; i+18 <= len(doc); i++ {
+		if binary.LittleEndian.Uint32(doc[i:]) == 0x15 && binary.LittleEndian.Uint32(doc[i+4:]) == 0 && binary.LittleEndian.Uint16(doc[i+16:]) == 0xd1 {
+			ptrs = append(ptrs, i)
+		}
+	}
+	if len(ptrs) != 64 {
+		t.Fatalf("expected 64 pointers of pages, got: %d", len(ptrs))
+	}
+	for _, p := range ptrs[1:] {
+		copy(doc[p:p+18], doc[ptrs[0]:ptrs[0]+18])
+	}
+	got, err := Read(t.Context(), doc, ivy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Pages) != 64 {
+		t.Fatalf("expected 64 pages, got: %d", len(got.Pages))
+	}
+	// the chunks of one page fit in the limit, and those of 64 uses do not
+	lim := ivy.Limits{MaxObjects: 200}
+	if _, err := Read(t.Context(), drawing(11).Document(), lim); err != nil {
+		t.Fatalf("expected no error for one page, got: %v", err)
+	}
+	if _, err := Read(t.Context(), doc, lim); !errors.Is(err, ivy.ErrLimit) {
+		t.Errorf("expected %v, got: %v", ivy.ErrLimit, err)
+	}
+}
+
+// TestDecodeFormulaLong makes sure that a long chain of operators decodes
+// in a time that grows with its tokens, and that a formula whose text is
+// longer than maxFormulaBytes fails (D125).
+func TestDecodeFormulaLong(t *testing.T) {
+	// Width+Width+... in postfix order, with a sum after each term
+	b := tokens(0x75, uint32(0x60000002))
+	for range 20000 {
+		b = append(b, tokens(0x75, uint32(0x60000002), tokAdd)...)
+	}
+	if _, ok := decodeFormula(append(b, tokEnd), 11); ok {
+		t.Errorf("expected a formula of more than %d bytes to fail", maxFormulaBytes)
+	}
+	b = tokens(0x75, uint32(0x60000002))
+	for range 1000 {
+		b = append(b, tokens(1.0, tokMul)...)
+	}
+	got, ok := decodeFormula(append(b, tokEnd), 11)
+	want := "(" + strings.Repeat("(", 998) + "Width*1" + strings.Repeat(")*1", 998) + ")*1"
+	if !ok || got != want {
+		t.Errorf("expected %d bytes, got: %d bytes, %v", len(want), len(got), ok)
+	}
+}
+
+// TestNumberPictureLong makes sure that a picture of many digits shows
+// maxPictureDigits digits at most (D125).
+func TestNumberPictureLong(t *testing.T) {
+	got := numberPicture(1234.5, strings.Repeat("#,", 100000)+"0."+strings.Repeat("0", 100000))
+	want := "1,234." + "5" + strings.Repeat("0", maxPictureDigits-1)
+	if got != want {
+		t.Errorf("expected %q, got: %q", want, got)
+	}
+	if got := numberPicture(1234567, "#,##0"); got != "1,234,567" {
+		t.Errorf("expected 1,234,567, got: %q", got)
+	}
+	if got := numberPicture(123, "#,##0"); got != "123" {
+		t.Errorf("expected 123, got: %q", got)
 	}
 }

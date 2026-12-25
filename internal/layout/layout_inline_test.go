@@ -1019,3 +1019,29 @@ func TestNestedWaitingChildrenWidth(t *testing.T) {
 	inlineText(t, inlineAt(t, lines[1], 0, 0, 0), "b")
 	inlineText(t, inlineAt(t, lines[1], 0, 1), "c")
 }
+
+// TestRTLLinkLatin lays out the footnote of
+// idpf/epub/regime-anticancer-arabic.epub: a paragraph from right to left
+// that starts with "[", a link and Arabic text, and that holds Latin text.
+// The first box is at the right end of the line, and the last line ends at
+// the right.
+func TestRTLLinkLatin(t *testing.T) {
+	body := inlineBody(t, `
+      <style>
+        body { direction: rtl; width: 400px; font-size: 10px }
+        p { text-align: justify }
+      </style>
+      <p>[<a href="#x">1</a>] لمزيد من المعلومات حول هذا الفصل، مراجعة كتاب Les Chemins de l’espoir (دروب الأمل)، باريس.</p>`)
+	lines := unpack(t, only(t, body), 2)
+	first := unpack(t, lines[0], 3)
+	open, link, text := first[0], first[1], first[2]
+	if open.Text != "[" {
+		t.Fatalf("first text is %q, want %q", open.Text, "[")
+	}
+	inlineEqual(t, "open.position_x+width", open.PositionX+open.Width, 400)
+	inlineEqual(t, "link.position_x+width", link.PositionX+link.Width, open.PositionX)
+	inlineEqual(t, "text.position_x+width", text.PositionX+text.Width, link.PositionX)
+	inlineEqual(t, "text.position_x", text.PositionX, 0)
+	last := only(t, lines[1])
+	inlineEqual(t, "last.position_x+width", last.PositionX+last.Width, 400)
+}

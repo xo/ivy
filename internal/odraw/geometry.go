@@ -271,6 +271,13 @@ func (a arc) sweep(pb *okage.PathBuilder, page func(x, y float64) (float32, floa
 	} else {
 		pb.MoveTo(sx, sy)
 	}
+	// A sweep of more than a full turn is a full turn, as in
+	// internal/drawingml, so that a formula of a huge angle does not make
+	// a curve for each quarter turn (D125).
+	if math.IsNaN(sweep) {
+		sweep = 0
+	}
+	sweep = min(max(sweep, -2*math.Pi), 2*math.Pi)
 	// a cubic curve for each part of at most 90 degrees
 	parts := int(math.Ceil(math.Abs(sweep) / (math.Pi / 2)))
 	if parts == 0 {

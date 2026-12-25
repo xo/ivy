@@ -7,6 +7,8 @@ import (
 	"unicode"
 
 	"github.com/xo/okage/svg"
+
+	"github.com/xo/ivy/internal/font"
 )
 
 // Lang is a language of East Asian text. The language selects the forms of
@@ -347,9 +349,26 @@ type faceClass struct {
 	rank int
 }
 
+// standIns holds the keys of the families that stand in for an East Asian
+// font of eastAsianFonts (font.Substitute), such as Konatu for MS PGothic.
+// Such a face draws that font only, and is not a substitute of the other
+// East Asian fonts (D123).
+var standIns = func() map[string]bool {
+	m := map[string]bool{}
+	for _, f := range eastAsianFonts {
+		for _, n := range append([]string{f.Family}, f.Names...) {
+			if s, ok := font.Substitute(n); ok {
+				m[familyKey(s)] = true
+			}
+		}
+	}
+	return m
+}()
+
 // classify returns the class of face, and false when face does not look
-// like an East Asian font. It reads the names of the face only, and not its
-// data. It looks at, in this order:
+// like an East Asian font, or when it stands in for one font (standIns).
+// It reads the names of the face only, and not its data. It looks at, in
+// this order:
 //
 //  1. The names of the fonts of eastAsianFonts.
 //  2. A name in an East Asian script. The language of the name record
@@ -361,6 +380,11 @@ func classify(face *svg.FaceInfo) (faceClass, bool) {
 		return faceClass{}, false
 	}
 	c := faceClass{family: face.Families[0].Name, rank: len(eastAsianFonts)}
+	for _, f := range face.Families {
+		if standIns[familyKey(f.Name)] {
+			return faceClass{}, false
+		}
+	}
 	for _, f := range face.Families {
 		if i, ok := lookupEastAsian(f.Name); ok {
 			e := eastAsianFonts[i]
@@ -405,7 +429,8 @@ func classify(face *svg.FaceInfo) (faceClass, bool) {
 //
 // The fonts of the module github.com/xo/ivy/fonts and the Go fonts hold no
 // East Asian face for it, so EastAsian finds faces only among the fonts of
-// the system and the other font files of a program.
+// the system and the other font files of a program. Konatu, of the module,
+// stands in for MS PGothic only (standIns).
 type EastAsian struct {
 	faces []faceClass
 }

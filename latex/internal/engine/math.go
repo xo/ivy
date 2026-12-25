@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file math.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file math.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -95,23 +95,26 @@ func (e *Engine) mathRenderer() *texmath.Renderer {
 	return e.mathR
 }
 
-// mathSize is the point size at which math is rendered: the current text font's
-// size, or 10pt when no font is set.
-//
-// ⚠ It rounds, and the rounding is go-tex/math's boundary rather than a choice
-// made here: texmath.Renderer takes a whole-point size. Text faces carry the
-// table's fractional points (\Large is 14.4), so maths inside a \Large heading is
-// set at 14 where the text around it is at 14.4. That is a 2.8% mismatch on the
-// few equations that appear inside a sized heading, and it is bounded by what the
-// maths renderer accepts — widening it is a change to that module's API, not to
-// this one.
-func (e *Engine) mathSize() int {
+// mathTextPt is the point size at which math is rendered: the current text font's
+// size, or 10pt when no font is set. It is NOT rounded: 10.95 is 10.95 and \Large's
+// 14.4 is 14.4, as \textfont is in TeX (go-tex/math v0.67.0 takes a fractional size).
+func (e *Engine) mathTextPt() float64 {
 	if e.curFont != nil {
 		if s := e.curFont.sizePt(); s > 0 {
-			return int(s + 0.5)
+			return s
 		}
 	}
 	return 10
+}
+
+// mathSizes is the \textfont / \scriptfont / \scriptscriptfont size triple the
+// current text size selects (tex.web §699-§703): fontmath.ltx's \DeclareMathSizes
+// table, else latex.ltx:7782-7790 (\calculate@math@sizes) at \defaultscriptratio .7
+// and \defaultscriptscriptratio .5.
+func (e *Engine) mathSizes() texmath.Sizes {
+	pt := e.mathTextPt()
+	script, scriptscript := mathScriptSizesOf(pt)
+	return texmath.Sizes{Text: pt, Script: script, ScriptScript: scriptscript}
 }
 
 // writeMathCS encodes a control sequence into go-tex/math source, as backslash-name
@@ -280,7 +283,13 @@ func (e *Engine) makeMath(src string, display bool) mathNode {
 	if r == nil {
 		return mathNode{}
 	}
-	size := e.mathSize()
+	size := e.mathSizes()
+	// \scriptspace (tex.web §247) is read at typesetting time, so a group-local
+	// \scriptspace=0pt applies to the formulas inside it. WithScriptSpace shares
+	// the glyph cache, so the copy is free.
+	if ss, ok := e.namedDimen("scriptspace"); ok {
+		r = r.WithScriptSpace(spToPt(ss))
+	}
 	svg, m, drawn, err := e.renderMathResolvingMacros(r, src, display, size)
 	if drawn != "" {
 		src = drawn // what was DRAWN, not what was typed: this is the text layer's sentence
@@ -341,7 +350,7 @@ func (e *Engine) makeMath(src string, display bool) mathNode {
 // scanner verbatim, so without this the layer said "\RealXtrain" (226 times on one
 // corpus paper) where the page shows X with a subscript. The rendering was already
 // right; only the phrase standing over it was not. See #372.
-func (e *Engine) renderMathResolvingMacros(r *texmath.Renderer, src string, display bool, size int) (string, texmath.Metrics, string, error) {
+func (e *Engine) renderMathResolvingMacros(r *texmath.Renderer, src string, display bool, size texmath.Sizes) (string, texmath.Metrics, string, error) {
 	var svg string
 	var m texmath.Metrics
 	var err error
@@ -352,9 +361,9 @@ func (e *Engine) renderMathResolvingMacros(r *texmath.Renderer, src string, disp
 	// than once as the outer occurrence exposes the inner ones.
 	for tries := 0; tries < 64; tries++ {
 		if display {
-			svg, m, err = r.RenderDisplaySVGMetrics(src, size)
+			svg, m, err = r.RenderDisplaySVGMetricsSizes(src, size)
 		} else {
-			svg, m, err = r.RenderSVGMetrics(src, size)
+			svg, m, err = r.RenderSVGMetricsSizes(src, size)
 		}
 		if err == nil {
 			return svg, m, src, nil
@@ -693,6 +702,15 @@ func (e *Engine) expandMacroInMathSource(src, name string) (string, bool) {
 	if m.kind != mMacro {
 		return "", false
 	}
+	// A robust command is \protect\cs<space> and its body lives in \cs<space>. In a
+	// formula \protect is \@typeset@protect (empty), so \cs<space> runs: take that
+	// macro's definition here, where the arguments are still in the source string
+	// (they cannot be read from the token list the wrapper's body is).
+	if inner, ok := robustInnerName(m); ok {
+		if im := e.eq[inner]; im != nil && im.kind == mMacro {
+			m = im
+		}
+	}
 	if len(m.params) == 0 {
 		return replaceMathCS(src, name, e.flattenMathBody(e.toksToString(m.body))), true
 	}
@@ -935,6 +953,11 @@ var mathNoise = map[string]struct {
 	"hfil": {0, ``}, "hfill": {0, ``}, "hss": {0, ``}, "hfilneg": {0, ``},
 	"vfil": {0, ``}, "vfill": {0, ``}, "vss": {0, ``}, "vfilneg": {0, ``},
 	"qedhere": {0, ``}, "noalign": {1, ``},
+	// \leavevmode reaches a formula through \mbox, \makebox and \fbox, which open with
+	// it (latex.ltx:14457): a macro body flattened for the maths layer is
+	// \newcommand{\foo}[1]{\mbox{#1}} → \leavevmode\hbox{…}, and the layer printed the
+	// name as text. In maths mode it is a no-op (tex.web §1090 acts in vertical mode only).
+	"leavevmode": {0, ``},
 	// \tag{n} is the equation's NUMBER, not part of the formula. The equation
 	// environment reads it (equation.go) but \[ … \tag{1}\] does not go through that
 	// path, so the tag reached the maths layer and dropped the whole display: one
@@ -1648,6 +1671,16 @@ func (e *Engine) recordMathSkip(errMsg string) {
 func (e *Engine) doMath() {
 	open := e.srcMark()
 	src, display := e.scanMathSource()
+	// `$$` in VERTICAL mode is not a bare display: TeX reads it as the first token of
+	// a paragraph (tex.web §1138, back_input then new_graf), so the paragraph begins
+	// with its \parindent box, and init_math (§1145) ends it with line_break because
+	// head≠tail — the indent box alone makes one EMPTY line, which takes its
+	// \baselineskip like any other. Only `\noindent$$` (head=tail, pop_nest) skips it,
+	// and that case arrives here with inPar already set. Measured against tectonic in a
+	// \vbox, display x after a paragraph: +30pt, of which this line is 12 (#probe p367).
+	if display && !e.inPar {
+		e.displayParagraph() // ivy: no line after a heading, see ivy_math.go
+	}
 	e.placeMath(e.stampSrcRange(e.mathOrDiagram(src, display), open), display)
 }
 
@@ -1750,7 +1783,7 @@ func (e *Engine) collectMathUntilCS(close string) string {
 func (e *Engine) placeMath(m mathNode, display bool) {
 	if display {
 		e.displayParagraph() // ivy: see ivy_math.go
-		e.endParagraph()
+		e.endParagraphAtDisplay()
 		fil := glueNode{spec: glueSpec{stretch: unity, stretchOrder: 1}}
 		e.placeDisplay([]*boxNode{hpackSP([]node{fil, m, fil}, packTo, e.hsize)})
 		return

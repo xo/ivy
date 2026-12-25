@@ -99,9 +99,11 @@ func pp9Data(b []byte) []byte {
 // the BlipEntity9Atom records of the BlipCollection9Container, each with
 // the type of its picture, a byte that is not used, and an OfficeArtBlip
 // record (MS-PPT 2.9.73). A picture that the package does not read is nil.
+// The pictures together stay within MaxMemory (D125).
 func readBulletPictures(b []byte, lim ivy.Limits) [][]byte {
 	coll := child(pp9Data(child(child(b, rtList), rtProgTags)), rtBlipCollection9)
 	var pics [][]byte
+	left := lim.MaxMemory
 	for h, e := range children(coll) {
 		if h.Type != rtBlipEntity9Atom {
 			continue
@@ -110,9 +112,13 @@ func readBulletPictures(b []byte, lim ivy.Limits) [][]byte {
 			break
 		}
 		var data []byte
-		if len(e) > 2 {
-			data = odraw.Data(e[2:], lim.MaxMemory)
+		if len(e) > 2 && left > 0 {
+			data = odraw.Data(e[2:], left)
 		}
+		if int64(len(data)) > left {
+			data = nil
+		}
+		left -= int64(len(data))
 		pics = append(pics, data)
 	}
 	return pics

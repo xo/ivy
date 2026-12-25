@@ -61,3 +61,32 @@ func TestSpecialInfo(t *testing.T) {
 		t.Error("expected a cut exception to fail")
 	}
 }
+
+// TestSpecialInfoManyRuns checks that the language of each character of a
+// text of many runs takes a search, and not a scan of the runs before it
+// (D125). With a scan, the test takes about 3e10 steps.
+func TestSpecialInfoManyRuns(t *testing.T) {
+	le := binary.LittleEndian
+	const n = 1 << 18
+	var b []byte
+	for i := range n {
+		b = le.AppendUint32(b, 1)
+		b = le.AppendUint32(b, siLang)
+		lcid := uint16(0x0409)
+		if i%2 == 1 {
+			lcid = 0x0411
+		}
+		b = le.AppendUint16(b, lcid)
+	}
+	tx := &text{units: make([]uint16, n)}
+	tx.si = readSIRuns(b, n)
+	for i := range n {
+		want := ""
+		if i%2 == 1 {
+			want = "ja"
+		}
+		if lang, end := tx.langAt(i, "ko"); lang != want || end != i+1 {
+			t.Fatalf("character %d: expected %q to %d, got %q to %d", i, want, i+1, lang, end)
+		}
+	}
+}

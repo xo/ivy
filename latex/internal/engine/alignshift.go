@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file alignshift.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file alignshift.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -114,8 +114,8 @@ func amsAlignShifts(displayWidth int, colw []int, fields [][]int, tagw []int, mi
 
 // mathQuadSP is \fontdimen6\textfont2, the quad of the symbol font. In Computer Modern's
 // cmsy that is the design size (1em), and this engine's math face is sized by the same
-// mathSize that renders the maths, so the quad is that size in sp. The engine has no
+// mathTextPt that renders the maths, so the quad is that size in sp. The engine has no
 // \textfont register model to read it from (fontchar.go consumes \textfont).
 func (e *Engine) mathQuadSP() int {
-	return e.mathSize() * unity
+	return int(e.mathTextPt()*unity + 0.5)
 }

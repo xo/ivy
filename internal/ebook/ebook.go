@@ -79,6 +79,7 @@ html {
   font-family: serif;
   font-size: ` + strconv.Itoa(BookFontSize) + `px;
   overflow-wrap: break-word;
+  -ivy-math-size: x-height;
 }
 ` + BrowserStyle + BodyStyle + PreStyle + `pre, code, kbd, samp, tt {
   font-size: 1.0667em;

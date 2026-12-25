@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 
 	"github.com/xo/ivy"
@@ -103,6 +104,9 @@ func Read(ctx context.Context, docstream []byte, lim ivy.Limits) (*Document, err
 			m.Name, m.NameU = names[n.name], names[n.nameU]
 		}
 	}
+	if r.err != nil {
+		return nil, r.err
+	}
 	return r.doc, nil
 }
 
@@ -142,6 +146,28 @@ type reader struct {
 	version int
 	lim     ivy.Limits
 	doc     *Document
+	// objects and bytes count the chunks that the reader reads and their
+	// bytes, once for each use: pointers can name one stream many times,
+	// and each one reads its chunks again (D125). err is the error of the
+	// limit, once a count passes it.
+	objects int
+	bytes   int64
+	err     error
+}
+
+// charge counts objects and bytes that the reader reads against the
+// limits. It returns false once a count passes its limit.
+func (r *reader) charge(objects int, bytes int64) bool {
+	if r.err != nil {
+		return false
+	}
+	r.objects += objects
+	r.bytes += bytes
+	if r.objects > r.lim.MaxObjects || r.bytes > r.lim.MaxMemory {
+		r.err = fmt.Errorf("visio document that reads more than %d chunks or %d bytes: %w", r.lim.MaxObjects, r.lim.MaxMemory, ivy.ErrLimit)
+		return false
+	}
+	return true
 }
 
 // readColors reads the color table: 2 bytes, the count of the colors in
@@ -350,6 +376,9 @@ func (r *reader) readChunks(chunks []*hdgf.Chunk, id int) []*object {
 		l = nil
 	}
 	for _, c := range chunks {
+		if !r.charge(1, int64(len(c.Data))) {
+			break
+		}
 		h := c.Header
 		level := int(h.Unknown2)
 		chunkID := int(int32(h.ID))
@@ -782,7 +811,8 @@ func (o *object) end(r *reader) {
 		}
 	}
 	for _, p := range o.pending {
-		if data, ok := o.shapeData[p.data]; ok {
+		// each row that names the shape data reads its points again
+		if data, ok := o.shapeData[p.data]; ok && r.charge(1, int64(len(data))) {
 			readShapeData(p.row, data)
 		}
 	}
@@ -878,13 +908,14 @@ func readShapeData(row *Row, data []byte) {
 		n := int(binary.LittleEndian.Uint32(b[2:]))
 		b = b[6:]
 		n = min(n, len(b)/16)
-		f := "POLYLINE(" + strconv.Itoa(xType) + "," + strconv.Itoa(yType)
+		var f strings.Builder
+		f.WriteString("POLYLINE(" + strconv.Itoa(xType) + "," + strconv.Itoa(yType))
 		for i := range n {
 			x, _ := readF64(b, 16*i)
 			y, _ := readF64(b, 16*i+8)
-			f += "," + formatNum(x) + "," + formatNum(y)
+			f.WriteString("," + formatNum(x) + "," + formatNum(y))
 		}
-		row.Cells["A"] = Cell{F: f + ")"}
+		row.Cells["A"] = Cell{F: f.String() + ")"}
 	case typ == 0x82 && row.T == "NURBSTo" && len(b) >= 16:
 		last, _ := readF64(b, 0)
 		degree := int(binary.LittleEndian.Uint16(b[8:]))
@@ -892,14 +923,15 @@ func readShapeData(row *Row, data []byte) {
 		n := int(binary.LittleEndian.Uint32(b[12:]))
 		b = b[16:]
 		n = min(n, len(b)/32)
-		f := "NURBS(" + formatNum(last) + "," + strconv.Itoa(degree) + "," + strconv.Itoa(xType) + "," + strconv.Itoa(yType)
+		var f strings.Builder
+		f.WriteString("NURBS(" + formatNum(last) + "," + strconv.Itoa(degree) + "," + strconv.Itoa(xType) + "," + strconv.Itoa(yType))
 		for i := range n {
 			for j := range 4 {
 				v, _ := readF64(b, 32*i+8*j)
-				f += "," + formatNum(v)
+				f.WriteString("," + formatNum(v))
 			}
 		}
-		row.Cells["E"] = Cell{F: f + ")"}
+		row.Cells["E"] = Cell{F: f.String() + ")"}
 	}
 }
 

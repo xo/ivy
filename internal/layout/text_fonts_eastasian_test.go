@@ -78,7 +78,9 @@ func TestEastAsianSubstitute(t *testing.T) {
 		{"MS 明朝", "", "MS Mincho"},
 		{"ｍｓ　ｍｉｎｃｈｏ", "", "MS Mincho"},
 		{"MS PMincho", "", "MS Mincho"},
-		{"ＭＳ Ｐゴシック", "", "Yu Gothic"},
+		{"ＭＳ ゴシック", "", "Yu Gothic"},
+		// Konatu of the fonts module stands in for MS PGothic (D123).
+		{"ＭＳ Ｐゴシック", "", "Konatu"},
 		{"Meiryo", "", "Yu Gothic"},
 		{"SimHei", "", "Microsoft YaHei"},
 		{"Batang", "", "Malgun Gothic"},

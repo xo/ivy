@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file pdfstring.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file pdfstring.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -93,6 +93,14 @@ func (e *Engine) appendPlain(b *strings.Builder, toks []tok, depth int) {
 			}
 			continue
 		}
+		// \cs<space> is where \DeclareRobustCommand / \MakeRobust keep the original
+		// command: for an accent or text command the string layer knows by name, it
+		// is that command (a bookmark of \'e after \MakeRobust\' is é).
+		if n := strings.TrimSuffix(t.cs, " "); n != t.cs && n != "" {
+			if _, ok := textCommandReplacements[n]; ok || isAccentCS(n) {
+				t.cs = n
+			}
+		}
 		switch {
 		case isAccentCS(t.cs):
 			if base, adv, ok := accentBase(toks[i+1:]); ok {
@@ -113,7 +121,7 @@ func (e *Engine) appendPlain(b *strings.Builder, toks []tok, depth int) {
 		default:
 			if r, ok := textCommandReplacements[t.cs]; ok {
 				b.WriteString(r)
-			} else if m := e.eq[t.cs]; m != nil && m.kind == mMacro && len(m.params) == 0 && depth < 8 {
+			} else if m := e.eq[t.cs]; m != nil && m.kind == mMacro && len(m.params) == 0 && depth < 8 && !strings.HasSuffix(t.cs, " ") {
 				e.appendPlain(b, m.body, depth+1) // a param-less user macro contributes its text
 			}
 			// else unknown: drop it (never emit a literal \name)

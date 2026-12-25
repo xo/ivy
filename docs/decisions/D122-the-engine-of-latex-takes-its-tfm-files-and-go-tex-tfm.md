@@ -35,4 +35,9 @@ The maintainers decided on 2026-12-25:
    the copy, such as the fix of `parseTransform` (item 1 of "Left by phase
    8a" of `docs/BACKLOG.md`).
 
-The update is not built yet. It is work for round 24 of the review.
+Round 24 of the review built the update, to go-tex/engine 9f199f370f3a.
+The TFM files stay in `latex/internal/engine/fonts/tfm`, where upstream
+keeps them, and not in the module fonts: they hold metrics, not glyphs.
+The maintainers decided this on 2026-12-25. Round 24 kept the [h] floats
+in the text, where upstream now takes them out as floats. On 2026-12-25
+the maintainers decided that ivy follows upstream. It is not built yet.

@@ -163,10 +163,11 @@ type hyphenation struct {
 	zone float64
 }
 
-// readQuill reads the stream Quill/QuillSub/CONTENTS. It returns nil if the
-// stream has no text.
-func readQuill(data []byte, maxParts int) *quillDoc {
-	bits, err := quill.AllBits(data, maxParts)
+// readQuill reads the stream Quill/QuillSub/CONTENTS, with maxParts parts
+// of maxBytes bytes in all at most. It returns nil if the stream has no
+// text.
+func readQuill(data []byte, maxParts int, maxBytes int64) *quillDoc {
+	bits, err := quill.AllBits(data, maxParts, maxBytes)
 	if err != nil {
 		return nil
 	}

@@ -155,21 +155,38 @@ func (c *converter) substitute(e *fontEntry) string {
 	return sub
 }
 
-// fontCharset returns the value of -ivy-font-charset of the font f: its
-// \fcharset in the font table, or "" when the table gives none or when
-// Office draws the font in no other font. The layout draws Arial Unicode
-// MS, which neither the program nor the Windows VM of the review has, as
-// Word does: in Arial for the charset 0, and in MS Gothic for the charset
-// 128 (D104).
+// fontCharset returns the value of -ivy-font-charset of the font f: 0 for
+// a font of the font table that Office draws in another font, else "".
+// Word draws the text of Arial Unicode MS, which neither the program nor
+// the Windows VM of the review has, in Arial with any \fcharset or none.
+// It draws its East Asian text in MS Gothic for the \fcharset 128
+// (eastAsianSubstitute), else in the East Asian font of Word, Yu Gothic
+// for Japanese (the c134 probes of round 24). The layout draws it in
+// Arial for the charset 0 (D104).
 func (c *converter) fontCharset(f int) string {
 	e, ok := c.fonts[f]
-	if !ok || e.charset < 0 || e.charset > 255 {
+	if !ok {
 		return ""
 	}
 	if _, ok := ivyfont.OfficeSubstitute(e.name); !ok {
 		return ""
 	}
-	return strconv.Itoa(e.charset)
+	return "0"
+}
+
+// eastAsianSubstitute returns the font that Word draws the East Asian text
+// of the font e in, when Office draws e in another font and the \fcharset
+// of e is Japanese, such as MS Gothic for Arial Unicode MS of the charset
+// 128, or "" (fontCharset). The probes measured no other charset.
+func eastAsianSubstitute(e *fontEntry) string {
+	if eastAsianCharsets[e.charset] != "ja" {
+		return ""
+	}
+	if _, ok := ivyfont.OfficeSubstitute(e.name); !ok {
+		return ""
+	}
+	sub, _ := ivyfont.OfficeCharsetSubstitute(e.name, e.charset)
+	return sub
 }
 
 // hasFont reports whether the fonts of the program hold the font name.
@@ -216,6 +233,9 @@ func (c *converter) families(fonts ...int) string {
 		}
 		b.WriteString(`", `)
 		if sub := c.substitute(e); sub != "" {
+			b.WriteString(`"` + sub + `", `)
+		}
+		if sub := eastAsianSubstitute(e); sub != "" {
 			b.WriteString(`"` + sub + `", `)
 		}
 	}

@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file nfss.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file nfss.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -206,6 +206,16 @@ func (e *Engine) nfssFace(series, shape string) fontFace {
 	if !lmrDeclared[try[0]] {
 		try = append(try, series+"/n", "m/n")
 	}
+	// \ttfamily\fontsize{..}{..}\selectfont stays typewriter (ltfssbas.dtx:
+	// \selectfont reads \f@family back). The only mono face the engine embeds is
+	// the regular, so a series or shape on top of it keeps that face: pdflatex's
+	// lmtt has no bold (\bfseries is substituted by m) and the same pitch in its
+	// italic.
+	if e.nfssGet("f@family", "rm") == "tt" {
+		if m := e.eq["tt"]; m != nil && m.kind == mFont {
+			return m.font
+		}
+	}
 	sans := e.nfssGet("f@family", "rm") == "sf"
 	for _, k := range try {
 		if s, ok := nfssStandIn[k]; ok {
@@ -249,7 +259,22 @@ func (e *Engine) nfssSwitch(name string) (fontFace, bool) {
 	case "rmfamily":
 		// The family changes; series and shape stay: {\itshape\rmfamily x} is italic.
 		e.nfssSet("f@family", "rm")
-	case "normalfont", "rm":
+	case "normalfont":
+		// \normalfont is the DEFAULT family at m/n (latex.ltx: \edef\f@family
+		// {\familydefault}), not the roman: beamer.cls:252 makes it the sans. It
+		// is a copy of \rm made when the engine was built (aliasFontSwitches), so
+		// the family is read here, at each use.
+		if fam := e.defaultFamily(); fam != "rm" {
+			if m := e.eq[fam]; m != nil && m.kind == mFont {
+				// nfssSwitch sets f@family (and, for sf, series m and shape n); its
+				// face is m.font for sf and none for tt, so m.font is the answer.
+				e.nfssSwitch(fam)
+				return m.font, true
+			}
+		}
+		series, shape = "m", "n"
+		e.nfssSet("f@family", "rm")
+	case "rm":
 		series, shape = "m", "n"
 		e.nfssSet("f@family", "rm")
 	case "bf":
@@ -300,9 +325,60 @@ func (e *Engine) nfssSwitch(name string) (fontFace, bool) {
 	return nil, false
 }
 
+// runFontSwitch selects the face a font switch (\rm, \bfseries, …) stands for, at
+// the size in force: \bfseries keeps the shape and \itshape the series.
+func (e *Engine) runFontSwitch(m *meaning) {
+	face := m.font
+	if f, ok := e.nfssSwitch(m.name); ok {
+		face = f
+	}
+	e.selectFont(e.faceAtCurrentSize(face)) // group-scoped
+}
+
+// defaultFamily is the family switch \familydefault names: "sf" when it expands to
+// what \sfdefault does, "tt" for \ttdefault, "rm" otherwise. latex.ltx reads
+// \familydefault in \normalfont (\edef\f@family{\familydefault}) and at
+// \begin{document} (\process@table); beamer.cls:252 sets it to \sfdefault, which
+// is why every beamer talk is set in sans.
+func (e *Engine) defaultFamily() string {
+	fd := e.eq["familydefault"]
+	if fd == nil {
+		return "rm"
+	}
+	// The kernel's own \def\familydefault{\rmdefault}, read without expanding it:
+	// every \normalfont of a document that never changed it takes this path.
+	if fd.kind == mMacro && len(fd.body) == 1 && fd.body[0].cs_ && fd.body[0].cs == "rmdefault" {
+		if rm := e.eq["rmdefault"]; rm != nil && rm.kind == mMacro && len(rm.body) == 3 &&
+			string([]byte{byte(rm.body[0].ch), byte(rm.body[1].ch), byte(rm.body[2].ch)}) == "lmr" {
+			return "rm"
+		}
+	}
+	fam := e.expandToString([]tok{csTok("familydefault")})
+	for _, c := range [...]struct{ def, sw string }{{"sfdefault", "sf"}, {"ttdefault", "tt"}} {
+		if e.eq[c.def] != nil && fam == e.expandToString([]tok{csTok(c.def)}) {
+			return c.sw
+		}
+	}
+	return "rm"
+}
+
 // loadNFSS installs the primitives the kernel layers define \fontseries,
 // \fontshape and \selectfont through.
 func (e *Engine) loadNFSS() {
+	// \gotex@normalfont is \normalfont: the default family at medium upright, as
+	// \familydefault/\seriesdefault/\shapedefault give it (latex.ltx \normalfont).
+	// The family switch is the CURRENT binding of \sf/\tt/\rm, so a package that
+	// binds another sans is reached; one redefined as a macro falls back to \rm.
+	e.prim("gotex@normalfont", func(e *Engine) {
+		m := e.eq[e.defaultFamily()]
+		if m == nil || m.kind != mFont {
+			m = e.eq["rm"]
+		}
+		if m == nil || m.kind != mFont {
+			return
+		}
+		e.runFontSwitch(m)
+	})
 	e.prim("gotex@fontseries", func(e *Engine) {
 		req := e.expandToString(e.grabUndelimited())
 		e.nfssSet("f@series", mergeSeries(e.nfssSeries(), req, e.nfssShape()))

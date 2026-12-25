@@ -48,6 +48,75 @@ type ivyState struct {
 	// maxLevels is RunOptions.MaxDepth, the most input levels under the
 	// file that spliceInputFile reads, or zero.
 	maxLevels int
+	// maxNames, maxTokens and maxParNodes are the most control sequences,
+	// the most tokens of one replacement text and the most nodes of one
+	// paragraph of a run, from the limits of ivy.Config, or zero for the
+	// ceilings of the engine (D125).
+	maxNames, maxTokens, maxParNodes int
+}
+
+// The limits of a run of ivy (D125). The engine keeps its own ceilings,
+// which upstream measured on real documents, as the most that a run can
+// take. A smaller limit of ivy.Config lowers them.
+const (
+	// stepsPerObject is the number of steps of expansion that count as one
+	// object of MaxObjects. With the default MaxObjects, the steps reach
+	// the ceiling of the engine, maxExpandSteps.
+	stepsPerObject = 64
+	// parNodeBytes is the memory of one node of a paragraph that counts
+	// against MaxMemory. Upstream measured 28 MB for a paragraph of 10_000
+	// nodes (maxParNodes), because the cost of a paragraph grows faster
+	// than its size.
+	parNodeBytes = 2048
+)
+
+// nameLimit returns the most control sequences that a run can hold.
+func (e *Engine) nameLimit() int {
+	if e.ivy.maxNames > 0 {
+		return e.ivy.maxNames
+	}
+	return maxControlSequences
+}
+
+// tokenListLimit returns the most tokens of one replacement text.
+func (e *Engine) tokenListLimit() int {
+	if e.ivy.maxTokens > 0 {
+		return e.ivy.maxTokens
+	}
+	return maxTokenList
+}
+
+// parNodeLimit returns the most nodes of one paragraph.
+func (e *Engine) parNodeLimit() int {
+	if e.ivy.maxParNodes > 0 {
+		return e.ivy.maxParNodes
+	}
+	return maxParNodes
+}
+
+// setLimits sets the limits of a run from the objects and the memory of
+// ivy.Config. A limit that is zero or less keeps the ceiling of the
+// engine. The control sequences of the formats that the run loaded do not
+// count, so a document can define maxObjects control sequences of its own.
+func (e *Engine) setLimits(maxObjects int, maxMemory int64) {
+	if maxObjects > 0 {
+		e.ivy.maxNames = int(min(int64(maxControlSequences), int64(len(e.eq))+int64(maxObjects)))
+		e.ivy.maxTokens = min(maxTokenList, maxObjects)
+	}
+	if maxMemory > 0 {
+		e.ivy.maxParNodes = int(max(1, min(int64(maxParNodes), maxMemory/parNodeBytes)))
+	}
+}
+
+// stepLimits returns the ceilings of the steps of expansion of a run with
+// maxObjects objects: the absolute ceiling, and the ceiling of the steps
+// with no new input. It returns zero for a ceiling that the engine keeps.
+func stepLimits(maxObjects int) (steps, noProgress int) {
+	if maxObjects <= 0 {
+		return 0, 0
+	}
+	steps = int(min(int64(maxExpandSteps), int64(maxObjects)*stepsPerObject))
+	return steps, min(tightLoopSteps, steps)
 }
 
 // stopped reports whether the context of the run is done. The step counter
@@ -103,6 +172,12 @@ type RunOptions struct {
 	// MaxDepth is the most files that \input and \include read one inside
 	// the other. A file past it is not read. Zero is no limit.
 	MaxDepth int
+	// MaxObjects bounds the steps of expansion, the tokens of one
+	// replacement text and the control sequences that a document defines.
+	// MaxMemory bounds the size of one paragraph. Zero keeps the ceilings
+	// of the engine (D125).
+	MaxObjects int
+	MaxMemory  int64
 }
 
 // Doc is a document that a run put on pages.
@@ -198,6 +273,17 @@ func Compile(ctx context.Context, src []byte, ro RunOptions) (doc *Doc, err erro
 		}
 		e.ivy.done = ctx.Done()
 		e.ivy.maxLevels = max(ro.MaxDepth, 0)
+		// the formats loaded with the ceilings of the engine, and the
+		// document runs within the limits of ivy.Config
+		e.setLimits(ro.MaxObjects, ro.MaxMemory)
+		if steps, noProgress := stepLimits(ro.MaxObjects); steps > 0 {
+			if ro.StepLimit <= 0 {
+				e.stepLimit = steps
+			}
+			if ro.NoProgressLimit <= 0 {
+				e.tightLimit = noProgress
+			}
+		}
 		r, err := texmath.New(ro.Faces.Math)
 		if err != nil {
 			return nil, err
@@ -206,9 +292,16 @@ func Compile(ctx context.Context, src []byte, ro RunOptions) (doc *Doc, err erro
 		return e, nil
 	}
 	run := func(e *Engine) error {
+		// The steps of the formats do not count against the limit of the
+		// document.
+		e.steps = 0
 		_, err := e.Run(string(src))
 		if cerr := ctx.Err(); cerr != nil {
 			return cerr
+		}
+		if err != nil && e.runaway {
+			// a capacity of the engine stopped the run
+			return fmt.Errorf("latex: %w: %w", ivy.ErrLimit, err)
 		}
 		if err != nil {
 			return fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)

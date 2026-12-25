@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file font.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file font.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -11,6 +11,8 @@ import (
 
 	// ivy: the API of go-opentype on the fonts of okage, in latex/internal/opentype (D62).
 	"github.com/xo/ivy/latex/internal/opentype"
+	// ivy: the copy of go-tex/tfm in internal/tfm (D122).
+	"github.com/xo/ivy/internal/tfm"
 )
 
 // OpenTypeFont adapts a go-opentype face for the engine: it measures glyphs (in
@@ -28,6 +30,11 @@ type OpenTypeFont struct {
 	// (#714, which named this as its residual).
 	pt   float64
 	data []byte // original font bytes (for PDF embedding)
+	// designFor, when positive, is the size whose optical design this face was
+	// picked for, which differs from pt after tex.web §1259 replaced an improper at
+	// size by 10pt (see atSizeDesignedFor). A family switch at the size in force
+	// carries it (faceAtCurrentSize), as NFSS still has the size asked for.
+	designFor float64
 	// optical is this face's family size→file table, or nil for a font the host
 	// supplied. Latin Modern draws a separate face per optical size and the
 	// reference picks among them through tulmr.fd; carrying the table here is
@@ -63,10 +70,34 @@ type OpenTypeFont struct {
 	// same few outlines were rebuilt thousands of times each. That single omission
 	// accounted for most of the render's 4.2 GB of allocation and 25 M objects.
 	pathCache map[rune]string
+	// tfmS is the TFM of this face's file scaled to its size, resolved once by
+	// tfmSized (tfmDone says it was tried). See tfm_face.go.
+	tfmS    *tfm.Sized
+	tfmDone bool
+}
+
+// maxFontPt is the bound on a font size: tex.web §1259 accepts an `at' size only
+// below @'1000000000 sp = 2048pt ("Improper `at' size ... replaced by 10pt").
+// Every face is built through boundFontPt, so a size converted to sp (2048pt is
+// 2^27 sp) cannot overflow an int32 whatever the document asks for.
+const maxFontPt = 2048
+
+// boundFontPt applies tex.web §1259 to a size: anything that is not strictly
+// between 0 and 2048pt (zero, negative, 2048pt or more, NaN, either infinity) is
+// replaced by 10pt, as TeX does after its error. It does not otherwise change a
+// size: a small positive size is kept. The callers that derive a size from the
+// class base (the percentage and size-table setters, and setClassBasePt) raise a
+// result under 1pt to 1 themselves, before they call it.
+func boundFontPt(pt float64) float64 {
+	if !(pt > 0 && pt < maxFontPt) { // also true for NaN
+		return 10
+	}
+	return pt
 }
 
 // NewOpenTypeFont builds a metrics source from a font and a size in points.
 func NewOpenTypeFont(fontBytes []byte, sizePt float64) (*OpenTypeFont, error) {
+	sizePt = boundFontPt(sizePt)
 	f, err := opentype.Parse(fontBytes)
 	if err != nil {
 		return nil, err
@@ -236,7 +267,10 @@ func (o *OpenTypeFont) italCorrSP(r rune) int {
 		return ic
 	}
 	ic := 0
-	if gid, ok := o.glyphFor(r); ok {
+	if v, ok := o.tfmItalic(r); ok {
+		// The TFM is what TeX reads, so it answers where it can (tfm_face.go).
+		ic = v
+	} else if gid, ok := o.glyphFor(r); ok {
 		_, _, xMax, _, seen := o.fc.GlyphControlBox(gid)
 		if adv := o.fc.AdvanceIndexUnits(gid); seen && xMax > adv {
 			ic = ptToSP((xMax - adv) * o.fc.Scale())
@@ -454,15 +488,21 @@ func (e *Engine) renderFont() fontFace {
 }
 
 // doFontSize implements the \gotexsize primitive: it reads a permille factor and
-// switches the current font to the base (\normalsize) font scaled by that factor,
-// so \large (1200) is 1.2× the base size. selectFont scopes the change to the
+// puts the CURRENT face at the base (\normalsize) size scaled by that factor, so
+// \large (1200) is 1.2× the base size. selectFont scopes the change to the
 // current group. A font that can't rescale leaves the size unchanged.
+//
+// ⛔ The size is the base's, the FACE is the current one. A size command changes
+// the size and nothing else (\@setfontsize is \fontsize..\selectfont, which reads
+// \f@family, \f@series and \f@shape back), as doFontSizeAt below already does for
+// a class with a size table. This rebuilt e.baseFont, the roman: under the kernel's
+// own \tiny…\Huge, \sffamily\small was lmroman9 and \bfseries\large lost the bold.
 func (e *Engine) doFontSize() {
 	permille := e.scanInt()
 	if e.baseFont == nil || e.baseFontPt == 0 {
 		return
 	}
-	sf, ok := e.baseFont.(scalableFont)
+	sf, ok := e.sizeSource()
 	if !ok {
 		return
 	}
@@ -473,11 +513,45 @@ func (e *Engine) doFontSize() {
 	e.selectFont(sf.atSize(pt))
 }
 
+// sizeSource is the face a size command rescales: the current one, or the base
+// roman when the current face cannot rescale (none, \nullfont, a mock). That is
+// \selectfont's own rule (amssubstrate.go, nfss.go): a package that switches to
+// \nullfont around material it measures gets the roman back with the next size
+// command, so {\nullfont\small X} sets X in lmroman9 rather than in nothing.
+func (e *Engine) sizeSource() (scalableFont, bool) {
+	if sf, ok := e.curFont.(scalableFont); ok {
+		return sf, true
+	}
+	sf, ok := e.baseFont.(scalableFont)
+	return sf, ok
+}
+
 // mathScriptSizes is fontmath.ltx:75-86, the \DeclareMathSizes table that gives \sf@size
 // for each text size (text size -> script size, in points).
 var mathScriptSizes = [...][2]float64{
 	{5, 5}, {6, 5}, {7, 5}, {8, 6}, {9, 6}, {10, 7}, {10.95, 8}, {12, 8},
 	{14.4, 10}, {17.28, 12}, {20.74, 14.4}, {24.88, 17.28},
+}
+
+// mathSizeTriples is \DeclareMathSizes as LaTeX applies it: text size -> script and
+// scriptscript sizes, read from tectonic 0.17.0 as \f@size/\sf@size/\ssf@size after
+// \fontsize{N}{N}\selectfont and a formula, for each of the twelve sizes (fontmath.ltx:75-86).
+// ⚠ At 24.88 tectonic gives 20.74/17.28 where mathScriptSizes above (and the
+// \textsuperscript test that pins it) say 17.28; \textsuperscript is left as it was.
+var mathSizeTriples = [...][3]float64{
+	{5, 5, 5}, {6, 5, 5}, {7, 5, 5}, {8, 6, 5}, {9, 6, 5}, {10, 7, 5}, {10.95, 8, 6}, {12, 8, 6},
+	{14.4, 10, 7}, {17.28, 12, 10}, {20.74, 14.4, 12}, {24.88, 20.74, 17.28},
+}
+
+// mathScriptSizesOf is the script and scriptscript sizes of a text size of pt points:
+// the declared entry, else latex.ltx:7782-7790 (\calculate@math@sizes), .7 and .5 of it.
+func mathScriptSizesOf(pt float64) (script, scriptscript float64) {
+	for _, r := range mathSizeTriples {
+		if d := r[0] - pt; d < 0.05 && d > -0.05 {
+			return r[1], r[2]
+		}
+	}
+	return 0.7 * pt, 0.5 * pt
 }
 
 // scriptSizeOf is \sf@size for a text size of pt points: the declared entry, else
@@ -524,6 +598,7 @@ func (e *Engine) setClassBasePt(pt float64) {
 	if pt < 1 {
 		pt = 1
 	}
+	pt = boundFontPt(pt)
 	e.baseFontPt = pt
 	if sf, ok := e.baseFont.(scalableFont); ok {
 		e.baseFont = sf.atSize(pt)
@@ -562,6 +637,7 @@ type scalableFont interface {
 // or when the size stays inside this file's range, so the common case is the
 // same allocation it always was.
 func (o *OpenTypeFont) atSize(pt float64) fontFace {
+	pt = boundFontPt(pt)
 	if n := o.atOptical(pt); n != o {
 		return n
 	}
@@ -599,6 +675,13 @@ func (e *Engine) faceAtCurrentSize(f fontFace) fontFace {
 		return f
 	}
 	pt := e.curFont.sizePt()
+	// A size tex.web §1259 replaced by 10pt keeps the design NFSS picked for the size
+	// asked for: \selectfont and a family switch after it stay on that design.
+	if cur, ok := e.curFont.(*OpenTypeFont); ok && cur.designFor > 0 && pt > 0 {
+		if df, ok := f.(designedFont); ok {
+			return df.atSizeDesignedFor(cur.designFor, pt)
+		}
+	}
 	if pt <= 0 || pt == f.sizePt() {
 		return f
 	}
@@ -632,28 +715,130 @@ func (e *Engine) faceAtCurrentSize(f fontFace) fontFace {
 // like any other, so a group restores it.
 func (e *Engine) doFontSizeAt() {
 	size, ok := e.scanPtArg()
-	if !ok || size <= 0 || e.baseFontPt == 0 {
+	if !ok || e.baseFontPt == 0 {
 		return
 	}
+	size, designFor, replaced := e.checkFontSize(size)
 	norm := e.classNormalsizePt
 	if norm <= 0 {
 		norm = 10 // the design size the kernel's number macros are stated against
 	}
-	f := e.curFont
-	if f == nil {
-		f = e.baseFont
-	}
-	sf, sok := f.(scalableFont)
+	sf, sok := e.sizeSource()
 	if !sok {
 		return
 	}
 	// No rounding: the table's own number is the size. \Large is 14.4 of a 10pt
 	// body, and rounding it here was the whole defect.
 	pt := e.baseFontPt * size / norm
+	if replaced {
+		// "replaced by 10pt" is TeX's own absolute 10pt (tex.web §1259), not a table
+		// entry: it must not follow Options.Size the way a size the document wrote does.
+		pt = 10
+	}
 	if pt < 1 {
 		pt = 1
 	}
+	if df, ok := sf.(designedFont); ok && designFor > 0 {
+		e.selectFont(df.atSizeDesignedFor(designFor, pt))
+		return
+	}
 	e.selectFont(sf.atSize(pt))
+}
+
+// designedFont is a scalableFont that can pick its optical design for one size and
+// set it at another: NFSS chooses the design for the size \fontsize asked for, and
+// tex.web §1259 then replaces the AT size by 10pt, so pdflatex loads lmr17 at 10pt
+// for \fontsize{3000}.
+type designedFont interface {
+	atSizeDesignedFor(designPt, pt float64) fontFace
+}
+
+// atSizeDesignedFor returns the face whose optical design is the one the family
+// picks for designPt, set at pt. A font without an optical table has one design.
+func (o *OpenTypeFont) atSizeDesignedFor(designPt, pt float64) fontFace {
+	pt = boundFontPt(pt)
+	f, data, name := opticalProgram(o.optical, designPt)
+	if f == nil { // no table (a nil family picks nothing) or a file that will not parse
+		return o.atSize(pt)
+	}
+	return &OpenTypeFont{
+		f: f, fc: f.NewFaceAt(pt), upem: float64(f.UnitsPerEm()),
+		pt: pt, data: data, optical: o.optical,
+		fileName: name, design: opticalDesignPt(name), designFor: designPt,
+	}
+}
+
+// checkFontSize applies to a size \fontsize asked for the errors and recoveries a
+// real TeX applies on the way to loading the font, records each error in
+// e.fontErrors, and returns the size the font is loaded at. Before it, a size of 0
+// or below was dropped without a word and one of 2048pt or more was turned into
+// 10pt by boundFontPt, also without a word (go-tex/engine#1074).
+//
+// Measured against pdflatex on lmodern T1 (testdata/nfss_improper_pdflatex.golden):
+//   - |size| >= 16384pt: "Dimension too large" (tex.web §448), the size becomes
+//     ±max_dimen (16383.99998pt), and the font declaration has no such size;
+//   - a negative size: "LaTeX Error: Font <enc>/<fam>/<ser>/<shp>/<size> not found",
+//     and LaTeX falls back to its default font at 10pt;
+//   - a size whose sp rounds to 0 or reaches 2^27 (0, 0.000007, 2048 to 16383):
+//     tex.web §1259's "Improper `at' size", shared with nfssSelect, loaded at 10pt.
+//
+// A NaN or Inf, which strconv reads and TeX does not, is read the way tex.web §448
+// and §459 read a letter where a number belongs: "Missing number, treated as zero",
+// "Illegal unit of measure (pt inserted)", then a size of 0. That case was derived
+// from tex.web, not measured.
+//
+// It returns the size to load, the size whose optical design to load it from (0 =
+// the current design) and whether TeX replaced the size by its absolute 10pt.
+// NFSS substitutes the DESIGN for the size asked for, and §1259 then replaces only
+// the at size: pdflatex loads ec-lmr17 at 10pt for 2048 to 16383pt and ec-lmr5 at
+// 10pt for 0 and 0.000007pt (the golden's \fontname column).
+//
+// The size is rounded to sp before it is judged, as scan_dimen does: -0.000001pt is
+// 0sp and gets "Improper `at' size" (tectonic 0.17.0, T1/lmr), not "not found".
+//
+// Known gaps: LaTeX also switches the FACE to its default (cmr10) when the font is
+// not found, where the engine keeps the current face at 10pt; and doFontSizeAt
+// still floors a size below 1pt to 1pt, where pdflatex loads 0.00001pt at 1sp.
+func (e *Engine) checkFontSize(size float64) (float64, float64, bool) {
+	if math.IsNaN(size) || math.IsInf(size, 0) {
+		e.fontErrors = append(e.fontErrors, "Missing number, treated as zero", "Illegal unit of measure (pt inserted)")
+		size = 0
+	}
+	if math.Abs(size) >= 16384 {
+		e.fontErrors = append(e.fontErrors, "Dimension too large")
+		size = math.Copysign(float64(1<<30-1)/65536, size)
+	}
+	sp := int64(math.Round(size * 65536))
+	if sp < 0 || sp == 1<<30-1 {
+		e.fontErrors = append(e.fontErrors, "LaTeX Error: Font "+e.nfssGet("f@encoding", "T1")+"/"+
+			e.texFamily()+"/"+e.nfssSeries()+"/"+e.nfssShape()+"/"+
+			strings.TrimSuffix(nfssPrintScaled(sp), ".0")+" not found")
+		return 10, 0, true
+	}
+	if msg, improper := improperAtSize(sp); improper {
+		e.fontErrors = append(e.fontErrors, msg)
+		// 0 (and a size that rounds to it) asks for the smallest design; a positive
+		// number keeps it distinct from "no design requested".
+		return 10, max(size, 1.0/65536), true
+	}
+	return size, 0, false
+}
+
+// texFamily names the current family as LaTeX's \f@family would. The engine's
+// \f@family holds which of the three families is current (rm, sf, tt: see nfss.go),
+// and the kernel names each through \rmdefault, \sfdefault or \ttdefault
+// (classkernel.go: lmodern's lmr, lmss, lmtt unless a package redefines them).
+func (e *Engine) texFamily() string {
+	switch f := e.nfssGet("f@family", "rm"); f {
+	case "sf":
+		return e.nfssGet("sfdefault", "lmss")
+	case "tt":
+		return e.nfssGet("ttdefault", "lmtt")
+	case "rm":
+		return e.nfssGet("rmdefault", "lmr")
+	default:
+		return f
+	}
 }
 
 // doClassNormalsize implements \gotex@classnormalsize: it records the size the

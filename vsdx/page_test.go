@@ -13,6 +13,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
+	"github.com/xo/ivy/internal/drawingml"
 	"github.com/xo/ivy/internal/fixture"
 )
 
@@ -588,7 +589,9 @@ func TestEval(t *testing.T) {
 		{"1.5e1", 15, true},
 		{"Width/0", 0, false},
 		{"THEMEVAL()", 0, false},
-		{`THEMEVAL("LineWeight",0.75pt)`, 0, false},
+		{`THEMEVAL("LineWeight",0.75pt)`, 0.75 / 72, true},
+		{"THEMEGUARD(Width)", 2, true},
+		{"ISTHEMED()", 0, true},
 		{"Sheet.5!Width", 4, true},
 		{"Sheet.6!Width", 0, false},
 		{"User.Offset*2", 1, true},
@@ -615,6 +618,62 @@ func TestEval(t *testing.T) {
 		got, ok := eval(tt.f, lookup)
 		if ok != tt.ok || ok && math.Abs(got-tt.want) > 1e-9 {
 			t.Errorf("eval(%q): expected %g, %v, got: %g, %v", tt.f, tt.want, tt.ok, got, ok)
+		}
+	}
+}
+
+// TestEvalColors checks the functions of the colors and of the theme
+// against the values that Visio wrote in the cells of the masters of
+// poi/vsdx/test.vsdx.
+func TestEvalColors(t *testing.T) {
+	cellsOf := map[string]float64{
+		"User.Gray":  colorNum(hex(0xc7c7c7)),
+		"User.White": colorNum(hex(0xffffff)),
+		"User.Zero":  0,
+	}
+	lookup := func(name string) (float64, bool) {
+		v, ok := cellsOf[name]
+		return v, ok
+	}
+	env := &evalEnv{
+		theme: func(name string) (float64, bool) {
+			switch name {
+			case "FillColor":
+				return colorNum(hex(0x4f88bb)), true
+			case "BackgroundColor":
+				return colorNum(hex(0xffffff)), true
+			case "":
+				return colorNum(hex(0x41719c)), true
+			}
+			return 0, false
+		},
+		themed: true,
+		palette: func(i int) (drawingml.RGBA, bool) {
+			return hex(0x0000ff), i == 4
+		},
+	}
+	tests := []struct {
+		f, want string
+	}{
+		{"SHADE(User.White,40)", "#d5d5d5"},
+		{"SHADE(User.Gray,40)", "#9c9c9c"},
+		{"TINT(User.Gray,IF(LUM(User.Gray)<80,120,IF(LUM(User.Gray)<120,96,72)))", "#efefef"},
+		{"TINT(TINT(User.Gray,72),48)", "#f7f7f7"},
+		{"HSL(HUE(User.Gray),SAT(User.Gray),IF(LUM(User.Gray)<=120,180+LUM(User.Gray)*0.2083,205+(LUM(User.Gray)-120)*0.2917))", "#eeeeee"},
+		{"HSL(HUE(User.Gray),SAT(User.Gray),IF(LUM(User.Gray)<=120,110+LUM(User.Gray)*0.375,155+(LUM(User.Gray)-120)*0.7083))", "#d7d7d7"},
+		{"HSL(HUE(User.Gray),SAT(User.Gray),IF(LUM(User.Gray)<=120,40+LUM(User.Gray)*0.6667,120+(LUM(User.Gray)-120)*0.8333))", "#bababa"},
+		{`IF(ABS(LUMDIFF(THEMEVAL("BackgroundColor"),THEMEVAL()))<40,User.Gray,THEMEVAL())`, "#41719c"},
+		{`THEMEGUARD(User.Zero+IF(ISTHEMED(),THEMEVAL("FillColor"),1))`, "#4f88bb"},
+		{"HSL(160,240,120)", "#0000ff"},
+		{"LUM(4)", "120"},
+		{"HUE(4)", "160"},
+		{`THEMEVAL("Accent9",3)`, "3"},
+		{"LUM(5)*0+LUM(-1)", ""},
+	}
+	for _, tt := range tests {
+		got, ok := evalWith(tt.f, lookup, env)
+		if s := formatValue(got); ok != (tt.want != "") || ok && s != tt.want {
+			t.Errorf("evalWith(%q): expected %q, got: %q, %v", tt.f, tt.want, s, ok)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package pict
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"math"
@@ -343,5 +344,48 @@ func TestVectorPict(t *testing.T) {
 	}
 	if got, want := img.Bounds().Size(), image.Pt(40*vectorScale, 40*vectorScale); got != want {
 		t.Errorf("size %v, want %v", got, want)
+	}
+}
+
+// TestRepeatedShapes makes sure that each opcode that draws the last region
+// or polygon again counts its work against MaxMemory (D125).
+func TestRepeatedShapes(t *testing.T) {
+	// a region of 1000 by 1000 units, then its frame 100 times: each frame
+	// takes a mask of 4 MB
+	b := newPict2(100, 100)
+	b.u16(0x0081, 10)
+	b.box(0, 0, 1000, 1000)
+	for range 100 {
+		b.u16(0x0088)
+	}
+	if _, err := Decode(b.end(), ivy.Limits{MaxMemory: 64 << 20}); !errors.Is(err, ivy.ErrLimit) {
+		t.Errorf("region frames: expected %v, got: %v", ivy.ErrLimit, err)
+	}
+	// a polygon of 1000 points, then its frame 1000 times
+	b = newPict2(100, 100)
+	b.u16(0x0071, 10+4*1000)
+	b.box(0, 0, 100, 100)
+	for i := range 1000 {
+		b.u16(i%100, i/10)
+	}
+	for range 1000 {
+		b.u16(0x0078)
+	}
+	if _, err := Decode(b.end(), ivy.Limits{MaxMemory: 8 << 20}); !errors.Is(err, ivy.ErrLimit) {
+		t.Errorf("polygons: expected %v, got: %v", ivy.ErrLimit, err)
+	}
+}
+
+// TestPixelsRowBytes makes sure that a PixMap whose rows take no byte of
+// the picture, as a rowBytes of 0 gives, is malformed (D125).
+func TestPixelsRowBytes(t *testing.T) {
+	r := &reader{b: make([]byte, 100), lim: ivy.Limits{}.WithDefaults()}
+	pm := pixMap{bounds: rect{0, 0, 4096, 4096}, pixelSize: 32, packType: 4, cmpCount: 3}
+	if _, ok := r.pixels(pm, pm.bounds); ok {
+		t.Error("expected the pixels of rows of 0 bytes to fail")
+	}
+	pm = pixMap{bounds: rect{0, 0, 4, 4}, pixelSize: 8, rowBytes: 4}
+	if rows, ok := r.pixels(pm, pm.bounds); !ok || len(rows) != 4 {
+		t.Errorf("expected 4 rows, got: %d, %v", len(rows), ok)
 	}
 }

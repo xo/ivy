@@ -58,6 +58,28 @@ func TestBulletPictures(t *testing.T) {
 	}
 }
 
+// TestBulletPicturesBudget checks that the pictures of the bullets
+// together stay within MaxMemory, as D125 asks.
+func TestBulletPicturesBudget(t *testing.T) {
+	data := testPNG(t)
+	blip := testRecord(odraw.RecBlipPNG, 0x6E0, make([]byte, 17), data)
+	atoms := make([][]byte, 0, 5)
+	for range 5 {
+		atoms = append(atoms, testRecord(rtBlipEntity9Atom, 0, []byte{6, 6}, blip))
+	}
+	doc := testRecord(rtList, 0, pp9Tags(testRecord(rtBlipCollection9, 0, atoms...)))
+	lim := ivy.Limits{MaxMemory: int64(2*len(data) + 1)}.WithDefaults()
+	n := 0
+	for _, p := range readBulletPictures(doc, lim) {
+		if p != nil {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("expected 2 pictures within MaxMemory, got %d", n)
+	}
+}
+
 // TestStyleProps9 checks the records of a StyleTextProp9Atom of page 42 of
 // custom-geometry.ppt: a TextPFException9 with the picture and the flag of
 // the automatic numbers, an empty TextCFException9 and an empty

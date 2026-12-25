@@ -569,7 +569,8 @@ func (r *reader) polygon() ([]point, bool) {
 // from each point to the next with the pen, and the other verbs fill the
 // polygon with the even-odd rule.
 func (r *reader) poly(op int, pts []point) {
-	if len(pts) < 2 {
+	// the path of the polygon and its outline take 16 bytes for each point
+	if len(pts) < 2 || !r.charge(16*int64(len(pts))) {
 		return
 	}
 	pb := okage.NewPathBuilder()
@@ -724,6 +725,10 @@ const (
 // is the part of the region that the region inset by the size of the pen
 // does not hold. Past maxMask or maxPen, a frame paints the region.
 func (r *reader) regionOp(op int, g region) {
+	// the path of a rectangle takes 40 bytes
+	if !r.charge(40 * int64(len(g.rects)+1)) {
+		return
+	}
 	p := g.path()
 	if p == nil {
 		return
@@ -731,6 +736,10 @@ func (r *reader) regionOp(op int, g region) {
 	st := &r.st
 	w, h := g.box.dx(), g.box.dy()
 	pw, ph := st.penSize.h, st.penSize.v
+	// the mask of a frame takes 4 bytes for each pixel
+	if op&7 == 0 && int64(w)*int64(h) <= maxMask && pw <= maxPen && ph <= maxPen && !r.charge(4*int64(max(w, 0))*int64(max(h, 0))) {
+		return
+	}
 	if op&7 != 0 || int64(w)*int64(h) > maxMask || pw > maxPen || ph > maxPen {
 		r.verb(op, p, okage.FillRuleWinding, func(float32, float32) (*okage.Path, okage.FillRule) {
 			return p, okage.FillRuleWinding

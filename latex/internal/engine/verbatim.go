@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file verbatim.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file verbatim.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -19,6 +19,14 @@ import "strings"
 // the literal "\end{verbatim}" and sets each line on its own, left-aligned.
 func (e *Engine) doVerbatim() {
 	const end = `\end{verbatim}`
+	// Inside a body an environment collected up front (multicols, minipage) the
+	// text and its \end{verbatim} are pending tokens, not source: reading on would
+	// take the document that follows, and closing \begin's group here would leave
+	// the pending \end to close the one around it. The body is set as ordinary
+	// text: its catcodes are already fixed (go-tex/engine#1084).
+	if e.pendingHoldsEndOf("verbatim") {
+		return
+	}
 	startOff := e.bpos
 	rest := string(e.base[e.bpos:])
 	idx := strings.Index(rest, end)
@@ -61,6 +69,47 @@ func (e *Engine) doVerbatim() {
 	if !e.envUndefined("@doendpe") {
 		e.push([]tok{csTok("@doendpe")})
 	}
+}
+
+// pendingScanBudget bounds the pending tokens (and lists) pendingHoldsEndOf visits
+// over a whole run. It is asked once per \begin{verbatim}, and each answer may walk
+// everything still pending, so a collected body of N unmatched \begin{verbatim} costs
+// N² token visits without a bound. A real document asks from just before its own
+// \end{verbatim} and stays orders of magnitude below it.
+const pendingScanBudget = 1 << 22
+
+// pendingHoldsEndOf reports whether the pending token lists carry \end{name},
+// looking at the list being read first. Once pendingScanBudget is spent it answers
+// true: the body is then set as ordinary text, and no source is read raw on a guess.
+func (e *Engine) pendingHoldsEndOf(name string) bool {
+	for n := len(e.lists) - 1; n >= 0; n-- {
+		l := e.lists[n]
+		if e.pendingScanned >= pendingScanBudget {
+			return true
+		}
+		e.pendingScanned++
+		for i, t := range l {
+			if e.pendingScanned >= pendingScanBudget {
+				return true
+			}
+			e.pendingScanned++
+			if !t.cs_ || t.cs != "end" {
+				continue
+			}
+			rest := l[i+1:]
+			if len(rest) < len(name)+2 {
+				continue
+			}
+			got := ""
+			for _, r := range rest[1 : len(name)+1] {
+				got += string(r.ch)
+			}
+			if rest[0].cat == catBegin && got == name && rest[len(name)+1].cat == catEnd {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // doVerb implements \verb<c>…<c>: the delimiter is the first character after the

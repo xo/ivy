@@ -129,8 +129,10 @@ func TestHeadings(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := document(t, src, 0)
-	// the column of the headings is 4 digits of Calibri of 11 points wide
-	width := pt(4 * DigitOf(DefaultStyle.Font, 11).Print)
+	// the column of the headings is 3 2/3 digits of Calibri of 11 points
+	// wide for rows of 1 to 3 digits
+	digit := DigitOf(DefaultStyle.Font, 11).Print
+	width := pt((3 + 2.0/3) * digit)
 	for _, want := range []string{
 		`<colgroup><col style="width:` + width + `"><col style="width:48pt">`,
 		`<thead><tr><td class="hd"></td><td class="hd">A</td><td class="hd">B</td>`,
@@ -147,6 +149,16 @@ func TestHeadings(t *testing.T) {
 	// each band has its headings
 	if n, bands := strings.Count(doc, `<td class="hd"></td>`), strings.Count(doc, `<table class="sh"`); n != bands || n < 2 {
 		t.Errorf("expected the headings in each of the bands, got %d headings and %d bands", n, bands)
+	}
+	// a row of 4 digits makes the column 1 digit wider
+	sh.Rows[1].Index = 999
+	src, err = wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<colgroup><col style="width:` + pt((4+2.0/3)*digit) + `">`
+	if doc := document(t, src, 0); !strings.Contains(doc, want) {
+		t.Errorf("expected %q in the sheet of 1000 rows:\n%s", want, doc)
 	}
 }
 

@@ -418,14 +418,104 @@ func (b *builder) value(s *shape, name string) (string, bool) {
 	b.values[key] = cachedValue{c.v, true}
 	if i > 0 && c.f != "" && b.evalDepth < maxEvalDepth {
 		b.evalDepth++
-		v, ok := eval(c.f, b.lookup(s, b.owner(s, b.chain(s, category(name))[i])))
+		v, ok := evalWith(c.f, b.lookup(s, b.owner(s, b.chain(s, category(name))[i])), b.evalEnv(s, name))
+		// a themed cell stays themed when its formula gives the value of
+		// the theme, so that it keeps the gradients of the theme
+		if ok && c.v == themed {
+			if th, thOK := b.themeValue(s, name, ""); thOK && th == v {
+				ok = false
+			}
+		}
 		b.evalDepth--
 		if ok {
-			b.values[key] = cachedValue{formatNum(v), true}
-			return formatNum(v), true
+			b.values[key] = cachedValue{formatValue(v), true}
+			return formatValue(v), true
 		}
 	}
 	return c.v, true
+}
+
+// evalEnv returns the theme and the palette of the formula of the cell of
+// the shape s with the name, or of a cell of a section for "".
+func (b *builder) evalEnv(s *shape, name string) *evalEnv {
+	return &evalEnv{
+		theme:  func(v string) (float64, bool) { return b.themeValue(s, name, v) },
+		themed: b.theme != nil,
+		palette: func(i int) (drawingml.RGBA, bool) {
+			if c, ok := b.dr.colors[i]; ok {
+				return c, true
+			}
+			return drawingml.Black, true
+		},
+	}
+}
+
+// themeValue returns the value of the theme with the name of THEMEVAL for
+// the shape s, such as "FillColor", as a number of eval. The name "" asks
+// for the value of the theme for the cell with the name cell, which takes
+// the contrast of QuickStyleVariation as the fill and the line do.
+func (b *builder) themeValue(s *shape, cell, name string) (float64, bool) {
+	if b.theme == nil {
+		return 0, false
+	}
+	q := b.quick(s)
+	contrast := 0
+	if name == "" {
+		switch cell {
+		case "FillForegnd", "FillBkgnd":
+			name, contrast = "FillColor", variationFill
+		case "LineColor":
+			name, contrast = "LineColor", variationLine
+		case "ShdwForegnd":
+			name = "ShadowColor"
+		case "LineWeight":
+			name = "LineWeight"
+		default:
+			return 0, false
+		}
+	}
+	var c drawingml.RGBA
+	switch name {
+	case "FillColor", "FillColor2":
+		p, ok := b.themeFill(q)
+		if !ok {
+			return 0, false
+		}
+		c = p.Mean()
+		if g := p.Gradient.Stops; name == "FillColor2" && p.Kind == drawingml.PaintGradient && len(g) > 0 {
+			c = g[len(g)-1].Color
+		}
+	case "LineColor", "LineWeight":
+		l, _, ok := b.themeLine(q)
+		if !ok {
+			return 0, false
+		}
+		if name == "LineWeight" {
+			return l.Width / 72, true
+		}
+		c = l.Paint.Mean()
+	case "BackgroundColor":
+		c = b.theme.background()
+	case "Light":
+		c = b.theme.color(1, 0)
+	case "Dark":
+		c = b.theme.color(0, 0)
+	case "ShadowColor":
+		c = b.themeColor(q.shadowColor)
+	case "FontColor":
+		f, _, ok := b.themeFont(q)
+		if !ok {
+			return 0, false
+		}
+		c = f
+	default:
+		return 0, false
+	}
+	if contrast != 0 && q.variation&contrast != 0 {
+		f, l := b.themeColors(q)
+		c = b.contrast(c, f, l)
+	}
+	return colorNum(c), true
 }
 
 // cellKey is a cell of a shape, for the cache of the values.
@@ -460,6 +550,14 @@ func (b *builder) lookup(s, owner *shape) func(string) (float64, bool) {
 		v, ok := b.ref(t, name)
 		if !ok {
 			return 0, false
+		}
+		v = strings.TrimSpace(v)
+		switch {
+		case v == themed && !strings.Contains(name, "."):
+			return b.themeValue(t, name, "")
+		case strings.HasPrefix(v, "#"), strings.HasPrefix(strings.ToUpper(v), "RGB"):
+			c, ok := b.color(v)
+			return colorNum(c), ok
 		}
 		f, err := strconv.ParseFloat(v, 64)
 		return f, err == nil
@@ -553,11 +651,11 @@ func (b *builder) sectionValue(s *shape, key, row, name string) (string, bool) {
 	b.values[ck] = cachedValue{v.v, true}
 	if i > 0 && v.f != "" && b.evalDepth < maxEvalDepth {
 		b.evalDepth++
-		f, ok := eval(v.f, b.lookup(s, b.owner(s, c[i])))
+		f, ok := evalWith(v.f, b.lookup(s, b.owner(s, c[i])), b.evalEnv(s, ""))
 		b.evalDepth--
 		if ok {
-			b.values[ck] = cachedValue{formatNum(f), true}
-			return formatNum(f), true
+			b.values[ck] = cachedValue{formatValue(f), true}
+			return formatValue(f), true
 		}
 	}
 	return v.v, true

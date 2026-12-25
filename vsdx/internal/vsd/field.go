@@ -487,32 +487,40 @@ func formatNumber(v float64, unit int, pic string) string {
 	return sb.String()
 }
 
+// maxPictureDigits bounds the digits of a picture of a number. A float64
+// has 17 significant digits, and a longer picture only pads with 0.
+const maxPictureDigits = 64
+
 // numberPicture formats v with a picture of 0, #, the comma and the point:
 // a 0 is a digit that the number always shows, and a # one that it shows
-// only when it is not 0. A comma groups the thousands.
+// only when it is not 0. A comma groups the thousands. The picture shows
+// maxPictureDigits digits at most on each side of the point.
 func numberPicture(v float64, pic string) string {
 	intPart, fracPart, _ := strings.Cut(pic, ".")
-	minDec := strings.Count(fracPart, "0")
-	maxDec := minDec + strings.Count(fracPart, "#")
-	minInt := strings.Count(intPart, "0")
+	minDec := min(strings.Count(fracPart, "0"), maxPictureDigits)
+	maxDec := min(minDec+strings.Count(fracPart, "#"), maxPictureDigits)
+	minInt := min(strings.Count(intPart, "0"), maxPictureDigits)
 	s := strconv.FormatFloat(math.Abs(v), 'f', maxDec, 64)
 	ip, fp, _ := strings.Cut(s, ".")
-	for len(fp) > minDec && strings.HasSuffix(fp, "0") {
-		fp = fp[:len(fp)-1]
-	}
+	fp = fp[:max(len(strings.TrimRight(fp, "0")), min(minDec, len(fp)))]
 	if ip == "0" && minInt == 0 {
 		ip = ""
 	}
-	for len(ip) < minInt {
-		ip = "0" + ip
+	if len(ip) < minInt {
+		ip = strings.Repeat("0", minInt-len(ip)) + ip
 	}
 	if strings.Contains(intPart, ",") && len(ip) > 3 {
-		var g []string
-		for len(ip) > 3 {
-			g = append([]string{ip[len(ip)-3:]}, g...)
-			ip = ip[:len(ip)-3]
+		var g strings.Builder
+		head := len(ip) % 3
+		if head == 0 {
+			head = 3
 		}
-		ip = strings.Join(append([]string{ip}, g...), ",")
+		g.WriteString(ip[:head])
+		for i := head; i < len(ip); i += 3 {
+			g.WriteByte(',')
+			g.WriteString(ip[i : i+3])
+		}
+		ip = g.String()
 	}
 	out := ip
 	if fp != "" {

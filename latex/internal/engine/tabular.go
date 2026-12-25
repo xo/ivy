@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file tabular.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file tabular.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -984,6 +984,14 @@ func (e *Engine) readCmidTrim() (trimL, trimR bool) {
 // buildAlignedCell builds a cell's horizontal list and wraps it with \hfil glue
 // so it aligns left, centre or right when packed to the column width.
 func (e *Engine) buildAlignedCell(toks []tok, align byte, pwidth int) []node {
+	if align == 'p' {
+		// \@startpbox does \setlength\hsize{#1}\@arrayparboxrestore
+		// (latex.ltx:12290), whose \linewidth\hsize (11821) makes the column
+		// width the cell's measure, whatever surrounds the table.
+		saved, savedLine := e.hsize, e.lineWidth
+		defer func() { e.hsize, e.lineWidth = saved, savedLine }()
+		e.hsize, e.lineWidth = pwidth, pwidth
+	}
 	content := e.buildCellHList(trimSpaceToks(toks))
 	if align == 'p' { // paragraph column: line-break to the fixed width as a vbox
 		return []node{e.breakToVbox(content, pwidth)}

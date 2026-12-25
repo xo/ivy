@@ -370,7 +370,7 @@ func (d *Document) Previews(context.Context) iter.Seq2[ivy.Preview, error] {
 func (d *Document) thumbnailForms() (_ []*iff.Chunk, err error) {
 	defer recoverTo("reading djvu thumbnails", &err)
 	if d.bundle != nil {
-		return d.bundle.forms(doc.Thumbnails), nil
+		return d.bundle.forms(doc.Thumbnails)
 	}
 	return d.doc.Root.All("FORM:THUM"), nil
 }
@@ -472,7 +472,9 @@ func (d *Document) Describe(ctx context.Context) (info ivy.Info, err error) {
 	var forms []*iff.Chunk
 	first := d.doc
 	if d.bundle != nil {
-		forms = d.bundle.forms(doc.SharedAnno)
+		if forms, err = d.bundle.forms(doc.SharedAnno); err != nil {
+			return ivy.Info{}, fmt.Errorf("describing djvu: %w", err)
+		}
 		first = nil
 		if c, ok := d.bundle.pageComponent(0); ok {
 			if pd, _, err := d.bundle.page(c); err == nil {

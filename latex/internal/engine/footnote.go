@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file footnote.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file footnote.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -165,7 +165,7 @@ func (e *Engine) queueFootnoteText(mark string, text []tok) {
 	// with a \thanks and a body note: `∗ Affiliation` and `1 Note ordinaire.` there,
 	// `1. Affiliation` and `2. Note ordinaire.` here.
 	text = e.footnoteStruts(text) // ivy: see ivy_pagebreak.go
-	e.pendingFootnotes = append(e.pendingFootnotes, e.typesetGroupToVbox(e.footnoteTextBody(mark, text)))
+	e.pendingFootnotes = append(e.pendingFootnotes, e.typesetFootnoteAtColumnWidth(mark, text))
 	// ivy: in vertical mode the note goes on the list at once, as the \insert of
 	// TeX does, and as \insert does in amssubstrate.go. The \@thanks of \maketitle
 	// put it there in LaTeX, after the \vskip 1.5em, so the \addvspace of a
@@ -173,6 +173,21 @@ func (e *Engine) queueFootnoteText(mark string, text []tok) {
 	if !e.inPar {
 		e.flushFootnotes()
 	}
+}
+
+// typesetFootnoteAtColumnWidth sets the note at \columnwidth, as latex.ltx's
+// \@footnotetext does (\hsize\columnwidth): not at the \hsize of the box, float or
+// column group the \footnote is written in. A minipage states its own \columnwidth,
+// so a note inside one keeps the box width. The previous \hsize is back on every exit,
+// a panic from a strict error included.
+func (e *Engine) typesetFootnoteAtColumnWidth(mark string, text []tok) *boxNode {
+	// \@footnotetext does \hsize\columnwidth then \@parboxrestore, whose
+	// \linewidth\hsize (latex.ltx:13187, 11821) drops any surrounding measure.
+	saved, savedLine := e.hsize, e.lineWidth
+	defer func() { e.hsize, e.lineWidth = saved, savedLine }()
+	e.hsize = e.columnWidthValue()
+	e.lineWidth = e.hsize
+	return e.typesetGroupToVbox(e.footnoteTextBody(mark, text))
 }
 
 // footnoteTextBody assembles the note the way latex.ltx:13198 does — by CALLING the
@@ -203,7 +218,18 @@ func (e *Engine) queueFootnoteText(mark string, text []tok) {
 func (e *Engine) footnoteTextBody(mark string, text []tok) []tok {
 	// gotex@singlespace first: setspace.sty:449-453 sets \baselinestretch before
 	// \footnotesize, so the note's leading is the font's own.
-	body := []tok{chTok('{', catBegin), csTok("gotex@singlespace"), csTok("footnotesize")}
+	//
+	// ⛔ \reset@font before \footnotesize, as latex.ltx's \@footnotetext does
+	// (\insert\footins{\reset@font\footnotesize …}). A note is set in the document's
+	// normal face, not the face around its mark: {\itshape a\footnote{n}} has an
+	// upright note. \gotexsize used to rebuild the roman itself, which hid this
+	// missing reset; once a size command kept the current face (#1005), the note
+	// took the italic, bold or sans of the text around the mark.
+	//
+	// \normalfont and not \reset@font, which is \normalfont in latex.ltx: here the
+	// class kernel's \let\reset@font\normalfont copies a meaning that selects
+	// nothing ({\itshape\reset@font X} stays italic), a defect of its own.
+	body := []tok{chTok('{', catBegin), csTok("gotex@singlespace"), csTok("normalfont"), csTok("footnotesize")}
 	// ivy: the \insert of \@footnotetext starts with no \parshape, as TeX
 	// starts every \insert (normal_paragraph, tex.web §1099), and
 	// \@parboxrestore sets \leftskip and \rightskip to zero and
@@ -492,10 +518,13 @@ func (e *Engine) assemblePageTopskip(page []node, pageNum int, addTopskip bool) 
 		pageNum++
 	}
 	sets, page := takePageCounterSets(page)
-	pageNum = e.folioFor(pageNum, append(e.carrySets, sets...))
+	pageNum = e.folioFor(e.pageBase+pageNum, append(e.carrySets, sets...))
 	e.carrySets = nil
 	b := e.assemblePageBox(page, pageNum, addTopskip)
 	if b != nil {
+		if e.landscapeRot && e.landscapeOn {
+			b.pageRotate = 90
+		}
 		b.pageShift = e.pageMarginShift(pageNum)
 		e.attachShipPics(b, pics, pageNum)
 		if blank != nil { // ivy
@@ -583,7 +612,7 @@ func (e *Engine) assemblePageBox(page []node, pageNum int, addTopskip bool) *box
 	// silence, it is not a warning. vpackSP must stay as quiet here as it is for "plain".
 	if style == "empty" {
 		if e.vsize > 0 {
-			return e.withHeadBand(vpackSP(vlist, packTo, e.vsize)) // ivy: see ivy_pagebreak.go
+			return e.withHeadBand(e.rotateTextBlock(vpackSP(vlist, packTo, e.vsize))) // ivy: see ivy_pagebreak.go
 		}
 		// No \vsize is not "pack to zero": with no page goal there is nothing to pack
 		// to, and natural height is the only answer that does not invent one. The same
@@ -607,7 +636,7 @@ func (e *Engine) assemblePageBox(page []node, pageNum int, addTopskip bool) *box
 	// Measured against tectonic on an 11pt book: the folio centred at y=694.40
 	// there, flush left at y=102.89 here.
 	if style == "fancy" || (style != "plain" && e.hasLatexHead()) {
-		return e.assembleFancyPage(vlist)
+		return e.assembleFancyPage(vlist, style)
 	}
 	// "plain": the BODY ALONE is packed to \vsize, and the folio goes below it.
 	//
@@ -674,9 +703,9 @@ func (e *Engine) assemblePageBox(page []node, pageNum int, addTopskip bool) *box
 	// the rest of the page model can tell the two apart.
 	var out *boxNode
 	if e.vsize > 0 {
-		out = e.withFootAtFootskip(vpackSP(vlist, packTo, e.vsize), pageNum, style)
+		out = e.withFootAtFootskip(e.rotateTextBlock(vpackSP(vlist, packTo, e.vsize)), pageNum, style)
 	} else {
-		out = e.withFootAtFootskip(vpackSP(vlist, packNatural, 0), pageNum, style)
+		out = e.withFootAtFootskip(e.rotateTextBlock(vpackSP(vlist, packNatural, 0)), pageNum, style)
 	}
 	if band := e.headBand(); band > 0 {
 		// An empty head box of \headheight, then \headsep — the reference's own two
@@ -767,7 +796,7 @@ func (e *Engine) footskipGlue(blockDepth, footHeight int) (glueNode, bool) {
 // assembleFancyPage builds a \pagestyle{fancy} page: the running header (with its
 // rule) above the content, and the running footer (with its rule) at the foot, the
 // content stretched to \vsize between them. body is the content+footnotes vlist.
-func (e *Engine) assembleFancyPage(body []node) *boxNode {
+func (e *Engine) assembleFancyPage(body []node, style string) *boxNode {
 	var top []node
 	if h, ruled := e.fancyHeader(); h != nil { // ivy: see ivy_fancyhdr.go
 		top = append(top, h)
@@ -811,9 +840,10 @@ func (e *Engine) assembleFancyPage(body []node) *boxNode {
 	} else {
 		block = vpackSP(body, packNatural, 0)
 	}
+	block = e.rotateTextBlock(block)
 	block.textBlock = true
 	page := append(top, block)
-	if f := e.fancyFooter(); f != nil {
+	if f := e.pageFoot(style); f != nil {
 		// The rule travels WITH the foot, as it does inside fancyhdr's
 		// \@thefoot: \footskip is the distance to the whole foot assembly, so
 		// leaving the rule outside it would measure to the text line and put

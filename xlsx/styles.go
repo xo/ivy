@@ -270,6 +270,15 @@ func (s *styles) font(n roxmltree.Node) sheet.Font {
 			}
 		}
 	}
+	if !f.HasCharset || f.Charset == 1 {
+		// Excel takes a font with no charset, or of the charset 1
+		// (DEFAULT_CHARSET), as one of the charset 0 (ANSI) when it
+		// substitutes the font: the sheets "none", "cs0" and "cs1" of the
+		// probe c135-aum.xlsx of round 24 of the review print Arial
+		// Unicode MS as Arial, and libreoffice/xlsx/tdf41722.xlsx too
+		// (D104)
+		f.Charset, f.HasCharset = 0, true
+	}
 	if s.theme != nil && f.Family != "" {
 		latin := ""
 		switch scheme {

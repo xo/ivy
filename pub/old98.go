@@ -20,7 +20,7 @@ func (d *Document) open98(f *cfb.File, doc *contents.Document) {
 	if err != nil {
 		return
 	}
-	d.quill = readQuill(q, lim.MaxObjects)
+	d.quill = readQuill(q, lim.MaxObjects, lim.MaxMemory)
 	d.doc = doc
 	d.escher = escher98(doc)
 	d.pics = odraw.NewPictures(nil, nil, d.cfg)

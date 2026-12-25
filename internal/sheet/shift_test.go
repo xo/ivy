@@ -152,24 +152,62 @@ func TestUpright(t *testing.T) {
 }
 
 // TestLeadsRTL checks the texts of the alignment General that Excel puts at
-// the right of a cell in a sheet from left to right, as the probe
-// c126-rtl.xlsx of round 23 of the review prints them.
+// the right of a cell, in a sheet from left to right and in a sheet from
+// right to left, as the probes c126-rtl.xlsx of round 23 and c135-rtl.xlsx
+// of round 24 of the review print them.
 func TestLeadsRTL(t *testing.T) {
-	sh := &Sheet{Name: "LTR", DefaultColWidth: 20, DefaultRowHeight: 15, Page: DefaultPage}
-	w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: true}, sh, ivy.Limits{}.WithDefaults())
-	st := &Style{}
-	for text, exp := range map[string]string{
-		"שלום עולם":     "right",
-		"مرحبا بالعالم": "right",
-		"שלום abc":      "right",
-		"123 שלום":      "right",
-		"abc שלום":      "",
-		"(שלום)":        "",
-		"- مرحبا":       "",
-		"abc def":       "",
+	for _, rtl := range []bool{false, true} {
+		sh := &Sheet{Name: "Sheet", DefaultColWidth: 20, DefaultRowHeight: 15, Page: DefaultPage, RightToLeft: rtl}
+		w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: true}, sh, ivy.Limits{}.WithDefaults())
+		st := &Style{}
+		for text, exp := range map[string]string{
+			"שלום עולם":     "right",
+			"مرحبا بالعالم": "right",
+			"שלום abc":      "right",
+			"123 שלום":      "right",
+			" שלום":         "right",
+			"@שלום":         "right",
+			"abc שלום":      "",
+			"(שלום)":        "",
+			"...שלום":       "",
+			"#1 שלום":       "",
+			"- مرحبا":       "",
+			"abc def":       "",
+		} {
+			if got := w.align(&Cell{Text: text, Kind: KindText}, st); got != exp {
+				t.Errorf("%q, from right to left %t: expected %q, got %q", text, rtl, exp, got)
+			}
+		}
+	}
+}
+
+// TestNumberDown checks that a sheet of Excel puts a number of the
+// alignment General at -90 degrees at the left of its cell, and at 90
+// degrees at the right, as the probe c135-rot.xlsx of round 24 of the
+// review prints them.
+func TestNumberDown(t *testing.T) {
+	wb := &Workbook{Excel: true, Styles: []Style{{}, {Rotation: -90}, {Rotation: 90}}}
+	wb.Sheets = []*Sheet{{
+		Name: "Rot", DefaultColWidth: 48, DefaultRowHeight: 60, Page: DefaultPage,
+		Rows: []Row{{Index: 0, Cells: []Cell{
+			{Col: 0, Text: "12345", Kind: KindNumber, Value: 12345, Style: 1},
+			{Col: 1, Text: "67890", Kind: KindNumber, Value: 67890, Style: 2},
+		}}},
+	}}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	for _, test := range []struct {
+		class string
+		exp   bool
+	}{
+		{`class="s1 n`, false},
+		{`class="s2 n`, true},
 	} {
-		if got := w.align(&Cell{Text: text, Kind: KindText}, st); got != exp {
-			t.Errorf("%q: expected %q, got %q", text, exp, got)
+		if got := strings.Contains(doc, test.class); got != test.exp {
+			t.Errorf("expected %s in the document %t, got: %t\n%s", test.class, test.exp, got, doc)
 		}
 	}
 }

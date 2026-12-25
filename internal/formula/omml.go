@@ -374,9 +374,15 @@ func (r *ommlReader) groupChar(e roxmltree.Node) texmath.Node {
 }
 
 // matrix returns the node of an m:m element: its m:mr rows of m:e cells.
-// The m:mcJc of each m:mc of its properties aligns a column.
+// The m:mcJc of each m:mc of its properties aligns a column. The rows of
+// single spacing, with no m:rSpRule or the rule 0, are a line of Cambria
+// Math apart, 1.1724 em, as Word sets them: 14.04 points at 12 points in
+// poi/docx/stress007.docx, where a matrix of TeX has 1.2 em.
 func (r *ommlReader) matrix(e roxmltree.Node) texmath.Node {
 	a := texmath.Array{Kind: texmath.ArrayMatrix}
+	if v := prop(e, "mPr", "rSpRule"); v == "" || v == "0" {
+		a.Stretch = 1.1724 / 1.2
+	}
 	if pr, ok := ommlChild(e, "mPr"); ok {
 		if mcs, ok := ommlChild(pr, "mcs"); ok {
 			for mc := range mcs.Children() {

@@ -235,3 +235,36 @@ func TestChartTrendTable(t *testing.T) {
 		t.Errorf("expected one series, got %d", n)
 	}
 }
+
+// TestChartAreas5 checks the areas of the formulas of a chart of BIFF5:
+// the token ptgArea3d of libreoffice/xls/chartx2.xls of the corpus, which
+// names B2:B5 of the first sheet, and a reference of 3D to another
+// workbook, which the package does not read.
+func TestChartAreas5(t *testing.T) {
+	rgce := []byte{
+		// ptgArea3d
+		0x3B, 0xFF, 0xFF, 0, 0, 0x2F, 0, 0x57, 1, 5, 0x10, 0, 0, 0, 0, 1, 0, 4, 0, 1, 1,
+		// ptgRef3d
+		0x3A, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 7, 0xC0, 3,
+	}
+	w := &workbook{version: biff5}
+	got := w.chartAreas(rgce)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 areas, got %+v", got)
+	}
+	if a := got[0]; a.itab != 0 || a.r.Row0 != 1 || a.r.Row1 != 4 || a.r.Col0 != 1 || a.r.Col1 != 1 {
+		t.Errorf("expected B2:B5 of the sheet 0, got %+v", a)
+	}
+	if a := got[1]; a.itab != -1 || a.r.Row0 != 7 || a.r.Col0 != 3 {
+		t.Errorf("expected D8 of no sheet of the workbook, got %+v", a)
+	}
+}
+
+// TestChartAutoLine checks that the automatic line of a series of a line
+// chart is 1 point wide, as Excel draws poi/xls/44010-single-chart.xls.
+func TestChartAutoLine(t *testing.T) {
+	x := &chartXML{c: &biffChart{}, w: &workbook{version: biff8, palette: defaultPalette}}
+	if got := x.spPr(&chartFmt{}, "line", 0); !strings.Contains(got, `<a:ln w="12700">`) {
+		t.Errorf("expected a line of 1 point, got %s", got)
+	}
+}

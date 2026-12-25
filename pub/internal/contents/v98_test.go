@@ -158,3 +158,45 @@ func TestRead98Errors(t *testing.T) {
 		t.Errorf("expected a page without shapes, got: %v %+v", err, d)
 	}
 }
+
+// TestRead98Uses makes sure that Read98 counts each use of a shape and the
+// cells of each table against its limit: 100 pages name one table of 64
+// cells (D125).
+func TestRead98Uses(t *testing.T) {
+	sizes := make([]byte, 10+16*8)
+	le.PutUint16(sizes, 16)
+	le.PutUint16(sizes[2:], 16)
+	le.PutUint16(sizes[4:], 8)
+	for i := range 16 {
+		le.PutUint32(sizes[10+8*i:], uint32(100*(i%8+1)))
+	}
+	table := chunk98Data(Old98Table, tableSizes98+len(sizes), map[int]any{
+		tableColumns98: uint16(8), tableRows98: uint16(8),
+	})
+	copy(table[tableSizes98:], sizes)
+	pages := make([]int, 100)
+	for i := range pages {
+		pages[i] = 2
+	}
+	cs := chunks98{
+		{1, 0, chunk98Data(old98Doc, docPages98+10+2*len(pages), map[int]any{docPages98: pages})},
+		{2, 1, chunk98Data(old98Page, 0x40, map[int]any{pageShapes98: []int{3}})},
+		{3, 2, table},
+	}
+	d, err := Read98(cs.stream(), 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the first use takes 65 objects, the shape and its 64 cells, and each
+	// later one takes 1
+	n := 0
+	for _, pg := range d.Pages {
+		n += len(pg.Shapes)
+	}
+	if n != 16 || d.Shapes[3].Table == nil {
+		t.Errorf("expected 16 uses of the table, got: %d", n)
+	}
+	if d, err := Read98(cs.stream(), 50); err != nil || d.Shapes[3].Table != nil {
+		t.Errorf("expected a table of 64 cells to pass a limit of 50, got: %v", err)
+	}
+}

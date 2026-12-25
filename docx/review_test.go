@@ -336,8 +336,8 @@ func TestDocGridLines(t *testing.T) {
 	body := `<w:p><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>Text</w:t></w:r></w:p>` +
 		`<w:sectPr><w:docGrid w:type="lines" w:linePitch="326"/></w:sectPr>`
 	html, _ := convertHTML(t, fixture.DOCX(body))
-	if !strings.Contains(html, "line-height: 16.3pt") {
-		t.Errorf("expected lines of 16.3 points:\n%s", html)
+	if !strings.Contains(html, "-ivy-line-grid: 16.3pt") {
+		t.Errorf("expected lines on a grid of 16.3 points:\n%s", html)
 	}
 }
 
@@ -394,7 +394,7 @@ func TestPanoseSubstitute(t *testing.T) {
 		return `<w:p><w:r><w:rPr><w:rFonts w:ascii="` + font + `" w:hAnsi="` + font + `"/></w:rPr><w:t>Text</w:t></w:r></w:p>`
 	}
 	html, _ := convertHTML(t, fixture.DOCX(run("Futura Md BT")+run("Ivy Missing Mincho")+run("IRZar"), fonts))
-	if !strings.Contains(html, `&quot;Century Gothic&quot;, &quot;Futura Md BT&quot;, sans-serif`) || !strings.Contains(html, "line-height: 1.23;") {
+	if !strings.Contains(html, `&quot;Century Gothic&quot;, &quot;Futura Md BT&quot;, sans-serif`) || !strings.Contains(html, "line-height: 1.2261;") {
 		t.Errorf("expected Century Gothic before Futura Md BT, with its line:\n%s", html)
 	}
 	if !strings.Contains(html, `&quot;Ivy Missing Mincho&quot;, sans-serif`) {
@@ -405,10 +405,9 @@ func TestPanoseSubstitute(t *testing.T) {
 	}
 }
 
-// TestFontCharset checks that a font of the font table that has a
-// substitute of Office gives its w:charset to the layout, so that Arial
-// Unicode MS takes Arial for charset 0 and MS Gothic for charset 128
-// (D104), and that another font does not.
+// TestFontCharset checks that a font that has a substitute of Office gives
+// the charset 0 to the layout whatever its w:charset, so that Arial Unicode
+// MS takes Arial, as in Word (D104), and that another font gives none.
 func TestFontCharset(t *testing.T) {
 	fonts := fixture.WordPart{ID: "rIdF", Type: "fontTable", Name: "word/fontTable.xml", Data: fixture.WordXML("w:fonts", `
 <w:font w:name="Arial Unicode MS"><w:charset w:val="80"/><w:family w:val="swiss"/></w:font>
@@ -417,8 +416,8 @@ func TestFontCharset(t *testing.T) {
 		return `<w:p><w:r><w:rPr><w:rFonts w:ascii="` + font + `" w:hAnsi="` + font + `"/></w:rPr><w:t>Text</w:t></w:r></w:p>`
 	}
 	html, _ := convertHTML(t, fixture.DOCX(run("Arial Unicode MS")+run("Times New Roman"), fonts))
-	if !strings.Contains(html, "-ivy-font-charset: 128") {
-		t.Errorf("expected the charset 128 of Arial Unicode MS:\n%s", html)
+	if !strings.Contains(html, "-ivy-font-charset: 0") {
+		t.Errorf("expected the charset 0 for Arial Unicode MS:\n%s", html)
 	}
 	if n := strings.Count(html, "-ivy-font-charset"); n != 1 {
 		t.Errorf("expected the charset on the paragraph of Arial Unicode MS only, got %d:\n%s", n, html)

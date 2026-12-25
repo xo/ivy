@@ -71,6 +71,8 @@ var want = map[string]struct {
 	"word/dejavu/DejaVuSans-Oblique.ttf":     {"DejaVu Sans", "4af75fa16ee6d3ad43e1ecec41862c24954af26a55c6bb1ebb27bd486a50f5f4"},
 	"word/dejavu/DejaVuSans-BoldOblique.ttf": {"DejaVu Sans", "eb436dca0c2594b73d8b603b892e374fdfd8d885d25ffb4f18df4c4c0b49e50f"},
 
+	"word/konatu/Konatu.ttf": {"Konatu", "9cfce9eba7312a037e1e0ad2adc429d84f4fb5f40ff8a34f19ea41fc6d39d63b"},
+
 	"word/dejavu/DejaVuSansCondensed.ttf":             {"DejaVu Sans Condensed", "8550cd5ca1acb65a8fc7877c46939cd0b4d909f8e7bc1e24716873d918c5e549"},
 	"word/dejavu/DejaVuSansCondensed-Bold.ttf":        {"DejaVu Sans Condensed", "38098d0b8edd8430a0f53fb2831b5d36037563a998a620d3c87a4d7591766d20"},
 	"word/dejavu/DejaVuSansCondensed-Oblique.ttf":     {"DejaVu Sans Condensed", "dc3526fa25fae4278c4e34b47d4c049b6923421c70921032a0db11bfe9c1b0cf"},
@@ -119,6 +121,7 @@ const (
 	ofl    = "SIL OPEN FONT LICENSE Version 1.1"
 	apache = "Apache License\n                           Version 2.0"
 	dejavu = "Fonts are (c) Bitstream (see below). DejaVu changes are in public domain."
+	mit    = "Permission is hereby granted, free of charge, to any person obtaining a copy"
 )
 
 // licenses holds the license file of each folder, with a text of its
@@ -136,6 +139,8 @@ var licenses = map[string]string{
 	"word/ir/OFL-IRYakout.txt":  ofl,
 	"word/literata/OFL.txt":     ofl,
 	"word/dejavu/LICENSE":       dejavu,
+	"word/konatu/LICENSE":       mit,
+	"word/konatu/README.txt":    "This work is licensed under The MIT License.",
 }
 
 // TestFonts makes sure that each file of FS is a TrueType font of its
@@ -182,9 +187,9 @@ func TestFonts(t *testing.T) {
 }
 
 // TestLicenses makes sure that each folder holds its license: the SIL Open
-// Font License 1.1, the Apache License 2.0 for Droid Sans Fallback, or the
+// Font License 1.1, the Apache License 2.0 for Droid Sans Fallback, the
 // license of Bitstream Vera, with the changes of DejaVu in the public
-// domain, for DejaVu Sans.
+// domain, for DejaVu Sans, or the MIT License for Konatu.
 func TestLicenses(t *testing.T) {
 	t.Parallel()
 	for name, text := range licenses {

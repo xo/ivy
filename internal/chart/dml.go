@@ -45,6 +45,7 @@ func Parse(buf []byte, opts Options) (c *Chart, err error) {
 		return nil, fmt.Errorf("chart space without c:chart: %w", ivy.ErrFormat)
 	}
 	c = newChart(opts)
+	c.flatPieRoom = true
 	theme := withOffice(opts.Theme)
 	p := &dmlParser{c: c, theme: theme, colors: &drawingml.Colors{Theme: theme}, budget: min(lim.MaxObjects, maxPoints), srcFormat: opts.SourceFormat, srcCells: opts.SourceCells}
 	c.font = p.fontName("+mn-lt")
@@ -74,6 +75,11 @@ func Parse(buf []byte, opts Options) (c *Chart, err error) {
 		// A chart of a sheet has the settings of its printing, and a white
 		// chart area with a border.
 		c.fill, c.border = color.NRGBA{255, 255, 255, 255}, gridGray
+	} else if opts.Style != nil {
+		// Word draws a white chart area with a gray border when the part
+		// has no c:spPr, as in libreoffice/docx/chart-prop.docx, and
+		// PowerPoint, which gives no Style, draws none.
+		c.fill, c.border = color.NRGBA{255, 255, 255, 255}, color.NRGBA{0x86, 0x86, 0x86, 255}
 	}
 	for i := range 36 {
 		c.colors = append(c.colors, accent(theme, i))
@@ -408,7 +414,11 @@ func (p *dmlParser) richText(n roxmltree.Node) richText {
 							line = nil
 						}
 						if part != "" && size < maxText*16 && len(rt.spans) < maxLines {
-							line = append(line, span{text: part, st: st})
+							sp := span{text: part, st: st}
+							if r.TagName().Name() == "fld" {
+								sp.field = ooxml.Attr(r, "type")
+							}
+							line = append(line, sp)
 							size += len(part)
 						}
 					}
@@ -603,8 +613,13 @@ func (p *dmlParser) plotArea(n roxmltree.Node) {
 		}
 		ids := axisIDs(e)
 		if len(first) >= 2 && len(ids) >= 2 && (ids[0] != first[0] || ids[1] != first[1]) {
-			if a, b, ok := pair(ids); ok {
-				pl.secondary = true
+			// Office draws the series of a deleted secondary axis of
+			// values on the scale of the primary one, as Word draws
+			// libreoffice/docx/tdf138773.docx.
+			if a, b, ok := pair(ids); ok && b.deleted {
+				pl.group2 = true
+			} else if ok {
+				pl.secondary, pl.group2 = true, true
 				if !c.val2.present {
 					c.cat2, c.val2 = a, b
 				}

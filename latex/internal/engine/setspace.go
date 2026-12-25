@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file setspace.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file setspace.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -19,11 +19,27 @@ import "strconv"
 // records that an explicit spacing command has run, so applyBaselineStretch does not
 // re-apply the \baselinestretch macro over a setspace-chosen (size-adjusted) skip.
 func (e *Engine) setLineStretch(f float64) {
-	if f <= 0 {
-		f = 1
+	e.setLineStretchDec(strconv.FormatFloat(f, 'f', -1, 64))
+}
+
+// setLineStretchDec is setLineStretch for a factor written as the document wrote
+// it. The product is TeX's: the decimal becomes a scaled point fraction first
+// (texMulDecimal), so 14.5pt x 1.241 is 17.99446pt as in pdfTeX, not the 17.9945pt
+// a float multiplication rounds to.
+func (e *Engine) setLineStretchDec(s string) {
+	s = trimSpaces(s)
+	if _, ok := texMulDecimal(65536, s); !ok {
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			f = 1
+		}
+		s = strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	if v, _ := texMulDecimal(65536, s); v <= 0 {
+		s = "1"
 	}
 	e.prevBaselineskip = e.baselineskip
-	e.baselineskip = int(float64(e.baseBaselineskip)*f + 0.5)
+	e.baselineskip, _ = texMulDecimal(e.baseBaselineskip, s)
 	e.explicitStretch = true
 	e.syncNormalBaselineskip()
 	e.refreshStrutBox()
@@ -52,7 +68,12 @@ func (e *Engine) refreshStrutBox() {
 // \@arrayparboxrestore sets \baselineskip FROM it inside every array cell and
 // parbox, and classes measure struts with it.
 func (e *Engine) syncNormalBaselineskip() {
-	e.setNamedSkip("normalbaselineskip", glueSpec{width: e.baselineskip})
+	// Local, like \baselineskip beside it: set@fontsize assigns it inside the
+	// \selectfont that a group's size or spacing change runs, so it comes back at
+	// the closing brace with the skip it was copied from.
+	if m := e.eq["normalbaselineskip"]; m != nil && m.kind == mSkipRef && m.code >= 0 && m.code < registerPoolSize {
+		e.setSkip(m.code, glueSpec{width: e.baselineskip}, false)
+	}
 }
 
 // applyBaselineStretch honors LaTeX's NATIVE line-spacing mechanism at
@@ -125,16 +146,24 @@ func doubleStretch(ptsize int) float64 {
 // doSetstretch implements \setstretch{f} and \linespread{f}: read the factor and
 // apply it. A malformed factor leaves the spacing unchanged.
 func (e *Engine) doSetstretch() {
-	if f, ok := parseFloatArg(e.readBraceName()); ok {
-		e.setLineStretch(f)
+	if arg := e.readBraceName(); parseOK(arg) {
+		e.setLineStretchDec(arg)
 		// \setstretch / \linespread are the two setspace commands a document uses
 		// INSIDE a group to space one piece of the page — a title block, a quotation
 		// — and real LaTeX restores \baselinestretch at the closing brace. Record the
-		// old skip so the group does too. The named commands and the spacing
-		// environment are left alone: they are used for stretches of the document,
-		// and making them group-local as well regressed the corpus (issue #247).
+		// old skip so the group does too. The named commands are group-local too
+		// (setLocalLineStretch); the spacing environment restores its own.
 		e.markBaselineskipGroupLocal()
 	}
+}
+
+// setLocalLineStretch is setLineStretch for the named setspace commands.
+// setspace.sty defines \singlespacing, \onehalfspacing and \doublespacing as
+// \renewcommand{\baselinestretch}{...}, a group-local redefinition, so a use
+// inside a group (a titlepage environment, \begingroup) ends with the group.
+func (e *Engine) setLocalLineStretch(f float64) {
+	e.setLineStretch(f)
+	e.markBaselineskipGroupLocal()
 }
 
 // markBaselineskipGroupLocal records the value \baselineskip had before the
@@ -149,21 +178,88 @@ func (e *Engine) markBaselineskipGroupLocal() {
 	e.save = append(e.save, saveItem{kind: saveBaselineskip, oldd: e.prevBaselineskip})
 }
 
-// doSpacing implements \begin{spacing}{f}: save the current \baselineskip so
-// \end{spacing} can restore it, then apply the factor.
+// parseOK reports whether s is a decimal factor parseFloatArg accepts.
+func parseOK(s string) bool {
+	_, ok := parseFloatArg(s)
+	return ok
+}
+
+// doSpacing implements \spacing{f}, the begin code of the spacing environment.
+// setspace.sty:525-531 puts the group inside the environment's own code —
+// \par\begingroup\setstretch{#1} — and \restore@spacing (516-523) closes it with
+// \endgroup, so the restore does not depend on the \begin that called it: a bare
+// \spacing{2}...\endspacing, as a class or a \let alias writes it, restores too.
+// The factor is applied group-locally, exactly like \setstretch, so one mechanism
+// restores it and a named command used inside composes with it, LIFO, as the
+// package does.
 func (e *Engine) doSpacing() {
-	e.spacingSaved = append(e.spacingSaved, e.baselineskip)
-	if f, ok := parseFloatArg(e.readBraceName()); ok {
-		e.setLineStretch(f)
+	e.doPar() // the \par of \spacing (setspace.sty:526)
+	e.beginGroupKind(semiSimpleGroup)
+	if arg := e.readBraceName(); parseOK(arg) {
+		e.setLineStretchDec(arg)
+		e.markBaselineskipGroupLocal()
 	}
 }
 
-// endSpacing restores the \baselineskip saved by the matching \begin{spacing}.
+// endSpacing is \endspacing, \restore@spacing (setspace.sty:516-523):
+//
+//	\par \vskip\parskip \vskip\baselineskip \endgroup \vskip-\parskip \vskip-\baselineskip
+//
+// The first two skips are read inside the group, with the stretched \baselineskip,
+// and the last two after it, with the outer one; what stays on the list is the
+// difference, which pdfTeX measures as 28.89pt where the engine left 14.45pt.
 func (e *Engine) endSpacing() {
-	if n := len(e.spacingSaved); n > 0 {
-		e.baselineskip = e.spacingSaved[n-1]
-		e.spacingSaved = e.spacingSaved[:n-1]
-	}
+	e.doPar()
+	e.contribute(glueNode{spec: e.namedSkip("parskip")})
+	e.contribute(glueNode{spec: glueSpec{width: e.baselineskip}})
+	e.closeSemiSimple()
+	// \vskip-\parskip is read after \endgroup (setspace.sty:521): the OUTER \parskip.
+	e.contribute(glueNode{spec: negGlue(e.namedSkip("parskip"))})
+	e.contribute(glueNode{spec: glueSpec{width: -e.baselineskip}})
+}
+
+// doStretchSpace implements the begin code of the onehalfspace and doublespace
+// environments (setspace.sty:534-546): \begingroup \onehalfspacing, with no \par.
+// Their end code is \restore@spacing, endSpacing's.
+func (e *Engine) doStretchSpace(f float64) {
+	e.beginGroupKind(semiSimpleGroup)
+	e.setLocalLineStretch(f)
+}
+
+// doSinglespace implements the begin code of the singlespace environment
+// (setspace.sty:489-493): \vskip\baselineskip \setstretch{1} \vskip-\baselineskip.
+// A \vskip in horizontal mode ends the paragraph first, which is doPar here. The
+// two skips differ by what the stretch does to \baselineskip between them.
+func (e *Engine) doSinglespace() {
+	e.doPar()
+	e.contribute(glueNode{spec: glueSpec{width: e.baselineskip}})
+	e.setLocalLineStretch(1)
+	e.contribute(glueNode{spec: glueSpec{width: -e.baselineskip}})
+}
+
+// endSinglespace is the end code of singlespace (setspace.sty:494): \par.
+func (e *Engine) endSinglespace() { e.doPar() }
+
+// doSinglespaceStar implements the begin code of singlespace* (setspace.sty:
+// 499-503): \setstretch{1} \vskip-\baselineskip, with no \par before it.
+func (e *Engine) doSinglespaceStar() {
+	e.setLocalLineStretch(1)
+	e.doPar()
+	e.contribute(glueNode{spec: glueSpec{width: -e.baselineskip}})
+}
+
+// endSinglespaceStar is the end code of singlespace* (setspace.sty:503):
+// \vskip-0.5\baselineskip, read with the single-spaced \baselineskip before the
+// environment's own group closes.
+func (e *Engine) endSinglespaceStar() {
+	e.doPar()
+	e.contribute(glueNode{spec: glueSpec{width: -e.baselineskip / 2}})
+}
+
+// negGlue is \vskip-<glue>: every component changes sign, the orders stay.
+func negGlue(g glueSpec) glueSpec {
+	g.width, g.stretch, g.shrink = -g.width, -g.stretch, -g.shrink
+	return g
 }
 
 // singleSpaceUnderSetspace gives a float or a footnote the single spacing setspace.sty
@@ -257,4 +353,43 @@ func (e *Engine) baselineStretchFactor() float64 {
 		return 1
 	}
 	return f
+}
+
+// texMulDecimal multiplies the scaled value v by the decimal s the way TeX
+// multiplies a dimension by a decimal factor (\baselineskip=1.241\baselineskip):
+// the fraction is first rounded to a 16.16 fixed-point number by tex.web's
+// round_decimals (§102), then v*int + xn_over_d(v, frac, 65536) (§453). ok is false
+// when s is not a plain non-negative decimal.
+func texMulDecimal(v int, s string) (int, bool) {
+	var ip int64
+	var dig []int64
+	i, sawDigit, sawDot := 0, false, false
+	for ; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+			sawDigit = true
+			switch {
+			case !sawDot:
+				if ip = ip*10 + int64(c-'0'); ip > 16383 {
+					return 0, false
+				}
+			case len(dig) < 17: // TeX keeps at most 17 fraction digits
+				dig = append(dig, int64(c-'0'))
+			}
+		case c == '.' && !sawDot:
+			sawDot = true
+		default:
+			return 0, false
+		}
+	}
+	if !sawDigit {
+		return 0, false
+	}
+	var a int64
+	for k := len(dig); k > 0; k-- {
+		a = (a + dig[k-1]*131072) / 10
+	}
+	frac := (a + 1) / 2
+	return int(int64(v)*ip + int64(v)*frac/65536), true
 }

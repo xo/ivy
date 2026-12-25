@@ -115,12 +115,23 @@ func TestPlayEMFPlusMetafileImageLimits(t *testing.T) {
 		}
 	}
 	// Records are budgeted across every drawing of every embedded file.
+	// ivy: so are the 3 slots of its object table (change 22).
 	twice := plusScene(96, 64, plusObj(1, 5, metafileImageObj(3, innerEMF())), draw, draw)
-	if _, _, err := report(twice, PlayOptions{MaxEmbeddedRecords: 12}); err != nil {
+	if _, _, err := report(twice, PlayOptions{MaxEmbeddedRecords: 18}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := report(twice, PlayOptions{MaxEmbeddedRecords: 11}); !errors.Is(err, ErrLimit) {
+	if _, _, err := report(twice, PlayOptions{MaxEmbeddedRecords: 17}); !errors.Is(err, ErrLimit) {
 		t.Fatal("record budget", err)
+	}
+	// ivy: a metafile of a header and a table of 65535 objects costs its
+	// table for each draw (change 22).
+	empty := emfScene(40, 20, 65535)
+	draws := [][]byte{plusObj(1, 5, metafileImageObj(3, empty))}
+	for range 20 {
+		draws = append(draws, draw)
+	}
+	if _, _, err := report(plusScene(96, 64, draws...), PlayOptions{}); !errors.Is(err, ErrLimit) {
+		t.Fatal("object table budget", err)
 	}
 	// So are pixels: the embedded picture spends the same image budget.
 	info, bits := sceneDIB(4, 4, false, quadrants)

@@ -2,7 +2,6 @@ package docx
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -41,12 +40,15 @@ var highlights = map[string]string{
 // documents use most, as a multiple of the font size: the ascent, the
 // descent and the line gap of the font. Word and LibreOffice multiply this
 // height for the spacing of the lines, and CSS multiplies the font size.
+// Arial and Times New Roman have 1.15, not the 1.1499 of their metrics:
+// Word sets 40 lines of Times New Roman at 12 points 13.8021 points apart
+// (the c134 probes of round 24).
 var lineRatios = map[string]float64{
 	"calibri": 1.2207, "carlito": 1.2207, "calibri light": 1.2207,
 	"cambria": 1.1719, "caladea": 1.1719,
-	"arial": 1.1499, "liberation sans": 1.1499, "helvetica": 1.1499,
-	"arial narrow": 1.1499, "nimbus sans narrow": 1.1499,
-	"times new roman": 1.1499, "liberation serif": 1.1499, "times": 1.1499,
+	"arial": 1.15, "liberation sans": 1.15, "helvetica": 1.15,
+	"arial narrow": 1.15, "nimbus sans narrow": 1.15,
+	"times new roman": 1.15, "liberation serif": 1.15, "times": 1.15,
 	"courier new": 1.1328, "liberation mono": 1.1328, "courier": 1.1328,
 	"aptos": 1.2, "verdana": 1.2153, "tahoma": 1.207,
 	"century gothic": 1.2261, "urw gothic": 1.2261,
@@ -208,21 +210,20 @@ func (c *converter) family(p props) string {
 	return strings.Join(parts, ", ") + ", " + generic
 }
 
-// charset returns the value of -ivy-font-charset of the properties: the
-// charset of Windows of the Latin font in the font table, or "" when the
-// table gives none or when Office draws the font in no other font. The
-// layout draws Arial Unicode MS, which neither the program nor the Windows
-// VM of the review has, as Word does: in Arial for the charset 0, and in
-// MS Gothic for the charset 128 (D104).
+// charset returns the value of -ivy-font-charset of the properties: 0 for
+// a Latin font that Office draws in another font, else "". Word draws
+// Arial Unicode MS, which neither the program nor the Windows VM of the
+// review has, in Arial whatever the w:charset of the font table, and its
+// East Asian text in the East Asian font of Word, Yu Gothic for Japanese.
+// The layout draws it in Arial for the charset 0, and in MS Gothic for
+// the charset 128 of Excel (D104). The c134 probes of round 24 give Arial
+// with no font table, with no w:charset, and with the charsets 00 and 80,
+// and so does libreoffice/docx/tdf130088.docx with 80.
 func (c *converter) charset(p props) string {
-	latin := c.font(p["font"])
-	if _, ok := ivyfont.OfficeSubstitute(latin); !ok {
+	if _, ok := ivyfont.OfficeSubstitute(c.font(p["font"])); !ok {
 		return ""
 	}
-	if v, ok := c.charsets[strings.ToLower(latin)]; ok {
-		return strconv.Itoa(v)
-	}
-	return ""
+	return "0"
 }
 
 // lineRatio returns the height of a single line of the font of the
@@ -275,6 +276,10 @@ func (c *converter) lineRatio(p props) float64 {
 		return defaultLineRatio
 	}
 	sub := c.substitutes[strings.ToLower(latin)]
+	if office, ok := ivyfont.OfficeCharsetSubstitute(latin, 0); ok && sub == "" {
+		// Arial for Arial Unicode MS, as the layout draws it (charset)
+		sub = office
+	}
 	if r, ok := lineRatios[strings.ToLower(sub)]; ok {
 		return r
 	}
@@ -400,7 +405,7 @@ func (c *converter) lineMultipleValue(m string, p props) string {
 // a paragraph with the properties ppr are, when the font of its line has
 // the properties line, or 0 for lines of a height in points: lines of an
 // exact height, lines of a least height above a single line, and lines on
-// a grid of lines (lineHeight).
+// a grid of lines other than single lines (lineHeight, lineGrid).
 func (c *converter) runLineMultiple(ppr, line props) float64 {
 	n := ppr.num("spacing.line", 240)
 	switch ppr["spacing.lineRule"] {
@@ -414,6 +419,9 @@ func (c *converter) runLineMultiple(ppr, line props) float64 {
 		return 0
 	}
 	if c.gridPitch(ppr) > 0 {
+		if v := c.lineGrid(ppr); v != "" && v != "none" {
+			return 1
+		}
 		return 0
 	}
 	if n <= 0 {
@@ -721,7 +729,7 @@ func (c *converter) runStyle(p, parent props) string {
 		// multiple of the paragraph, as in the packages msdoc and rtf
 		// (-ivy-line-fonts of the layout)
 		if r := c.lineRatio(p); r != c.lineRatio(c.lineParent) {
-			s.set("line-height", num(r*c.lineMult))
+			s.set("line-height", lineNum(r*c.lineMult))
 		}
 		if lead := c.eastAsianLead(p); lead != c.eastAsianLead(c.lineParent) {
 			s.set("-ivy-line-multiple", c.lineMultipleValue(num(c.lineMult), p))

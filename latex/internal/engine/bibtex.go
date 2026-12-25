@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file bibtex.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file bibtex.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -506,13 +506,40 @@ func (e *Engine) recordCites(keys []string) {
 	}
 }
 
+// carryCites hands this pass every key the previous pass saw cited, anywhere in
+// the document. BibTeX selects its entries from the \citation lines of the PREVIOUS
+// run's .aux, which LaTeX wrote for every \cite and \nocite of the whole document,
+// so a \bibliography placed before the last citations (an appendix, a rebuttal)
+// still lists them. Without it \bibliography only knew the cites made above it,
+// dropping entries and shifting every citation number.
+func (e *Engine) carryCites(prev *Engine) {
+	if len(prev.citeOrder) > 0 {
+		e.recordCites(prev.citeOrder)
+	}
+	if prev.nociteAll {
+		e.nociteAll = true
+	}
+}
+
 // doNocite implements \nocite{k1,k2} and \nocite{*}: it records the keys (so they
 // appear in the bibliography) without typesetting anything.
 func (e *Engine) doNocite() { e.recordCites(splitComma(e.readBraceName())) }
 
 // doBibliographyStyle accepts \bibliographystyle{name}. Only a plain-ish style is
 // modelled; the name is recorded but does not change the output.
-func (e *Engine) doBibliographyStyle() { e.bibStyle = e.readBraceName() }
+//
+// It also does what LaTeX's \bibliographystyle does, which is to write
+// \bibstyle{name} to the .aux (latex.ltx \bibliographystyle). That line is the ONLY
+// way natbib learns the style: its \bibstyle@plainnat sets square brackets, and the
+// next pass replays the line before \begin{document} (natbib.sty:232, 288). Without
+// it every \citep of a plainnat document printed round brackets, shifting the line
+// breaks and so the pagination of 2204.01369 from page 4 on.
+func (e *Engine) doBibliographyStyle() {
+	e.bibStyle = e.readBraceName()
+	// \csname, not \@auxout: pushString tokenises at the CURRENT catcodes, where @
+	// is not a letter in a document body.
+	e.pushTeX(`\immediate\write\csname @auxout\endcsname{\string\bibstyle{` + e.bibStyle + `}}`)
+}
 
 // doCitep implements natbib's \citep{k}: a bracketed, comma-joined number list —
 // identical output to \cite in this numeric model.

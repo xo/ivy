@@ -14,6 +14,9 @@ func TestSubstitute(t *testing.T) {
 		"Calibri":         "Carlito",
 		"Cambria":         "Caladea",
 		"B Lotus":         "IRLotus",
+		"MS PGothic":      "Konatu",
+		"ＭＳ Ｐゴシック":        "Konatu",
+		"MS Gothic":       "",
 		"Comic Sans MS":   "",
 		"":                "",
 	} {

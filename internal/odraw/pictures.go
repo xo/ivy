@@ -26,6 +26,10 @@ type Pictures struct {
 	// recolored holds the files of the pictures with their colors
 	// changed, or nil for a picture that Recolored cannot change.
 	recolored map[recolorKey][]byte
+	// left is the number of bytes that the pictures can still take. Each
+	// entry of the store counts its picture, also when many entries name
+	// one record, and each change of the colors counts its file (D125).
+	left int64
 }
 
 // recolorKey is a picture of the store with a change of its colors.
@@ -53,7 +57,19 @@ func NewPictures(store []Entry, delay []byte, cfg ivy.Config) *Pictures {
 		picts:     make(map[int][]byte),
 		keyed:     make(map[pictureKey]*drawingml.Picture),
 		recolored: make(map[recolorKey][]byte),
+		left:      cfg.Limits.WithDefaults().MaxMemory,
 	}
+}
+
+// take counts n bytes against the memory that the pictures can take, and
+// reports whether they fit.
+func (p *Pictures) take(n int) bool {
+	if int64(n) > p.left {
+		p.left = 0
+		return false
+	}
+	p.left -= int64(n)
+	return true
 }
 
 // Data returns the file of the picture of the entry pib, from 1, or nil.
@@ -67,6 +83,9 @@ func (p *Pictures) Data(pib int) []byte {
 		return data
 	}
 	data := pictPNG(p.picts[pib], p.cfg)
+	if !p.take(len(data)) {
+		data = nil
+	}
 	p.raw[pib] = data
 	return data
 }
@@ -81,8 +100,14 @@ func (p *Pictures) load(pib int) *drawingml.Picture {
 		return nil
 	}
 	rec := p.store[pib-1].Record(p.delay)
-	maxMemory := p.cfg.Limits.WithDefaults().MaxMemory
+	if rec == nil || p.left <= 0 {
+		return nil
+	}
+	maxMemory := p.left
 	if data := PICTData(rec, maxMemory); data != nil {
+		if !p.take(len(data)) {
+			return nil
+		}
 		// a PICT picture draws its opcodes onto the display list, with the
 		// fonts of the configuration
 		cfg := p.cfg
@@ -98,7 +123,7 @@ func (p *Pictures) load(pib int) *drawingml.Picture {
 		return pic
 	}
 	data := Data(rec, maxMemory)
-	if data == nil {
+	if data == nil || !p.take(len(data)) {
 		return nil
 	}
 	pic := drawingml.NewPicture(data, p.cfg)
@@ -121,7 +146,7 @@ func (p *Pictures) Get(ctx context.Context, pib int, key uint32, keyed bool) *dr
 	}
 	p.keyed[k] = pic
 	data, ok := ColorKey(ctx, p.Data(pib), uint8(key), uint8(key>>8), uint8(key>>16), p.cfg.Limits)
-	if !ok {
+	if !ok || !p.take(len(data)) {
 		return pic
 	}
 	q := drawingml.NewPicture(data, p.cfg)
@@ -148,6 +173,9 @@ func (p *Pictures) Recolored(ctx context.Context, pib int, r drawingml.Recolor) 
 	}
 	var buf bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, r.Apply(img)); err != nil {
+		return nil
+	}
+	if !p.take(buf.Len()) {
 		return nil
 	}
 	p.recolored[k] = buf.Bytes()

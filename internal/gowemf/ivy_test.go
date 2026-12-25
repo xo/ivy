@@ -541,3 +541,23 @@ func TestNestedEMFPlus(t *testing.T) {
 		})
 	}
 }
+
+// TestPlusMetafileWrap checks change 24: a metafile image whose source
+// rectangle goes outside it is drawn alone, whatever the wrap mode.
+func TestPlusMetafileWrap(t *testing.T) {
+	img := plusObj(1, 5, metafileImageObj(3, innerEMF()))
+	draw := plusRec(PlusDrawImageRecord, 1, dwords(7, 2), fl(-10, -10, 61, 41), fl(0, 0, 61, 41))
+	for _, mode := range []WrapMode{WrapTile, WrapTileFlipXY, WrapClamp} {
+		attrs := plusObj(7, 8, dwords(plusVersion, 0, uint32(mode), 0xffffff00, 0, 0))
+		b, skipped := plusPlay(t, plusScene(96, 64, img, attrs, draw), PlayOptions{})
+		if len(skipped) != 0 || len(b.fills) != 1 || b.fills[0].paint.Color != cRed {
+			t.Fatalf("mode %d: %v, %d fills", mode, skipped, len(b.fills))
+		}
+		// the red rectangle of the picture moves by the 10 pixels of the
+		// source rectangle, and the half pixel of the scene. The frame of
+		// 40 by 20 pixels fills an image of 41 by 21 pixels.
+		if f := b.fills[0].path.Points; !pointsNear(f, Point{10.5, 10.5}, Point{10.5, 21}, Point{31, 21}, Point{31, 10.5}) {
+			t.Fatalf("mode %d: fill %v", mode, f)
+		}
+	}
+}

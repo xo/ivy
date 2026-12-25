@@ -29,6 +29,9 @@ type theme struct {
 	fonts, connFonts []fontProps
 	// varColors are the variation colors, 7 for each variant.
 	varColors [][]drawingml.RGBA
+	// monotone reports, for each variant, a color scheme whose attribute
+	// monotone is 1.
+	monotone []bool
 	// varStyles are the variation styles, 4 for each variant.
 	varStyles [][]varStyle
 	// bkgnd is the background color of the theme, from vt:bkgnd, and
@@ -106,6 +109,7 @@ func parseTheme(doc *roxmltree.Document) (*theme, error) {
 				}
 			}
 			t.varColors = append(t.varColors, list)
+			t.monotone = append(t.monotone, ooxml.Attr(n, "monotone") == "1")
 		case "variationStyleScheme":
 			if len(t.varStyles) >= maxThemeStyles {
 				continue
@@ -231,7 +235,14 @@ func (t *theme) color(idx, variant int) drawingml.RGBA {
 		v = idx - 100
 	}
 	if t != nil && len(t.varColors) > 0 {
-		list := t.varColors[min(max(variant, 0), len(t.varColors)-1)]
+		k := min(max(variant, 0), len(t.varColors)-1)
+		list := t.varColors[k]
+		// a monotone variant draws every shape in its first color: Visio
+		// draws the shapes of poi/vsdx/test.vsdx, whose cells name the
+		// color 102, in the first color of its monotone variant
+		if k < len(t.monotone) && t.monotone[k] {
+			v = 0
+		}
 		if v < len(list) {
 			return list[v]
 		}
@@ -256,26 +267,31 @@ func hex(v uint32) drawingml.RGBA {
 
 // styleIndexes returns the indexes of the fill, the line, the effect and
 // the font style of a shape, from 1, for the cells QuickStyleFillMatrix and
-// the others. A matrix of 100 takes the style of the variant.
+// the others. A matrix of 100 to 103 takes the style of the variant with
+// the same rank: Visio draws the heading of the container of
+// poi/vsdx/test.vsdx, whose matrix is 102, with the third style of the
+// variant.
 func (t *theme) styleIndexes(q quickStyle, variant int) varStyle {
-	vs := varStyle{fill: 1, line: 1, effect: 1, font: 1}
+	var list []varStyle
 	if t != nil && len(t.varStyles) > 0 {
-		list := t.varStyles[min(max(variant, 0), len(t.varStyles)-1)]
-		if len(list) > 0 {
-			vs = list[0]
-		}
+		list = t.varStyles[min(max(variant, 0), len(t.varStyles)-1)]
 	}
-	matrix := func(m, def int) int {
-		if m >= 1 && m <= maxThemeStyles {
+	matrix := func(m int, get func(varStyle) int) int {
+		switch {
+		case m >= 1 && m <= maxThemeStyles:
 			return m
+		case len(list) == 0:
+			return 1
+		case m >= 100 && m-100 < len(list):
+			return get(list[m-100])
 		}
-		return def
+		return get(list[0])
 	}
 	return varStyle{
-		fill:   matrix(q.fillMatrix, vs.fill),
-		line:   matrix(q.lineMatrix, vs.line),
-		effect: matrix(q.effectsMatrix, vs.effect),
-		font:   matrix(q.fontMatrix, vs.font),
+		fill:   matrix(q.fillMatrix, func(v varStyle) int { return v.fill }),
+		line:   matrix(q.lineMatrix, func(v varStyle) int { return v.line }),
+		effect: matrix(q.effectsMatrix, func(v varStyle) int { return v.effect }),
+		font:   matrix(q.fontMatrix, func(v varStyle) int { return v.font }),
 	}
 }
 

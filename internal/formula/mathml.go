@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/xo/okage/texmath"
+	gofont "github.com/xo/okage/typesetting/font"
 )
 
 // Element is an element of MathML, as a format reads it: its local name,
@@ -22,6 +23,18 @@ type Element struct {
 // Attr returns the attribute name of e, or "".
 func (e *Element) Attr(name string) string {
 	return e.Attrs[name]
+}
+
+// XHeight returns the x-height of the math font, as a share of the size of
+// an equation: sxHeight of its table OS/2. The layout scales a formula of
+// MathML with it, so that the x-height of the formula is the x-height of
+// the text, as MathJax in calibre does (D90).
+func (t *Typesetter) XHeight() float64 {
+	upem := t.face.Upem()
+	if upem == 0 {
+		return 0
+	}
+	return float64(t.face.LineMetric(gofont.XHeight)) / float64(upem)
 }
 
 // MathML returns the tree of a formula of Presentation MathML, the math
@@ -104,8 +117,8 @@ func (r *mathmlReader) element(l texmath.List, e *Element) texmath.List {
 	case "mo":
 		return r.operator(l, e)
 	case "mtext", "ms":
-		if t := strings.TrimSpace(e.Text); t != "" {
-			return append(l, texmath.TextRun{Text: collapseSpace(e.Text)})
+		if t := collapseSpace(e.Text); t != "" {
+			return append(l, texmath.TextRun{Text: t})
 		}
 		return l
 	case "mspace":
@@ -377,21 +390,19 @@ func (r *mathmlReader) multiscripts(l texmath.List, e *Element) texmath.List {
 // table returns the node of an mtable element: a grid of its mtr rows of
 // mtd cells, with the alignment of its attribute columnalign, or of the mtd
 // cells of its first row. TeX4ht names the environment of LaTeX in the
-// class of the mtable, such as align-star for align*. The rows of align
-// and gather take the cells and the space of aligned and gathered of
-// amsmath.
+// class of the mtable, such as align-star for align* and array for array
+// and the matrices. A table of TeX4ht of align, flalign, gather or array
+// is a grid of the cells of MathJax (cellGrid).
 func (r *mathmlReader) table(e *Element) texmath.Node {
-	a := texmath.Array{Kind: texmath.ArrayMatrix}
-	switch class := e.Attr("class"); {
-	case strings.HasPrefix(class, "align") || strings.HasPrefix(class, "flalign"):
-		a.Kind = texmath.ArrayAligned
-	case strings.HasPrefix(class, "gather"):
-		a.Kind = texmath.ArrayGathered
+	if class := e.Attr("class"); strings.HasPrefix(class, "align") || strings.HasPrefix(class, "flalign") ||
+		strings.HasPrefix(class, "gather") || class == "array" {
+		return r.cellGrid(e)
 	}
+	a := texmath.Array{Kind: texmath.ArrayMatrix}
 	for _, v := range strings.Fields(e.Attr("columnalign")) {
 		a.Align = append(a.Align, alignOf(v))
 	}
-	if a.Kind == texmath.ArrayMatrix && len(a.Align) == 0 && len(e.Children) > 0 {
+	if len(a.Align) == 0 && len(e.Children) > 0 {
 		set := false
 		for _, td := range e.Children[0].Children {
 			a.Align = append(a.Align, alignOf(td.Attr("columnalign")))
@@ -420,6 +431,171 @@ func (r *mathmlReader) table(e *Element) texmath.Node {
 		a.Rows = append(a.Rows, row)
 	}
 	return a
+}
+
+// The cells of cellGrid, in em. MathJax puts 0.8em between two columns, its
+// columnspacing, and texmath.ArrayArray puts 0.5em, so cellGrid adds
+// cellGap at the right of each cell but the cells of the last column. Each
+// cell of MathJax holds a strut 0.75em above the baseline and 0.25em
+// below, and has a padding of cellPad above and below, so two rows of
+// plain text are 1ex apart, the rowspacing of MathML.
+const (
+	cellGap    = 0.3
+	cellPad    = 0.215
+	cellHeight = 0.75
+	cellDepth  = 0.25
+)
+
+// gridCell is a cell of cellGrid: its node and its alignment.
+type gridCell struct {
+	node  texmath.Node
+	align texmath.Align
+}
+
+// cellGrid returns the node of an mtable as MathJax draws it, the MathML
+// of an ebook in calibre (D90). Each mtd is a cell of one column, in the
+// text style. MathJax ignores columnspan, so the intertext of TeX4ht, an
+// mtd with columnspan="4", is a cell of the first column. The labels of
+// align*, the mtd cells of the class align-label, are cells of their own
+// columns at the right. A cell takes the alignment of its attribute
+// columnalign, else of its row, else of the table. A column takes the
+// alignment of most of its cells. A cell of the first column that is
+// aligned to the left in a column aligned otherwise, such as an intertext,
+// keeps its width in the grid, and is drawn at the left edge of the grid
+// on a second grid over it (overGrid).
+func (r *mathmlReader) cellGrid(e *Element) texmath.Node {
+	tableAligns := strings.Fields(e.Attr("columnalign"))
+	var rows [][]gridCell
+	ncol := 0
+	for _, tr := range e.Children {
+		if tr.Name != "mtr" && tr.Name != "mlabeledtr" {
+			continue
+		}
+		tds := tr.Children
+		if tr.Name == "mlabeledtr" && len(tds) > 0 {
+			tds = tds[1:]
+		}
+		rowAligns := strings.Fields(tr.Attr("columnalign"))
+		row := make([]gridCell, 0, len(tds))
+		for j, td := range tds {
+			v := td.Attr("columnalign")
+			if v == "" {
+				v = nthField(rowAligns, j)
+			}
+			if v == "" {
+				v = nthField(tableAligns, j)
+			}
+			var n texmath.Node
+			if td.Name == "mtd" {
+				n = single(r.row(td.Children))
+			} else {
+				n = r.node(td)
+			}
+			row = append(row, gridCell{node: n, align: alignOf(v)})
+		}
+		ncol = max(ncol, len(row))
+		rows = append(rows, row)
+	}
+	a := texmath.Array{Kind: texmath.ArrayArray, Align: make([]texmath.Align, ncol)}
+	for j := range a.Align {
+		a.Align[j] = columnAlign(rows, j)
+	}
+	gap := texmath.Space{Width: texmath.Length{Value: cellGap, Unit: texmath.Em}}
+	over := false
+	for _, row := range rows {
+		out := make([]texmath.Node, len(row))
+		for j, c := range row {
+			n := c.node
+			if j == 0 && c.align == texmath.AlignLeft && a.Align[0] != texmath.AlignLeft {
+				n = texmath.Phantom{Body: n, Horizontal: true, Vertical: true}
+				over = true
+			}
+			if j == 0 {
+				n = append(rowExtent(row), n)
+			}
+			if j < ncol-1 {
+				n = texmath.List{n, gap}
+			}
+			out[j] = n
+		}
+		a.Rows = append(a.Rows, out)
+	}
+	if !over {
+		return a
+	}
+	return texmath.Overlay{Rows: []texmath.OverlayRow{{Body: a}, {Body: overGrid(rows, a.Align[0])}}}
+}
+
+// rowExtent returns the nodes, with no width, that give a row of cellGrid
+// the height and the depth of MathJax: the strut of a cell, and the cells
+// with their padding above and below.
+func rowExtent(row []gridCell) texmath.List {
+	em := func(v float64) texmath.Length { return texmath.Length{Value: v, Unit: texmath.Em} }
+	cells := make(texmath.List, 0, len(row))
+	for _, c := range row {
+		cells = append(cells, c.node)
+	}
+	return texmath.List{
+		texmath.Rule{Height: em(cellHeight + cellDepth + 2*cellPad), Lift: em(-cellDepth - cellPad)},
+		texmath.Raise{Body: texmath.Phantom{Body: cells, Vertical: true}, Lift: em(cellPad)},
+		texmath.Raise{Body: texmath.Phantom{Body: cells, Vertical: true}, Lift: em(-cellPad)},
+	}
+}
+
+// overGrid returns the grid of one column that cellGrid draws over its
+// grid: in each row, the cell of the first column that is aligned to the
+// left in a column aligned as align, or else nothing. Each row keeps the
+// height and the depth of its row in the grid, so that the rows of the two
+// grids meet.
+func overGrid(rows [][]gridCell, align texmath.Align) texmath.Array {
+	a := texmath.Array{Kind: texmath.ArrayArray, Align: []texmath.Align{texmath.AlignLeft}}
+	for _, row := range rows {
+		if len(row) == 0 {
+			a.Rows = append(a.Rows, nil)
+			continue
+		}
+		cell := rowExtent(row)
+		if c := row[0]; c.align == texmath.AlignLeft && align != texmath.AlignLeft {
+			cell = append(cell, c.node)
+		}
+		a.Rows = append(a.Rows, []texmath.Node{cell})
+	}
+	return a
+}
+
+// columnAlign returns the alignment of most of the cells of the column j
+// of rows. A tie goes to the alignment of the first cell of the column.
+func columnAlign(rows [][]gridCell, j int) texmath.Align {
+	var count [3]int
+	best, found := texmath.AlignCenter, false
+	for _, row := range rows {
+		if j >= len(row) {
+			continue
+		}
+		a := row[j].align
+		if int(a) >= len(count) {
+			continue
+		}
+		count[a]++
+		if !found {
+			best, found = a, true
+		}
+	}
+	for a, n := range count {
+		if n > count[best] {
+			best = texmath.Align(a)
+		}
+	}
+	return best
+}
+
+// nthField returns the field i of fields, the last field when there are
+// fewer, as columnalign repeats its last value, or "" for none.
+func nthField(fields []string, i int) string {
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[min(i, len(fields)-1)]
 }
 
 // alignOf returns the alignment of a value of columnalign.
@@ -551,7 +727,11 @@ var namedSpaces = map[string]float64{
 }
 
 // collapseSpace returns s with each run of white space as one space, and
-// without the white space at its ends.
+// without the white space at its ends. White space is the white space of
+// XML, as MathML says: a no-break space stays, as TeX4ht writes the spaces
+// of the text of an intertext with it, and MathJax draws it.
 func collapseSpace(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}), " ")
 }

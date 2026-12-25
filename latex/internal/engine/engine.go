@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file engine.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file engine.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -77,13 +77,19 @@ func (t tok) String() string {
 // meanings), integer registers, category codes, the grouping save stack, and
 // the \message output buffer.
 type Engine struct {
+	// pendingScanned counts the visits pendingHoldsEndOf has made (verbatim.go).
+	pendingScanned int
+
 	// tblr is what \DefTblrTemplate and \SetTblrTemplate changed (see tblr.go).
 	tblr tblrStyle
 
 	// input: a stack of token lists (top = most recent), plus the base string.
 	lists [][]tok
-	base  []rune
-	bpos  int
+	// backSlab is where back takes its one-token lists from, a chunk at a time
+	// (see back).
+	backSlab []tok
+	base     []rune
+	bpos     int
 
 	catcode [256]cat
 	// catHigh holds the catcodes of characters past the table, see catOf.
@@ -105,6 +111,9 @@ type Engine struct {
 	// the document group (see recordShipBands). Pages are assembled after the run,
 	// once that group has restored whatever the body assigned locally.
 	shipBands map[string]int
+	// bodyState is every value the body had assigned locally, as \end{document}
+	// found it: the running heads and feet are typeset in it (bodystate.go).
+	bodyState []saveItem
 	// gobbleRec, when set, receives every token gobbleEnvBody reads, so a picture
 	// whose size follows from its body can be measured (pgfbbox.go).
 	gobbleRec *[]tok
@@ -167,6 +176,7 @@ type Engine struct {
 
 	// paragraph-builder state (horizontal mode at top level)
 	inPar            bool   // a paragraph is being accumulated
+	atDisplay        bool   // the paragraph being ended is cut by a display (\displaywidowpenalty)
 	restrictedH      bool   // an \hbox's list is being built (TeX's -hmode); \par does nothing
 	parList          []node // the current paragraph's horizontal list
 	everypar         []tok  // \everypar hook, fired at each paragraph start
@@ -176,7 +186,6 @@ type Engine struct {
 	baselineskip     int    // baseline-to-baseline glue (sp)
 	baseBaselineskip int    // the single-spaced baseline skip, the 1.0 reference for setspace
 	explicitStretch  bool   // an explicit spacing command (setspace / \linespread / \setstretch) ran
-	spacingSaved     []int  // \baselineskip stack for the setspace `spacing` environment
 	lineskip         int    // minimum interline glue when baselineskip is too small (sp)
 	// lineskiplimit is the THRESHOLD that decides which of the two is used
 	// (tex.web §679: "if d<line_skip_limit"), not the same thing as lineskip. It is
@@ -188,21 +197,30 @@ type Engine struct {
 	noIndentNext    bool // the next paragraph starts unindented, once (\@afterheading under \@afterindentfalse)
 	suppressParskip bool // skip the next paragraph's \parskip: set after a display (text resumes the SAME paragraph in TeX), cleared by an explicit \par
 
-	hyphExcept     hyphExceptions // \hyphenation{…}: the words a document spells out itself
-	hyph           *hyphenator    // a document's own \patterns, if any (nil = none loaded)
-	enHyph         *hyphenator    // lazily built cache of the embedded US-English patterns
-	hyphenpenalty  int            // penalty at a discretionary hyphen
-	leftskip       glueSpec       // glue at the left of every line
-	rightskip      glueSpec       // glue at the right of every line (fil ⇒ ragged right)
-	columnsep      int            // \columnsep: gap between multicols columns AND two-column page columns (sp)
-	columnseprule  int            // \columnseprule: rule thickness between columns (sp, 0 = none)
-	twoColumn      bool           // class/\twocolumn two-column page layout (see twocolumn.go)
-	twoColLive     bool           // the class genuinely wants two-column, so \twocolumn/\onecolumn fire without GOTEX_TWOCOLUMN
-	revtexReprint  bool           // revtex emulation in reprint/journal (two-column) mode: \maketitle switches the body to two columns
-	twoColApplied  bool           // guard: the column measure has been applied to e.hsize once
-	oneColHsize    int            // full-width (one-column) measure, saved when two-column halves e.hsize (sp)
-	colRegions     []colRegion    // ordered \onecolumn/\twocolumn regions over the main vertical list (twocolumn.go)
-	classPaperSize string         // paper-size option from \documentclass (a4paper/…); geometry's default when it names none
+	hyphExcept    hyphExceptions // \hyphenation{…}: the words a document spells out itself
+	hyph          *hyphenator    // a document's own \patterns, if any (nil = none loaded)
+	enHyph        *hyphenator    // lazily built cache of the embedded US-English patterns
+	hyphenpenalty int            // penalty at a discretionary hyphen
+	leftskip      glueSpec       // glue at the left of every line
+	rightskip     glueSpec       // glue at the right of every line (fil ⇒ ragged right)
+	columnsep     int            // \columnsep: gap between multicols columns AND two-column page columns (sp)
+	columnseprule int            // \columnseprule: rule thickness between columns (sp, 0 = none)
+	twoColumn     bool           // class/\twocolumn two-column page layout (see twocolumn.go)
+	twoColLive    bool           // the class genuinely wants two-column, so \twocolumn/\onecolumn fire without GOTEX_TWOCOLUMN
+	revtexReprint bool           // revtex emulation in reprint/journal (two-column) mode: \maketitle switches the body to two columns
+	twoColApplied bool           // guard: the column measure has been applied to e.hsize once
+	oneColHsize   int            // full-width (one-column) measure, saved when two-column halves e.hsize (sp)
+	colRegions    []colRegion    // ordered \onecolumn/\twocolumn regions over the main vertical list (twocolumn.go)
+	// landscape* belong to the lscape/pdflscape environment (landscape.go).
+	landscapeSpans []landscapeSpan // main-list ranges typeset inside \begin{landscape}
+	landscapeDepth int             // open \begin{landscape}, nested ones included
+	// the portrait \textwidth while a landscape is open (0 outside one)
+	landscapeTextWidth int
+	landscapeRot       bool   // pagination is inside a landscape segment: text blocks are rotated
+	landscapePDF       bool   // pdflscape or lscape[pdftex] loaded: landscape pages carry /Rotate 90
+	landscapeOn        bool   // the segment being paginated sets /Rotate 90
+	pageBase           int    // pages already produced by earlier segments (landscape.go)
+	classPaperSize     string // paper-size option from \documentclass (a4paper/…); geometry's default when it names none
 	// hasClass records that the document declared a \documentclass at all. A
 	// document has a PAPER — US letter unless something says otherwise — while a
 	// bare snippet run through the engine has none and is sized to its own content
@@ -223,6 +241,10 @@ type Engine struct {
 	// komaClass records that \documentclass named a KOMA-Script class, whose base
 	// size default is 11pt rather than the standard classes' 10pt (see isKomaClass).
 	komaClass bool
+	// classStarOptions records that the class file of \documentclass calls
+	// \ProcessOptions*, which runs the options in the order the document wrote them
+	// (memoir.cls:702); setPtsize then keeps the LAST size named, not the largest.
+	classStarOptions bool
 	// prevBaselineskip is the \baselineskip in force just before the last stretch
 	// command changed it, so a group-local \setstretch can restore it.
 	prevBaselineskip int
@@ -303,6 +325,11 @@ type Engine struct {
 	// \listoffigures / \listoftables — LaTeX's .toc/.lof/.lot two-pass mechanism.
 	tocEntries []tocEntry // recorded during the current run
 	tocSource  []tocEntry // entries carried from the aux pass, rendered by \tableofcontents
+	// tocShort is the [Short] title of the sectioning command being run, waiting for
+	// the \@tocentry that records its heading (toc.go, \gotex@tocshort).
+	tocShort *tocEntry
+	// tocLongOnly: the class lists the LONG title and ignores [Short] (revtex4-2).
+	tocLongOnly bool
 
 	// index (see index.go): \makeindex enables collection, \index records entries
 	// (carried from the aux pass into the render pass exactly like tocEntries),
@@ -319,6 +346,7 @@ type Engine struct {
 	buildingFootnote bool
 	levels           []mouthLevel // the input levels below this one (see pushInputLevel)
 	noBase           bool         // when true, getNext does not fall through to the base string
+	lookaheadExpands bool         // expandList runs \@ifstar / \@ifnextchar (a robust command's own body, robust.go)
 	// boxLists is the stack of lists being built by buildBoxList, innermost last.
 	// Only \lastskip reads it: TeX's "current list" is the box's when one is open.
 	boxLists []*[]node
@@ -439,6 +467,12 @@ type Engine struct {
 	// as an undefined command names the wrong thing entirely. nil until the first
 	// figure is dropped.
 	figuresDropped map[string]int
+	// fontErrors are the errors a real TeX raises loading a font at the size the
+	// document asked for (see checkFontSize), in order. nil until the first.
+	fontErrors []string
+	// graphicsPaths is \graphicspath{{dir1/}{dir2/}}: the directories a relative
+	// \includegraphics name is also looked up in (graphics.sty \Ginput@path).
+	graphicsPaths []string
 
 	// filesMissing tallies files the document NAMES and that were not shipped with
 	// it, keyed by the command that asked for one. See recordMissingFile.
@@ -954,8 +988,24 @@ func (e *Engine) back(t tok) {
 	if e.align != nil {
 		e.align.unread(t)
 	}
-	e.lists = append(e.lists, []tok{t})
+	// Every scanner that looks one token ahead (optional spaces, signs, =,
+	// keywords) comes through here, so a fresh one-element slice per call was
+	// a third of a list-heavy document's allocations. The lists are carved
+	// from a shared chunk instead; the capacity of each is capped at 1, so an
+	// append to one copies and never writes into its neighbour.
+	if len(e.backSlab) == 0 {
+		e.backSlab = make([]tok, backSlabSize)
+	}
+	l := e.backSlab[0:1:1]
+	l[0] = t
+	e.backSlab = e.backSlab[1:]
+	e.lists = append(e.lists, l)
 }
+
+// backSlabSize is how many one-token lists back carves from one allocation.
+// A chunk stays alive while any of its lists is on the input, so it is kept
+// small.
+const backSlabSize = 64
 
 // scan reads the next token from the base string using current catcodes.
 func (e *Engine) scan() (tok, bool) {
@@ -1323,7 +1373,7 @@ func (e *Engine) meaningOf(t tok) *meaning {
 func (e *Engine) define(name string, m *meaning, global bool) {
 	// A NEW name is what grows the table; redefining one is free. See
 	// maxControlSequences for the witness and the number.
-	if _, exists := e.eq[name]; !exists && len(e.eq) >= maxControlSequences {
+	if _, exists := e.eq[name]; !exists && len(e.eq) >= e.nameLimit() { // ivy: the limits of ivy.Config (D125)
 		e.tripNameCapacity()
 		return
 	}
@@ -1604,70 +1654,7 @@ func (e *Engine) endGroup() {
 	for len(e.save) > mark {
 		s := e.save[len(e.save)-1]
 		e.save = e.save[:len(e.save)-1]
-		switch s.kind {
-		case 0:
-			if s.old == nil {
-				delete(e.eq, s.name)
-			} else {
-				e.eq[s.name] = s.old
-			}
-		case 1:
-			e.count[s.idx] = s.oldi
-		case 2:
-			if s.idx >= 256 {
-				e.setHighCat(rune(s.idx), s.oldc)
-			} else {
-				e.catcode[rune(s.idx)] = s.oldc
-			}
-		case 3:
-			e.dimen[s.idx] = s.oldd
-		case 4:
-			e.skip[s.idx] = s.oldg
-		case 5:
-			e.curFont = s.oldf
-		case 6:
-			e.leftskip = s.oldg
-		case 7:
-			e.rightskip = s.oldg
-		case 8:
-			e.curColor = uint32(s.oldi)
-		case 9:
-			e.everypar = s.oldtoks
-		case 10:
-			e.box[s.idx] = s.oldbox
-		case saveSfcode:
-			e.sfcode[rune(s.idx)] = s.oldi
-		case saveSpaceFactor:
-			e.spaceFactor = s.oldi
-		case saveHsize:
-			e.hsize = s.oldd
-		case saveVsize:
-			e.vsize = s.oldd
-		case saveParindent:
-			e.parindent = s.oldd
-		case saveBaselineskip:
-			e.baselineskip = s.oldd
-		case saveBaseBaselineskip:
-			e.baseBaselineskip = s.oldd
-		case saveLineskiplimit:
-			e.lineskiplimit = s.oldd
-		case saveLineskip:
-			e.lineskip = s.oldd
-		case saveTextWidth:
-			e.textWidth = s.oldd
-		case saveColumnWidth:
-			e.columnWidth = s.oldd
-		case saveParShape:
-			e.parShape = s.oldshp
-		case saveLineWidth:
-			e.lineWidth = s.oldd
-		case saveColorName:
-			if s.oldd == 0 {
-				delete(e.colors, s.name)
-			} else {
-				e.colors[s.name] = uint32(s.oldi)
-			}
-		}
+		e.restoreSaved(s)
 	}
 	// \aftergroup's tokens are put back once the group is closed and its values
 	// restored, so they act outside it — which is what makes them useful: a
@@ -1766,7 +1753,7 @@ func (e *Engine) getXToken() (tok, bool) {
 			if m.protected && e.expandDepth > 0 {
 				return t, true
 			}
-			if len(e.parList) > maxParNodes {
+			if len(e.parList) > e.parNodeLimit() { // ivy: the limits of ivy.Config (D125)
 				e.tripCapacity()
 				return tok{}, false
 			}
@@ -2552,12 +2539,7 @@ func (e *Engine) execCS(t tok) bool {
 		// in every document back at body size. Measured against tectonic:
 		// {\Large\bfseries …} came out at 9.96 where {\Large …} alone came out at
 		// 13.95 and the reference gives 14.35 for both.
-		face := m.font
-		// \bfseries keeps the shape and \itshape the series (nfss.go).
-		if f, ok := e.nfssSwitch(m.name); ok {
-			face = f
-		}
-		e.selectFont(e.faceAtCurrentSize(face)) // \rm etc., group-scoped
+		e.runFontSwitch(m)
 	case mPrim:
 		if !isExpandable(m.name) {
 			m.prim(e)
@@ -2753,6 +2735,16 @@ type Diagnostics struct {
 	// not lost layout — it is lost PICTURE, and the cause says whether the document
 	// is at fault or the engine is. nil/empty when every figure loaded.
 	FiguresDropped map[string]int
+
+	// FontErrors are the errors a real TeX prints while loading a font at the size
+	// the document asked for, in order, without "! " or the final period: "Improper
+	// `at' size (3000.0pt), replaced by 10pt" (tex.web §1259), or "Dimension too
+	// large" and "LaTeX Error: Font T1/lmr/m/n/-5 not found" for a size no font
+	// declaration covers. The engine recovers as TeX does, at 10pt, and goes on.
+	// Before this field the size was replaced SILENTLY: boundFontPt turned 3000pt
+	// into 10pt and nothing told the caller (go-tex/engine#1074). nil when every
+	// size the document asked for could be loaded.
+	FontErrors []string
 
 	// PackagesWithoutSty names the packages \usepackage asked for and for which no
 	// .sty file could be resolved — not on the document's path, not in a support
@@ -2952,6 +2944,7 @@ func (e *Engine) Diagnostics() Diagnostics {
 		FontsSubstituted: e.fontSubst,
 		FiguresDropped:   figuresDropped,
 		ExtraBrace:       extraBrace,
+		FontErrors:       slices.Clone(e.fontErrors),
 
 		PackagesWithoutSty: slices.Sorted(maps.Keys(e.pkgNoSty)),
 		ReadsOutsideTree:   e.readsOutside,
@@ -3111,7 +3104,7 @@ func (e *Engine) tripCapacity() {
 	e.lists = nil
 	e.noBase = true
 	e.fail(fmt.Sprintf("capacity exceeded: one paragraph grew past %d nodes "+
-		"(a macro that expands exponentially, or a runaway that produces text)", maxParNodes))
+		"(a macro that expands exponentially, or a runaway that produces text)", e.parNodeLimit())) // ivy: see nameLimit
 }
 
 // tripTokenCapacity ends the run because one replacement text grew past
@@ -3122,7 +3115,7 @@ func (e *Engine) tripTokenCapacity() {
 	e.lists = nil
 	e.noBase = true
 	e.fail(fmt.Sprintf("capacity exceeded: one replacement text grew past %d tokens "+
-		"(a macro that expands exponentially inside \\edef, \\message or \\write)", maxTokenList))
+		"(a macro that expands exponentially inside \\edef, \\message or \\write)", e.tokenListLimit())) // ivy: see nameLimit
 }
 
 // tripNameCapacity ends the run because the document asked for more control
@@ -3134,7 +3127,7 @@ func (e *Engine) tripNameCapacity() {
 	e.lists = nil
 	e.noBase = true
 	e.fail(fmt.Sprintf("capacity exceeded: the document asked for more than %d control sequences "+
-		"(a loop defining one per turn, as \\expandafter\\def\\csname …\\endcsname does)", maxControlSequences))
+		"(a loop defining one per turn, as \\expandafter\\def\\csname …\\endcsname does)", e.nameLimit())) // ivy: see nameLimit
 }
 
 // printInputStack prints what the mouth was about to READ when the guard fired.
@@ -3247,6 +3240,9 @@ func (e *Engine) scanInt() int {
 				}
 				if m.kind == mPrim && m.name == "lastpenalty" {
 					return sign * e.lastPenalty()
+				}
+				if m.kind == mPrim && m.name == "hyphenchar" {
+					return sign * e.scanHyphenChar()
 				}
 				if m.kind == mPrim {
 					if v, ok := e.groupQuery(m.name); ok {
@@ -3533,6 +3529,8 @@ func (e *Engine) scanDimenValue(inf bool) (int, int) {
 				return e.fontDimenOf(f, n), 0
 			case m.kind == mPrim && isFontCharDim(m.name):
 				return e.fontCharDim(m.name), 0
+			case m.kind == mPrim && m.name == "fontdimen":
+				return e.scanFontDimen(), 0
 			case m.kind == mPrim && m.name == "wd":
 				return e.boxDim('w'), 0
 			case m.kind == mPrim && m.name == "ht":
@@ -3951,6 +3949,8 @@ func (e *Engine) coerceInternalDimen() (int, bool) {
 				return e.boxDim('h'), true
 			case m.kind == mPrim && m.name == "dp":
 				return e.boxDim('d'), true
+			case m.kind == mPrim && m.name == "fontdimen":
+				return e.scanFontDimen(), true
 			case m.kind == mPrim && m.name == "hsize":
 				return e.hsize, true
 			case m.kind == mPrim && m.name == "textwidth":

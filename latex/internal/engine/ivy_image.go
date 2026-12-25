@@ -117,6 +117,7 @@ func (e *Engine) doIncludegraphics() {
 	// loadImage is a free function with no engine to report through. An absolute name
 	// or one walking out with ../ is caught; a bare name that a search path resolves
 	// outside the tree is not, and that is a stated limit rather than an oversight.
+	name = e.inGraphicsPath(name)
 	e.noteRead(name)
 	data, format, iw, ih, dpiX, dpiY, err := e.loadImage(name, pdfAspectOptIn() || e.twoColumn) // ivy: a method, for the resolver
 	if err != nil {
@@ -397,6 +398,49 @@ func (e *Engine) resolveGraphicsPath(name string) (string, []byte, bool) {
 		}
 	}
 	return "", nil, false
+}
+
+// parseGraphicsPath reads the argument of \graphicspath: each innermost {dir}
+// group is one directory. Anything outside such a group is ignored.
+func parseGraphicsPath(s string) []string {
+	var dirs []string
+	start := -1
+	for i, r := range s {
+		switch r {
+		case '{':
+			start = i + 1
+		case '}':
+			if start >= 0 {
+				if d := strings.TrimSpace(s[start:i]); d != "" {
+					dirs = append(dirs, d)
+				}
+				start = -1
+			}
+		}
+	}
+	return dirs
+}
+
+// inGraphicsPath resolves a relative \includegraphics name against the
+// \graphicspath directories when it is not found as written (graphics.sty tries
+// the name as given, then each directory in turn). A name that cannot be found
+// anywhere is returned unchanged, so the caller reports the miss as before.
+//
+// ivy: from image.go at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb,
+// with the resolver of the options.
+func (e *Engine) inGraphicsPath(name string) string {
+	if len(e.graphicsPaths) == 0 || strings.HasPrefix(name, "data:") || filepath.IsAbs(name) {
+		return name
+	}
+	if _, _, ok := e.resolveGraphicsPath(name); ok {
+		return name
+	}
+	for _, d := range e.graphicsPaths {
+		if p, _, ok := e.resolveGraphicsPath(d + name); ok {
+			return p
+		}
+	}
+	return name
 }
 
 // readGraphicsFile reads a figure with the resolver of the options.

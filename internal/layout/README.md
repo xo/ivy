@@ -1067,6 +1067,14 @@ style sheet names each one with the prefix `-ivy-`, such as
     review has (D104): Arial Unicode MS is Arial in the charset 0, and MS
     Gothic in the charset 128 and with `auto`. The property is inherited.
     See `ivyfont.OfficeCharsetSubstitute`.
+25. `-ivy-math-size` is `auto`, the initial value, or `x-height`. With
+    `auto`, a formula of MathML takes the font size of its element. With
+    `x-height`, the layout scales the formula so that the x-height of STIX
+    Two Math is the x-height of the font of the element, its unit `ex`.
+    MathJax in calibre scales a formula in this way (D90). In a text of
+    Liberation Sans, the formula is 1.116 times the font size. The book
+    style of `internal/ebook` sets `x-height`, and an HTML file keeps
+    `auto`. The property is inherited. See `handleMath`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the

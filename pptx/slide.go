@@ -516,7 +516,6 @@ func (s *slide) drawChart(frame roxmltree.Node, pics *partPictures, m okage.Tran
 			Width:      w,
 			Height:     h,
 			Office2007: s.p.office2007,
-			PieRoom:    true,
 		})
 	}
 	if err != nil {

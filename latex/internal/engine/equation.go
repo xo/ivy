@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file equation.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file equation.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -48,7 +48,7 @@ func (e *Engine) doEquationBody() {
 	}
 
 	e.displayParagraph() // ivy: see ivy_math.go
-	e.endParagraph()
+	e.endParagraphAtDisplay()
 	// ivy: the display is centered on the line as TeX centers it beside its
 	// number, or the number goes below it (ivy_math.go).
 	e.placeEquation(m, m.width, e.eqNumberBox(meta, number))

@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file listings.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file listings.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -68,6 +68,16 @@ type lstOptions struct {
 	// separation (fancyvrb.sty:665: \@topsepadd=\FancyVerbVspace, default \topsep,
 	// plus \partopsep). So only the lstlisting path sets this.
 	medskipSurround bool
+	// \lstinputlisting selection (see lstinput.go): linerange= (several ranges),
+	// firstline=/lastline=, firstnumber=<n>, consecutivenumbers=false.
+	lineRanges     []lstRange
+	firstLine      int
+	lastLine       int
+	firstNumber    int
+	hasFirstNumber bool
+	nonConsecutive bool
+	// lineNums, when set, is the margin number of each line of the block.
+	lineNums []int
 }
 
 // parseLstOptions parses a listings "[key=value,…]" option body into the honoured
@@ -103,6 +113,19 @@ func parseLstOptions(s string) lstOptions {
 			o.basicStyle = stripOneBracePair(val)
 		case "style":
 			o.styleName = stripOneBracePair(val)
+		case "linerange":
+			o.lineRanges = parseLstLineRange(stripOneBracePair(val))
+		case "firstline":
+			o.firstLine, _ = strconv.Atoi(stripOneBracePair(val))
+		case "lastline":
+			o.lastLine, _ = strconv.Atoi(stripOneBracePair(val))
+		case "firstnumber":
+			if n, err := strconv.Atoi(stripOneBracePair(val)); err == nil {
+				o.firstNumber, o.hasFirstNumber = n, true
+			}
+		case "consecutivenumbers":
+			v := stripOneBracePair(val)
+			o.nonConsecutive = v == "false"
 		}
 	}
 	return o
@@ -448,7 +471,19 @@ func (e *Engine) renderVerbatimBlock(content string, firstLine int, o lstOptions
 
 	lines := strings.Split(content, "\n")
 	// A right-aligned gutter wide enough for the largest line number, when numbering.
-	digits := len(strconv.Itoa(len(lines)))
+	numAt := func(i int) int {
+		switch {
+		case i >= 0 && i < len(o.lineNums):
+			return o.lineNums[i]
+		case o.hasFirstNumber:
+			return o.firstNumber + i
+		}
+		return i + 1
+	}
+	digits := len(strconv.Itoa(numAt(len(lines) - 1)))
+	if d := len(strconv.Itoa(numAt(0))); d > digits {
+		digits = d
+	}
 
 	// The caption goes ABOVE the block, which is where listings puts it
 	// (listings.sty's default captionpos=t), and it is numbered by the lstlisting
@@ -467,7 +502,7 @@ func (e *Engine) renderVerbatimBlock(content string, firstLine int, o lstOptions
 		var vlist []node
 		prevDepth := ignoreDepth
 		for i, ln := range lines {
-			b := e.verbatimLine(e.lstText(ln, i+1, digits, o.numbers), font, firstLine+i)
+			b := e.verbatimLine(e.lstText(ln, numAt(i), digits, o.numbers), font, firstLine+i)
 			if g, ok := e.interlineGlue(prevDepth, b.height); ok {
 				vlist = append(vlist, g)
 			}
@@ -481,7 +516,7 @@ func (e *Engine) renderVerbatimBlock(content string, firstLine int, o lstOptions
 		e.appendToPage(hpackSP([]node{fr}, packNatural, 0))
 	} else {
 		for i, ln := range lines {
-			e.appendToPage(e.verbatimLine(e.lstText(ln, i+1, digits, o.numbers), font, firstLine+i))
+			e.appendToPage(e.verbatimLine(e.lstText(ln, numAt(i), digits, o.numbers), font, firstLine+i))
 		}
 	}
 	e.mvlAppendBlockGap(o.medskipSurround)

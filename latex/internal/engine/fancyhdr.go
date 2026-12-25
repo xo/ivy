@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file fancyhdr.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file fancyhdr.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -129,6 +129,22 @@ func (e *Engine) typesetFieldToHbox(toks []tok) *boxNode {
 // different shape: each is packed naturally and the \hfil's sit BETWEEN them
 // (fancyLine), which is why that path was right and this one was not.
 func (e *Engine) typesetFieldToList(toks []tok) []node {
+	return e.typesetFieldAt(toks, 1<<30) // effectively no line breaking: keep it one line
+}
+
+// typesetFieldAt is typesetFieldToList with \hsize set to hsize while the field
+// runs.
+//
+// ⛔ LaTeX's OWN \@oddhead and \@oddfoot RUN AT \textwidth, not at a width no line
+// can reach. \@outputpage sets them as \hb@xt@\textwidth{\@thehead}, and a class
+// whose head is more than one line of text reads \hsize and \textwidth inside it:
+// beamer's \@oddhead is a \vbox of sidebars and a headline whose
+// \hskip\textwidth puts the right sidebar, with the navigation symbols in it, at
+// the right edge (beamerbaseframecomponents.sty:93, beamerouterthemedefault.sty:142).
+// At 2^30sp that sidebar landed at x=32796pt, off the page (go-tex/engine#934).
+// fancyhdr's three fields are single phrases packed at their natural width, and
+// keep the unreachable width.
+func (e *Engine) typesetFieldAt(toks []tok, hsize int) []node {
 	if len(toks) == 0 {
 		return nil
 	}
@@ -136,7 +152,7 @@ func (e *Engine) typesetFieldToList(toks []tok) []node {
 	savedBuilding, savedFont, savedHsize := e.buildingFootnote, e.curFont, e.hsize
 	e.mvl, e.parList, e.inPar, e.prevDepth = nil, nil, false, ignoreDepth
 	e.buildingFootnote = true // guard endParagraph from flushing footnotes here
-	e.hsize = 1 << 30         // effectively no line breaking: keep it one line
+	e.hsize = hsize
 	savedRestricted := e.restrictedH
 	e.restrictedH = false // a list of its own, even when called from inside a box
 	defer func() { e.restrictedH = savedRestricted }()
@@ -175,19 +191,26 @@ func (e *Engine) fancyLine(l, c, r int) *boxNode {
 // when all three of the respective fields are empty.
 //
 // ivy: ruled reports whether the head holds the rule of \headrulewidth.
+//
+// Both are typeset in the body's state, as the output routine typesets them
+// (bodystate.go).
 func (e *Engine) fancyHeader() (head *boxNode, ruled bool) {
-	if len(e.fancyHF[fldHL])+len(e.fancyHF[fldHC])+len(e.fancyHF[fldHR]) > 0 {
-		// ivy: the head of fancyhdr, with its rule (ivy_fancyhdr.go)
-		return e.fancyHeadBox(e.fancyLine(fldHL, fldHC, fldHR)), true
-	}
-	if e.pageStyle == "fancy" { // ivy: see ivy_fancyhdr.go
-		return e.fancyHeadBox(e.fancyEmptyLine()), true
-	}
-	line := e.latexHead() // no fancyhdr field: LaTeX's own \@oddhead, if any
-	if line == nil {
-		return nil, false
-	}
-	return e.headToHeadheight(line), false
+	e.withBodyState(func() {
+		if len(e.fancyHF[fldHL])+len(e.fancyHF[fldHC])+len(e.fancyHF[fldHR]) > 0 {
+			// ivy: the head of fancyhdr, with its rule (ivy_fancyhdr.go)
+			head, ruled = e.fancyHeadBox(e.fancyLine(fldHL, fldHC, fldHR)), true
+			return
+		}
+		if e.pageStyle == "fancy" { // ivy: see ivy_fancyhdr.go
+			head, ruled = e.fancyHeadBox(e.fancyEmptyLine()), true
+			return
+		}
+		line := e.latexHead() // no fancyhdr field: LaTeX's own \@oddhead, if any
+		if line != nil {
+			head = e.headToHeadheight(line)
+		}
+	})
+	return head, ruled
 }
 
 // headToHeadheight is the \vbox the running head actually travels in.
@@ -269,20 +292,27 @@ func (e *Engine) latexHead() *boxNode {
 	// \hfil to zero and left the whole head huddled at the left: the running head
 	// read "1 ALFA1", folio abutting the title, ending at x=180.35pt on a page
 	// where the reference runs to 477.48pt.
-	return hpackSP(e.typesetFieldToList(m.body), packTo, e.hsize)
+	return hpackSP(e.typesetFieldAt(m.body, e.hsize), packTo, e.hsize)
 }
 
 // hasLatexHead reports whether \@oddhead would draw something, WITHOUT typesetting
 // it: headBand is read before pagination (pdfdriver.go), so it must not run the
 // typesetter.
-func (e *Engine) hasLatexHead() bool {
-	for _, name := range []string{"@oddhead", "@evenhead"} {
-		m := e.eq[name]
-		if m != nil && m.kind == mMacro && len(m.body) > 0 && (name == "@oddhead" || e.twoside()) {
-			return true
+//
+// It reads the body's state, as latexHead typesets in it: a \pagestyle given in
+// the body defines \@oddhead locally (\ps@headings is a run of \def's), and
+// asked after the run the question was answered by the preamble's definitions.
+func (e *Engine) hasLatexHead() (has bool) {
+	e.withBodyState(func() {
+		for _, name := range []string{"@oddhead", "@evenhead"} {
+			m := e.eq[name]
+			if m != nil && m.kind == mMacro && len(m.body) > 0 && (name == "@oddhead" || e.twoside()) {
+				has = true
+				return
+			}
 		}
-	}
-	return false
+	})
+	return has
 }
 
 // twoside is \if@twoside: a \newif's meaning IS its value (kernelhelpers.go).
@@ -327,12 +357,45 @@ func (e *Engine) pageMarginShift(num int) int {
 	return esm - osm
 }
 
-func (e *Engine) fancyFooter() *boxNode {
+func (e *Engine) fancyFooter() (foot *boxNode) {
 	if len(e.fancyHF[fldFL])+len(e.fancyHF[fldFC])+len(e.fancyHF[fldFR]) == 0 {
 		if e.pageStyle == "fancy" && e.footRule > 0 { // ivy: see ivy_fancyhdr.go
 			return e.fancyEmptyLine()
 		}
 		return nil
 	}
-	return e.fancyLine(fldFL, fldFC, fldFR)
+	e.withBodyState(func() { foot = e.fancyLine(fldFL, fldFC, fldFR) })
+	return foot
+}
+
+// pageFoot is the foot of a page assembled with a running head: fancyhdr's foot
+// fields when the document set any, else the page style's own \@oddfoot.
+//
+// ⛔ THE SECOND HALF WAS MISSING. A page whose head came from \@oddhead (latexHead)
+// took its foot from fancyhdr's fields alone, and with none set it drew no foot at
+// all, whatever \@oddfoot said. beamer draws its footline from \@oddfoot
+// (beamerbaseframecomponents.sty:115-118), so every themed talk lost its author,
+// title and frame number line (go-tex/engine#934). The fancyhdr path is unchanged:
+// a style that set fields, even only head fields, keeps fancyhdr's foot.
+func (e *Engine) pageFoot(style string) *boxNode {
+	if f := e.fancyFooter(); f != nil {
+		return f
+	}
+	if e.hasFancyFields() {
+		return nil
+	}
+	if ps := e.eq["ps@"+style]; ps == nil || ps.kind != mMacro {
+		return nil // no style of LaTeX's to read a foot from: draw none, as before
+	}
+	return e.pageFooter(e.pageOrdinal(), style)
+}
+
+// hasFancyFields reports whether any of fancyhdr's six fields is set.
+func (e *Engine) hasFancyFields() bool {
+	for _, f := range e.fancyHF {
+		if len(f) > 0 {
+			return true
+		}
+	}
+	return false
 }

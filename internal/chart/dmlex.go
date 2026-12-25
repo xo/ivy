@@ -48,11 +48,13 @@ func (p *dmlParser) chartEx(root, chart roxmltree.Node) {
 			}
 		}
 	}
+	hasTitle := false
 	for e := range elements(chart) {
 		switch e.TagName().Name() {
 		case "title":
 			t := p.title(e)
 			c.title, c.titleText, c.titleSpans = t.lines, t.st, t.spans
+			hasTitle = true
 		case "legend":
 			c.legend = legendPositions[ooxml.Attr(e, "pos")]
 			if c.legend == "" {
@@ -63,6 +65,15 @@ func (p *dmlParser) chartEx(root, chart roxmltree.Node) {
 			}
 		case "plotArea":
 			p.plotAreaEx(e, data)
+		}
+	}
+	// A title without text shows the name of the only series, or "Chart
+	// Title", as PowerPoint draws the waterfall of
+	// libreoffice/pptx/forum-mso-de-138303.pptx.
+	if hasTitle && c.title == nil {
+		c.title = []string{"Chart Title"}
+		if len(c.plots) == 1 && len(c.plots[0].series) == 1 && c.plots[0].series[0].name != "" {
+			c.title = []string{c.plots[0].series[0].name}
 		}
 	}
 }
@@ -427,6 +438,11 @@ func (p *dmlParser) seriesEx(n roxmltree.Node, data map[string]exData) {
 	case "waterfall":
 		pl.special, pl.gap = "waterfall", 50
 		if hasLayout {
+			// Office draws the lines that join the bars unless the file
+			// hides them
+			if vis, ok := child(layoutPr, "visibility"); ok {
+				s.noConnectors = ooxml.Attr(vis, "connectorLines") == "0" || ooxml.Attr(vis, "connectorLines") == "false"
+			}
 			for st := range layoutPr.Descendants() {
 				if st.IsElement() && st.TagName().Name() == "idx" && len(s.totals) < maxPoints {
 					if v, err := strconv.Atoi(ooxml.Attr(st, "val")); err == nil && v >= 0 {

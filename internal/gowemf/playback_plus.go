@@ -649,9 +649,10 @@ func (p *player) plusComposite(r Record, paint *Paint) error {
 }
 
 // plusCaps maps the line caps MS-EMFPLUS 2.1.1.17 fully specifies: NoAnchor
-// ends the line at its last point like Flat, and SquareAnchor is a square
-// centered on the last point with the line width as its side, like Square.
-var plusCaps = map[uint32]LineCap{0: CapFlat, 1: CapSquare, 2: CapRound, 0x10: CapFlat, 0x11: CapSquare}
+// ends the line at its last point like Flat. ivy: GDI+ draws SquareAnchor
+// larger than the square of the width of the line that MS-EMFPLUS gives it,
+// as playback_plus_anchor.go draws it (change 23).
+var plusCaps = map[uint32]LineCap{0: CapFlat, 1: CapSquare, 2: CapRound, 0x10: CapFlat}
 
 // plusCompound validates a compound line (MS-EMFPLUS 2.2.2.9). Which side
 // of the line fraction 0 lies on is not specified, so only arrays symmetric
@@ -816,15 +817,23 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		okStart = okStart || caps[0] != nil
 		okEnd = okEnd || caps[1] != nil
 	}
+	// ivy: the triangle and the anchors take the shapes that GDI+ draws
+	// (change 23).
+	if c := anchorCap(pen.StartCap); c != nil && caps[0] == nil {
+		caps[0], startCap, okStart, custom = c, CapFlat, true, true
+	}
+	if c := anchorCap(pen.EndCap); c != nil && caps[1] == nil {
+		caps[1], endCap, okEnd, custom = c, CapFlat, true, true
+	}
 	switch {
 	case custom && (pen.LineStyle != 0 || len(pen.Compound) != 0 || pen.Width == 0):
 		return nil, p.unsupported(r, "EMF+ custom line cap on a dashed, compound or zero-width pen")
 	case !validPlusLineCap(pen.StartCap) || !validPlusLineCap(pen.EndCap):
 		return nil, malformed(r.Offset, "EMF+ line cap")
 	case !okStart || !okEnd:
-		// The triangle's height and the round, diamond and arrow anchors'
-		// sizes are not specified (MS-EMFPLUS 2.1.1.17).
-		return nil, p.unsupported(r, "EMF+ triangle, round, diamond or arrow line cap")
+		// ivy: the mask of the anchors, 0xF0, is not a cap that GDI+
+		// draws (change 23).
+		return nil, p.unsupported(r, "EMF+ anchor mask line cap")
 	case pen.LineStyle != 0 && (startCap != CapFlat || endCap != CapFlat):
 		// Line caps apply at the figure ends and the dash cap at dash ends,
 		// which Stroke cannot express separately.
@@ -1220,8 +1229,11 @@ func (p *player) plusImage(c Command, v PlusImageDraw) error {
 			attrs = a.value.(PlusImageAttributes)
 			clamped = attrs.WrapMode == 4 && argb(attrs.ClampColor).A == 0
 		}
-		if !clamped {
-			if meta != nil || attrs.WrapMode > 4 {
+		// ivy: GDI+ draws a metafile image alone, whatever the wrap mode
+		// of its attributes, as emf/testdata/emfplus-tile.emf shows for
+		// Tile, TileFlipXY and Clamp with an opaque color (change 24).
+		if !clamped && meta == nil {
+			if attrs.WrapMode > 4 {
 				return p.unsupported(r, "EMF+ image source outside the image")
 			}
 			wrap = &attrs

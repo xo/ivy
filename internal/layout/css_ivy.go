@@ -126,6 +126,8 @@
 //     text, which selects the font that Office draws for a font that
 //     neither the program nor Windows has, see
 //     FontConfiguration.scaledChain (D104).
+//   - -ivy-math-size gives a formula of MathML the x-height of the text,
+//     as MathJax in calibre scales it, see validateMathSize (D90).
 //
 // It also adds the keyword -ivy-internal-center of text-align, which
 // centers a th as Chromium does, see computeTextAlign.
@@ -188,6 +190,7 @@ var ivyProperties = map[string]bool{
 	"font-metrics":        true,
 	"line-grid":           true,
 	"font-charset":        true,
+	"math-size":           true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.

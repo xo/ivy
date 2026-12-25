@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file hyphenation.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file hyphenation.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -377,6 +377,20 @@ func (e *Engine) hyphenateList(list []node) []node {
 			out = append(out, wordNodes...)
 			i = j
 			continue
+		}
+		// ⛔ A WORD FOLLOWED BY A DISCRETIONARY IS NOT HYPHENATED (tex.web
+		// §899:17636-17647, "Check that the nodes following hb permit
+		// hyphenation": after the letters only characters, ligatures, explicit
+		// kerns, glue, penalties, ins, adjust, mark and whatsit nodes are
+		// allowed; `othercases goto done1`, and a disc_node is one of the other
+		// cases). So "super\-califragi\-listic" breaks only at its two \-, never
+		// at su-per. The word is emitted with its break points withheld.
+		if j < len(list) {
+			if _, isDisc := list[j].(discNode); isDisc {
+				out = append(out, wordNodes...)
+				i = j
+				continue
+			}
 		}
 		// ⛔ A FONT WHOSE \hyphenchar IS NEGATIVE IS NEVER HYPHENATED (tex.web
 		// §896: `if hyf_char<0 then goto done1`). tulmtt.fd:51 sets exactly that

@@ -366,6 +366,10 @@ func (p *Picture) play(ctx context.Context, d display.Device, dst okage.Rect) (e
 		Unsupported:        b.unsupported,
 	}
 	_, err = gowemf.Play(p.data, opts, b)
+	if err == nil {
+		// the last operation passed the limits
+		err = b.err
+	}
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("drawing metafile: %w", ctx.Err())

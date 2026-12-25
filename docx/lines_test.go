@@ -66,19 +66,20 @@ func TestLineMultiple(t *testing.T) {
 	}
 }
 
-// TestLineMultipleGrid checks that a single line on a grid of lines keeps
-// its text in the middle of its lines of the grid, as in Word
-// (libreoffice/docx/mixed-orientation.docx).
+// TestLineMultipleGrid checks that a single line on a grid of lines has
+// its line gap above its text and takes the lines of the grid that its
+// tallest run needs, and that the text of a line of a multiple on the grid
+// is in the middle of the line, as in Word (the c134 probes of round 24).
 func TestLineMultipleGrid(t *testing.T) {
 	body := `<w:p><w:r><w:t>Single</w:t></w:r></w:p>` +
 		`<w:p><w:pPr><w:spacing w:line="480" w:lineRule="auto"/></w:pPr><w:r><w:t>Double</w:t></w:r></w:p>` +
 		`<w:sectPr><w:docGrid w:type="lines" w:linePitch="326"/></w:sectPr>`
 	html, _ := convertHTML(t, fixture.DOCX(body))
-	if strings.Contains(html, "-ivy-line-multiple: 1;") {
-		t.Errorf("expected no multiple for a single line on the grid:\n%s", html)
+	if !strings.Contains(html, "-ivy-line-grid: 16.3pt; -ivy-line-multiple: 1;") {
+		t.Errorf("expected the grid and the multiple 1 for a single line on the grid:\n%s", html)
 	}
-	if !strings.Contains(html, "-ivy-line-multiple: 2") {
-		t.Errorf("expected the multiple 2:\n%s", html)
+	if strings.Contains(html, "-ivy-line-multiple: 2") || !strings.Contains(html, "-ivy-line-grid: none") {
+		t.Errorf("expected neither the multiple 2 nor the grid for the double line:\n%s", html)
 	}
 }
 

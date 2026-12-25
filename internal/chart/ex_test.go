@@ -507,3 +507,50 @@ func TestChartExStyle(t *testing.T) {
 		})
 	}
 }
+
+// TestChartExEmptyTitle checks that a title without text shows the name
+// of the only series, and "Chart Title" for a series without a name, as
+// PowerPoint draws the waterfall of
+// libreoffice/pptx/forum-mso-de-138303.pptx.
+func TestChartExEmptyTitle(t *testing.T) {
+	buf := strings.Replace(string(exXML("", "waterfall", "", []string{"a"}, []float64{1})), `<cx:plotArea>`, `<cx:title pos="t" align="ctr" overlay="0"/><cx:plotArea>`, 1)
+	for _, c := range []struct {
+		name, buf string
+	}{
+		{"S", buf},
+		{"Chart Title", strings.Replace(buf, `<cx:tx><cx:txData><cx:v>S</cx:v></cx:txData></cx:tx>`, "", 1)},
+	} {
+		ch, err := Parse([]byte(c.buf), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ch.title) != 1 || ch.title[0] != c.name {
+			t.Errorf("expected the title %q, got %q", c.name, ch.title)
+		}
+	}
+	ch, err := Parse(exXML("", "waterfall", "", []string{"a"}, []float64{1}), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch.title != nil {
+		t.Errorf("expected no title without cx:title, got %q", ch.title)
+	}
+}
+
+// TestWaterfallConnectors checks that a waterfall joins its bars with
+// lines in the color of the gridlines, as PowerPoint draws
+// libreoffice/pptx/forum-mso-de-138303.pptx, unless the file hides them.
+func TestWaterfallConnectors(t *testing.T) {
+	gray := func(parts string) int {
+		c, err := Parse(exXML("", "waterfall", parts, []string{"a", "b", "c", "d"}, []float64{10, -4, 3, 2}), Options{Theme: testTheme(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return count(render(t, c, 400, 300), gridGray, 0, 0, 400, 300)
+	}
+	on := gray("")
+	off := gray(`<cx:layoutPr><cx:visibility connectorLines="0"/></cx:layoutPr>`)
+	if on < off+40 {
+		t.Errorf("expected the connector lines, got %d gray pixels with them and %d without", on, off)
+	}
+}

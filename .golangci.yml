@@ -70,3 +70,6 @@ linters:
       - latex/internal/engine/(?:[^i/][^/]*|i[^v/][^/]*|iv[^y/][^/]*)$
       # These files of ivy hold code of upstream with few changes.
       - latex/internal/engine/ivy_(?:image|svg|hyperlink)\.go$
+      # The files of upstream in the copy of go-tex/tfm. The files of ivy
+      # in the folder start with ivy_ (D122).
+      - internal/tfm/(?:tfm|scale|params|synthetic_test)\.go$

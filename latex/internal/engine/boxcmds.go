@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file boxcmds.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file boxcmds.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -34,7 +34,7 @@ package engine
 // loadBoxCmds registers the box-placement and save-box primitives. It is called at
 // the end of loadStomach so the commands share the box-building machinery.
 func (e *Engine) loadBoxCmds() {
-	e.prim("makebox", func(e *Engine) { e.place(e.doMakebox()) })
+	e.prim("makebox", func(e *Engine) { e.leaveVMode(); e.place(e.doMakebox()) })
 	e.prim("raisebox", func(e *Engine) { e.place(e.doRaisebox()) })
 	e.prim("newsavebox", func(e *Engine) { e.doNewsavebox() })
 	e.prim("sbox", func(e *Engine) { e.doSbox() })

@@ -42,14 +42,6 @@ found these faults. Each item names a file of the corpus.
    waves (adjust2) is left out, and so are fKern and gtextFShadow. A file
    with WordArt of each kind can give the size of the text along an arch.
    Source: `internal/odraw`, and round 22 of the review.
-8. Compare a chart of Excel 97 without the records ShapePropsStream with
-   Excel. `msxls` reads the theme of the record THEME, and a workbook without
-   one takes the theme of Office 2007. These files of the corpus hold charts
-   with no record THEME and no record ShapePropsStream, and each has a
-   reference of Excel: `poi/xls/external-name.xls` (7 charts, 8.72),
-   `poi/xls/simple-chart.xls` (2.79), `poi/xls/44010-single-chart.xls`
-   (4.97), `poi/xls/49096.xls` (2.02) and `libreoffice/xls/chartx2.xls`
-   (5.88). Source: `msxls`.
 9. Put the caption "Figure 2" of `libreoffice/odt/tdf146272.odt` 4 pixels
    higher, as LibreOffice does. In LibreOffice, a line that holds objects as
    characters and no text has no descent. `odf` does this only for an object
@@ -93,7 +85,10 @@ found these faults. Each item names a file of the corpus.
     columns match within 0.3 points. Source: `csv`, 2026-11-27.
 17. Check where Office draws the axis of categories of a waterfall chart of
     Office 2016 with negative totals. `internal/chart` puts it at the bottom
-    for a box and whisker chart only. Source: `internal/chart`, 2026-11-25.
+    for a box and whisker chart only. Round 24 could not measure it:
+    `Workbooks.Add` of Excel failed through COM on the VM with "Unable to
+    cast object of type 'System.Int32' to type 'System.String'". Source:
+    `internal/chart`, 2026-11-25, and round 24 of the review.
 18. Give the pages that start in a continuous section of `docx` the margins of
     that section, with headers that follow them, as Word does in
     `libreoffice/docx/mixed-orientation.docx`. Since 2026-11-27 the section
@@ -121,13 +116,6 @@ found these faults. Each item names a file of the corpus.
     and `rtf` give to Century Gothic and to URW Gothic. It is not read from
     the font. Page 1 of `poi/doc/floating-pictures.doc` matches Word with it.
     Source: `docx`, `msdoc` and `rtf`, 2026-11-25.
-25. Put the boxes of a footnote of an ebook from right to left when the
-    document is from right to left. On the last page of
-    `idpf/epub/regime-anticancer-arabic.epub`, page 12 on Letter on
-    2026-12-24, the root has `dir="rtl"`, and
-    the text of the page is from right to left. The footnote puts "[1]" at the
-    left and the year at the right, as a line from left to right does. Source:
-    the layout, 2026-11-26.
 26. Place a frame of `odf` in an area of the page (`style:horizontal-rel`
     page, page-content, page-start-margin or page-end-margin) in a table cell,
     a frame, a header or a footer. LibreOffice 26.8 places it from the page.
@@ -159,15 +147,6 @@ found these faults. Each item names a file of the corpus.
     are 0.375 point to the right of those of Word. Source: `docx`, 2026-11-27.
 34. Read the top of `wp:effectExtent`, and the effects of a drawing with the
     wrap top and bottom. No file of the corpus has one. Source: `docx`,
-    2026-11-27.
-36. Measure how Word and Excel move or shrink a pie with automatic layout to
-    make room for the labels outside it. ivy shrinks the pie until the widest
-    label fits. One cached page of Word shows such a pie:
-    `libreoffice/docx/outside-long-data-label.docx` (2.01) has an automatic
-    plot area and one label with `dLblPos` outEnd. Word keeps a label that
-    its manual offset puts out of the chart 3.75 points inside the side of
-    the chart, on page 2 of
-    `libreoffice/docx/pie-chart-data-labels.docx`. Source: `internal/chart`,
     2026-11-27.
 37. Draw the border of a run, `w:bdr` with `w:frame`, around an inline drawing
     of `docx`. On page 2 of `libreoffice/docx/pie-chart-data-labels.docx`,
@@ -218,19 +197,6 @@ found these faults. Each item names a file of the corpus.
     Source: `docx` and the layout, 2026-11-29.
 
 53. Print the sheets as Excel does in these cases:
-    - Excel prints an empty band for the empty cells of "Hires by
-      Location" of `poi/xlsx/45540-classic-header.xlsx` (columns E to I,
-      with wrap or italic), and not for centered cells (`54288.xlsx` rows
-      90 to 94) or cells with the font of a link. Find the rule.
-    - The free space at the foot of a page of Excel lies between 0.54 and
-      1.56 points. `poi/xls/42464-exp-ptg-ok.xls` breaks with 1.92, maybe
-      from the errors of the fitted heights of its rows.
-    - The width of the column of row numbers is measured from one file
-      only.
-    - ivy extends the print range for a text that overflows the last
-      column, as `poi/xls/28772.xls` and
-      `poi/xls/basic-expense-template-2011.xls` show. Find the rule of
-      Excel with more files.
     - Find the padding of a wrapped cell. `poi/xls/42464-exp-ptg-ok.xls`
       needs at least 4 pixels, and `poi/xlsx/51626.xlsx` looks closer to 2.
 
@@ -542,9 +508,10 @@ answers are not built yet:
    floating table up when the whole table fits. When it does not fit, Word
    splits the row about 40 points below the margin on a page of 318
    points, and at the margin on a page of 792 points. Word moves a table
-   with no `tblpX` up, and it does not move a table with `tblpX="0"`. On
-   2026-12-25 the maintainers decided that `docx` keys the move up of a
-   floating table in mode 14 on a missing `tblpX`. It is not built yet.
+   with no `tblpX` up, and it does not move a table with `tblpX="0"`.
+   Round 24 found that Word places the table in the same place with no
+   `tblpX`, with "0", with "200" and with center, as ivy does. On
+   2026-12-25 the maintainers dropped the rule of a missing `tblpX`.
    The files and the pages of Word are in `~/.cache/ivy-ci/r23-c125/vm/`.
 2. A round measures on the VM how Excel fits the rows of a binary file when
    it opens it, and checks the rule of `ExcelRows.Strict`, which only grows
@@ -602,69 +569,60 @@ answers are not built yet:
 The maintainers keep the paragraph mark of `rtf` of round 22 and the
 Markdown reference of round 22.
 
+## Decided on 2026-12-25, after round 24
+
+The maintainers answered the questions of round 24 on 2026-12-25. These
+answers are not built yet:
+
+1. A blank page of a sheet counts less than a whole object toward
+   `MaxObjects`/4, so that `poi/xls/shared-formula-test.xls` reaches the
+   10729 pages of Excel. Today ivy stops at 2383 pages. Only 5 pages of
+   Excel have ink. Source: round 24 of the review (c135).
+2. `latex/internal/engine` takes [h] floats out of the text as floats, as
+   go-tex/engine does since commit 26cb181. Round 24 kept them in the
+   text. Source: round 24 of the review (c139) and D122.
+3. Measure again on the VM these rules of round 24, which rest on little
+   data:
+   - Excel skips a leading "@" before a letter from right to left when it
+     aligns General text. One probe shows it (c135).
+   - The sizes of the anchor caps of EMF+, measured from two widths of a
+     pen only. The square anchor is larger than MS-EMFPLUS says, as GDI+
+     and LibreOffice draw it (c137).
+   - The theme formulas of Visio: the monotone variant, TINT and SHADE
+     come from the data, not from Visio (c137).
+   - The room of a pie with labels outside it in Excel. ivy uses the rule
+     of Word and PowerPoint, 0.862 of the plot, because the probes of Excel
+     failed through COM (c136).
+
+   Source: round 24 of the review.
+
+The maintainers also decided on 2026-12-25:
+
+- `poi/docx/stress007.docx` keeps the line of Office Math of round 24.
+- `internal/chart` keeps `Options.Style` as the sign that Office made a
+  chart.
+- The worst page of `idpf/epub/linear-algebra.epub` on A4 landscape, from
+  32.65 to 32.78, is drift, not a worse page. Its old worst page is fixed.
+
 ## Decided on 2026-12-25
 
 The maintainers answered the questions of round 23 on 2026-12-25. These
 answers are not built yet:
 
-1. Build D122. Update `latex/internal/engine` to the newest commit of
-   go-tex/engine, at least `fc9135c790b6`, with the TFM files of
-   `fonts/tfm` and their license file. Copy `github.com/go-tex/tfm` into
-   `internal/`, with its license, after you make sure that it is pure Go.
-   The update also does item 7 of "Left by phase 8a". Source: round 23 of
-   the review, `~/.cache/ivy-ci/extra/upstream-audit.md`, and D122.
-2. Build D123. Add Konatu to the module `github.com/xo/ivy/fonts`, and draw
-   MS PGothic with it. Ask the maintainers for its folder first, as point 3
-   of D123 says. Source: round 23 of the review and D123.
-3. Build D124. Copy the dictionary `thaidict` of ICU into `internal/`, with
+1. Build D124. Copy the dictionary `thaidict` of ICU into `internal/`, with
    its license, and break the lines of Thai text between its words.
    `fbreaderj/fb2/minihelp.th.fb2` shows it (item 59 of the visual review).
    Source: round 23 of the review and D124.
-4. Build D125. Count each use of an object against `MaxObjects` and
-   `MaxMemory`, for findings 6 to 24 of
-   `~/.cache/ivy-ci/extra/robustness-audit.md`. Item 7 of "Left by round 23
-   of the review" lists them. Give the LaTeX engine its limits from
-   `ivy.Config`: its steps, its token lists and its control sequences count
-   against `MaxObjects`, and the sizes in bytes, such as the size of a
-   paragraph, count against `MaxMemory`. Today `latex/latex.go` gives the
-   engine `MaxPages` from `MaxObjects` and `MaxDepth` for the nested input
-   files, and the engine keeps its own values for the other limits. Source:
-   round 23 of the review, phase 8a and D125.
-5. Port `BrotliDecode` of hayro, `a7153e9f185f`, with the decoder of Brotli
+2. Port `BrotliDecode` of hayro, `a7153e9f185f`, with the decoder of Brotli
    that magic is adding. Take it when magic tags that decoder (D8). Source:
    round 23 of the review and `~/.cache/ivy-ci/extra/upstream-audit.md`.
-6. Measure on the VM which substitute of Arial Unicode MS Word and Excel
-   give a font with no charset. Word draws it as Arial with charset 0, and
-   Excel as MS Gothic with charset 128 (D104). Source: round 23 of the
-   review.
-7. Measure on the VM:
-   - How Excel aligns General Hebrew text that starts with a neutral
-     character, in a sheet from right to left.
-   - How Excel aligns General text at -90 degrees.
-   - Whether Word keeps the split of 0.15 of the East Asian line (point 8
-     of D111) on a line grid.
-   - Whether `docx` can write the line ratio with 4 decimals (item 2 of
-     "Left by round 23 of the review").
-
-   Source: round 23 of the review.
-8. Build what the notes of 2026-12-25 on D90, D111 and D113 decide: the
-   scale of the math of MathJax in the ebooks, with a new property of the
-   layout that the book style sets, and the height of a line of Office Math
-   in `docx` from the metrics of Cambria Math. A unit can also replace the
-   wider width of D113 with the rule of Chromium, and then write the
-   amendment of D113. Source: round 23 of the review, D90, D111 and D113.
-9. Add new EMF+ files. A unit can make them with System.Drawing on the
-   Windows VM, and add them to `emf/testdata` and to the corpus, with the
-   references of GDI+ from the same VM. Source: round 23 of the review.
-10. The maintainers will install the TeX Live packages pgf,
-    `collection-latexextra` and `repstopdf` on the machine of the review.
-    Item 3 of "Found by the review of LaTeX" names the items that wait for
-    them. Source: round 23 of the review.
+3. The maintainers will install the TeX Live packages pgf,
+   `collection-latexextra` and `repstopdf` on the machine of the review.
+   Item 3 of "Found by the review of LaTeX" names the items that wait for
+   them. Source: round 23 of the review.
 
 The maintainers also decided on 2026-12-25:
 
-- `docx` keys the move up of a floating table in mode 14 on a missing
-  `tblpX`. Item 1 of "Decided on 2026-12-24" holds the work.
 - The change of round 23 to `libreoffice/doc/line-numbers.doc` stays,
   because round 23 lowers its equations as Word does. The fault of the
   layout stays in item 1 of "Left by round 23 of the review".
@@ -689,6 +647,103 @@ The maintainers also decided on 2026-12-25:
   `test/review/corpus.tsv` (D121). With `ja`, round 23 found the worst
   page on A4 worse, from 17.63 to 22.44, and page 1 better, from 8.35 to
   2.16.
+
+## Left by round 24 of the review
+
+Round 24 of the review, on 2026-12-25, worked on seven lanes. The Windows
+VM `ivy-win11` ran beside the VMs `kmsd` and `kmsd-win11`. The items name
+the documents that show them.
+
+1. The layout and the fonts:
+   - A display formula of MathML that is taller than the space left on a
+     page moves whole to the next page. Chrome breaks an `mtable` between
+     its rows. Page 41 of `idpf/epub/linear-algebra.epub` on Letter is half
+     blank (`internal/layout`).
+   - The tables of MathML are about 0.92 as wide as in calibre, because
+     STIX Two Math is narrower than the TeX font of MathJax
+     (`internal/formula`).
+   - Find what makes calibre widen a book of lines of one piece.
+     `fbreaderj/fb2/testfb2book.fb2` lays out at 721 pixels in calibre, but no
+     justified line passes 720 pixels under the rounding of Chromium.
+     `gutenberg/mobi/pg11-images-kf8.mobi` on A4 widens files in ivy that
+     calibre does not widen. The sum of the advances of Chromium in floats
+     of 32 bits is one possible cause. The note of 2026-12-25 on D113
+     gives the scores of the trial, and
+     `~/.cache/ivy-ci/r24-c138/item15-chromium-rule.patch` holds its code.
+2. Word, RTF and Word 97:
+   - The display equations of Office Math differ from those of Word,
+     because ivy draws STIX Two Math and Word draws Cambria Math. Tall
+     displays are 3.0 to 3.5 points short, the subscripts are 0.32 points
+     too deep, and the top of the matrix of `poi/docx/stress007.docx` is
+     2.35 points too tall.
+   - Word draws the East Asian text of Arial Unicode MS with the line of
+     Yu Gothic, 20.04 points, or of MS Gothic for charset 128, 15.60
+     points. ivy gives 13.9 points.
+   - Malgun Gothic at 10.5 points needs 18.18 points. On a grid of 18
+     points, Word gives it 2 lines, and the rule of 1% of `snapLine` keeps
+     1 line.
+   - In mode 15, Word moves the second row of the probe
+     `c134-ft-t-08-x0-15` to page 2. ivy keeps the row on page 1, below the
+     margin. The probes are in `~/.cache/ivy-ci/r24-c134/`.
+   - Measure the charset of Arial Unicode MS in `msdoc` on the VM.
+   - Count the loop over `odraw.Data` of `msdoc/picture.go` against
+     `MaxMemory` (D125).
+3. The sheets:
+   - Excel draws a centered text that spills to the right when the cell to
+     its left holds a value, and the print range grows to the end of the
+     text. ivy clips the text at the cell. The probe is
+     `~/.cache/ivy-ci/r24-c135/vm/files/c135-spill.xlsx`.
+   - Excel draws Arial Unicode MS with charset 128 as MS PGothic for
+     family 2 and as MS Gothic for family 3. Its East Asian fallback for
+     Arial Unicode MS is MS Gothic, where ivy uses Yu Gothic
+     (`internal/font`).
+   - The height of a wrapped row matches Excel, but ivy can draw on one
+     line a text that Excel breaks. Excel breaks at a GDI width of 132
+     pixels in a column of 140 pixels, as "aaaaaaaaaaaaaaaaaa i" of the
+     probe `c135-wrapw-cal.xlsx` shows.
+   - ivy draws the row numbers of the headings about 0.6 points to the
+     left of those of Excel.
+   - A General number at -45 degrees is 3 points to the right of where
+     Excel prints it.
+   - Read the OBJ anchors of BIFF5 in `msxls/workbook.go` and
+     `msxls/drawing.go`, so that the charts of `libreoffice/xls/chartx2.xls`
+     get their place.
+4. The charts:
+   - Bend the leader line of a pie near its label, as Word does.
+   - Draw the frame of the plot area of
+     `libreoffice/pptx/pie-chart-automatic-layout.pptx`.
+   - Move the first rotated label of the categories inside the chart, as
+     Word does in `libreoffice/docx/tdf138773.docx`.
+5. The metafiles and Visio:
+   - Make `emf/testdata/emfplus-custom-caps.emf` again by another route.
+     It holds only adjustable arrows, because `CustomLineCap(fill, stroke)`
+     of .NET throws NotImplemented.
+   - ivy reports ROP2 with a styled pen and an opaque background
+     (`emf/testdata/emf-rop2-dash.emf`) as not drawn.
+   - ivy reports DrawDriverString with glyph indexes
+     (`emf/testdata/emfplus-driverstring.emf`) as not drawn.
+   - ivy reports a custom line cap on a pen that is dashed, compound or
+     translucent as not drawn.
+   - Visio still fails to export the picture of
+     `poi/vsd/visio-with-embedded.vsd` on the VM.
+6. LaTeX:
+   - Turn the pages of the environment landscape of pdflscape. Upstream
+     writes /Rotate (93132cd), and the pages of ivy have no rotation.
+   - Find why `latex2e/tex/testmath.tex` breaks its pages in other places
+     since go-tex/engine 9f199f3. Its mean severity went from 115.0 to
+     117.4. The likely commits are 7c573d7, 3f432ec, 70f60f2 and de2abf2.
+7. These documents got worse in round 24:
+   - `poi/docx/stress007.docx`, from 3.24 to 4.33. Before the change, two
+     errors canceled: its text lines were 1.5 to 1.9 points too high, and
+     its matrix line was 2.4 points too tall. The text lines are now
+     within 0.4 points of Word (item 2). The maintainers keep the change.
+     With the fonts of ivy alone, as `test/cmd/perf` draws it, it now gives
+     2 pages where Word gives 1.
+   - `libreoffice/docx/floattable-negative-height.docx`, from 2.00 to
+     2.13, `floattable-anchor-next-page.docx`, from 0.91 to 0.96, and
+     `tdf159032.docx`, from 0.79 to 0.81. No cause is recorded.
+   - `libreoffice/docx/tdf137154.docx`, from 0.68 to 0.77. Its pie and its
+     labels match Word within one pixel.
 
 ## Left by round 23 of the review
 
@@ -715,10 +770,6 @@ moxcms. The Windows VM `ivy-win11` ran beside the VMs `kmsd` and
      line than calibre on Letter.
    - The sheets show light seams of 1 pixel between cells with a fill.
 2. Word, RTF, Word 97 and OpenDocument text:
-   - `docx` writes the line ratio of a font with 2 decimals. This made
-     `poi/docx/sample.docx` and `libreoffice/docx/tdf121663.docx` worse
-     (item 9). Round 22 found that line heights with 4 decimals made
-     `tdf128198-1.docx` worse, from 0.37 to 2.85, through its floating wrap.
    - The ruby lines of `libreoffice/docx/tdf49073.docx` in Yu Gothic are not
      as in Word.
    - `rtf`: the line grid of the files `libreoffice/rtf/cjklist*.rtf`,
@@ -737,8 +788,6 @@ moxcms. The Windows VM `ivy-win11` ran beside the VMs `kmsd` and
      and 2 of a cell.
    - ivy prints the name of a sheet as its header where Excel prints no
      header (D106, item 67 of the visual review).
-   - `poi/xls/shared-formula-test.xls` gives 10729 pages, where Excel gives
-     956. Round 22 gave 810.
    - `csv` does not take `Config.Language` (D121), because
      `internal/sheet` has no hook for a style.
 4. PowerPoint, SmartArt and the charts:
@@ -772,36 +821,6 @@ moxcms. The Windows VM `ivy-win11` ran beside the VMs `kmsd` and
    - The engine sets an [H] float 1 point higher than pdfLaTeX.
    - The engine reads `\reversemarginpar` at the output routine, not at
      the note.
-7. Bound the repeated objects of a file. Findings 6 to 24 of the
-   robustness audit, `~/.cache/ivy-ci/extra/robustness-audit.md`, are
-   small files that make a decoder use an object many times, or copy it
-   for each use, with no count against `MaxObjects` or `MaxMemory`. Round
-   23 read the code of findings 6, 7, 9, 10, 11, 12, 13, 15, 16, 18, 19, 20
-   and 22, and found them real. It found finding 14 real in part. It did
-   not read the code of findings 17, 21, 23 and 24. D125 decides the fix:
-   each use of an object counts against the limits. Item 4 of "Decided on
-   2026-12-25" builds it. The findings are:
-   - 6: an arc of `internal/odraw` with a huge sweep, in `msppt`,
-     `msxls`, `msdoc` and `pub`.
-   - 7: the pointers of `vsdx` that name the same page stream.
-   - 8: many compressed metafile blips of `internal/odraw` and `msppt`.
-   - 9: a table of Publisher 98 of 4096 by 4096 cells.
-   - 10: a chain of empty tables in the Quill stream of `pub`.
-   - 11: the points of one ShapeData chunk of `vsdx`, read for each row.
-   - 12: a long formula of `vsdx`.
-   - 13: a number format of `vsdx` of many zeros.
-   - 14: a large path or region of `internal/gowemf`, drawn many times.
-   - 15: a copy of an image for each draw in `internal/metafile`.
-   - 16: repeated region frames and polygons of `internal/pict`.
-   - 17: a pixel pattern of `internal/pict` with rowBytes 0.
-   - 18: the INFO of each page of `djvu`, read again from one large
-     component.
-   - 19: one copy of each thumbnail or shared component of `djvu`.
-   - 20: many FILEPASS records of `msxls`.
-   - 21: many sheets of `msxls` that name one substream.
-   - 22: the language of each run of `msppt`.
-   - 23: many blits of one large shape of `djvu`.
-   - 24: the setup cost of each embedded metafile of `internal/gowemf`.
 8. hayro and moxcms. Round 23 ported 19 fixes of hayro and 1 of moxcms,
    with the rows of `docs/upstream/hayro.tsv` and
    `docs/upstream/moxcms.tsv`. The row of `docs/upstream/upstreams.tsv`
@@ -957,9 +976,6 @@ charts, Visio, Publisher and the metafiles, the ebooks and the review tool,
 and the fixed pages and LaTeX.
 
 1. The layout and the fonts:
-   - The MathML `mtable` with labels of `idpf/epub/linear-algebra.epub` is
-     narrower than in Chromium, which gives 795 pixels, so calibre shrinks
-     page 32 and ivy does not (`internal/formula`).
    - `libreoffice/docx/tdf152298.docx` puts one row less on page 1 than
      Word, which keeps row 10.1 there. A cell that spans rows with vAlign
      bottom moves the footnote to the next page through
@@ -1273,8 +1289,6 @@ was built.
    `primitives.go`, `etexif.go` and `readstreams.go`, so `Compile` runs
    one engine at a time. A change of upstream that builds those maps once
    lifts the limit. Source: phase 8a, 2026-11-21.
-7. Update the copy from upstream, which merges about 10 changes each day,
-   as `docs/UPSTREAM.md` says. Source: D62.
 8. The tests of the test module and the review command give the folder
    `fonts` to the formats with `os.DirFS`, and the folder now holds `lm`,
    which `fonts.FS` leaves out (D65). Only `test/cmd/perf` hides it, so
@@ -1345,10 +1359,6 @@ Each item names a file of the corpus.
    the family: `\textbf{\emph{x}}` loses its bold today. Add the italic
    correction after `\textit` and `\emph`, about 0.7 to 0.8 points, as
    pdfLaTeX does. Source: the review of LaTeX, 2026-11-25.
-6. Give a mark of `\section[short]{long}` the short title, and read the short
-   title in a class that calls `\@sect` itself. Draw the leader dots of a
-   contents entry in roman when its title switches to sans. Source: the review
-   of LaTeX, 2026-11-25.
 7. Find the widths of `latex2e/tex/testmath.tex` that differ from pdfLaTeX,
    such as `\eqref`. Its page breaks follow the heights of the displays.
    Round 21 counted 38 pages where pdfLaTeX gives 41, and item 4 of "Work
@@ -1363,11 +1373,9 @@ Each item names a file of the corpus.
    `\topsep` 6pt plus 6pt in place of `\medskip`. Read the spaces, the
    indent, the punctuation and the head spec of `\newtheoremstyle`. Source:
    the review of LaTeX, 2026-11-25.
-10. Take `\fontdimen5` of each face of Latin Modern from the TFM of Computer
-    Modern: lmr10 gives 4.31 points where cmr10 gives 4.30554. Put a footnote
-    after the line that holds its mark, not after its paragraph. Set the
-    bullet of itemize as pdfLaTeX does: ivy's is wider and starts 2.8 points
-    to the left. Source: the review of LaTeX, 2026-11-25.
+10. Put a footnote after the line that holds its mark, not after its
+    paragraph. It needs an insert node in the paragraph builder of the
+    engine. Source: the review of LaTeX, 2026-11-25.
 
 ## Left by the charts
 
@@ -1751,6 +1759,10 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
    `cssselect2/relational.go` tests the whole selector `a > b` on each
    child, so the child must be `b`, and its parent must be `a`. Source:
    the review of the ebooks, 2026-11-29, and round 21 of the review.
+7. Give `texmath` an option for a fixed `\scriptspace` in points, as TeX
+   adds after a subscript or a superscript. Today
+   `latex/internal/mathsvg` passes `SpaceAfterScript` in the units of the
+   font in its place. Source: round 24 of the review (c139), 2026-12-25.
 
 ## Work for magic
 

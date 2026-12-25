@@ -173,7 +173,12 @@ func decrypt(ctx context.Context, wb []byte, filePass []byte, cfg ivy.Config, en
 		return fmt.Errorf("opening excel workbook: %w", err)
 	}
 	xor := info.Scheme == offcrypto.XOR
-	for off := end; off+4 <= len(wb); {
+	for off, count := end, 0; off+4 <= len(wb); count++ {
+		if count%4096 == 4095 {
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("decrypting excel workbook: %w", err)
+			}
+		}
 		typ := le.Uint16(wb[off:])
 		n := int(le.Uint16(wb[off+2:]))
 		data := wb[off+4 : min(off+4+n, len(wb))]

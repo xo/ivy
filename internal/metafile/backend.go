@@ -10,6 +10,7 @@ import (
 
 	"github.com/xo/okage"
 
+	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/gowemf"
 	"github.com/xo/ivy/internal/raster"
@@ -36,6 +37,14 @@ type backend struct {
 	// Save: clip, which clips everything when clipEmpty is set.
 	clipOpen, clipEmpty bool
 	clip                gowemf.Clip
+	// ops and bytes count the work of the playback, for each use of an
+	// object: the operations, the points of each path that goes to the
+	// device, and the pixels of each image that it draws (D125). A metafile
+	// can draw one large path or image many times. err is the error of the
+	// limit, once a count passes it.
+	ops   int
+	bytes int64
+	err   error
 }
 
 // The interfaces that a backend implements.
@@ -85,14 +94,37 @@ func (b *backend) skip(reason string) {
 	b.skipped++
 }
 
-// begin checks the context before an operation, and marks the picture as
-// drawn.
+// begin checks the context and the limits before an operation, counts
+// it, and marks the picture as drawn.
 func (b *backend) begin() error {
 	if err := b.ctx.Err(); err != nil {
 		return fmt.Errorf("drawing metafile: %w", err)
 	}
+	if !b.charge(1, 0) {
+		return b.err
+	}
 	b.drew = true
 	return nil
+}
+
+// charge counts operations and bytes against the limits of the picture.
+// It returns false once a count passes its limit.
+func (b *backend) charge(ops int, bytes int64) bool {
+	if b.err != nil {
+		return false
+	}
+	b.ops += ops
+	b.bytes += bytes
+	if lim := b.pic.lim; b.ops > lim.MaxObjects || b.bytes > lim.MaxMemory {
+		b.err = fmt.Errorf("metafile that draws more than %d operations or %d bytes: %w", lim.MaxObjects, lim.MaxMemory, ivy.ErrLimit)
+		return false
+	}
+	return true
+}
+
+// chargePixels counts the bytes of an image of w by h pixels.
+func (b *backend) chargePixels(w, h int) bool {
+	return b.charge(0, 4*int64(max(w, 0))*int64(max(h, 0)))
 }
 
 // transform converts a matrix of gowemf to a transform of okage.
@@ -101,9 +133,13 @@ func transform(m gowemf.Matrix) okage.Transform {
 }
 
 // path converts a path of gowemf to a path of okage. It returns nil for an
-// empty path, and for a path that lacks a point. okage leaves out a path
-// with a point that is not finite.
+// empty path, for a path that lacks a point, and once the playback passes
+// its limits. okage leaves out a path with a point that is not finite.
 func (b *backend) path(p gowemf.Path) *okage.Path {
+	// a point of okage takes 8 bytes, and a verb 1
+	if !b.charge(0, 8*int64(len(p.Points))+int64(len(p.Verbs))) {
+		return nil
+	}
 	pb := okage.NewPathBuilderWithCapacity(len(p.Verbs), len(p.Points))
 	pts := p.Points
 	for _, v := range p.Verbs {
@@ -550,7 +586,7 @@ func (b *backend) placeImage(im gowemf.ImageDraw) (*image.RGBA, okage.Transform,
 		return nil, okage.Transform{}, false
 	}
 	src := im.Source.Intersect(img.Bounds())
-	if src.Empty() {
+	if src.Empty() || !b.chargePixels(src.Dx(), src.Dy()) {
 		return nil, okage.Transform{}, false
 	}
 	if src != img.Bounds() {
@@ -638,6 +674,10 @@ func (b *backend) pattern(p gowemf.Paint) okage.Shader {
 	key := patternKey{img, p.Wrap}
 	pm := b.patterns[key]
 	if pm == nil || clamp {
+		// the tile and its pixmap, which a mirror makes twice as large
+		if n := img.Bounds(); !b.chargePixels(4*n.Dx(), n.Dy()) {
+			return nil
+		}
 		switch p.Wrap {
 		case gowemf.WrapClamp:
 			// a clamped pattern paints nothing outside its tile, so the tile

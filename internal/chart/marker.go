@@ -11,6 +11,21 @@ import (
 // turn, as LibreOffice gives them to a chart of Office.
 var autoMarkers = []string{"square", "diamond", "triangle", "x", "star", "circle", "plus", "dash", "dot"}
 
+// officeMarkers are the markers that the series of a line chart take in
+// turn in Excel: the first series has diamonds and the second squares, as
+// Excel draws poi/xls/44010-single-chart.xls on the Windows VM of the
+// review.
+var officeMarkers = []string{"diamond", "square", "triangle", "x", "star", "circle", "plus", "dash", "dot"}
+
+// autoMarker returns the marker that the series of the index i takes in
+// turn.
+func (c *Chart) autoMarker(i int) string {
+	if c.look == lookLibre {
+		return autoMarkers[max(0, i)%len(autoMarkers)]
+	}
+	return officeMarkers[max(0, i)%len(officeMarkers)]
+}
+
 // markerOf returns the marker of the points of a series, or empty for
 // none.
 func (cv *canvas) markerOf(p *plot, s *series) string {
@@ -26,7 +41,7 @@ func (cv *canvas) markerOf(p *plot, s *series) string {
 	if cv.c.look == lookModern {
 		return "circle"
 	}
-	return autoMarkers[max(0, s.index)%len(autoMarkers)]
+	return cv.c.autoMarker(s.index)
 }
 
 // markerSize returns the size of the markers of a series, in points.

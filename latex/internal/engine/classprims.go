@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file classprims.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file classprims.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -171,7 +171,8 @@ const LaTeX2eClassLead = `
 % \@startsection{name}{level}{indent}{beforeskip}{afterskip}{style} then *|[toc]|{title}.
 % The unstarred form NUMBERS the heading: when level<=secnumdepth it steps the
 % name's counter and prefixes \the<name>; the starred form is unnumbered. The
-% optional [toc-title] is accepted and ignored.
+% optional [toc-title] is the heading's entry in the contents and the text a
+% \nameref to it gives (\@currentlabelname); the page still shows the long title.
 %
 % The beforeskip (#4) and afterskip (#5) are the real vertical space a heading
 % consumes and MUST be honoured, not replaced by a fixed \medskip: article.cls
@@ -190,21 +191,39 @@ const LaTeX2eClassLead = `
 % reference, go-tex/engine#691. The penalty goes BEFORE the space, which is also
 % the order the reference's own list shows.
 %
-% ⚠ The space stays a \vskip and is deliberately NOT changed to \addvspace,
-% although the reference uses it: \addvspace takes the MAXIMUM of adjacent skips
-% where \vskip adds them, that moves the corpus on its own, and it is
-% go-tex/engine#690 with its own pull request and its own measured regression.
-% One defect per change.
+% ⛔ THE SPACE IS \addvspace, AS THE REFERENCE'S, NOT A \vskip (go-tex/engine#690):
+% \addvspace takes the MAXIMUM of adjacent skips where \vskip adds them, so a
+% \section right after \maketitle's \vskip 1.5em left 15pt too much, and a
+% \subsection right after a \section 3.8pt (tectonic 0.17.0, 2204.01369 page 2).
 %
-% ⚠ \@sect and \@ssect below get the same line. They are not reached THROUGH
-% this macro — this one goes via \@gxsec (see the note on them) — so a class
+% ⛔ BUT NOT AFTER A HEADING WITH NO TEXT BETWEEN: latex.ltx:12774-12778 is
+%
+%	\if@nobreak \everypar{}\else \addpenalty\@secpenalty\addvspace\@tempskipa \fi
+%
+% and \@afterheading sets \@nobreaktrue, so \section{A}\subsection{B} gets NO
+% before-skip and NO penalty between them: tectonic 9.913pt (the afterskip alone),
+% where an unconditional \addvspace gave 14.007pt. \@gxbeforeskip below is that
+% branch, shared by \@startsection, \@sect and \@ssect so the three cannot drift.
+%
+% ⚠ \@sect and \@ssect below take the same branch. They are not reached THROUGH
+% \@startsection — it goes via \@gxsec (see the note on them) — so a class
 % calling LaTeX's continuations directly would otherwise keep the old silence,
-% and adding it in both places cannot double the penalty.
-\def\@startsection#1#2#3#4#5#6{\par
+% and adding it in both places cannot double the penalty. (In latex.ltx the
+% before-skip lives only in \@startsection; these two do it themselves because
+% a class that calls them directly gets its spacing from nowhere else here.)
+\def\@gxbeforeskip{\if@nobreak \everypar{}\else
+  \addpenalty\@secpenalty\addvspace\@tempskipa\fi}
+% ⛔ \if@noskipsec \leavevmode \fi FIRST, as ltsect.dtx's \@startsection opens: a
+% run-in heading still pending (\@gxhead sets \@noskipsec, ltsect.dtx:495-509) is set
+% as a paragraph of its own before this heading begins. Without it the \par below does
+% nothing in vertical mode and the next heading overwrites \@svsechd and \everypar, so
+% the pending heading's words vanish (2407.16940: "For what purpose was the dataset
+% created?" before a second \paragraph).
+\def\@startsection#1#2#3#4#5#6{\if@noskipsec \leavevmode \fi \par
   \@tempskipa\@tsbefore{#1}{#4}\relax
   \@afterindenttrue
   \ifdim\@tempskipa<\z@ \@tempskipa-\@tempskipa \@afterindentfalse\fi
-  \if@nobreak\everypar{}\else\addpenalty\@secpenalty\addvspace\@tempskipa\fi
+  \@gxbeforeskip
   \@ifstar{\@gxsec{#1}{#2}{#6}{#5}\@gxstar}{\@gxsec{#1}{#2}{#6}{#5}\@gxnum}}
 % ivy: \addvspace, as ltsect.dtx:331 has it, and not \vskip. A \section after
 % \maketitle, which ends with \vskip 1.5em, or after a list or a display, took
@@ -212,9 +231,18 @@ const LaTeX2eClassLead = `
 % heading, \@afterheading (ivy_latex.go) sets \@nobreaktrue, and the next
 % heading adds no space and no penalty, as in LaTeX (D62).
 \def\@gxsec#1#2#3#4#5{\@ifnextchar[{\@gxsecopt{#1}{#2}{#3}{#4}{#5}}{\@gxsecplain{#1}{#2}{#3}{#4}{#5}}}
-\def\@gxsecopt#1#2#3#4#5[#6]#7{#5{#1}{#2}{#3}{#4}{#7}}
-\def\@gxsecplain#1#2#3#4#5#6{#5{#1}{#2}{#3}{#4}{#6}}
-\def\@gxstar#1#2#3#4#5{\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}}
+% ⛔ SHORT AND LONG BOTH TRAVEL: \@sect runs \csname #1mark\endcsname{#7} and writes
+% #7 to the contents (latex.ltx:12796, :12806), where #7 is the [Short] argument and
+% #8 the title typeset; \@dblarg makes them equal when there is no [Short]. So the
+% continuations take {short}{long}, and \@gxsecplain hands the one title twice.
+\long\def\@gxsecopt#1#2#3#4#5[#6]#7{#5{#1}{#2}{#3}{#4}{#6}{#7}}
+\long\def\@gxsecplain#1#2#3#4#5#6{#5{#1}{#2}{#3}{#4}{#6}{#6}}
+% \@gxname{title}: the name a \label after this heading carries for \nameref.
+% nameref.sty runs \NR@gettitle in \@sect, \@ssect, \@part, \@spart, \@chapter and
+% \@schapter (nameref.sty:150-211), so EVERY heading sets it, starred or not and
+% numbered or not; a heading that did not would leave the previous one's.
+\long\def\@gxname#1{\begingroup\def\label##1{}\def\@mkboth##1##2{}\protected@xdef\@currentlabelname{#1}\endgroup}
+\long\def\@gxstar#1#2#3#4#5#6{\@gxname{#6}\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#6}}{\@tsafter{#1}{#4}}}
 % A sectioning command sets the running MARK, which is how a head shows the
 % section it is on: \@sect runs \csname #1mark\endcsname{#7} (latex.ltx:12796 and
 % :12806, both the display and the run-in heading). An unnumbered-but-not-starred
@@ -230,7 +258,7 @@ const LaTeX2eClassLead = `
 % a number. \@sect of latex.ltx runs \addcontentsline at each level, and
 % \numberline only at a level that has a number. latex2e/tex/cfgguide.tex sets
 % secnumdepth to 0, and its contents list was empty.
-\def\@gxnum#1#2#3#4#5{\ifnum#2>\c@secnumdepth\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\else\refstepcounter{#1}\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{\csname the#1\endcsname}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tslabel{#1}\@tstitle{#1}{#5}}{\@tsafter{#1}{#4}}\fi}
+\long\def\@gxnum#1#2#3#4#5#6{\@gxname{#5}\ifnum#2>\c@secnumdepth\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tstitle{#1}{#6}}{\@tsafter{#1}{#4}}\else\refstepcounter{#1}\csname #1mark\endcsname{#5}\@tocentry{toc}{#2}{\csname the#1\endcsname}{#5}\@gxhead{\@tsstyle{#1}{#3}}{\@tslabel{#1}\@tstitle{#1}{#6}}{\@tsafter{#1}{#4}}\fi}
 % titlesec hooks (\titleformat / \titlespacing store per-name macros, see
 % classkernel.go). With nothing stored they expand to the class's own argument, so
 % a document without titlesec sets exactly what it did before.
@@ -283,7 +311,29 @@ const LaTeX2eClassLead = `
 % unobeyed. That is a signature change and wants its own witness.
 \def\@gxhead#1#2#3{\@tempskipa#3\relax
   \ifdim\@tempskipa<\z@
-    \noindent{#1#2}\hskip-\@tempskipa
+% ⛔ A RUN-IN HEADING WAITS FOR THE NEXT PARAGRAPH, as \@xsect's negative branch
+% (ltsect.dtx:495-509) has it: \@noskipsec is set and \everypar takes the indent box
+% back and sets the heading in its place, then -#3 of space. Setting it at once, here,
+% ended the heading's paragraph at the blank line that follows a heading in nearly
+% every source, so "RBF Interpolation" stood on a line of its own with its text
+% below: one line lost per run-in heading, +1 page on 2403.10748 against tectonic.
+    \@nobreakfalse
+    \global\@noskipsectrue
+    \def\@svsechd{#1#2}%
+    \everypar{%
+      \if@noskipsec
+        \global\@noskipsecfalse
+        {\setbox\z@\lastbox}%
+        \clubpenalty\@M
+        \begingroup \@svsechd \endgroup
+        \unskip
+        \@tempskipa #3\relax
+        \hskip -\@tempskipa
+      \else
+        \clubpenalty \@clubpenalty
+        \everypar{}%
+      \fi}%
+    \ignorespaces
   \else
 % ⛔ \nobreak BETWEEN THE HEADING'S \par AND ITS AFTERSKIP. ltsect.dtx:483-493,
 % \@xsect's display-heading branch, verbatim:
@@ -321,20 +371,18 @@ const LaTeX2eClassLead = `
 % set through them is spaced and numbered exactly like one set the other way. A
 % class that defines its own (amsart does) overrides these, since the kernel is
 % loaded first.
-\def\@sect#1#2#3#4#5#6[#7]#8{\par
+\def\@sect#1#2#3#4#5#6[#7]#8{\if@noskipsec \leavevmode \fi \par
   \@tempskipa\@tsbefore{#1}{#4}\relax
   \@afterindenttrue
   \ifdim\@tempskipa<\z@ \@tempskipa-\@tempskipa \@afterindentfalse\fi
-  \addpenalty\@secpenalty
-  \vskip\@tempskipa
-  \@gxnum{#1}{#2}{#6}{#5}{#8}}
-\def\@ssect#1#2#3#4#5{\par
+  \@gxbeforeskip
+  \@gxnum{#1}{#2}{#6}{#5}{#7}{#8}}
+\def\@ssect#1#2#3#4#5{\if@noskipsec \leavevmode \fi \par
   \@tempskipa#2\relax
   \@afterindenttrue
   \ifdim\@tempskipa<\z@ \@tempskipa-\@tempskipa \@afterindentfalse\fi
-  \addpenalty\@secpenalty
-  \vskip\@tempskipa
-  \@gxhead{#4}{#5}{#3}}
+  \@gxbeforeskip
+  \@gxname{#5}\@gxhead{#4}{#5}{#3}}
 % \@afterheading (latex.ltx \@xsect): when the heading's beforeskip was negative
 % (\@afterindentfalse) the paragraph after it is not indented — \section in article
 % and report, where tectonic sets the first paragraph flush with the margin. The
@@ -442,14 +490,50 @@ const LaTeX2eClassLead = `
 % The width is honoured through a \parbox rather than ignored, because a wrapfigure is
 % narrow by construction (0.3-0.5\textwidth is the norm) and a full-width float would
 % make every one of them cost more vertical space than the real one does.
-\def\wrapfigure{\@ifnextbracket\gotex@wrapfloatopt\gotex@wrapfloat}
-\def\wraptable{\@ifnextbracket\gotex@wraptabopt\gotex@wraptab}
-\def\gotex@wrapfloatopt[#1]#2#3{\@float{figure}\parbox{#3}\bgroup}
-\def\gotex@wrapfloat#1#2{\@float{figure}\parbox{#2}\bgroup}
-\def\gotex@wraptabopt[#1]#2#3{\@float{table}\parbox{#3}\bgroup}
-\def\gotex@wraptab#1#2{\@float{table}\parbox{#2}\bgroup}
-\def\endwrapfigure{\egroup\end@float}
-\def\endwraptable{\egroup\end@float}
+% \wrapfigure and \wraptable are macros, as in wrapfig.sty: the material is set once
+% in a box (\gotex@wfbox), \hsize is the given width, and a width of 0pt is the
+% natural width of what precedes the \caption. \gotex@wrapput (wrapfig.go) places it.
+% What \@arrayparboxrestore (latex.ltx:14647) resets that matters to the text of a
+% \parbox or a minipage; run inside the box's group, by doParbox and
+% typesetMinipageVbox.
+%
+% \gotex@setminipage is \@setminipage (latex.ltx:13026-13029).
+\def\gotex@parboxreset{\parindent\z@\parskip\z@skip\leftskip\z@skip
+  \rightskip\z@skip\parfillskip 0pt plus 1fil\relax\everypar{}\linewidth\hsize}
+\def\gotex@setminipage{\@minipagetrue\everypar{\@minipagefalse\everypar{}}}
+% wrapfig.sty:40-84, as macros: \wrapfigure is an ordinary begin macro and
+% \endwrapfigure its end, so \begin{wrapfigure} and a \newenvironment holding
+% \wrapfigure … \endwrapfigure behave alike. The material is set ONCE, in the box
+% (\hbox for a 0pt width, \vbox otherwise), and that box is reused.
+\newbox\gotex@wfbox
+\def\gotex@wfrestore{\gotex@parboxreset}
+\def\wrapfigure{\gotex@wrapfloat{figure}}
+\def\wraptable{\gotex@wrapfloat{table}}
+\def\gotex@wrapfloat#1{\@ifnextchar[{\gotex@wrapA{#1}}{\gotex@wrapA{#1}[]}}
+\def\gotex@wrapA#1[#2]#3{\@ifnextchar[{\gotex@wrapB{#1}}{\gotex@wrapB{#1}[]}}
+% \ifgotex@wfhbox: the 0pt-width \hbox is still open (wrapfig.sty tests \hsize for
+% this; a part of zero width makes \hsize 0 again once it is closed).
+\newif\ifgotex@wfhbox
+% \gotex@wfhsize and \gotex@wflw keep the surrounding \hsize and \linewidth: material
+% with an unbalanced brace (a listing whose body was read as tokens) closes the wrong
+% group, and the box's \hsize would otherwise outlive the float (a paper went from 31
+% to 491 pages). They are put back after \end@float.
+\newdimen\gotex@wfhsize\newdimen\gotex@wflw
+\def\gotex@wrapB#1[#2]#3{\@float{#1}\global\gotex@wfhsize\hsize\global\gotex@wflw\linewidth
+  \setbox\gotex@wfbox\vbox\bgroup\setlength\hsize{#3}
+  \ifdim\hsize>\z@\gotex@wfrestore\else\linewidth\gotex@wflw\global\gotex@wfhboxtrue
+  \setbox\z@\hbox\bgroup\global\let\gotex@wfcap\caption\let\caption\gotex@wfcaption
+  \ignorespaces\fi}
+\def\gotex@wfcaption{\relax\ifdim\hsize>\z@\else\ifgotex@wfhbox
+  \unskip\egroup\global\gotex@wfhboxfalse\hsize\wd\z@\gotex@wfrestore\box\z@\fi\fi
+  \let\caption\gotex@wfcap\caption}
+% The box is unbreakable, so \penalty\z@ lets it move to the next page when a
+% heading's \nobreak above leaves no other breakpoint; without it the box runs off
+% the page and its caption is lost. \leavevmode keeps \centering centring it.
+\def\endwrapfigure{\ifgotex@wfhbox\unskip\egroup\global\gotex@wfhboxfalse\box\z@\else
+  \par\hrule width\hsize height\z@\fi\egroup\par\penalty\z@\leavevmode\gotex@wrapput\gotex@wfbox\end@float
+  \hsize\gotex@wfhsize\linewidth\gotex@wflw}
+\let\endwraptable\endwrapfigure
 % \usecounter makes a \list NUMBERED (ltlists.dtx:1083): its items step #1 through
 % \refstepcounter (see \gotex@listitem). It was a no-op, so thebibliography's
 % \usecounter{enumiv} numbered nothing and \bibitem kept its own counter beside it.
@@ -508,6 +592,10 @@ const LaTeX2eClassLead = `
 %     \parshape (tex.web:20760) is undone and the next paragraph keeps the list's shape.
 %     That needs \parshape to be group-scoped, which it is now (setParShape).
 %   - the item: \gotex@listitem lays the label out as \@item does (ltlists.dtx:1037-1052).
+% \list adds the OUTER \parskip to its opening space (latex.ltx l.14262, which
+% \trivlist reaches as well; the engine's \@trivlist here does not add it, and a
+% center inside an item opens 4pt too close to pdflatex's, an open difference).
+\newdimen\gotex@tripadd \gotex@tripadd=0pt
 \newcount\@listdepth \@listdepth=0
 \newdimen\@totalleftmargin \@totalleftmargin=0pt
 \def\@toodeep{}% LaTeX's "Too deeply nested" (lterror.dtx:718); the depth is capped below
@@ -515,6 +603,7 @@ const LaTeX2eClassLead = `
 \def\@mklab#1{\hfil #1}% ltlists.dtx:902
 \let\makelabel\@mklab
 \def\list#1#2{%
+  \def\gotex@listclose{\endlist}% what closes it: a \list-opened list inside a kernel one
   \ifnum \@listdepth >5\relax \@toodeep \else \global\advance\@listdepth\@ne \fi
   \rightmargin\z@ \listparindent\z@ \itemindent\z@
   \csname @list\romannumeral\the\@listdepth\endcsname
@@ -522,6 +611,7 @@ const LaTeX2eClassLead = `
   \let\makelabel\@mklab
   \@nmbrlistfalse
   #2\relax
+  \gotex@tripadd\parskip
   \@trivlist
   % Again, after: OUR \@trivlist empties \@itemlabel (LaTeX's \trivlist does, its
   % \@trivlist does not), and without this every thebibliography entry lost its
@@ -560,6 +650,7 @@ const LaTeX2eClassLead = `
 % Left out of \@item: the page-break penalties (\@beginparpenalty, \@itempenalty,
 % \@nbitem); the spacing between items is our \@iteminterspace.
 \def\gotex@listitem[#1]{%
+  \if@noskipsec \leavevmode \fi % \@item opens so (ltlists.dtx:940): a pending run-in heading is set first
   \if@inlabel \indent\par \fi% a pending label with no text yet: give it its line
   \ifhmode \unskip\unskip\par \fi
   % The space, as \@item spaces it (ltlists.dtx:950-961) now that \list sets
@@ -629,7 +720,9 @@ const LaTeX2eClassLead = `
 % at each end of every list that follows running text (#685). This copy was the
 % CORRECT one, and having two is what let the other three diverge unnoticed, so
 % there is one now and all four call it.
-\def\@trivlist{\gotex@listtopspace\begingroup\@listfirsttrue\def\@itemlabel{}}
+% ivy: a trivlist that \list did not open, such as center, takes the space of
+% \gotex@listtopspace of ivy (latex.go): after a larger skip it adds no \parskip.
+\def\@trivlist{\ifdim\gotex@tripadd=\z@\gotex@listtopspace\else\gotex@listtopsp\gotex@tripadd\fi\gotex@tripadd\z@\@minipagefalse\begingroup\@listfirsttrue\def\@itemlabel{}}
 \def\trivlist{\@trivlist}
 % \@endpetrue is \@endparenv's last word (ltlists.dtx), after the space: it is
 % what makes \end run \@doendpe, so the next line is flush unless a blank line

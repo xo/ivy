@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file texparams.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file texparams.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -135,6 +135,12 @@ func (e *Engine) loadTeXParams() {
 		// pages. Initialise it to \maxdimen so such code sees a full, empty page.
 		if name == "pagegoal" {
 			e.storeDimen(e.allocDim, maxDimenSP)
+		}
+		// plain.tex and LaTeX both start with \scriptspace=0.5pt (ltplain.dtx), and
+		// makeMath hands the register's value to go-tex/math, so a zero default would
+		// strip the 0.5pt from every formula that never touched it.
+		if name == "scriptspace" {
+			e.storeDimen(e.allocDim, ptToSP(0.5))
 		}
 		// ⛔⛔ \splitmaxdepth AND \boxmaxdepth ARE \maxdimen, NOT ZERO. ltplain.dtx
 		// sets both on consecutive lines, and LaTeX inherits them:

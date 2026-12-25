@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file parbox.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file parbox.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -23,8 +23,16 @@ func (e *Engine) doParbox() *boxNode {
 	width := e.readBraceDimen()
 	// \noindent prefix: a parbox's paragraph has no \parindent box (which would
 	// overflow a narrow box and defeat line breaking).
-	content := append([]tok{csTok("noindent")}, e.grabUndelimited()...)
+	//
+	// The body runs in a group of its own, its last paragraph ended inside it
+	// (latex.ltx \@iiiparbox opens the box with \vbox\bgroup): \centering,
+	// \raggedright, \parskip... set inside the \parbox end with it.
+	content := append([]tok{csTok("noindent"), csTok("begingroup"), csTok("gotex@parboxreset")}, e.grabUndelimited()...)
+	content = append(content, csTok("par"), csTok("endgroup"))
 
+	// \@parboxrestore ends with \linewidth\hsize (latex.ltx:11940): \gotex@parboxreset,
+	// run in the box's group, states the box's own \linewidth, whatever the surrounding
+	// list or float had set, and the group end restores it (a \global one survives).
 	savedHsize := e.hsize
 	e.hsize = width
 	body := e.typesetGroupToVbox(content) // breaks the paragraph to e.hsize == width

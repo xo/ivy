@@ -1,6 +1,7 @@
 package metafile
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"testing"
@@ -160,5 +161,54 @@ func TestOpenEnds(t *testing.T) {
 	}
 	if want := (capEnd{at: gowemf.Point{X: 20, Y: 20}, out: gowemf.Point{Y: 10}}); ends[0] != want {
 		t.Errorf("end = %v, want %v", ends[0], want)
+	}
+}
+
+// TestBudget makes sure that the backend counts each draw of one path, of
+// one image and of one texture against the limits (D125).
+func TestBudget(t *testing.T) {
+	// a path of 1000 points takes 9000 bytes for each draw
+	path := gowemf.Path{Verbs: []gowemf.PathVerb{gowemf.PathMoveTo}, Points: []gowemf.Point{{X: 0, Y: 0}}}
+	for i := range 999 {
+		path.Verbs = append(path.Verbs, gowemf.PathLineTo)
+		path.Points = append(path.Points, gowemf.Point{X: float64(i % 100), Y: float64(i / 10)})
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 50, 50))
+	tile := image.NewNRGBA(image.Rect(0, 0, 25, 25))
+	square := gowemf.Path{
+		Verbs:  []gowemf.PathVerb{gowemf.PathMoveTo, gowemf.PathLineTo, gowemf.PathLineTo, gowemf.PathClose},
+		Points: []gowemf.Point{{X: 0, Y: 0}, {X: 50, Y: 0}, {X: 50, Y: 50}},
+	}
+	for _, test := range []struct {
+		name string
+		draw func(b *backend) error
+	}{
+		{"path", func(b *backend) error {
+			return b.StrokePath(path, gowemf.Stroke{
+				Paint: gowemf.Paint{Kind: gowemf.PaintSolid, Color: black}, Width: 1,
+				Transform: gowemf.Identity(), Join: gowemf.JoinMiter, Dash: gowemf.DashSolid,
+			}, nil)
+		}},
+		{"image", func(b *backend) error {
+			return b.DrawImage(gowemf.ImageDraw{Image: img, Source: img.Rect, Transform: gowemf.Matrix{M11: 1, M22: 1}, Opacity: 1}, nil)
+		}},
+		{"texture", func(b *backend) error {
+			// a clamped texture makes its tile again for each fill
+			paint := gowemf.Paint{Kind: gowemf.PaintPattern, Pattern: tile, PatternTransform: gowemf.Matrix{M11: 1, M22: 1}, Wrap: gowemf.WrapClamp}
+			return b.FillPath(square, gowemf.NonZero, paint, nil)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			b, _ := testBackend(t)
+			b.pic.lim.MaxMemory = 1 << 20
+			var err error
+			n := 0
+			for ; n < 1000 && err == nil; n++ {
+				err = test.draw(b)
+			}
+			if !errors.Is(err, ivy.ErrLimit) || n < 10 || n >= 1000 {
+				t.Errorf("expected %v after some draws, got: %v after %d", ivy.ErrLimit, err, n)
+			}
+		})
 	}
 }

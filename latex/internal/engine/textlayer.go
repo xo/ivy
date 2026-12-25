@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file textlayer.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file textlayer.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -466,10 +466,14 @@ func squeezeSpace(s string) string {
 var mathAlphabetWrappers = map[string]bool{
 	"mathrm": true, "mathbf": true, "mathit": true, "mathbb": true,
 	"mathcal": true, "mathsf": true, "mathtt": true, "mathfrak": true,
-	"mathnormal": true, "boldsymbol": true, "operatorname": true,
+	"mathnormal": true, "boldsymbol": true, "bm": true, "operatorname": true,
 	"text": true, "textrm": true, "textbf": true, "textit": true, "textsf": true,
 	"mbox": true, "hbox": true,
 }
+
+// mathFaceSwitches are the bold-math commands that may take a single token instead
+// of a group (\bm x, \boldsymbol\alpha): without braces they are simply dropped.
+var mathFaceSwitches = map[string]bool{"bm": true, "boldsymbol": true}
 
 // unwrapMathAlphabets replaces \mathrm{abc} by abc in the phrase that stands for a
 // formula in the text layer.
@@ -506,6 +510,11 @@ func unwrapMathAlphabets(s string) string {
 		for k < len(r) && r[k] == ' ' {
 			k++
 		}
+		if mathFaceSwitches[name] && (k >= len(r) || r[k] != '{') {
+			// \bm x and \boldsymbol\alpha: the page shows the token, never the command.
+			i = k
+			continue
+		}
 		if !mathAlphabetWrappers[name] || k >= len(r) || r[k] != '{' {
 			b.WriteString(string(r[i:j]))
 			i = j
@@ -531,6 +540,9 @@ var mathInvisibleCommands = map[string]bool{
 	"normalfont": true, "rmfamily": true, "sffamily": true, "ttfamily": true,
 	"bfseries": true, "mdseries": true, "itshape": true, "upshape": true, "scshape": true,
 	"limits": true, "nolimits": true,
+	// \mbox, \makebox and \fbox open with \leavevmode (latex.ltx:14457): a macro that
+	// wraps one in a formula flattens to a phrase that names it, and nothing is drawn.
+	"leavevmode": true,
 }
 
 // stripMathLayout removes from a formula's phrase the two things that are neither

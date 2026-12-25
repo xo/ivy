@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file typedrefs.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file typedrefs.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -137,7 +137,7 @@ func (e *Engine) recordRefMeta(key string) {
 	}
 	e.refTypes[key] = appendixRefType(
 		e.toksToString(e.expandList([]tok{csTok("@currentreftype")})), e.inAppendix)
-	e.refNames[key] = e.toksToString(e.expandList([]tok{csTok("@currentlabelname")}))
+	e.refNames[key] = e.toksToString(e.expandUnderProtect([]tok{csTok("@currentlabelname")}, "@typeset@protect"))
 }
 
 // doAutoref implements hyperref's \autoref{key}: "<Type> <number>", with the type

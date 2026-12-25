@@ -129,7 +129,10 @@ func (cv *canvas) pie(b box, inner bool) {
 	if p.hole == 0 {
 		for range 2 {
 			tags = cv.pieLabels(p, first, cx, cy, r, start, dir, 1)
-			if inner {
+			// Office keeps the size of the pie with the room of its labels
+			// and wraps and cuts the labels instead, as Word draws the
+			// probes of round 24 of the review.
+			if inner || c.flatPieRoom {
 				break
 			}
 			outside := false
@@ -300,6 +303,14 @@ func (cv *canvas) pieLabels(p *plot, s *series, cx, cy, r, start, dir, k float64
 		return nil
 	}
 	maxW := max(cv.w*0.2, 40)
+	maxH := math.Inf(1)
+	if cv.c.flatPieRoom {
+		// Word wraps a label in a box of a fifth of the width of the
+		// chart, and cuts the label at half of the height of the chart
+		// with an ellipsis, in the probes of round 24 of the review.
+		maxW = max(cv.w*0.2-labelPad, 20)
+		maxH = cv.h / 2
+	}
 	var out []pieLabel
 	a := start
 	for i, v := range s.vals {
@@ -331,6 +342,7 @@ func (cv *canvas) pieLabels(p *plot, s *series, cx, cy, r, start, dir, k float64
 			}
 			bl = block{lines: lines, st: t.st}
 		}
+		bl = cv.t.cut(bl, maxH)
 		w, h := cv.t.size(bl)
 		e := explodeOf(s, i)
 		ox, oy := polar(cx, cy, r*e, mid)
@@ -369,6 +381,11 @@ func (cv *canvas) pieLabels(p *plot, s *series, cx, cy, r, start, dir, k float64
 	keepInside(out, cv.w, cv.h)
 	return out
 }
+
+// labelPad is the width of the margins of the box of a data label of Word,
+// in points, in the probes of round 24 of the review: the box is 6 points
+// wider and 3 points higher than its text.
+const labelPad = 6
 
 // fits says whether a box of w by h centered at (x, y) from the center of
 // a pie of the radius r is inside the slice from the angle a0 to a1.

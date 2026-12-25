@@ -1165,6 +1165,7 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 		s.set("background-color", v)
 	}
 	s.set("line-height", c.lineHeight(ppr, rpr))
+	s.set("-ivy-line-grid", c.lineGrid(ppr))
 	if ppr["spacing.lineRule"] == "exact" && ppr.num("spacing.line", 0) > 0 {
 		// The runs of a line of an exact height do not change it (D77)
 		s.set("-ivy-line-rule", "exact")
@@ -1344,19 +1345,49 @@ func (c *converter) lineHeight(ppr, rpr props) string {
 		if line/20 > ratio*fontSize(rpr) {
 			return pt(line / 20)
 		}
-		return num(ratio)
+		return lineNum(ratio)
 	}
 	if line <= 0 {
 		line = 240
 	}
 	// On a grid of lines, Word gives a line as many lines of the grid as
 	// its font needs, and multiplies them for the spacing (ECMA-376 Part 1,
-	// 17.6.5).
-	if pitch := c.gridPitch(ppr); pitch > 0 {
+	// 17.6.5). A single line takes as many lines of the grid as its
+	// tallest run needs (-ivy-line-grid of the layout, lineGrid).
+	if pitch := c.gridPitch(ppr); pitch > 0 && line != 240 {
 		n := math.Ceil(ratio*fontSize(rpr)/pitch - 0.01)
 		return pt(n * pitch * min(line/240, 10))
 	}
-	return num(min(line/240, 10) * ratio)
+	return lineNum(min(line/240, 10) * ratio)
+}
+
+// lineGrid returns the value of -ivy-line-grid of a paragraph, the pitch
+// of the grid of lines for a single line on a grid, or "". Word gives a
+// line of Times New Roman and of a font of East Asia as many lines of the
+// grid as its tallest run needs: 18 pt for Times New Roman and MS Gothic
+// at 12 pt, and 36 pt for Times New Roman and Malgun Gothic at 10.5 pt, on
+// a grid of 18 pt (the c134 probes of round 24). It puts the line gap of
+// the line above its text, as a single line has it, and the line in the
+// middle of its lines of the grid: a line of Times New Roman at 20 pt has
+// its baseline 25.17 pt below the top of its 36 pt.
+//
+// The property is inherited, so another paragraph of a section with a
+// grid, such as a paragraph of a text box in a paragraph on the grid, has
+// 'none'.
+func (c *converter) lineGrid(ppr props) string {
+	if c.linePitch() <= 0 {
+		return ""
+	}
+	pitch := c.gridPitch(ppr)
+	switch ppr["spacing.lineRule"] {
+	case "", "auto":
+	default:
+		return "none"
+	}
+	if line := ppr.num("spacing.line", 240); pitch <= 0 || line > 0 && line != 240 {
+		return "none"
+	}
+	return pt(pitch)
 }
 
 // lineMultiple returns the value of -ivy-line-multiple of a paragraph
@@ -1366,8 +1397,12 @@ func (c *converter) lineHeight(ppr, rpr props) string {
 // higher line of the rule "atLeast" has its extra space above the text, as
 // a single line has its line gap, so its value is 1 too: the text of the
 // lines of libreoffice/docx/tdf97090.docx is 2.4 points lower in Word than
-// in the middle of the line. Word centers the text of a single line in the
-// lines of a grid, as CSS does, so a single line on a grid has no value.
+// in the middle of the line. Word puts the line gap of a single line on a
+// grid of lines above its text, and the line in the middle of its lines of
+// the grid (lineGrid), so its value is 1. Word centers the text of a line
+// of a multiple on a grid in the line, as CSS does, so that line has no
+// value: a line of MS Gothic at 10.5 pt at 1.5 lines on a grid of 18 pt
+// has its text 4.5 pt lower than a single line.
 func (c *converter) lineMultiple(ppr props) string {
 	line := ppr.num("spacing.line", 240)
 	switch ppr["spacing.lineRule"] {
@@ -1380,7 +1415,7 @@ func (c *converter) lineMultiple(ppr props) string {
 	if line <= 0 {
 		line = 240
 	}
-	if line <= 240 && c.gridPitch(ppr) > 0 {
+	if line != 240 && c.gridPitch(ppr) > 0 {
 		return ""
 	}
 	return num(min(line/240, 10))

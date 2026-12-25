@@ -2,6 +2,7 @@ package odraw
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"image/color"
 	"image/png"
@@ -148,6 +149,42 @@ func TestStore(t *testing.T) {
 		if pics.Get(t.Context(), pib, 0, false) != nil {
 			t.Errorf("expected no picture %d", pib)
 		}
+	}
+}
+
+// TestStoreBudget checks that each entry of the store counts its picture
+// against MaxMemory, also when many entries name one compressed metafile
+// in the stream of the pictures (D125).
+func TestStoreBudget(t *testing.T) {
+	const size = 1 << 16
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	if _, err := zw.Write(make([]byte, size)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// the identifier of 16 bytes and an OfficeArtMetafileHeader of 34
+	// bytes, compressed
+	body := make([]byte, 16+34, 16+34+z.Len())
+	le.PutUint32(body[16:], size)
+	blip := record(RecBlipEMF, 0x3D4, append(body, z.Bytes()...))
+	fbse := make([]byte, fbseSize)
+	entries := make([][]byte, 0, 10)
+	for range 10 {
+		entries = append(entries, record(RecFBSE, 0, fbse))
+	}
+	store := ReadStore(container(RecBStoreContainer, entries...), 100)
+	pics := NewPictures(store, blip, ivy.Config{Limits: ivy.Limits{MaxMemory: 3*size + size/2}})
+	n := 0
+	for pib := 1; pib <= len(store); pib++ {
+		if len(pics.Data(pib)) == size {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("expected 3 pictures within MaxMemory, got %d", n)
 	}
 }
 

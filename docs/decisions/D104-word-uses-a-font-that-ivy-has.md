@@ -33,3 +33,10 @@ depends on the charset of the font. Word draws Arial Unicode MS as Arial
 in a document of charset 0, and Excel draws it as MS Gothic with charset
 128. Round 21 also found that Word on the VM already draws the glyphs of
 Calibri for Carlito without a substitute, so point 4 changed no reference.
+
+On 2026-12-25 the maintainers amended the note of 2026-12-24 with the
+probes of round 24. Word draws Arial Unicode MS as Arial in `docx`, with
+any `w:charset`, and draws its East Asian text with Yu Gothic. Only RTF
+with `\fcharset128` gives MS Gothic. Excel draws Arial Unicode MS with no
+charset or charset 1 as Arial. With charset 128, Excel draws it as MS
+PGothic for family 2 and as MS Gothic for family 3.

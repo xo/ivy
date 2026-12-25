@@ -11,7 +11,9 @@ caladea	https://github.com/huertatipografica/Caladea	copy	OFL-1.1	336a529cfad3d1
 dejapdf	https://github.com/sergev/dejapdf	copy	MIT	2b6ca0c1123cc45f868cca3be99dd8123d5cdc6f	d473e2e71aac5ed1ea041f7b3ff5345855636bb1	djvu/internal
 droid-sans-fallback	https://android.googlesource.com/platform/frameworks/base	copy	Apache-2.0	1cdfff555f4a21f71ccc978290e2e212e2f8b168	1cdfff555f4a21f71ccc978290e2e212e2f8b168	fonts/droid
 poi	https://github.com/apache/poi	copy	Apache-2.0	8d9b40ac4cb62b1c61759c900fb422abfeac4367	8d9b40ac4cb62b1c61759c900fb422abfeac4367	pptx/tablestyles
-go-tex-engine	https://github.com/go-tex/engine	copy	BSD-3-Clause	a29375ee1625334e2642e2757598346d4c954cac	a29375ee1625334e2642e2757598346d4c954cac	latex/internal/engine
+go-tex-engine	https://github.com/go-tex/engine	copy	BSD-3-Clause	a29375ee1625334e2642e2757598346d4c954cac	9f199f370f3a1b62acd2b0af7ab122a99740caeb	latex/internal/engine
+go-tex-tfm	https://github.com/go-tex/tfm	copy	BSD-3-Clause	009ed36c1f1daff8a9babe90f39c62800ace95ec	009ed36c1f1daff8a9babe90f39c62800ace95ec	internal/tfm
+tex-tfm	https://github.com/go-tex/engine	copy	LPPL-1.3c AND Knuth	fc9135c790b6c444f1d5d78fc05428a16bd40f46	9f199f370f3a1b62acd2b0af7ab122a99740caeb	latex/internal/engine/fonts/tfm
 go-typeset-linebreak	https://github.com/go-typeset/linebreak	copy	BSD-3-Clause	0b0bdeb7e140227e46215e0f11f0fa060310129b	0b0bdeb7e140227e46215e0f11f0fa060310129b	latex/internal/linebreak
 go-typeset-hyphenation	https://github.com/go-typeset/hyphenation	copy	BSD-3-Clause	d9d3c0ca2e61e69ca9fa7252ec732164d6b6e436	d9d3c0ca2e61e69ca9fa7252ec732164d6b6e436	internal/hyphenation
 hyph-utf8	https://github.com/hyphenation/tex-hyphen	copy	MIT AND LPPL-1.3c	5684c0f51c0b81133db2efbe60a408b4155a3ff5	5684c0f51c0b81133db2efbe60a408b4155a3ff5	internal/hyphenation

@@ -157,6 +157,8 @@ func TestClassify(t *testing.T) {
 		// The fonts of the module fonts and the Latin fonts are not East
 		// Asian fonts.
 		{fakeFace(svg.FontFamilyName{Name: "Droid Sans Fallback", Language: lcidEnglish}), NoKind, NoLang, false},
+		// Konatu stands in for MS PGothic only (D123).
+		{fakeFace(svg.FontFamilyName{Name: "Konatu", Language: lcidEnglish}, svg.FontFamilyName{Name: "小夏", Language: lcidJapanese}), NoKind, NoLang, false},
 		{fakeFace(svg.FontFamilyName{Name: "Century Gothic", Language: lcidEnglish}), NoKind, NoLang, false},
 		{fakeFace(svg.FontFamilyName{Name: "Arial", Language: lcidEnglish}, svg.FontFamilyName{Name: "Arial", Language: lcidJapanese}), NoKind, NoLang, false},
 		{fakeFace(), NoKind, NoLang, false},
@@ -297,7 +299,8 @@ func TestFindEastAsian(t *testing.T) {
 		"맑은 고딕":     "Malgun Gothic",
 		// The substitutes: the language first, then the kind.
 		"MS PMincho":    "MS Mincho",
-		"ＭＳ Ｐゴシック":      "MS Mincho",
+		"ＭＳ Ｐゴシック":      "Konatu",
+		"MS Gothic":     "MS Mincho",
 		"SimSun":        "Microsoft YaHei",
 		"新細明體":          "Microsoft YaHei",
 		"Batang":        "Malgun Gothic",

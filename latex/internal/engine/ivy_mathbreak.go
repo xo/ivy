@@ -486,8 +486,13 @@ func (e *Engine) inlineMathPieces(m mathNode) []node {
 	if r == nil {
 		return []node{m}
 	}
-	size := e.mathSize()
-	mu := float64(size) / 18
+	// The pieces take the sizes and the \scriptspace of the whole formula,
+	// as makeMath gives them.
+	size := e.mathSizes()
+	if ss, ok := e.namedDimen("scriptspace"); ok {
+		r = r.WithScriptSpace(spToPt(ss))
+	}
+	mu := size.Text / 18
 	thick := glueSpec{width: ptToSP(5 * mu), stretch: ptToSP(5 * mu)}
 	med := glueSpec{width: ptToSP(4 * mu), stretch: ptToSP(2 * mu), shrink: ptToSP(4 * mu)}
 	color := "black"
@@ -498,7 +503,7 @@ func (e *Engine) inlineMathPieces(m mathNode) []node {
 	start := 0
 	piece := func(end int, suffix string) bool {
 		src := strings.TrimSpace(m.src[start:end])
-		svg, pm, err := r.RenderSVGMetrics(src+suffix, size)
+		svg, pm, err := r.RenderSVGMetricsSizes(src+suffix, size)
 		if err != nil {
 			return false
 		}

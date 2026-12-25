@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file etex.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file etex.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -185,7 +185,7 @@ func (e *Engine) isInternalDimen(t tok) bool {
 		return true
 	case mPrim:
 		switch m.name {
-		case "dimen", "skip", "wd", "ht", "dp", "hsize", "textwidth", "columnwidth", "linewidth", "vsize",
+		case "dimen", "skip", "wd", "ht", "dp", "fontdimen", "hsize", "textwidth", "columnwidth", "linewidth", "vsize",
 			"parindent", "baselineskip", "leftskip", "rightskip", "lastskip", "dimexpr":
 			return true
 		}

@@ -66,6 +66,24 @@ func TestSpillColumns(t *testing.T) {
 	}
 }
 
+// TestCarryGridlines checks that the rest of a text takes the empty cells
+// of its band also when the sheet prints its gridlines, so that no gridline
+// crosses the text, as the sheet "verylong" of the probe c135-spill.xlsx of
+// round 24 of the review prints in Excel 2024.
+func TestCarryGridlines(t *testing.T) {
+	sh := spillSheet()
+	sh.Gridlines = true
+	src, err := (&Workbook{Sheets: []*Sheet{sh}, Excel: true}).Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	want := `colspan="2"><span class="cr" style="transform:translateX(-96pt)">abcdefgh`
+	if !strings.Contains(doc, want) {
+		t.Errorf("expected %q in the document:\n%s", want, doc)
+	}
+}
+
 // TestCarryPastData checks that Excel shows the rest of a text in a band
 // of columns only when the text goes past the cells that hold a value or a
 // style, as the probe c100-spill.xlsx of round 19 of the review shows in

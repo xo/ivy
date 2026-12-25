@@ -8,7 +8,10 @@ import "strings"
 // of Borna Rayaneh that no file with a license gives, to IRLotus, another
 // font of the Lotus design, under the SIL Open Font License (D115). The
 // widths of B Lotus were not measured, so IRLotus can break lines in other
-// places.
+// places. It maps MS PGothic, a Japanese font of Windows, by its English
+// and its Japanese name, to Konatu, under the MIT License (D123). 83 of the
+// 85 widths of MS PGothic that internal/sheet holds are within 0.5/1000 em
+// of the widths of Konatu.
 var substitutes = map[string]string{
 	"arial":           "Liberation Sans",
 	"helvetica":       "Liberation Sans",
@@ -19,6 +22,8 @@ var substitutes = map[string]string{
 	"calibri":         "Carlito",
 	"cambria":         "Caladea",
 	"b lotus":         "IRLotus",
+	"ms pgothic":      "Konatu",
+	"ｍｓ ｐゴシック":        "Konatu",
 }
 
 // Substitute returns the family of a font that has the same metrics as the

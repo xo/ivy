@@ -97,11 +97,9 @@ type converter struct {
 	autoColor string
 	// generic maps the name of a font to its generic family, from the font
 	// table, and substitutes to the font that Word draws when Windows does
-	// not have it (wordSubstitute). charsets maps the name of a font to
-	// its charset of Windows, from w:charset of the font table.
+	// not have it (wordSubstitute).
 	generic     map[string]string
 	substitutes map[string]string
-	charsets    map[string]int
 	fontCache
 	// defaultTab is the distance of the default tab stops, in points.
 	defaultTab float64
@@ -273,7 +271,6 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		d: d, ctx: ctx, lim: d.lim, log: d.log,
 		generic:     map[string]string{},
 		substitutes: map[string]string{},
-		charsets:    map[string]int{},
 		fontCache:   fontCache{fonts: map[string]bool{}},
 		defaultTab:  36,
 		breakAt:     -1,
@@ -539,9 +536,6 @@ func (c *converter) fontTable(root roxmltree.Node) {
 				// finds a font of that script
 				v, err := strconv.ParseUint(ooxml.Attr(e, "val"), 16, 8)
 				noSubstitute = noSubstitute || err == nil && v > 1
-				if err == nil {
-					c.charsets[strings.ToLower(name)] = int(v)
-				}
 			case "sig":
 				// a font of Hebrew or Arabic takes no substitute: Word
 				// finds a font of that script

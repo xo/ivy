@@ -40,13 +40,14 @@ const ivyFloat = `\catcode64=11
   \endgroup}
 \def\gotex@caption@untyped#1{\par\vskip\abovecaptionskip
   \gotex@ivycaption{\captionfont #1}\par\vskip\belowcaptionskip}
-\def\gotex@caption@typed#1{\par\vskip\abovecaptionskip
+\long\def\gotex@caption@typed#1#2{\par\gotex@caption@pre
   \global\expandafter\advance\csname c@\@captype\endcsname by1\relax
   \edef\@currentlabel{\csname the\@captype\endcsname}\edef\@currentreftype{\@captype}%
-  \def\@currentlabelname{#1}%
+  \begingroup\def\label##1{}\edef\gotex@capname{#1}\expandafter\endgroup
+  \expandafter\def\expandafter\@currentlabelname\expandafter{\gotex@capname}%
   \@tocentry{\@captype}{1}{\csname the\@captype\endcsname}{#1}%
-    {\gotex@ivycaption{\captionfont{\captionlabelfont\csname fnum@\@captype\endcsname:} #1}}%
-  \par\vskip\belowcaptionskip}
+    {\gotex@ivycaption{\captionfont{\captionlabelfont\csname fnum@\@captype\endcsname:} #2}}%
+  \par\gotex@caption@post}
 `
 
 // floatSkip marks the glue above and below a float that LaTeX sets here.

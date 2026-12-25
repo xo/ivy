@@ -571,6 +571,9 @@ func (p *Page) paintMask(ctx context.Context, l *layers, fg *plane, out *image.R
 			idx = make([]uint16, cw*ch)
 		}
 	}
+	// each blit reads the pixels of its shape on the page, and they count
+	// against MaxMemory, so that many blits of one large shape stop (D125)
+	var used int64
 	for i, b := range m.Blits {
 		if i%4096 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -588,6 +591,11 @@ func (p *Page) paintMask(ctx context.Context, l *layers, fg *plane, out *image.R
 		// the blits count rows from the bottom of the mask
 		top := m.H - b.Y - s.H
 		x0, x1 := max(0, -b.X), min(s.W, width-b.X)
+		inside := min(top+s.H, height) - max(top, 0)
+		used += int64(s.H) + int64(max(inside, 0))*int64(max(x1-x0, 0))
+		if used > p.d.lim.MaxMemory {
+			return fmt.Errorf("djvu page %d with blits of more than %d pixels: %w", p.n+1, p.d.lim.MaxMemory, ivy.ErrLimit)
+		}
 		for row := range s.H {
 			py := top + row
 			if py < 0 || py >= height {

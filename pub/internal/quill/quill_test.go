@@ -69,23 +69,23 @@ func TestContents(t *testing.T) {
 }
 
 func TestAllBits(t *testing.T) {
-	bits, err := AllBits(stream(), 100)
+	bits, err := AllBits(stream(), 100, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(bits) != 3 || bits[2].ThingType != "FONT" || bits[2].DataOffset != 0x280 {
 		t.Fatalf("expected the bits of both tables, got: %v", bits)
 	}
-	if bits, _ := AllBits(stream(), 1); len(bits) != 1 {
+	if bits, _ := AllBits(stream(), 1, 1<<20); len(bits) != 1 {
 		t.Errorf("expected the limit of the bits, got: %d", len(bits))
 	}
 	// a table that points to itself
 	b := stream()
 	binary.LittleEndian.PutUint32(b[0x104:], 0x100)
-	if bits, err := AllBits(b, 100); err != nil || len(bits) != 3 {
+	if bits, err := AllBits(b, 100, 1<<20); err != nil || len(bits) != 3 {
 		t.Errorf("expected the cycle to stop, got: %d, %v", len(bits), err)
 	}
-	if _, err := AllBits([]byte("not quill"), 100); !errors.Is(err, ErrFormat) {
+	if _, err := AllBits([]byte("not quill"), 100, 1<<20); !errors.Is(err, ErrFormat) {
 		t.Errorf("expected ErrFormat, got: %v", err)
 	}
 }
@@ -96,7 +96,7 @@ func TestEntryOutOfStream(t *testing.T) {
 	if _, err := NewContents(b); !errors.Is(err, ErrFormat) {
 		t.Errorf("expected ErrFormat, got: %v", err)
 	}
-	bits, err := AllBits(b, 100)
+	bits, err := AllBits(b, 100, 1<<20)
 	if err != nil || len(bits) != 2 {
 		t.Errorf("expected the other bits, got: %d, %v", len(bits), err)
 	}
@@ -125,5 +125,29 @@ func TestPLCHyperlinks(t *testing.T) {
 	}
 	if _, err := NewPLCBit([]byte{1, 0, 0, 0, 99, 0, 0, 0}); !errors.Is(err, ErrFormat) {
 		t.Errorf("expected ErrFormat for an unknown type, got: %v", err)
+	}
+}
+
+// TestAllBitsLimits makes sure that AllBits counts each entry against
+// maxBits, also an entry without data, and the bytes of each bit against
+// maxBytes, also when the bits hold the same bytes (D125).
+func TestAllBitsLimits(t *testing.T) {
+	b := make([]byte, 0x2000)
+	copy(b, magic)
+	// a table of 65535 entries in a stream that holds 340 of them: 50
+	// without data, then 50 that each hold the same 0x800 bytes
+	binary.LittleEndian.PutUint16(b[0x1A:], 0xFFFF)
+	binary.LittleEndian.PutUint32(b[0x1C:], 0xFFFFFFFF)
+	for i := 50; i < 100; i++ {
+		entry(b, 0x20+24*i, "FONT", "FONT", 0, 0x1000, 0x800)
+	}
+	if bits, err := AllBits(b, 60, 1<<20); err != nil || len(bits) != 10 {
+		t.Errorf("expected 10 bits, got: %d, %v", len(bits), err)
+	}
+	if bits, err := AllBits(b, 1000, 10*0x800); err != nil || len(bits) != 10 {
+		t.Errorf("expected 10 bits, got: %d, %v", len(bits), err)
+	}
+	if bits, err := AllBits(b, 1000, 1<<20); err != nil || len(bits) != 50 {
+		t.Errorf("expected 50 bits, got: %d, %v", len(bits), err)
 	}
 }

@@ -412,9 +412,9 @@ func TestPlayEMFPlusPens(t *testing.T) {
 	if s.Dash != DashUser || !pointsNear([]Point{{s.Dashes[0], s.Dashes[1]}, {s.Dashes[2], s.Dashes[3]}}, Point{6, 2}, Point{2, 2}) || s.DashOffset != 3 {
 		t.Fatalf("dashed pen %+v", s)
 	}
-	// Different start and end caps; NoAnchor ends flat and SquareAnchor is
-	// a line-width square centered on the end, like Square.
-	s, _ = stroke(t, plusPen(2|4, 0, 2, dwords(2, 0x11), red))
+	// Different start and end caps; NoAnchor ends flat. ivy: SquareAnchor
+	// is an anchor of its own shape (change 23).
+	s, _ = stroke(t, plusPen(2|4, 0, 2, dwords(2, 1), red))
 	if s.Cap != CapRound || s.EndCap != CapSquare {
 		t.Fatalf("mixed caps %+v", s)
 	}
@@ -477,9 +477,10 @@ func TestPlayEMFPlusPens(t *testing.T) {
 		{plusPen(8|1024, 0, 2, cat(dwords(1), dwords(2), fl(0, 1)), red), "compound pen with bevel joins"},
 		{plusPen(32|1024, 0, 2, cat(dwords(1), dwords(2), fl(0, 1)), red), "dashed compound"},
 		{plusPen(1024, 0, 0, cat(dwords(2), fl(0, 1)), red), "zero-width compound"},
-		{plusPen(2|4, 0, 2, dwords(3, 3), red), "triangle"},
-		{plusPen(2|4, 0, 2, dwords(0, 0x14), red), "arrow line cap"},
-		{plusPen(2|4, 0, 2, dwords(0x12, 0), red), "round, diamond"},
+		// ivy: GDI+ draws the triangle and the anchors, and not the mask
+		// of the anchors (change 23).
+		{plusPen(2|4, 0, 2, dwords(0xf0, 0), red), "anchor mask"},
+		{plusPen(2|32, 0, 2, dwords(3, 1), red), "custom line cap on a dashed"},
 		{plusPen(2|4, 0, 2, dwords(0xff, 0), red), "custom line cap"},
 		{plusPen(2|32, 0, 2, dwords(2, 1), red), "dashed pen with non-flat line caps"},
 		{plusPen(8, 0, 2, dwords(3), red), "clipped miter"},
@@ -1259,5 +1260,47 @@ func TestPlusHatchPatterns(t *testing.T) {
 	}
 	if c := color.NRGBAModel.Convert(b.fills[0].paint.Pattern.At(0, 0)).(color.NRGBA); c.R < 232 || c.R > 235 || c.B < 20 || c.B > 23 || c.A != 255 {
 		t.Fatal("anti-aliased pixel", c)
+	}
+}
+
+// ivy: TestPlayEMFPlusAnchorCaps checks the triangle and the anchors, with
+// the sizes that GDI+ draws (change 23).
+func TestPlayEMFPlusAnchorCaps(t *testing.T) {
+	black := solidBrush(0xff000000)
+	line := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(20, 30, 70, 30))
+	bounds := func(pts []Point) (minX, minY, maxX, maxY float64) {
+		minX, minY, maxX, maxY = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+		for _, q := range pts {
+			minX, minY = math.Min(minX, q.X), math.Min(minY, q.Y)
+			maxX, maxY = math.Max(maxX, q.X), math.Max(maxY, q.Y)
+		}
+		return
+	}
+	// the scene draws at the centers of the pixels, half a pixel off
+	near := func(a, b float64) bool { return math.Abs(a-b-0.5) < 0.01 }
+	r2 := 8 / math.Sqrt2
+	for _, c := range []struct {
+		name string
+		cap  uint32
+		box  [4]float64 // the bounds of the cap
+		end  float64    // the end of the stroke
+	}{
+		{"triangle", 3, [4]float64{66, 26, 74, 34}, 70},
+		{"square anchor", 0x11, [4]float64{70 - r2, 30 - r2, 70 + r2, 30 + r2}, 70},
+		{"round anchor", 0x12, [4]float64{62, 22, 78, 38}, 70},
+		{"diamond anchor", 0x13, [4]float64{62, 22, 78, 38}, 70},
+		{"arrow anchor", 0x14, [4]float64{70 - 8*math.Sqrt(3), 22, 70, 38}, 74 - 8*math.Sqrt(3)},
+	} {
+		b, skipped := plusPlay(t, plusScene96(plusObj(1, 2, plusPen(2|4, 0, 8, dwords(0x10, c.cap), black)), line), PlayOptions{})
+		if len(skipped) != 0 || len(b.strokes) != 1 || len(b.fills) != 1 {
+			t.Fatalf("%s: %v, %d strokes, %d fills", c.name, skipped, len(b.strokes), len(b.fills))
+		}
+		if p := b.strokes[0].path.Points; !near(p[len(p)-1].X, c.end) {
+			t.Errorf("%s: stroke ends at %v, want %v", c.name, p[len(p)-1].X, c.end)
+		}
+		minX, minY, maxX, maxY := bounds(b.fills[0].path.Points)
+		if !near(minX, c.box[0]) || !near(minY, c.box[1]) || !near(maxX, c.box[2]) || !near(maxY, c.box[3]) {
+			t.Errorf("%s: cap bounds %v %v %v %v, want %v", c.name, minX, minY, maxX, maxY, c.box)
+		}
 	}
 }

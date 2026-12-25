@@ -34,9 +34,12 @@ func plusScenes() []renderScene {
 		{name: "plus-clip-path.emf", data: scenePlusClipPath(), probes: []probe{{6, 10, cOrange}, {40, 50, cWhite}, {75, 50, cOrange}, {75, 20, cWhite}, {64, 8, cGreen}, {80, 24, cWhite}, {93, 40, cGreen}}},
 		{name: "plus-order.emf", data: scenePlusOrder(), probes: []probe{{28, 14, cRed}, {14, 14, cWhite}, {52, 8, cBlue}, {24, 41, cBlack}, {24, 48, cWhite}, {75, 45, cGreen}, {75, 27, cGreen}, {75, 23, cWhite}}},
 		{name: "plus-caps.emf", data: scenePlusCaps(false), probes: []probe{{73, 12, cBlack}, {18, 12, cWhite}, {17, 32, cBlack}, {72, 32, cWhite}}},
-		{name: "lo-plus-square-anchor.emf", divergence: "LineCapTypeSquareAnchor is drawn wider than the line; MS-EMFPLUS 2.1.1.17 gives it the line width",
+		// ivy: GDI+ draws LineCapTypeSquareAnchor wider than the line, as
+		// LibreOffice does; MS-EMFPLUS 2.1.1.17 gives it the line width
+		// (change 23).
+		{name: "lo-plus-square-anchor.emf",
 			data:   scenePlusCaps(true),
-			probes: []probe{{73, 52, cBlack}, {18, 52, cWhite}, {70, 46, cWhite}}, libreOffice: []probe{{70, 46, cBlack}}},
+			probes: []probe{{73, 52, cBlack}, {18, 52, cWhite}, {70, 48, cBlack}, {78, 52, cWhite}}},
 		{name: "lo-plus-compound.emf", divergence: "compound pens are drawn as one solid line of the full width",
 			data:   scenePlusCompound(),
 			probes: []probe{{48, 12, cBlack}, {48, 16, cWhite}, {48, 21, cBlack}, {48, 8, cWhite}, {48, 24, cWhite}, {48, 32, cBlack}, {48, 34, cWhite}, {48, 37, cBlack}, {48, 46, cWhite}}, libreOffice: []probe{{48, 16, cBlack}, {48, 34, cBlack}}},

@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file addvspace.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file addvspace.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -75,13 +75,31 @@ func (e *Engine) addVSpaceToPage(g glueSpec) {
 
 // lastGlueOnPage reports the glue that ends the main vertical list, if it ends with
 // glue. It is \lastskip, which is zero when the list ends with anything else.
+//
+// ⛔ A pageStyleNode IS NOT A NODE OF THE REFERENCE'S LIST. \thispagestyle is a macro in
+// LaTeX (it sets \@specialstyle and appends nothing), but this engine records it as a
+// marker on the list. \maketitle ends with `\vskip 1.5em` then \thispagestyle{plain},
+// so the marker sat between that skip and the next \section, \addvspace read
+// \lastskip as 0, and the two skips ADDED where the reference takes the larger: +15pt
+// between the title block and the first heading of 2204.01369, a page of text lost
+// by page 2 against tectonic 0.17.0.
 func (e *Engine) lastGlueOnPage() (glueSpec, bool) {
-	if n := lastVisible(e.mvl); n > 0 { // ivy: see ivy_pagebreak.go
-		if g, ok := e.mvl[n-1].(glueNode); ok {
-			return g.spec, true
-		}
+	if i := e.lastGlueIndex(); i >= 0 {
+		return e.mvl[i].(glueNode).spec, true
 	}
 	return glueSpec{}, false
+}
+
+// lastGlueIndex is the index of the glue that ends the main vertical list once
+// trailing pageStyleNode markers are looked through, or -1 when it ends otherwise.
+func (e *Engine) lastGlueIndex() int {
+	n := lastVisible(e.mvl) // ivy: see ivy_pagebreak.go
+	if n > 0 {
+		if _, ok := e.mvl[n-1].(glueNode); ok {
+			return n - 1
+		}
+	}
+	return -1
 }
 
 // replaceLastGlue swaps the glue at the end of the vertical list for another.
@@ -92,11 +110,9 @@ func (e *Engine) lastGlueOnPage() (glueSpec, bool) {
 // list is addressable, so the same state is reached by overwriting — and the two differ
 // only in that ours has one node where TeX has three, with identical total height.
 func (e *Engine) replaceLastGlue(g glueSpec) {
-	if n := lastVisible(e.mvl); n > 0 { // ivy: see ivy_pagebreak.go
-		if _, ok := e.mvl[n-1].(glueNode); ok {
-			e.mvl[n-1] = glueNode{spec: g}
-			return
-		}
+	if i := e.lastGlueIndex(); i >= 0 {
+		e.mvl[i] = glueNode{spec: g}
+		return
 	}
 	e.mvl = append(e.mvl, glueNode{spec: g})
 }

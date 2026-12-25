@@ -35,4 +35,6 @@ The maintainers decided on 2026-12-25:
    `MaxMemory`. `MaxDepth` already bounds the nested input files.
 3. The public API does not change.
 
-The rule is not built yet. It is work for round 24 of the review.
+Round 24 of the review built the rule for findings 6 to 24 of the
+robustness audit, except the loop over `odraw.Data` of `msdoc`, which
+`docs/BACKLOG.md` lists.

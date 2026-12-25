@@ -8,11 +8,6 @@
 //
 // \fbox and \framebox open with \leavevmode too (latex.ltx), so a frame
 // after a blank line is indented. The engine put it at the left margin.
-//
-// The body of a minipage starts in vertical mode, so the space after
-// \begin{minipage}{width} does nothing. The engine started the body with
-// \noindent and kept the space, and the text of the minipage was one space
-// right of its place (t3/w.tex of the round 22 of the review).
 
 package engine
 
@@ -23,12 +18,4 @@ func (e *Engine) placeTabular(n node) {
 		e.leaveVMode()
 	}
 	e.place(n)
-}
-
-// trimLeadingSpaceToks returns toks without the spaces at its start.
-func trimLeadingSpaceToks(toks []tok) []tok {
-	for len(toks) > 0 && !toks[0].cs_ && toks[0].cat == catSpace {
-		toks = toks[1:]
-	}
-	return toks
 }

@@ -165,7 +165,7 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 	}
 	d.escher = readEscher(esc, lim.MaxObjects, lim.MaxDepth)
 	if q, err := msole.ReadStream(f, streamQuill, lim); err == nil {
-		d.quill = readQuill(q, lim.MaxObjects)
+		d.quill = readQuill(q, lim.MaxObjects, lim.MaxMemory)
 	}
 	var delay []byte
 	if msole.Has(f, streamDelay) {

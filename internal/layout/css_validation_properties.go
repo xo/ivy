@@ -362,6 +362,7 @@ func init() {
 	property("font-fallback", validateFontFallback)
 	property("font-metrics", validateFontMetrics)
 	property("font-charset", validateFontCharset)
+	property("math-size", validateMathSize)
 	property("orphans-widows", validateOrphansWidowsMode)
 	property("text-outline", validateTextOutline)
 	property("advance-grid", validateAdvanceGrid)

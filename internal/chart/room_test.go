@@ -17,32 +17,53 @@ func pieXML(dLbls string) []byte {
 }
 
 // TestPieRoom checks that a flat pie with labels that can go outside draws
-// at 0.862 of its radius with Options.PieRoom, as PowerPoint draws it, and
-// that a pie with labels at ctr, or without the option, keeps its size.
+// at 0.862 of its radius, as PowerPoint and Word draw it, and that a pie
+// with labels at ctr, or without labels, keeps its size.
 func TestPieRoom(t *testing.T) {
 	red := color.NRGBA{255, 0, 0, 255}
-	area := func(xml []byte, room bool) int {
+	area := func(xml []byte) int {
 		t.Helper()
-		c, err := Parse(xml, Options{PieRoom: room})
+		c, err := Parse(xml, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return count(render(t, c, 400, 300), red, 0, 0, 400, 300)
 	}
 	labels := `<c:dLbls><c:dLblPos val="bestFit"/><c:showVal val="1"/></c:dLbls>`
-	full := area(pieXML(labels), false)
-	small := area(pieXML(labels), true)
+	full := area(pieXML(""))
+	small := area(pieXML(labels))
 	if r := float64(small) / float64(full); math.Abs(r-pieRoomScale*pieRoomScale) > 0.03 {
 		t.Errorf("expected the pie at %g of its area, got: %g", pieRoomScale*pieRoomScale, r)
 	}
 	ctr := strings.Replace(labels, "bestFit", "ctr", 1)
 	// the text of the labels covers a few pixels
-	near := func(n int) bool { return math.Abs(float64(n-full)) < float64(full)/100 }
-	if n := area(pieXML(ctr), true); !near(n) {
+	if n := area(pieXML(ctr)); math.Abs(float64(n-full)) > float64(full)/100 {
 		t.Errorf("expected the full pie for the labels at ctr, got %d pixels, not %d", n, full)
 	}
-	if n := area(pieXML(""), true); !near(n) {
-		t.Errorf("expected the full pie without labels, got %d pixels, not %d", n, full)
+	// a long label outside does not make the pie smaller
+	long := strings.Replace(string(pieXML(labels)), "<c:v>A</c:v>", "<c:v>"+strings.Repeat("a long name ", 12)+"</c:v>", 1)
+	long = strings.Replace(long, `<c:showVal val="1"/>`, `<c:showCatName val="1"/>`, 1)
+	if n := area([]byte(long)); math.Abs(float64(n-small)) > float64(small)/50 {
+		t.Errorf("expected the pie with a long label at %d pixels, got %d", small, n)
+	}
+}
+
+// TestCutLabel checks that a label higher than its room keeps the lines
+// that fit, with an ellipsis, as Word cuts the long label of
+// libreoffice/docx/outside-long-data-label.docx after 7 lines.
+func TestCutLabel(t *testing.T) {
+	c, err := Parse(pieXML(""), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cv := &canvas{c: c, t: newTexter(c.fontDatabase(), c.font)}
+	b := block{lines: strings.Fields("really really long data label 1 made even longer"), st: textStyle{size: 9}}
+	got := cv.t.cut(b, 80)
+	if want := "really|really|long|data|label|1|made..."; strings.Join(got.lines, "|") != want {
+		t.Errorf("expected %q, got %q", want, strings.Join(got.lines, "|"))
+	}
+	if got := cv.t.cut(b, 200); len(got.lines) != len(b.lines) {
+		t.Errorf("expected all the lines in a high room, got %q", got.lines)
 	}
 }
 
@@ -73,5 +94,27 @@ func TestRibbonLabels(t *testing.T) {
 		if n < 12*20 {
 			t.Errorf("%s: expected the text of the labels, got %d pixels that differ", kind, n)
 		}
+	}
+}
+
+// TestLabelFields checks that a field of the rich text of a data label
+// shows the part of the label of its point, as Word draws
+// libreoffice/docx/tdf134866.docx.
+func TestLabelFields(t *testing.T) {
+	dLbls := `<c:dLbls><c:dLbl><c:idx val="0"/><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Custom </a:t></a:r>` +
+		`<a:fld id="{1}" type="PERCENTAGE"><a:t>[SZÁZALÉK]</a:t></a:fld></a:p></c:rich></c:tx>` +
+		`<c:showPercent val="1"/></c:dLbl><c:showVal val="1"/></c:dLbls>`
+	c, err := Parse(pieXML(dLbls), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.plots[0]
+	s := p.series[0]
+	tg, ok := tagOf(labelsOf(p, s), 0, func(l labels) string { return labelText(l, "S", "A", 1, 0.5, s.format) })
+	if !ok {
+		t.Fatal("expected a label")
+	}
+	if got := strings.Join(tg.lines, "|"); got != "Custom 50%" {
+		t.Errorf("expected Custom 50%%, got %q", got)
 	}
 }

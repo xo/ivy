@@ -91,7 +91,7 @@ func TestHangulLine(t *testing.T) {
 	for _, tt := range []struct {
 		name, ea, text, want string
 	}{
-		{"Hangul in SimSun", "SimSun", "가나", "line-height: 1.73;"},
+		{"Hangul in SimSun", "SimSun", "가나", "line-height: 1.7291;"},
 		{"Han in SimSun", "SimSun", "中文", "line-height: 1.3;"},
 	} {
 		html, _ := convertHTML(t, fixture.DOCX(`<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr><w:t>Latin text of the line</w:t></w:r>`+

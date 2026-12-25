@@ -134,6 +134,12 @@ type reader struct {
 	lim ivy.Limits
 	// count counts the pixels of the bitmaps that the picture holds.
 	count int64
+	// work counts the bytes that the reader makes for each use of an
+	// object: an opcode can draw the last region or polygon again, and each
+	// one takes its path and the mask of a frame again (D125). err is the
+	// error of the limit, once work passes it.
+	work int64
+	err  error
 
 	list  *display.List
 	frame rect
@@ -224,12 +230,31 @@ func (r *reader) run() error {
 			}
 		}
 		if err := r.op(op); err != nil {
-			if errors.Is(err, errShort) {
+			switch {
+			case r.err != nil:
+				return r.err
+			case errors.Is(err, errShort):
 				return nil
 			}
 			return err
 		}
+		if r.err != nil {
+			return r.err
+		}
 	}
+}
+
+// charge counts n bytes of work against MaxMemory. It returns false once
+// the work passes the limit.
+func (r *reader) charge(n int64) bool {
+	if r.err != nil {
+		return false
+	}
+	if r.work += n; r.work > r.lim.MaxMemory {
+		r.err = fmt.Errorf("pict that draws more than %d bytes: %w", r.lim.MaxMemory, ivy.ErrLimit)
+		return false
+	}
+	return true
 }
 
 // op reads the data of the opcode op, and draws it.
@@ -508,6 +533,12 @@ func (r *reader) pixPat() (pattern, bool) {
 		return pattern{}, false
 	}
 	w, h := pm.bounds.dx(), pm.bounds.dy()
+	// the pixels of a pattern count as those of a bitmap
+	r.count += int64(w) * int64(h)
+	if r.count > r.lim.MaxPixels {
+		r.err = fmt.Errorf("pict of more than %d pixels: %w", r.lim.MaxPixels, ivy.ErrLimit)
+		return pattern{}, false
+	}
 	if w > maxTile || h > maxTile || (pm.pixelSize <= 8 && pal == nil) {
 		return pat, true
 	}
@@ -745,11 +776,12 @@ func (r *reader) pixels(pm pixMap, bounds rect) ([][]byte, bool) {
 		width, stored = 3*w, 3*w
 	}
 	width = max(width, pm.rowBytes)
-	// each row takes a byte of the picture at least
-	if int64(width)*int64(h) > r.lim.MaxMemory || int64(w)*int64(h) > r.lim.MaxPixels || h > len(r.b)-r.pos {
+	plain := pm.rowBytes < 8 || pm.packType == 1 || pm.packType == 2
+	// each row takes a byte of the picture at least: a row of 0 bytes,
+	// such as that of a PixMap whose rowBytes is 0, is malformed
+	if plain && stored <= 0 || int64(width)*int64(h) > r.lim.MaxMemory || int64(w)*int64(h) > r.lim.MaxPixels || h > len(r.b)-r.pos {
 		return nil, false
 	}
-	plain := pm.rowBytes < 8 || pm.packType == 1 || pm.packType == 2
 	unit := 1
 	if pm.packType == 3 {
 		unit = 2

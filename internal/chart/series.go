@@ -170,7 +170,7 @@ func tagOf(l labels, i int, text func(l labels) string) (tag, bool) {
 			t.pos = pt.position
 		}
 		if pt.hasText {
-			t.lines, t.spans = pt.lines, pt.spans
+			t.lines, t.spans = fields(pt.lines, pt.spans, l, text)
 			return t, true
 		}
 		src = pt.labels
@@ -191,6 +191,51 @@ func tagOf(l labels, i int, text func(l labels) string) (tag, bool) {
 	}
 	t.lines = strings.Split(txt, "\n")
 	return t, true
+}
+
+// fieldFlags are the fields of a data label that show a part of the label
+// of a point, and the part that each shows.
+var fieldFlags = map[string]func(l *labels){
+	"VALUE":        func(l *labels) { l.value = true },
+	"PERCENTAGE":   func(l *labels) { l.percent = true },
+	"CATEGORYNAME": func(l *labels) { l.category = true },
+	"SERIESNAME":   func(l *labels) { l.seriesOf = true },
+}
+
+// fields replaces the text of each field of the rich text of a label, such
+// as PERCENTAGE, with the part of the label of its point that it shows, as
+// Word draws libreoffice/docx/tdf134866.docx. The file keeps the text of
+// the field from its locale, such as [SZÁZALÉK]. text gives the label of
+// the point with the labels l.
+func fields(lines []string, spans [][]span, l labels, text func(l labels) string) ([]string, [][]span) {
+	changed := false
+	for _, line := range spans {
+		for _, sp := range line {
+			if fieldFlags[sp.field] != nil {
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return lines, spans
+	}
+	out := make([][]span, len(spans))
+	outLines := make([]string, len(spans))
+	for i, line := range spans {
+		out[i] = make([]span, len(line))
+		var b strings.Builder
+		for j, sp := range line {
+			if set := fieldFlags[sp.field]; set != nil {
+				one := labels{format: l.format, hasFormat: l.hasFormat}
+				set(&one)
+				sp.text = text(one)
+			}
+			out[i][j] = sp
+			b.WriteString(sp.text)
+		}
+		outLines[i] = b.String()
+	}
+	return outLines, out
 }
 
 // at returns the point of the label t, the block b, that goes at (x, y)
@@ -272,8 +317,10 @@ func (pl *plane) bars(p *plot) {
 			gi = 0
 		}
 		var wf [][2]float64
+		var wfBoxes []box
 		if p.special == "waterfall" {
 			wf = waterfall(s)
+			wfBoxes = make([]box, len(wf))
 		}
 		lab := labelsOf(p, s)
 		n := min(pl.n, max(len(s.vals), len(s.cats)))
@@ -325,6 +372,9 @@ func (pl *plane) bars(p *plot) {
 			if s.noFill {
 				fill = color.NRGBA{}
 			}
+			if wf != nil {
+				wfBoxes[i] = b
+			}
 			width := s.lineWidth
 			if !(width > 0) {
 				width = outlineWidth
@@ -364,6 +414,9 @@ func (pl *plane) bars(p *plot) {
 				pl.barLabel(t, b, hi >= lo)
 			}
 		}
+		if wf != nil && !s.noConnectors && !pl.horizontal && d3 == nil {
+			pl.connectors(wf, wfBoxes, p.secondary)
+		}
 	}
 	if d3 != nil {
 		pl.draw3D(boxes)
@@ -373,6 +426,24 @@ func (pl *plane) bars(p *plot) {
 			n := min(pl.n, len(s.vals))
 			pl.trendlines(s, catXs(n), s.vals[:n], pl.catAt(p))
 		}
+	}
+}
+
+// connectors draws the lines that join the bars of a waterfall: from the
+// end of each bar to the next bar, at the running total, in the color of
+// the gridlines, as PowerPoint draws
+// libreoffice/pptx/forum-mso-de-138303.pptx. boxes are the bars, and an
+// empty box is a bar that is not drawn.
+func (pl *plane) connectors(wf [][2]float64, boxes []box, secondary bool) {
+	sc := pl.scaleOf(secondary)
+	col := pl.gridColor(false)
+	for i := 0; i+1 < len(boxes); i++ {
+		a, b := boxes[i], boxes[i+1]
+		if a.w() <= 0 || b.w() <= 0 || math.IsNaN(wf[i][1]) {
+			continue
+		}
+		y := pl.valCoord(sc.clamp(wf[i][1]), secondary)
+		pl.cv.line(a.x1, y, b.x0, y, col, thin)
 	}
 }
 
@@ -753,7 +824,7 @@ func (pl *plane) scatterPlot(p *plot) {
 		}
 		marker := cv.markerOf(p, s)
 		if !p.lines && marker == "" && !s.noMarker {
-			marker = autoMarkers[max(0, s.index)%len(autoMarkers)]
+			marker = cv.c.autoMarker(s.index)
 		}
 		size := cv.markerSize(p, s)
 		lab := labelsOf(p, s)

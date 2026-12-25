@@ -62,6 +62,17 @@ func num(v float64) string {
 	return strconv.FormatFloat(round(v), 'f', -1, 64)
 }
 
+// lineNum formats a line-height that is a multiple of the font size for
+// CSS, with 4 decimals. Word keeps the line of a font to 4 decimals of the
+// font size: 1.2207 for Calibri, 1.1364 for Georgia and 1.207 for Tahoma
+// (the c134 probes of round 24, 40 lines of 11 pt on a page).
+func lineNum(v float64) string {
+	if v != v || v > 1e9 || v < -1e9 {
+		return "0"
+	}
+	return strconv.FormatFloat(float64(int64(v*1e4+copySign(0.5, v)))/1e4, 'f', -1, 64)
+}
+
 // quoteFamily returns a font family as a CSS string.
 func quoteFamily(name string) string {
 	var b strings.Builder

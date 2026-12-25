@@ -1,0 +1,77 @@
+commit	date	subject	status
+4167eeb	2026-11-29	beamer: running heads and feet are typeset in the body's local state (split headline, Berlin footline) (#972)	ported
+40ac2b7	2026-11-29	README: beamer heads and feet carry their text (v0.306.0) (#977)	skipped: it changes no file of the copy
+dada56a	2026-11-29	README: link the command-coverage page (v0.305.0) (#978)	skipped: it changes no file of the copy
+33bd760	2026-11-29	test: mark the 41 tests that assert a cited reference value (gotex:reference) (#979)	skipped: it changes no file of the copy
+6a8ec83	2026-11-30	Fail the compile on an error raised while the pages are assembled (#981)	ported
+d368776	2026-11-30	A run-in heading followed by a blank line runs in (ltsect.dtx:495-509) (#965)	ported
+292b4cd	2026-11-30	algorithm: set the pseudocode inside the class's \@floatboxreset, indent 1.5em (#968) (#970)	ported
+ec36768	2026-11-30	docs: command coverage re-measured at engine v0.307.0 (package scope counts own definitions) (#982)	skipped: it changes no file of the copy
+7c573d7	2026-12-01	Start a paragraph for $$ met in vertical mode (display in a vbox) (#980)	ported
+83ac288	2026-12-01	deps: bump go-tex/math to v0.52.0 (fractions start from shift_up/shift_down) (#959)	ported: texmath of okage already starts a fraction from FractionNumeratorShiftUp and FractionDenominatorShiftDown
+a7ac04b	2026-12-01	Pass \scriptspace to go-tex/math; bump math to v0.62.0 (#971)	ported: latex/internal/mathsvg gives \scriptspace to texmath as SpaceAfterScript, and okage has no option for a fixed length
+3913e8d	2026-12-02	Honour \graphicspath: figures in a search directory are found, not placeholders (#983)	ported: ivy_image.go takes the search of \graphicspath of image.go
+4a07a82	2026-12-03	fix(deps): update dependencies (#660)	skipped: it changes no file of the copy
+3f432ec	2026-12-04	Pass the DeclareMathSizes triple to math at the unrounded text size (#984)	ported
+70f60f2	2026-12-05	Pin the math size triple at a 10.95pt body and bound font sizes (#987) (#988)	ported
+5a94cce	2026-12-06	Font size: apply the s<=0 half of tex.web §1259 and the §1258 scaled range (#989) (#990)	ported
+e8b82f5	2026-12-06	gotex-abdiff: -remap OLD=NEW to run a corpus list on another host (#993)	skipped: it changes no file of the copy
+cfab134	2026-12-06	Set a longtable caption in a parbox of LTcapwidth (#991)	ported
+a13963d	2026-12-06	nfss: honour \familydefault in \normalfont and the document body (#992)	ported
+c9901a9	2026-12-06	gotex-abdiff: harden -remap and -keep-pdfs (review findings on #993) (#994)	skipped: it changes no file of the copy
+26cb181	2026-12-06	Fix here-float center topsep and natbib bibliographystyle (supersedes #966) (#985)	ported, except that a float of the placement h stays in the text (ivy_herefloat.go)
+4978786	2026-12-08	fix(deps): update module github.com/go-gfx/gfx to v0.45.0 (#995)	skipped: it changes no file of the copy
+b2f0e2b	2026-12-10	gotex-abdiff: fix the 4 LOW findings of the #994 review (#998)	skipped: it changes no file of the copy
+6bd6885	2026-12-11	Implement \lstinputlisting with linerange, firstline/lastline, firstnumber (#999)	ported
+4158c6a	2026-12-11	Bold Greek for \bm and \boldsymbol via go-tex/math v0.68.0, and a clean text layer (#1000)	ported: texmath of okage already makes the Greek letters of \bm and \boldsymbol bold
+eeb1886	2026-12-12	float placer: a float never overtakes an earlier deferred float of its type (#1003)	ported
+bd867b9	2026-12-12	font: a kernel size command keeps the current face (#1008)	ported
+eb61f20	2026-12-12	float placer: in-page top floats honour topnumber, totalnumber and the bottom list (#1013)	ported
+06cdbe2	2026-12-13	Name the sans bold faces; reset the family at a classless \begin{document} (#1016)	ported: ivy_lmoptical.go already names the bold faces of the sans
+94b8934	2026-12-13	ci: run -race and the coverage floor as two runs, not one multiplied (#812) (#1017)	skipped: it changes no file of the copy
+f9b11ce	2026-12-13	LoadFormat: park the caller's pending lists and input levels (#1020)	ported
+ee499fc	2026-12-13	float: a placement counter set to 0 refuses its area instead of reading as unset (#1019)	ported
+f305050	2026-12-13	Try the bottom of the page being built for an in-page float (#1014) (#1018)	ported
+93132cd	2026-12-13	Add the landscape environment of lscape and pdflscape (#1015)	ported, except the key /Rotate of pdfdriver.go, because the pages of ivy have no rotation
+7fa19a8	2026-12-13	KOMA paper= option sets the sheet (#1022)	ported
+78e21fc	2026-12-13	Try the top and bottom of the page when an h trial fails (#1024) (#1026)	ported
+7a110ca	2026-12-13	Reserve floatsep between bottom floats in the bottom area (#1027)	ported
+72ae8e4	2026-12-14	Match LaTeX's bottom-float admission at the page start (#1028)	ported
+2fc6d36	2026-12-14	Page start: test a [!b] float against the top floats that precede it in list order (#1031)	ported
+4446624	2026-12-15	Strict textfraction eviction and list-order totalnumber at page start (#1033)	ported
+096d221	2026-12-16	Read \@fpsep from the class; sweep compares against a committed oracle (#1033 follow-up) (#1036)	ported
+b266a1b	2026-12-16	IEEEtran float parameters, revtex sor default size, stricter sweep oracle (#1037)	ported
+50842ba	2026-12-17	amsart caption skips follow \@makecaption; \ProcessOptions runs declared options in declaration order (#281) (#1038)	ported
+d3849c2	2026-12-18	fix: PassOptionsToClass target expansion, visited-set LoadClass walk, blank line after comment (#281) (#1039)	ported
+ef6884f	2026-12-18	Select bibliography entries from every cite in the document, as BibTeX does (#1045)	ported
+3f5dcdd	2026-12-18	gotex-refdiff -layout: per-category subscores with re-anchoring (#1041)	skipped: it changes no file of the copy
+fc9135c	2026-12-19	Embed LM/CM TFMs and the pdfTeX font-selection model (TFM stage 1/4) (#1044)	ported: internal/tfm holds the copy of go-tex/tfm (D122)
+0fc7109	2026-12-19	setspace: make \singlespacing, \onehalfspacing, \doublespacing group-local (wsemclassic leading) (#1040)	ported
+7c90993	2026-12-19	README: document the TFM metrics and pdfTeX font scaling (v0.335.0) (#1053)	skipped: it changes no file of the copy
+bf823cb	2026-12-19	gotex-refdiff: follow-ups of #1041 (fontsUnread, LM font keys, image identity) (#1047)	skipped: it changes no file of the copy
+31860bb	2026-12-19	setspace: the spacing environment ends the paragraph at both ends and leaves its gap (#1054)	ported
+e94c9d7	2026-12-19	Keep the typewriter family across \selectfont after \ttfamily (#1056)	ported
+4d97dae	2026-12-19	gotex-refdiff: -glyphs text-divergence hunks (Myers, bounded) (#1055)	skipped: it changes no file of the copy
+f232aea	2026-12-20	setspace: the singlespace, singlespace*, onehalfspace and doublespace environments (#1057)	ported
+2822848	2026-12-20	fix: \caption takes its optional [Short] argument (#1061)	ported
+76b1756	2026-12-20	fix: \section[Short]{Long} sends Short to the contents and the mark (#1062)	ported
+7d9740e	2026-12-20	Make \mbox \long, so \par inside it is ignored as in LaTeX (#1063)	ported
+acdcb0c	2026-12-20	ci: run the emulated root test binary as 4 proven shards (#1067)	skipped: it changes no file of the copy
+0d1ea89	2026-12-20	Open \mbox, \makebox, \fbox and \framebox with \leavevmode (#1068)	ported
+de2abf2	2026-12-20	page builder: penalties between the lines of a paragraph (club, widow, interline, broken) (#1066)	ported
+5153136	2026-12-20	Read the optional [Short] of \section in the built-in base classes (#1069)	ported
+3fca708	2026-12-20	ci: move the testshard pin from v0.245.0 to v0.245.1 (#1073)	skipped: it changes no file of the copy
+a9790ee	2026-12-20	fix: a \label in a caption or section title no longer reaches the contents; \nameref and \captionof take the short title (#1064)	ported
+41a734f	2026-12-21	newcommand: a braced name carrying its argument count (#1075)	ported
+f62a9bb	2026-12-21	framebox[W] is W wide in total; makebox in a section title (#1079)	ported
+7432227	2026-12-21	itemize, enumerate: \list's \parskip\parsep and its level defaults (#1060)	ported
+65c2d77	2026-12-22	Follow-up to #1064: nameref of a contents list, README (#1078)	ported
+781b811	2026-12-22	enumitem: test that a list with no effective option is unchanged (Refs #1060) (#1081)	skipped: it changes no file of the copy
+f48cdcb	2026-12-23	Text-font fontdimen 1-7 and italic correction from the TFM (TFM stage 2/4) (#1074)	ported
+e953c5f	2026-12-24	Keep robust commands protected in moving arguments (#1077)	ported
+a91d507	2026-12-24	chore(deps): update dependency go to v1.27.5 (#997)	skipped: it changes no file of the copy
+47d5fcb	2026-12-24	fix(deps): update dependencies (#996)	skipped: it changes no file of the copy
+5338a18	2026-12-24	robust: explicit \protect in the toc, \MakeRobust under \escapechar (#1082)	ported
+30c533f	2026-12-24	robust: follow-ups of the #1082 review (\numberline under \protect, \MakeRobust error wording) (#1092)	ported
+263be74	2026-12-24	Keep alignment and paragraph settings inside the minipage or parbox that sets them (#1070)	ported
+9f199f3	2026-12-24	Fix three defects found in the reviews of #1070 (#1098)	ported

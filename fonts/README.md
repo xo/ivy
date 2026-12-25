@@ -23,6 +23,14 @@ first face that draws it, in the order of the paths. `word/` comes after
 `noto/`, so that a format takes the Noto font of a script for such a
 character.
 
+The module also holds Konatu, a Japanese font with proportional widths,
+under the MIT License (D123). A format draws MS PGothic, a font of Windows
+that Excel and Word documents name, with Konatu. 83 of the 85 widths of MS
+PGothic that ivy measured are within 0.5/1000 em of the widths of Konatu.
+Konatu is in the folder `word/konatu/`, after `droid/` and `noto/`, so
+that a format still takes Droid Sans Fallback for a CJK character that the
+font of the text does not draw.
+
 The module also holds DejaVu Sans and DejaVu Sans Condensed, the default
 fonts of LibreOffice (D114). An OpenDocument file can name them, and
 LibreOffice and calibre draw text in DejaVu Sans. The typographic family of
@@ -59,6 +67,7 @@ cfg := ivy.Config{Fonts: fonts.FS()}
 | IRLotus, IRMitra, IRNazanin, IRNazli and IRYakout | the same fonts, and B Lotus, which a document names and does not embed | `word/ir/` |
 | Literata | the same font, which a document names and does not embed | `word/literata/` |
 | DejaVu Sans, DejaVu Sans Condensed | the same fonts, which a document names and does not embed | `word/dejavu/` |
+| Konatu | MS PGothic, which a document names and does not embed | `word/konatu/` |
 | Latin Modern Roman, Latin Modern Sans, Latin Modern Mono and Latin Modern Math | Computer Modern, the fonts of TeX | `lm/` |
 
 A format that lays out text uses a font of `Config.Fonts` when a document
@@ -90,6 +99,9 @@ Vera, and the changes of DejaVu are in the public domain. The glyphs that
 DejaVu took from the Arev fonts are under the license of Arev, which has
 the same terms. The license reserves the names Bitstream and Vera, and ivy
 does not change the fonts.
+Konatu is under the MIT License. `word/konatu/README.txt` and
+`word/konatu/README_Japanese.txt` of Konatu give the license as a link,
+and `word/konatu/LICENSE` holds the text of that license.
 Droid Sans Fallback is under the Apache License 2.0. Latin Modern is under the
 GUST Font License, which is the LaTeX Project Public License 1.3c with a
 request: a font that is changed takes another name. ivy does not change
@@ -99,7 +111,7 @@ notices of the authors. The manifests of the two works are
 `lm/MANIFEST-Latin-Modern.txt` and `lm/MANIFEST-Latin-Modern-Math.txt`. Each folder keeps the
 license of its fonts, with the copyright notices: `liberation/LICENSE`,
 `carlito/OFL.txt`, `caladea/OFL.txt`, `droid/NOTICE`, `noto/OFL.txt`,
-`word/ir/OFL-<family>.txt`, `word/literata/OFL.txt`, `word/dejavu/LICENSE` and `lm/GUST-FONT-LICENSE.txt`. `noto/OFL.txt` holds the copyright notice of
+`word/ir/OFL-<family>.txt`, `word/literata/OFL.txt`, `word/dejavu/LICENSE`, `word/konatu/LICENSE` and `lm/GUST-FONT-LICENSE.txt`. `noto/OFL.txt` holds the copyright notice of
 the repository of each script, such as `github.com/notofonts/arabic`, and
 the license, which is the same for each. `FS` gives the license files with the fonts of
 Office and Droid Sans Fallback, and `TeX` with Latin Modern. `FS` gives the
@@ -110,7 +122,7 @@ byte for byte, so the names that the licenses reserve are not changed.
 
 The files come from the official source of each project. Each font of
 Office has four styles: regular, bold, italic and bold italic. Droid Sans
-Fallback has the regular style only. Each font of Noto has the regular and
+Fallback and Konatu have the regular style only. Each font of Noto has the regular and
 the bold styles.
 
 1. Liberation 2.1.5 comes from the release 2.1.5 of
@@ -181,6 +193,14 @@ the bold styles.
     The SHA-256 of the archive is
     `fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7`.
     `LICENSE` comes from the same archive.
+12. The file of Konatu of 2012-12-18 comes from the archive
+    `http://www.masuseki.com/be/konatu/Konatu_ver_20121218.zip` of 5429458
+    bytes, on the site of its author, from the folder
+    `Konatu_ver_20121218/` (D123). The SHA-256 of the archive is
+    `571cd4ee8ac3e3a51a7c1869d6107f03f237ae289913877c349448fa17c030b1`.
+    `README.txt` and `README_Japanese.txt` come from the same archive. The
+    archive also holds `KonatuTohaba.ttf`, the face with fixed widths, which
+    the module does not hold.
 
 The URL of each file of Carlito is
 `https://raw.githubusercontent.com/googlefonts/carlito/a46ae30787d4a0c9817afd4056c0042fbcfbafd6/fonts/ttf/<file>`.
@@ -281,6 +301,7 @@ The URL of each file of Noto is
 | `word/dejavu/DejaVuSansCondensed-Bold.ttf` | DejaVu Sans Condensed | 2.37 | 665028 | `38098d0b8edd8430a0f53fb2831b5d36037563a998a620d3c87a4d7591766d20` |
 | `word/dejavu/DejaVuSansCondensed-Oblique.ttf` | DejaVu Sans Condensed | 2.37 | 599292 | `dc3526fa25fae4278c4e34b47d4c049b6923421c70921032a0db11bfe9c1b0cf` |
 | `word/dejavu/DejaVuSansCondensed-BoldOblique.ttf` | DejaVu Sans Condensed | 2.37 | 611836 | `43f9fd6b77edf174553cf94857c77c63de7ddb0c6751fd1390e73223518e128f` |
+| `word/konatu/Konatu.ttf` | Konatu | 20121218 | 5747688 | `9cfce9eba7312a037e1e0ad2adc429d84f4fb5f40ff8a34f19ea41fc6d39d63b` |
 | `lm/latinmodern-math.otf` | Latin Modern Math | 1.959 | 733736 | `6075562b771f8b82f0c179e363389684f2dd09de30038269e2628e504bd7be0f` |
 | `lm/lmmono10-regular.otf` | Latin Modern Mono | 2.004 | 64684 | `22deb6d3be3ffcb40b33f0e010afb256c677d97c2a2bdee1f5740cdc97751558` |
 | `lm/lmmono12-regular.otf` | Latin Modern Mono | 2.004 | 63012 | `b826e490fa671f254840abe88afea0975b606f57fb4a8b93f53787c26d8ac319` |
@@ -328,9 +349,9 @@ The URL of each file of Noto is
 | `lm/lmromanslant8-regular.otf` | Latin Modern Roman | 2.004 | 118720 | `a88ecd1a6b4d5aa1c9d537b98d0de8e19d63b292918fabf0cc36158ed770ca63` |
 | `lm/lmromanslant9-regular.otf` | Latin Modern Roman | 2.004 | 119932 | `7441aee0c9dfbca16118fc7fe339c2e6c79ecc966a51ac1f76860351b6a8f02e` |
 
-The fonts hold 28732028 bytes in all, about 28.7 MB. Droid Sans Fallback
+The fonts hold 34479716 bytes in all, about 34.5 MB. Droid Sans Fallback
 holds 3.5 MB of them, Noto 3.7 MB, the IR fonts 2.1 MB, Literata 1.3 MB,
-DejaVu 5.3 MB and Latin Modern 5.5 MB. `fonts_test.go`
+DejaVu 5.3 MB, Konatu 5.7 MB and Latin Modern 5.5 MB. `fonts_test.go`
 makes sure that each file has this SHA-256 and this family, that Droid Sans
 Fallback draws a character of each CJK collection, and that each face of
 Noto draws a letter of its script.

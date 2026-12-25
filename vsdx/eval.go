@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/xo/ivy/internal/drawingml"
 )
 
 // eval computes a formula of a cell that gives a number: numbers with
@@ -13,10 +15,18 @@ import (
 // of comparison, parentheses, and the functions of evalFuncs, such as IF,
 // MIN and GUARD. lookup returns the value of a cell by its reference, such
 // as "Width", "User.Base" or "Sheet.5!Height". eval returns false for any
-// other formula, such as one that gives a string or calls THEMEVAL, and the
-// package then draws with the value of the cell.
+// other formula, such as one that gives a string, and the package then
+// draws with the value of the cell. A color is a number, as colorNum gives
+// it.
 func eval(f string, lookup func(name string) (float64, bool)) (float64, bool) {
-	p := &evaluator{s: f, lookup: lookup}
+	return evalWith(f, lookup, nil)
+}
+
+// evalWith computes a formula as eval does, with the theme of env for the
+// functions THEMEVAL and ISTHEMED, and its palette for the colors of the
+// color table. env can be nil.
+func evalWith(f string, lookup func(name string) (float64, bool), env *evalEnv) (float64, bool) {
+	p := &evaluator{s: f, lookup: lookup, env: env}
 	v, ok := p.compare(0)
 	p.space()
 	if !ok || p.i != len(p.s) || math.IsNaN(v) || math.IsInf(v, 0) {
@@ -34,6 +44,50 @@ type evaluator struct {
 	s      string
 	i      int
 	lookup func(name string) (float64, bool)
+	env    *evalEnv
+}
+
+// evalEnv is the theme and the palette of a formula of a cell.
+type evalEnv struct {
+	// theme returns the value of the theme with the name of THEMEVAL, such
+	// as "FillColor", or the value of the theme for the cell of the formula
+	// for "". It returns false when the theme does not give the value.
+	theme func(name string) (float64, bool)
+	// themed reports a shape that has a theme, for ISTHEMED.
+	themed bool
+	// palette returns the color of the color table with the index.
+	palette func(i int) (drawingml.RGBA, bool)
+}
+
+// colorBase marks a color in a formula: the color 0xRRGGBB is the number
+// colorBase plus 0xRRGGBB. A sum of a color and 0, such as the sums of
+// SETATREF and a color of Visio, then keeps the color.
+const colorBase = 1 << 40
+
+// colorNum returns the number of the color c in a formula.
+func colorNum(c drawingml.RGBA) float64 {
+	b := func(v float64) int {
+		return int(math.Round(min(max(v, 0), 1) * 255))
+	}
+	return colorBase + float64(b(c.R)<<16|b(c.G)<<8|b(c.B))
+}
+
+// numColor returns the color of a number that colorNum gives, or false.
+func numColor(v float64) (drawingml.RGBA, bool) {
+	if v < colorBase || v >= colorBase+1<<24 || v != math.Trunc(v) {
+		return drawingml.RGBA{}, false
+	}
+	n := int(v - colorBase)
+	return hex(uint32(n)), true
+}
+
+// formatValue returns the text of the value of a formula: "#RRGGBB" for a
+// color, and the number for any other value.
+func formatValue(v float64) string {
+	if _, ok := numColor(v); ok {
+		return "#" + strconv.FormatInt(int64(v-colorBase)|1<<24, 16)[1:]
+	}
+	return formatNum(v)
 }
 
 // space skips the spaces.
@@ -264,18 +318,23 @@ var evalFuncs = map[string]int{
 	"IF": 3, "AND": -1, "OR": -1, "NOT": 1, "MIN": -1, "MAX": -1,
 	"ABS": 1, "SQRT": 1, "INT": 1, "TRUNC": 1, "ROUND": 2, "SIGN": 1,
 	"GUARD": 1, "SIN": 1, "COS": 1, "TAN": 1, "ATAN2": 2, "MODULUS": 2,
+	"THEMEGUARD": 1, "ISTHEMED": 0, "LUM": 1, "LUMDIFF": 2, "SHADE": 2,
+	"TINT": 2, "HUE": 1, "SAT": 1, "HSL": 3,
 }
 
 // call reads the arguments of the function name, and computes it. IF
 // computes only the argument that it gives.
 func (p *evaluator) call(name string, depth int) (float64, bool) {
 	n, ok := evalFuncs[name]
-	if !ok || depth >= maxEvalDepth {
+	if !ok && name != "THEMEVAL" || depth >= maxEvalDepth {
 		return 0, false
 	}
 	p.i++ // (
-	if name == "IF" {
+	switch name {
+	case "IF":
 		return p.callIf(depth)
+	case "THEMEVAL":
+		return p.callThemeVal(depth)
 	}
 	var args []float64
 	p.space()
@@ -304,6 +363,9 @@ func (p *evaluator) call(name string, depth int) (float64, bool) {
 	}
 	if n >= 0 && len(args) != n || n < 0 && len(args) == 0 {
 		return 0, false
+	}
+	if v, ok, color := p.colorFunc(name, args); color {
+		return v, ok
 	}
 	switch name {
 	case "AND":
@@ -345,8 +407,10 @@ func (p *evaluator) call(name string, depth int) (float64, bool) {
 		return math.Round(args[0]*k) / k, k != 0 && !math.IsInf(k, 0)
 	case "SIGN":
 		return boolNum(args[0] > 0) - boolNum(args[0] < 0), true
-	case "GUARD":
+	case "GUARD", "THEMEGUARD":
 		return args[0], true
+	case "ISTHEMED":
+		return boolNum(p.env != nil && p.env.themed), true
 	case "SIN":
 		return math.Sin(args[0]), true
 	case "COS":
@@ -391,6 +455,164 @@ func (p *evaluator) callIf(depth int) (float64, bool) {
 	}
 	p.i++
 	return v, true
+}
+
+// callThemeVal reads the arguments of THEMEVAL, after its parenthesis: no
+// argument, or the name of a value of the theme, such as "FillColor", and
+// a default value. It returns the value of the theme, or the default when
+// the theme does not give it.
+func (p *evaluator) callThemeVal(depth int) (float64, bool) {
+	name := ""
+	p.space()
+	if p.i < len(p.s) && p.s[p.i] == '"' {
+		j := strings.IndexByte(p.s[p.i+1:], '"')
+		if j < 0 {
+			return 0, false
+		}
+		name = p.s[p.i+1 : p.i+1+j]
+		p.i += j + 2
+	}
+	def, hasDef := 0.0, false
+	p.space()
+	if name != "" && p.i < len(p.s) && p.s[p.i] == ',' {
+		p.i++
+		var ok bool
+		if def, ok = p.compare(depth + 1); !ok {
+			return 0, false
+		}
+		hasDef = true
+		p.space()
+	}
+	if p.i >= len(p.s) || p.s[p.i] != ')' {
+		return 0, false
+	}
+	p.i++
+	if p.env != nil && p.env.theme != nil {
+		if v, ok := p.env.theme(name); ok {
+			return v, true
+		}
+	}
+	return def, hasDef
+}
+
+// colorFunc computes the functions of the colors: LUM, LUMDIFF, SHADE,
+// TINT, HUE, SAT and HSL. The values of HUE, SAT and LUM go from 0 to 240,
+// as in the color dialog of Windows. SHADE takes the amount from the
+// luminance, and TINT moves the luminance toward white by the percentage:
+// the values of the cells of the masters of poi/vsdx/test.vsdx, such as
+// SHADE(#c7c7c7,40), which gives #9c9c9c, and TINT(#c7c7c7,72), which gives
+// #efefef, follow these rules. color is false for any other function.
+func (p *evaluator) colorFunc(name string, args []float64) (v float64, ok, color bool) {
+	hsl := func(a float64) (h, s, l float64, ok bool) {
+		c, ok := p.color(a)
+		if !ok {
+			return 0, 0, 0, false
+		}
+		h, s, l = rgbToHSL(c)
+		return h, s, l, true
+	}
+	switch name {
+	case "LUM", "HUE", "SAT":
+		h, s, l, ok := hsl(args[0])
+		v := map[string]float64{"LUM": l, "HUE": h, "SAT": s}[name]
+		return math.Round(v), ok, true
+	case "LUMDIFF":
+		_, _, l1, ok1 := hsl(args[0])
+		_, _, l2, ok2 := hsl(args[1])
+		return math.Round(l1) - math.Round(l2), ok1 && ok2, true
+	case "SHADE", "TINT":
+		h, s, l, ok := hsl(args[0])
+		if !ok {
+			return 0, false, true
+		}
+		l = math.Round(l)
+		if name == "SHADE" {
+			l -= args[1]
+		} else {
+			l += (240 - l) * args[1] / 100
+		}
+		return colorNum(hslToRGB(h, s, l)), true, true
+	case "HSL":
+		return colorNum(hslToRGB(args[0], args[1], args[2])), true, true
+	}
+	return 0, false, false
+}
+
+// color returns the color of a value of a formula: a color of colorNum, or
+// an index of the color table.
+func (p *evaluator) color(v float64) (drawingml.RGBA, bool) {
+	if c, ok := numColor(v); ok {
+		return c, true
+	}
+	if p.env == nil || p.env.palette == nil || v != math.Trunc(v) || v < 0 || v > math.MaxInt16 {
+		return drawingml.RGBA{}, false
+	}
+	return p.env.palette(int(v))
+}
+
+// rgbToHSL returns the hue, the saturation and the luminance of c, from 0
+// to 240.
+func rgbToHSL(c drawingml.RGBA) (h, s, l float64) {
+	hi, lo := max(c.R, c.G, c.B), min(c.R, c.G, c.B)
+	l = (hi + lo) / 2
+	if hi == lo {
+		return 0, 0, l * 240
+	}
+	d := hi - lo
+	if l <= 0.5 {
+		s = d / (hi + lo)
+	} else {
+		s = d / (2 - hi - lo)
+	}
+	switch hi {
+	case c.R:
+		h = (c.G - c.B) / d
+	case c.G:
+		h = 2 + (c.B-c.R)/d
+	default:
+		h = 4 + (c.R-c.G)/d
+	}
+	h /= 6
+	if h < 0 {
+		h++
+	}
+	return h * 240, s * 240, l * 240
+}
+
+// hslToRGB returns the color of the hue, the saturation and the luminance,
+// from 0 to 240. The values are whole numbers, as in the color dialog of
+// Windows, and the luminance goes down to the whole number below it.
+func hslToRGB(h, s, l float64) drawingml.RGBA {
+	h = math.Mod(math.Round(h), 240)
+	if h < 0 {
+		h += 240
+	}
+	s = min(max(math.Round(s), 0), 240) / 240
+	l = min(max(math.Trunc(l), 0), 240) / 240
+	if s == 0 {
+		return drawingml.RGBA{R: l, G: l, B: l, A: 1}
+	}
+	var q float64
+	if l <= 0.5 {
+		q = l * (1 + s)
+	} else {
+		q = l + s - l*s
+	}
+	m := 2*l - q
+	channel := func(t float64) float64 {
+		t -= math.Floor(t)
+		switch {
+		case t < 1.0/6:
+			return m + (q-m)*6*t
+		case t < 0.5:
+			return q
+		case t < 2.0/3:
+			return m + (q-m)*(2.0/3-t)*6
+		}
+		return m
+	}
+	h /= 240
+	return drawingml.RGBA{R: channel(h + 1.0/3), G: channel(h), B: channel(h - 1.0/3), A: 1}
 }
 
 // comma reads a comma between two arguments.

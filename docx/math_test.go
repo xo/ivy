@@ -28,8 +28,9 @@ func TestEquations(t *testing.T) {
 	buf := fixture.DOCX(body)
 	html, _ := convertHTML(t, buf)
 	for _, want := range []*regexp.Regexp{
-		// The inline equation sits on the baseline by its depth.
-		regexp.MustCompile(`<img src="ivy-object:math1" alt="" style="width: [0-9.]+pt; height: [0-9.]+pt; vertical-align: -?[0-9.]+pt"/>`),
+		// The inline equation sits on the baseline by its depth, with the
+		// room of the single line of Cambria Math around it.
+		regexp.MustCompile(`<img src="ivy-object:math1" alt="" style="width: [0-9.]+pt; height: [0-9.]+pt; vertical-align: -?[0-9.]+pt; margin: [0-9.]+pt 0 [0-9.]+pt"/>`),
 		// The display equation is a line of its own, centered.
 		regexp.MustCompile(`<span style="display: block; text-align: center; text-indent: 0"><img src="ivy-object:math2" alt="" style="width: [0-9.]+pt; height: [0-9.]+pt; vertical-align: -[0-9.]+pt"/></span>`),
 	} {
@@ -63,6 +64,40 @@ func TestEquations(t *testing.T) {
 	display := redIn(img, image.Rect(b.Min.X, let.Max.Y+4, b.Max.X, b.Max.Y))
 	if mid := (display.Min.X + display.Max.X) / 2; display.Empty() || mid < 304 || mid > 308 {
 		t.Errorf("expected the fraction centered at 306 points, got %v", display)
+	}
+}
+
+// TestMathLines checks the lines of the equations of Word: an m:oMath
+// alone in its paragraph is a display equation, the m:oMath elements of an
+// m:oMathPara share one line, a line with an equation has at least the
+// single line of Cambria Math, and the line of a display equation at 1.5
+// lines has the extra space of half a line of Cambria Math below it (the
+// c134 probes of round 24).
+func TestMathLines(t *testing.T) {
+	t.Parallel()
+	x := `<m:oMath><m:r><w:rPr><w:sz w:val="24"/></w:rPr><m:t>x</m:t></m:r></m:oMath>`
+	lone := `<w:p ` + mathNS + `><w:pPr><w:spacing w:line="360" w:lineRule="auto"/></w:pPr>` + x + `</w:p>`
+	inline := `<w:p ` + mathNS + `><w:r><w:t xml:space="preserve">Let </w:t></w:r>` + x + `</w:p>`
+	para := `<w:p ` + mathNS + `><m:oMathPara>` + x + x + `</m:oMathPara></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(lone+inline+para))
+	// x is 5.77 pt high and 0.12 pt deep at 12 pt, and the line of Cambria
+	// Math has 11.42 pt above the baseline and 2.67 pt below it, and 14.07
+	// pt in all. Half of it is 7.03 pt.
+	img := regexp.MustCompile(`<img [^>]*margin: ([0-9.]+)pt 0 ([0-9.]+)pt"/>`)
+	m := img.FindAllStringSubmatch(html, -1)
+	if len(m) != 4 {
+		t.Fatalf("expected 4 equations with a margin, got %d:\n%s", len(m), html)
+	}
+	for i, want := range [][2]string{{"5.65", "9.58"}, {"5.65", "2.55"}, {"5.65", "2.55"}, {"5.65", "2.55"}} {
+		if m[i][1] != want[0] || m[i][2] != want[1] {
+			t.Errorf("expected the margins %v of equation %d, got %v", want, i+1, m[i][1:])
+		}
+	}
+	if n := strings.Count(html, `<span style="display: block; text-align: center; text-indent: 0">`); n != 2 {
+		t.Errorf("expected 2 lines of display equations, got %d:\n%s", n, html)
+	}
+	if !regexp.MustCompile(`<span style="display: block[^"]*">(<img [^>]*/>){2}</span>`).MatchString(html) {
+		t.Errorf("expected the 2 equations of the m:oMathPara on one line:\n%s", html)
 	}
 }
 

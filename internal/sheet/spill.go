@@ -205,13 +205,16 @@ func (w *writer) ownFirst(band []int) int {
 // writeCarry writes the cell of the column band[k] of the row, which shows
 // the rest of the text of the cell of the column src, and the empty cells
 // after it that the text goes into. It returns the number of the columns
-// of the cell.
+// of the cell. The cell spans the empty cells also when the sheet prints
+// its gridlines: Excel prints no gridline under the text, in the next
+// bands too, as the sheet "verylong" of the probe c135-spill.xlsx of round
+// 24 of the review shows.
 func (w *writer) writeCarry(cell *Cell, src int, band []int, k int, row *Row) int {
 	st := w.style(cell.Style)
 	off := w.spanWidth(src, band[k])
 	left := w.textWidth(cell, st) - off - w.colWidth(band[k])
 	span := 1
-	for k+span < len(band) && left > 0.5 && !w.sh.Gridlines {
+	for k+span < len(band) && left > 0.5 {
 		c := band[k+span]
 		next := row.cell(c)
 		if next != nil && (next.holds() || w.style(next.Style).visible()) {

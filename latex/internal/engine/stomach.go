@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file stomach.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file stomach.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -115,6 +115,10 @@ type charNode struct { // a set character from the current font (metrics in sp)
 type discNode struct {
 	penalty int
 	pre     string
+	// preWidth is the width of pre in sp (tex.web's disc_width, §840-842): the
+	// breaker charges it to the line that breaks here (try_break, §869-870).
+	// Liang's own hyphenation points leave it 0.
+	preWidth int
 }
 
 func (kernNode) isNode()    {}
@@ -151,6 +155,9 @@ type boxNode struct {
 	// not the page, and inferring it from the page's shape is how a walker ends
 	// up measuring the folio.
 	textBlock bool
+	// pageRotate is the page's /Rotate in degrees, set on a page box shipped inside
+	// \begin{landscape} when pdflscape (or lscape[pdftex]) is loaded (landscape.go).
+	pageRotate int
 	// pageShift is, on a PAGE box, how far right its content sits from where an odd
 	// page's does: \evensidemargin - \oddsidemargin on an even page of a twoside
 	// document, 0 everywhere else (see pageMarginShift).

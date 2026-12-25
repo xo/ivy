@@ -11,6 +11,9 @@ type PlusCustomLineCap struct {
 	Type    uint32
 	Default *PlusCustomCapData
 	Arrow   *PlusArrowCap
+	// ivy: anchor is the line cap of a pen, a triangle or an anchor, that
+	// the cap draws, or 0 (change 23).
+	anchor uint32
 }
 
 type PlusCustomCapData struct {

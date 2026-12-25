@@ -472,18 +472,22 @@ func TestStyleKeepsGroup(t *testing.T) {
 }
 
 // TestFontCharset checks that a font of the font table that Office draws
-// in another font, such as Arial Unicode MS, gives the layout its charset
-// (D104), and that another font does not.
+// in another font, such as Arial Unicode MS, gives the layout the charset
+// 0 and, with the \fcharset 128, MS Gothic for its East Asian text, as in
+// Word (D104), and that another font gives no charset.
 func TestFontCharset(t *testing.T) {
 	doc := `{\rtf1\ansi\deff0{\fonttbl{\f0\froman\fcharset0 Times New Roman;}` +
-		`{\f1\fswiss\fcharset128 Arial Unicode MS;}}` +
-		`\pard\plain\f1 wide\par}`
+		`{\f1\fswiss\fcharset128 Arial Unicode MS;}{\f2\fswiss Arial Unicode MS;}}` +
+		`\pard\plain\f1 wide\par\pard\plain\f2 none\par}`
 	html, _ := convertHTML(t, []byte(doc))
-	if !strings.Contains(html, `&quot;Arial Unicode MS&quot;, sans-serif; -ivy-font-charset: 128`) {
-		t.Errorf("expected the charset 128 of Arial Unicode MS:\n%s", html)
+	if !strings.Contains(html, `&quot;Arial Unicode MS&quot;, &quot;MS Gothic&quot;, sans-serif; -ivy-font-charset: 0`) {
+		t.Errorf("expected MS Gothic and the charset 0 for Arial Unicode MS of the charset 128:\n%s", html)
 	}
-	if strings.Count(html, "-ivy-font-charset") != 2 {
-		t.Errorf("expected the charset only on the paragraph and the run of Arial Unicode MS:\n%s", html)
+	if !strings.Contains(html, `&quot;Arial Unicode MS&quot;, sans-serif; -ivy-font-charset: 0`) {
+		t.Errorf("expected the charset 0 for Arial Unicode MS with no charset:\n%s", html)
+	}
+	if strings.Count(html, "-ivy-font-charset") != 4 {
+		t.Errorf("expected the charset only on the paragraphs and the runs of Arial Unicode MS:\n%s", html)
 	}
 }
 

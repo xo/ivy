@@ -3,6 +3,7 @@ package chart
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -197,5 +198,69 @@ func TestTrendLabel(t *testing.T) {
 	}
 	if diff < 50 {
 		t.Errorf("expected the label of the trendline, got %d pixels of difference", diff)
+	}
+}
+
+// TestCategoriesSecondary checks that a line on the secondary axes that
+// names more categories than it has values does not add categories, as
+// Word draws libreoffice/docx/tdf138773.docx.
+func TestCategoriesSecondary(t *testing.T) {
+	bars := &plot{kind: kindBar, series: []*series{{cats: []string{"a", "b", "c"}, vals: []float64{1, 2, 3}}}}
+	line := &plot{kind: kindLine, group2: true, series: []*series{{cats: []string{"", "", "a", "b", "c"}, vals: []float64{4, 5, 6}}}}
+	c := &Chart{plots: []*plot{bars, line}}
+	if got := c.categories(); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Errorf("expected a, b and c, got %q", got)
+	}
+	c = &Chart{plots: []*plot{{kind: kindBar, series: []*series{{vals: []float64{1, 2}}}}, line}}
+	if got := c.categories(); !slices.Equal(got, []string{"", "", "a", "b", "c"}) {
+		t.Errorf("expected the names of the secondary axes, got %q", got)
+	}
+}
+
+// TestWordChartArea checks that a chart of Word without c:spPr draws a
+// white chart area with a gray border, as Word draws
+// libreoffice/docx/chart-prop.docx, and that a chart without series draws
+// no axes, as Word draws libreoffice/docx/tdf123651.docx.
+func TestWordChartArea(t *testing.T) {
+	bars := `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>%s` +
+		`<c:axId val="1"/><c:axId val="2"/></c:barChart>`
+	full := chartXML("", fmt.Sprintf(bars, ser(0, "S", "", strCache("Sheet1!$A$2:$A$3", "a", "b"), "1", "2")), categoryAxes, "")
+	empty := chartXML("", fmt.Sprintf(bars, ""), categoryAxes, "")
+	style := func() []byte { return nil }
+	c, err := Parse(full, Options{Theme: testTheme(t), Style: style})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (color.NRGBA{0x86, 0x86, 0x86, 255}); c.border != want {
+		t.Errorf("expected the border %v, got %v", want, c.border)
+	}
+	c, err = Parse(full, Options{Theme: testTheme(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.border.A != 0 {
+		t.Errorf("expected no border without a Style, got %v", c.border)
+	}
+	c, err = Parse(empty, Options{Theme: testTheme(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := ink(render(t, c, 300, 200), 0, 0, 300, 200); n != 0 {
+		t.Errorf("expected nothing for a chart without series, got %d pixels", n)
+	}
+}
+
+// TestAutoMarkers checks that the series of a chart of Office take a
+// diamond and then a square, as Excel draws
+// poi/xls/44010-single-chart.xls, and that a chart of LibreOffice keeps
+// its own order.
+func TestAutoMarkers(t *testing.T) {
+	office := &Chart{look: lookOffice}
+	if got := []string{office.autoMarker(0), office.autoMarker(1)}; !slices.Equal(got, []string{"diamond", "square"}) {
+		t.Errorf("expected diamond and square, got %q", got)
+	}
+	libre := &Chart{look: lookLibre}
+	if got := []string{libre.autoMarker(0), libre.autoMarker(1)}; !slices.Equal(got, []string{"square", "diamond"}) {
+		t.Errorf("expected square and diamond, got %q", got)
 	}
 }

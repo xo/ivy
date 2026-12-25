@@ -130,7 +130,7 @@ func (e *Engine) displayRow(m node, w int, num *boxNode) *boxNode {
 // line beside the number num with a quad between them, as tex.web §1199
 // asks.
 func (e *Engine) fitsBesideNumber(w int, num *boxNode) bool {
-	return w+num.width+e.mathSize()*unity <= e.hsize
+	return w+num.width+int(e.mathTextPt()*float64(unity)) <= e.hsize
 }
 
 // placeEquation places a display of one line, m of the width w, with its

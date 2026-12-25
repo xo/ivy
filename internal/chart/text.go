@@ -312,6 +312,9 @@ func (t *texter) width(s string, st textStyle) float64 {
 type span struct {
 	text string
 	st   textStyle
+	// field is the kind of a field of a data label, such as VALUE or
+	// PERCENTAGE, whose text the label of each point gives, or empty.
+	field string
 }
 
 // block is a text of one or more lines and its style. spans, if not nil,
@@ -376,6 +379,34 @@ func (t *texter) size(b block) (w, h float64) {
 		h += b.lineSize(i) * lineHeight
 	}
 	return w, h
+}
+
+// cut returns b with at most the lines that fit in the height maxH, and an
+// ellipsis after the last line that it keeps, as Word cuts a data label.
+// A line of a label of Word is 1.22 times the size of its text apart, and
+// the box of the label is 3 points higher than its lines.
+func (t *texter) cut(b block, maxH float64) block {
+	n := len(b.lines)
+	if n < 2 || math.IsInf(maxH, 1) || !(b.st.size > 0) {
+		return b
+	}
+	keep := max(1, int((maxH-3)/(1.22*b.st.size)))
+	if keep >= n {
+		return b
+	}
+	lines := slices.Clone(b.lines[:keep])
+	lines[keep-1] += "..."
+	out := block{lines: lines, st: b.st, center: b.center}
+	if b.spans != nil {
+		out.spans = slices.Clone(b.spans[:keep])
+		last := slices.Clone(out.spans[keep-1])
+		st := textStyle{}
+		if len(last) > 0 {
+			st = last[len(last)-1].st
+		}
+		out.spans[keep-1] = append(last, span{text: "...", st: st})
+	}
+	return out
 }
 
 // spanLines returns the text of each line of rich text.

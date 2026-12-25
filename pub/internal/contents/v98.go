@@ -117,6 +117,10 @@ type stream98 struct {
 	order    []int
 	children map[int][]int
 	palette  [8]uint32
+	// objects counts the shapes that Read98 adds and the cells of their
+	// tables, once for each use: the lists of many pages can name one
+	// shape, and each one adds it again (D125).
+	objects int
 }
 
 // u16 returns the number of 2 bytes at the offset at of the chunk, or 0.
@@ -276,15 +280,20 @@ func read98(b []byte, maxChunks int) *stream98 {
 const maxGroupDepth = 64
 
 // addShapes adds the shape with the id to the document d and to the list
-// of the shapes of a page, ids, while d has fewer than maxShapes shapes. A
-// group adds the shapes that it holds, which keep their own boxes on the
-// page.
+// of the shapes of a page, ids, while the shapes and the cells that it
+// added are fewer than maxShapes. A group adds the shapes that it holds,
+// which keep their own boxes on the page.
 func (s *stream98) addShapes(d *Document, ids []int, id int, seen map[int]bool, depth, maxShapes int) []int {
 	c := s.chunks[id]
-	if c == nil || seen[id] || depth > maxGroupDepth || len(d.Shapes) >= maxShapes {
+	if c == nil || seen[id] || depth > maxGroupDepth || s.objects >= maxShapes {
 		return ids
 	}
 	seen[id] = true
+	s.objects++
+	if _, ok := d.Shapes[id]; ok && c.kind() != Old98Group {
+		// another page added the shape
+		return append(ids, id)
+	}
 	switch c.kind() {
 	case Old98Group:
 		for _, k := range s.children[id] {
@@ -327,7 +336,8 @@ func (s *stream98) addShapes(d *Document, ids []int, id int, seen map[int]bool, 
 		}
 		d.Frames[sh.Story] = append(d.Frames[sh.Story], id)
 	case Old98Table:
-		if t := table98(c); t != nil {
+		if t := table98(c, maxShapes-s.objects); t != nil {
+			s.objects += len(t.Cells)
 			sh.Table = t
 			sh.Story, sh.HasStory = c.u16(tableStory98), true
 		}
@@ -408,14 +418,14 @@ var basic98 = map[uint32]uint32{
 	0x1E: 0xFF6600,
 }
 
-// table98 reads the grid of the table of the chunk c, or returns nil. The
-// list of the sizes holds the columns, then the rows, each as the end
-// from the start of the table and a size. The ends give the places of
-// the cells.
-func table98(c *chunk98) *Table {
+// table98 reads the grid of the table of the chunk c, or returns nil, also
+// for a table of more than maxCells cells. The list of the sizes holds the
+// columns, then the rows, each as the end from the start of the table and
+// a size. The ends give the places of the cells.
+func table98(c *chunk98, maxCells int) *Table {
 	cols, rows := c.u16(tableColumns98), c.u16(tableRows98)
 	n := c.u16(tableSizes98)
-	if cols == 0 || rows == 0 || cols > 1<<12 || rows > 1<<12 || n != cols+rows || c.u16(tableSizes98+4) != 8 {
+	if cols == 0 || rows == 0 || cols > 1<<12 || rows > 1<<12 || cols*rows > maxCells || n != cols+rows || c.u16(tableSizes98+4) != 8 {
 		return nil
 	}
 	ends := make([]int64, 0, n)

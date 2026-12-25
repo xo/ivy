@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,9 +52,26 @@ type Renderer struct {
 	// the driver must draw the outlines.
 	draw *font.Face
 	// opts holds the options of the layout that the font takes.
-	opts  []texmath.Option
-	boxes []*texmath.Box
+	opts []texmath.Option
+	// boxes holds the box of each formula. A copy of WithScriptSpace
+	// shares it, so that the driver finds each box by its number.
+	boxes *[]*texmath.Box
+	// scriptSpace is \scriptspace in points, and spaceSet is true when
+	// WithScriptSpace gave it.
+	scriptSpace float64
+	spaceSet    bool
 }
+
+// Sizes is the size of the text style of a formula and the sizes of its
+// script and scriptscript styles, in points: \textfont, \scriptfont and
+// \scriptscriptfont of TeX. A size that is 0 takes the size of the MATH
+// table of the font.
+type Sizes struct {
+	Text, Script, ScriptScript float64
+}
+
+// texScriptSpace is \scriptspace of plain TeX and of LaTeX, in points.
+const texScriptSpace = 0.5
 
 // programs holds the parsed fonts of the data of each call of New, by the
 // address of the data. A *gofont.Font is safe for concurrent use.
@@ -78,14 +96,14 @@ func New(data []byte) (*Renderer, error) {
 	key := &data[0]
 	if p, ok := programs.Load(key); ok {
 		prog := p.(*program)
-		return &Renderer{face: gofont.NewFace(prog.font), draw: prog.draw, opts: prog.opts}, nil
+		return &Renderer{face: gofont.NewFace(prog.font), draw: prog.draw, opts: prog.opts, boxes: new([]*texmath.Box)}, nil
 	}
 	prog, err := parse(data)
 	if err != nil {
 		return nil, err
 	}
 	programs.Store(key, prog)
-	return &Renderer{face: gofont.NewFace(prog.font), draw: prog.draw, opts: prog.opts}, nil
+	return &Renderer{face: gofont.NewFace(prog.font), draw: prog.draw, opts: prog.opts, boxes: new([]*texmath.Box)}, nil
 }
 
 // parse reads a math font.
@@ -143,31 +161,64 @@ var subscriptsOfTeX = []texmath.Option{
 	texmath.WithMathConstant(gofont.SubscriptBaselineDropMin, texSubDrop),
 }
 
+// WithScriptSpace returns a renderer that puts space points after each
+// script, as \scriptspace of TeX does. The renderer shares the font and the
+// boxes of r.
+//
+// texmath of okage has no option for \scriptspace as a length. The space
+// after a script is SpaceAfterScript of the MATH table, which scales with
+// the size of the style. So a space of 0.5pt, the value of LaTeX, keeps the
+// value of the font, and another space sets SpaceAfterScript to that space
+// at the size of the text style.
+func (r *Renderer) WithScriptSpace(space float64) *Renderer {
+	c := *r
+	c.scriptSpace, c.spaceSet = space, true
+	return &c
+}
+
 // RenderSVGMetrics lays out tex in the text style at the size, and returns
 // its SVG and its box.
 func (r *Renderer) RenderSVGMetrics(tex string, size int) (string, Metrics, error) {
-	return r.render(tex, size, texmath.Text)
+	return r.render(tex, Sizes{Text: float64(size)}, texmath.Text)
 }
 
 // RenderDisplaySVGMetrics lays out tex in the display style.
 func (r *Renderer) RenderDisplaySVGMetrics(tex string, size int) (string, Metrics, error) {
-	return r.render(tex, size, texmath.Display)
+	return r.render(tex, Sizes{Text: float64(size)}, texmath.Display)
+}
+
+// RenderSVGMetricsSizes lays out tex in the text style at the sizes, and
+// returns its SVG and its box.
+func (r *Renderer) RenderSVGMetricsSizes(tex string, sizes Sizes) (string, Metrics, error) {
+	return r.render(tex, sizes, texmath.Text)
+}
+
+// RenderDisplaySVGMetricsSizes lays out tex in the display style at the
+// sizes.
+func (r *Renderer) RenderDisplaySVGMetricsSizes(tex string, sizes Sizes) (string, Metrics, error) {
+	return r.render(tex, sizes, texmath.Display)
 }
 
 // render lays out tex and writes its SVG.
-func (r *Renderer) render(tex string, size int, style texmath.Style) (string, Metrics, error) {
-	if size <= 0 {
+func (r *Renderer) render(tex string, sizes Sizes, style texmath.Style) (string, Metrics, error) {
+	size := sizes.Text
+	if !(size > 0) || math.IsInf(size, 1) {
 		size = 10
 	}
-	if len(r.boxes) >= maxBoxes {
+	if len(*r.boxes) >= maxBoxes {
 		return "", Metrics{}, fmt.Errorf("math: too many formulas: %w", ivy.ErrLimit)
 	}
 	opts := append([]texmath.Option{
 		texmath.WithMaxDepth(maxDepth),
 		texmath.WithMaxNodes(maxNodes),
 		texmath.WithMaxExpansions(maxExpansions),
+		texmath.WithScriptSizes(sizes.Script, sizes.ScriptScript),
 	}, r.opts...)
-	box, err := texmath.LayoutTeX(tex, r.face, float64(size), style, opts...)
+	if r.spaceSet && r.scriptSpace != texScriptSpace {
+		space := max(0, r.scriptSpace) / size * float64(r.face.Upem())
+		opts = append(opts, texmath.WithMathConstant(gofont.SpaceAfterScript, float32(space)))
+	}
+	box, err := texmath.LayoutTeX(tex, r.face, size, style, opts...)
 	if err != nil {
 		// The engine reads the name of an unknown command from the message,
 		// in the words of go-tex/math.
@@ -176,8 +227,8 @@ func (r *Renderer) render(tex string, size int, style texmath.Style) (string, Me
 		}
 		return "", Metrics{}, err
 	}
-	id := len(r.boxes)
-	r.boxes = append(r.boxes, box)
+	id := len(*r.boxes)
+	*r.boxes = append(*r.boxes, box)
 	m := Metrics{Width: box.Width, Height: box.Height, Depth: box.Depth}
 	return r.svg(box, id), m, nil
 }
@@ -185,10 +236,10 @@ func (r *Renderer) render(tex string, size int, style texmath.Style) (string, Me
 // Box returns the box of the formula whose SVG names id, and false if the
 // renderer has none.
 func (r *Renderer) Box(id int) (*texmath.Box, bool) {
-	if id < 0 || id >= len(r.boxes) {
+	if id < 0 || id >= len(*r.boxes) {
 		return nil, false
 	}
-	return r.boxes[id], true
+	return (*r.boxes)[id], true
 }
 
 // DrawFace returns the face that draws the glyphs of the math font, or nil

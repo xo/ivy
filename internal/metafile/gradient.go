@@ -190,6 +190,9 @@ func (b *backend) shade(t gowemf.GradientTriangle) {
 	}
 	pw := int(math.Min(maxGradientSide, math.Max(2, math.Ceil(w))))
 	ph := int(math.Min(maxGradientSide, math.Max(2, math.Ceil(h))))
+	if !b.chargePixels(pw, ph) {
+		return
+	}
 	img := image.NewNRGBA(image.Rect(0, 0, pw, ph))
 	det := (p[1].Y-p[2].Y)*(p[0].X-p[2].X) + (p[2].X-p[1].X)*(p[0].Y-p[2].Y)
 	if det == 0 {

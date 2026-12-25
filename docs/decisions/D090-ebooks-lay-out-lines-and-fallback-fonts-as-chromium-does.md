@@ -27,4 +27,5 @@ x-height matches the x-height of the text. The math of
 `idpf/epub/linear-algebra.epub` is about 1.2 times larger in calibre than
 in ivy, because ivy sets the math at the font size of the text. A new
 property of the layout turns the scale on. The book style sets it, so that
-an HTML file does not take it. It is not built yet.
+an HTML file does not take it. Round 24 built it as the property
+`-ivy-math-size: x-height`.

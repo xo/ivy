@@ -64,18 +64,87 @@ var funcs = map[uint32]struct {
 // maxFormulaTerms bounds the terms of a formula.
 const maxFormulaTerms = 256
 
+// maxFormulaBytes bounds the length of the text of a formula.
+const maxFormulaBytes = 1 << 16
+
+// term is a term of a formula: a text, or an operator or a call of a
+// function that joins other terms. decodeFormula writes the text once, at
+// the end, so that its work grows with the tokens and not with their
+// square: a long chain of operators would copy the text of the formula for
+// each one (D125).
+type term struct {
+	// text is the text of a term without args, the operator, or the name
+	// of the function of a call.
+	text string
+	args []*term
+	call bool
+	// size is the length of the text of the term, and op reports a text
+	// that holds an operator, which takes parentheses as an operand.
+	size int
+	op   bool
+}
+
+// leaf returns the term of the text s.
+func leaf(s string) *term {
+	return &term{text: s, size: len(s), op: strings.ContainsAny(s, "+-*/^")}
+}
+
+// operandSize returns the length of t as an operand.
+func (t *term) operandSize() int {
+	if t.op {
+		return t.size + 2
+	}
+	return t.size
+}
+
+// write writes the text of t to b.
+func (t *term) write(b *strings.Builder) {
+	switch {
+	case t.call:
+		b.WriteString(t.text)
+		b.WriteByte('(')
+		for i, a := range t.args {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			a.write(b)
+		}
+		b.WriteByte(')')
+	case len(t.args) == 2:
+		for i, a := range t.args {
+			if i > 0 {
+				b.WriteString(t.text)
+			}
+			if a.op {
+				b.WriteByte('(')
+				a.write(b)
+				b.WriteByte(')')
+			} else {
+				a.write(b)
+			}
+		}
+	default:
+		b.WriteString(t.text)
+	}
+}
+
 // decodeFormula decodes the tokens of a formula of a file of the version.
-// It returns false for a formula with a token that it does not know. The
-// strings of Visio 6 are left out, as their layout is not known.
+// It returns false for a formula with a token that it does not know, and
+// for a formula longer than maxFormulaBytes. The strings of Visio 6 are
+// left out, as their layout is not known.
 func decodeFormula(b []byte, version int) (string, bool) {
-	var stack []string
-	pop := func(n int) ([]string, bool) {
+	var stack []*term
+	pop := func(n int) ([]*term, bool) {
 		if len(stack) < n {
 			return nil, false
 		}
-		args := stack[len(stack)-n:]
+		args := slices.Clone(stack[len(stack)-n:])
 		stack = stack[:len(stack)-n]
 		return args, true
+	}
+	push := func(t *term) bool {
+		stack = append(stack, t)
+		return t.size <= maxFormulaBytes
 	}
 	for i := 0; i < len(b); {
 		if len(stack) > maxFormulaTerms {
@@ -88,7 +157,10 @@ func decodeFormula(b []byte, version int) (string, bool) {
 			if len(stack) != 1 {
 				return "", false
 			}
-			return stack[0], true
+			var sb strings.Builder
+			sb.Grow(stack[0].size)
+			stack[0].write(&sb)
+			return sb.String(), true
 		case t == tokNoop1 || t == tokNoop2:
 		case t >= tokAdd && t <= tokPow:
 			args, ok := pop(2)
@@ -96,7 +168,9 @@ func decodeFormula(b []byte, version int) (string, bool) {
 				return "", false
 			}
 			op := string("+-*/^"[t-tokAdd])
-			stack = append(stack, operand(args[0])+op+operand(args[1]))
+			if !push(&term{text: op, args: args, size: args[0].operandSize() + 1 + args[1].operandSize(), op: true}) {
+				return "", false
+			}
 		case t >= 0x20 && t < 0x60:
 			// a number with its unit
 			v, ok := readF64(b, i)
@@ -104,7 +178,7 @@ func decodeFormula(b []byte, version int) (string, bool) {
 				return "", false
 			}
 			i += 8
-			stack = append(stack, strconv.FormatFloat(v, 'f', -1, 64))
+			push(leaf(strconv.FormatFloat(v, 'f', -1, 64)))
 		case t == tokString:
 			// the count of the characters in a byte, the characters in
 			// UTF-16LE, then a character 0
@@ -121,18 +195,18 @@ func decodeFormula(b []byte, version int) (string, bool) {
 				u[k] = binary.LittleEndian.Uint16(b[i+2*k:])
 			}
 			i += 2*n + 2
-			stack = append(stack, `"`+strings.ReplaceAll(string(utf16.Decode(u)), `"`, `""`)+`"`)
+			push(leaf(`"` + strings.ReplaceAll(string(utf16.Decode(u)), `"`, `""`) + `"`))
 		case t == tokBool:
 			if i >= len(b) {
 				return "", false
 			}
-			stack = append(stack, strconv.Itoa(int(b[i])))
+			push(leaf(strconv.Itoa(int(b[i]))))
 			i++
 		case t == tokInt:
 			if i+2 > len(b) {
 				return "", false
 			}
-			stack = append(stack, strconv.Itoa(int(int16(binary.LittleEndian.Uint16(b[i:])))))
+			push(leaf(strconv.Itoa(int(int16(binary.LittleEndian.Uint16(b[i:]))))))
 			i += 2
 		case t == tokCellRef:
 			if i+4 > len(b) {
@@ -143,7 +217,7 @@ func decodeFormula(b []byte, version int) (string, bool) {
 				return "", false
 			}
 			i += 4
-			stack = append(stack, name)
+			push(leaf(name))
 		case t == tokSheetRef:
 			if i+8 > len(b) {
 				return "", false
@@ -154,7 +228,7 @@ func decodeFormula(b []byte, version int) (string, bool) {
 				return "", false
 			}
 			i += 8
-			stack = append(stack, "Sheet."+strconv.Itoa(int(id))+"!"+name)
+			push(leaf("Sheet." + strconv.Itoa(int(id)) + "!" + name))
 		case t == tokCall || t == tokCallN || t == tokCallN2:
 			n := -1
 			if t != tokCall {
@@ -183,21 +257,19 @@ func decodeFormula(b []byte, version int) (string, bool) {
 			if !ok {
 				return "", false
 			}
-			stack = append(stack, fn.name+"("+strings.Join(args, ",")+")")
+			c := &term{text: fn.name, args: args, call: true, size: len(fn.name) + 2 + max(len(args)-1, 0)}
+			for _, a := range args {
+				c.size += a.size
+				c.op = c.op || a.op
+			}
+			if !push(c) {
+				return "", false
+			}
 		default:
 			return "", false
 		}
 	}
 	return "", false
-}
-
-// operand returns a term of a formula as the operand of an operator, in
-// parentheses when it holds an operator.
-func operand(s string) string {
-	if strings.ContainsAny(s, "+-*/^") {
-		return "(" + s + ")"
-	}
-	return s
 }
 
 // readFormulas reads the blocks of the formulas of a chunk of def from

@@ -15,6 +15,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/fixture"
+	"github.com/xo/ivy/internal/msole"
 )
 
 // The passwords of the test files.
@@ -594,5 +595,69 @@ func TestRowHeightsKept(t *testing.T) {
 				t.Errorf("expected %q in the sheet:\n%s", test.want, doc)
 			}
 		})
+	}
+}
+
+func TestFilePassUses(t *testing.T) {
+	// each record FILEPASS decrypts the rest of the stream again, and
+	// counts it against MaxMemory (D125)
+	f, err := msole.Open(bytes.NewReader(readFile(t, "xor_password.xls")), ivy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb, err := msole.ReadStream(f, "Workbook", ivy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []byte
+	for off := 0; off+4 <= len(wb); {
+		n := int(binary.LittleEndian.Uint16(wb[off+2:]))
+		rec := wb[off : off+4+n]
+		out = append(out, rec...)
+		if binary.LittleEndian.Uint16(rec) == recFilePass {
+			for range 4096 {
+				out = append(out, rec...)
+			}
+			out = append(out, wb[off+4+n:]...)
+			break
+		}
+		off += 4 + n
+	}
+	buf := fixture.CFB(fixture.CFBEntry{Name: "Workbook", Data: out})
+	cfg := ivy.Config{Password: xorPassword, Limits: ivy.Limits{MaxMemory: 64 * int64(len(out))}}
+	_, err = Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
+	if !errors.Is(err, ivy.ErrLimit) || !strings.Contains(err.Error(), "filepass") {
+		t.Errorf("expected ivy.ErrLimit for the records filepass, got: %v", err)
+	}
+}
+
+func TestSharedSubstream(t *testing.T) {
+	// many records BOUNDSHEET name one substream of 2000 rows: each sheet
+	// counts its rows against MaxObjects (D125)
+	var b biff
+	b.record(recBOF, u16(biff8, bofGlobals, 0, 0), u32(0, 0))
+	b.record(recFont, u16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 0, 0}, []byte{5, 0}, []byte("Arial"))
+	b.record(recXF, u16(0, 0), make([]byte, 16))
+	pos := make([]int, 0, 1000)
+	for range 1000 {
+		pos = append(pos, b.record(recBoundSheet, u32(0), []byte{0, 0}, []byte{1, 0}, []byte("S")))
+	}
+	b.record(recEOF)
+	for _, p := range pos {
+		binary.LittleEndian.PutUint32(b.buf[p+4:], uint32(len(b.buf)))
+	}
+	b.record(recBOF, u16(biff8, bofWorksheet, 0, 0), u32(0, 0))
+	for r := range 2000 {
+		b.record(recRow, u16(r, 0, 1, 300, 0, 0, 0x0040, 15))
+	}
+	b.record(recNumber, u16(0, 0, 0), float(1))
+	b.record(recEOF)
+	cfg := ivy.Config{Limits: ivy.Limits{MaxObjects: 5000}}
+	d, err := Open(t.Context(), bytes.NewReader(fixture.CFB(fixture.CFBEntry{Name: "Workbook", Data: b.buf})), WithConfig(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(sheets(t, d)); n == 0 || n > 3 {
+		t.Errorf("expected 1 to 3 sheets within the limit, got: %d", n)
 	}
 }

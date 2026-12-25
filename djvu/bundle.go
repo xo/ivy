@@ -65,19 +65,39 @@ func openBundle(src ivy.Source, off int64, files fs.FS, lim ivy.Limits) (*bundle
 			b.byID[c.ID] = c
 		}
 	}
-	var pages []*doc.Page
-	for _, c := range dir.Components {
-		if c.Type != doc.PageComp {
-			continue
-		}
-		in, err := b.info(c)
-		pages = append(pages, &doc.Page{ID: c.ID, Info: in, Err: err})
-	}
-	if len(pages) == 0 {
-		return nil, nil, fmt.Errorf("djvu without pages: %w", ivy.ErrFormat)
+	pages, err := b.pages()
+	if err != nil {
+		return nil, nil, err
 	}
 	return b, pages, nil
 }
+
+// pages reads the INFO chunk of each page. A page that reads its whole
+// component to find its INFO chunk counts the bytes against
+// Limits.MaxMemory, so that many pages at one large offset stop with an
+// error that wraps ivy.ErrLimit (D125).
+func (b *bundle) pages() ([]*doc.Page, error) {
+	var pages []*doc.Page
+	var used int64
+	for _, c := range b.dir.Components {
+		if c.Type != doc.PageComp {
+			continue
+		}
+		in, err := b.info(c, &used)
+		if errors.Is(err, errUsed) {
+			return nil, fmt.Errorf("djvu pages of more than %d bytes: %w", b.lim.MaxMemory, ivy.ErrLimit)
+		}
+		pages = append(pages, &doc.Page{ID: c.ID, Info: in, Err: err})
+	}
+	if len(pages) == 0 {
+		return nil, fmt.Errorf("djvu without pages: %w", ivy.ErrFormat)
+	}
+	return pages, nil
+}
+
+// errUsed is the error of a read past the bytes that Limits.MaxMemory
+// leaves for the reads of a document.
+var errUsed = errors.New("djvu: too many bytes read")
 
 // readChunk reads the chunk whose header is at off: its id and its data.
 // The data of a FORM chunk starts with its type.
@@ -204,8 +224,10 @@ func (b *bundle) form(c doc.Component) (*iff.Chunk, error) {
 }
 
 // info reads the INFO chunk of the page c. It reads the start of the page,
-// and the whole page if the INFO chunk is not at its start.
-func (b *bundle) info(c doc.Component) (doc.Info, error) {
+// and the whole page if the INFO chunk is not at its start. The bytes of
+// the whole page add to used, and it returns errUsed past
+// Limits.MaxMemory.
+func (b *bundle) info(c doc.Component, used *int64) (doc.Info, error) {
 	var head []byte
 	if b.files != nil {
 		var err error
@@ -233,6 +255,9 @@ func (b *bundle) info(c doc.Component) (doc.Info, error) {
 	f, err := b.form(c)
 	if err != nil {
 		return doc.Info{}, err
+	}
+	if *used += int64(len(f.Data)) + 8; *used > b.lim.MaxMemory {
+		return doc.Info{}, errUsed
 	}
 	if f.Name() != "FORM:DJVU" {
 		return doc.Info{}, fmt.Errorf("djvu page %q is %s: %w", c.ID, f.Name(), ivy.ErrFormat)
@@ -280,18 +305,26 @@ func (b *bundle) load(name string) ([]byte, error) {
 }
 
 // forms reads the components of the type typ, and leaves out each one that
-// cannot be read.
-func (b *bundle) forms(typ doc.ComponentType) []*iff.Chunk {
+// cannot be read. Each component counts its bytes against
+// Limits.MaxMemory, also when many components name one offset, and it
+// returns an error that wraps ivy.ErrLimit past it (D125).
+func (b *bundle) forms(typ doc.ComponentType) ([]*iff.Chunk, error) {
 	var out []*iff.Chunk
+	var used int64
 	for _, c := range b.dir.Components {
 		if c.Type != typ {
 			continue
 		}
-		if f, err := b.form(c); err == nil {
-			out = append(out, f)
+		f, err := b.form(c)
+		if err != nil {
+			continue
 		}
+		if used += int64(len(f.Data)) + 8; used > b.lim.MaxMemory {
+			return nil, fmt.Errorf("djvu components of more than %d bytes: %w", b.lim.MaxMemory, ivy.ErrLimit)
+		}
+		out = append(out, f)
 	}
-	return out
+	return out, nil
 }
 
 // pageComponent returns the component of page n.

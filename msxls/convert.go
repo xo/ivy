@@ -290,16 +290,24 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 	rows.Refit, rows.Strict = true, true
 	rows.Indents(book.Styles)
 	cells := 0
+	// records counts the records of each sheet that the workbook reads,
+	// also when sheets name one substream: they stop at 4 × MaxObjects, as
+	// the records of one sheet do (D125)
+	records := 0
 	book.Files = make(map[string][]byte)
 	look := &chartLookup{ctx: ctx, lim: lim, w: w}
 	for i, bs := range w.sheets {
 		if (bs.kind != 0 && bs.kind != 2) || bs.hidden {
 			continue
 		}
+		if records >= 4*lim.MaxObjects {
+			break
+		}
 		raw, err := w.readSheet(ctx, bs, lim)
 		if err != nil {
 			return nil, err
 		}
+		records += raw.records
 		if bs.kind == 2 {
 			// a chart sheet of Excel is in landscape by default
 			raw.page.Landscape = true
@@ -321,7 +329,9 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 			book.Sheets = append(book.Sheets, sh)
 			continue
 		}
-		cells += len(raw.cells)
+		// each sheet counts its cells and its rows, also when it reads the
+		// substream of another sheet (D125)
+		cells += len(raw.cells) + len(raw.rows)
 		sh := w.toSheet(raw, rows, digit, book.Styles)
 		if p := w.prints[i]; p != nil {
 			sh.PrintAreas, sh.TitleRows, sh.TitleCols = p.areas, p.rows, p.cols

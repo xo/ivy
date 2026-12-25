@@ -718,16 +718,19 @@ func (w *writer) printRange(r Range) error {
 }
 
 // setHeadings sets headW and headH for the range r. Excel prints the
-// headings in the font of the default style, in a column 4 digits wide for
-// rows of 1 digit, as libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx
-// prints, and in a row of the default height.
+// headings in the font of the default style, and in a row of the default
+// height. The column of the headings of the rows is 2/3 of a digit wider
+// than the number of the last row of r, and at least 3 digits wide: the
+// sheets of the probes c135-head-*.xlsx of round 24 of the review, in Arial
+// 10, Calibri 11, Times New Roman 12 and Verdana 10, print the column as
+// wide for 1, 2 and 3 digits, and 1 digit wider for each digit after.
 func (w *writer) setHeadings(r Range) {
 	w.headW, w.headH = 0, 0
 	if !w.sh.Headings {
 		return
 	}
-	digits := len(strconv.Itoa(r.Row1 + 1))
-	w.headW = float64(digits+3) * DigitOf(w.style(0).Font, 11).Print
+	digits := max(3, len(strconv.Itoa(r.Row1+1)))
+	w.headW = (float64(digits) + 2.0/3) * DigitOf(w.style(0).Font, 11).Print
 	w.headH = w.sh.grid(w.sh.DefaultRowHeight)
 }
 
@@ -2193,6 +2196,11 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		}
 		if hasText && st.HAlign == "" {
 			switch {
+			case cell.Kind == KindNumber && !cell.AsText && w.wb.Excel && st.Rotation == -90:
+				// Excel puts a number of the alignment General that goes
+				// down, at -90 degrees, at the left of its cell, as a
+				// text, as the sheet "rot" of the probe c135-rot.xlsx of
+				// round 24 of the review prints
 			case cell.Kind == KindNumber && !cell.AsText:
 				class = append(class, "n")
 			case cell.Kind == KindBool, cell.Kind == KindError:
@@ -2578,12 +2586,12 @@ func (w *writer) anchored(cell *Cell, st *Style, m *mergeState) bool {
 }
 
 // align returns the alignment of the text of a cell of the style st on the
-// page: the alignment of the style. In a sheet from right to left, a text
-// of the alignment General goes to the right when its first letter with a
-// direction is of a script from right to left, such as Hebrew, as Excel
-// reads the direction of a text from its letters. In a sheet from left to
-// right, it goes to the right when it starts with such a letter
-// (leadsRTL). A text of the alignment
+// page: the alignment of the style. In a sheet of Excel, a text of the
+// alignment General goes to the right when it starts with a letter of a
+// script from right to left, such as Hebrew (leadsRTL), in both
+// directions of the sheet. In a sheet from right to left of another
+// program, it goes to the right when its first letter with a direction is
+// of such a script. A text of the alignment
 // General that goes up goes to the right in every sheet of Excel. align
 // returns "" or "general" for a number of the alignment General: the class
 // n of the cell puts it at the right in every sheet, as the numbers of
@@ -2603,22 +2611,26 @@ func (w *writer) align(cell *Cell, st *Style) string {
 	if w.wb.Excel && st.Rotation < 0 && st.Rotation > -90 {
 		return "right"
 	}
-	if w.sh.RightToLeft && rtlText(cell) {
-		return "right"
-	}
-	if w.wb.Excel && !w.sh.RightToLeft && leadsRTL(cell) {
+	if w.wb.Excel {
+		if leadsRTL(cell) {
+			return "right"
+		}
+	} else if w.sh.RightToLeft && rtlText(cell) {
 		return "right"
 	}
 	return st.HAlign
 }
 
 // leadsRTL reports whether the first character of the text of a cell after
-// its digits and spaces is a letter of a script from right to left. Excel
-// puts a text of the alignment General that starts so at the right of its
-// cell in a sheet from left to right, whatever its reading order: the
-// probe c126-rtl.xlsx of round 23 of the review prints "שלום abc" and
-// "123 שלום" at the right, and "abc שלום", "(שלום)" and "- مرحبا" at the
-// left.
+// its digits, its spaces and its signs @ is a letter of a script from
+// right to left. Excel puts a text of the alignment General that starts so
+// at the right of its cell, and any other text at the left, in a sheet
+// from left to right and in a sheet from right to left, whatever its
+// reading order: the probe c126-rtl.xlsx of round 23 of the review prints
+// "שלום abc" and "123 שלום" at the right, and "abc שלום", "(שלום)" and
+// "- مرحبا" at the left, and the sheets "rtl" and "ltr" of the probe
+// c135-rtl.xlsx of round 24 print "@שלום" and " שלום" at the right, and
+// "(שלום)", "...שלום", "#1 שלום" and "abc" at the left.
 func leadsRTL(cell *Cell) bool {
 	text := cell.Text
 	if len(cell.Runs) > 0 {
@@ -2629,7 +2641,7 @@ func leadsRTL(cell *Cell) bool {
 		text = b.String()
 	}
 	for _, r := range text {
-		if unicode.IsSpace(r) || (r >= '0' && r <= '9') {
+		if unicode.IsSpace(r) || (r >= '0' && r <= '9') || r == '@' {
 			continue
 		}
 		return rtlLetter(r)

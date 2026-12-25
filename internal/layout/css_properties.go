@@ -332,6 +332,7 @@ var InitialValues = map[string]Value{
 	"font_metrics":     String("auto"),
 	"font_charset":     String("auto"),
 	"line_grid":        String("none"),
+	"math_size":        String("auto"),
 
 	"border_top_lines":    String("none"),
 	"border_right_lines":  String("none"),
@@ -399,6 +400,7 @@ var Inherited = map[string]bool{
 	"line_break":              true,
 	"line_height":             true,
 	"line_grid":               true,
+	"math_size":               true,
 	"line_multiple":           true,
 	"line_normal":             true,
 	"line_numbers":            true,

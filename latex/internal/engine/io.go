@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file io.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file io.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -74,6 +74,16 @@ func runeIndexFrom(s []rune, from int, needle []rune) int {
 	return -1
 }
 
+// scaledFontPt is the size of a `scaled n' font over the 10pt design size
+// (thousandths). tex.web §1258: n outside 1..32768 is "Illegal magnification",
+// changed to 1000, i.e. the design size itself.
+func scaledFontPt(n int) float64 {
+	if n <= 0 || n > 32768 {
+		n = 1000
+	}
+	return 10.0 * float64(n) / 1000.0
+}
+
 // doFont handles \font\cs=<file> [at <dimen> | scaled <int>]: it loads the font
 // and defines \cs so that using it selects that font as the current one.
 func (e *Engine) doFont() {
@@ -85,7 +95,7 @@ func (e *Engine) doFont() {
 	case e.scanKeyword("at"):
 		sizePt = spToPt(e.scanDimen())
 	case e.scanKeyword("scaled"):
-		sizePt = 10.0 * float64(e.scanInt()) / 1000.0 // \scaled is in thousandths
+		sizePt = scaledFontPt(e.scanInt())
 	}
 	e.noteRead(file)
 	data, err := os.ReadFile(file)

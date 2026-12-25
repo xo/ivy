@@ -34,4 +34,16 @@ The maintainers decided on 2026-12-25:
    character (D115, point 3), and Konatu draws Japanese characters. The
    unit that builds it asks the maintainers.
 
-Konatu is not in the module yet. It is work for round 24 of the review.
+Note of 2026-12-25 to point 3: the maintainers chose the folder
+`fonts/word/konatu/`, for a font that Office documents name (D115, point
+3). A format looks in it after the folders `droid/` and `noto/`, so Droid
+Sans Fallback still draws a CJK character that the font of the text does
+not draw. Round 24 of the review added Konatu to the module. fontdb draws
+only MS PGothic with Konatu. Konatu does not replace the other East Asian
+fonts of Windows, such as MS Gothic and MS Mincho.
+
+Round 24 of the review built the decision. On 2026-12-25 the maintainers
+kept it as built: Konatu draws MS PGothic only, not MS Gothic or MS
+Mincho. Without the real MS PGothic, Konatu scores a little worse than
+Droid Sans Fallback against Office, because its glyphs are heavier, but
+its widths break the lines as Office does.

@@ -211,6 +211,21 @@ func TestAngleEllipse(t *testing.T) {
 	}
 }
 
+// TestAngleEllipseHugeSweep checks that a sweep of many turns draws one
+// full turn, with at most four curves, as D125 asks.
+func TestAngleEllipseHugeSweep(t *testing.T) {
+	verts := [][2]uint32{{10800, 10800}, {4320, 2160}, {0, 0x7FFFFFFF}}
+	segs := []uint16{segEscape<<13 | escAngleEllipse<<8 | 3, segEnd << 13}
+	pts := geometry(t, verts, segs, nil)
+	// the first point and three points for each curve
+	if len(pts) > 1+3*4 {
+		t.Errorf("expected at most 4 curves for a sweep of 32767 degrees, got %d points", len(pts))
+	}
+	if !nearPoint(pts[0], 70, 50) || !nearPoint(pts[len(pts)-1], 70, 50) {
+		t.Errorf("expected a full turn from 70, 50, got %v to %v", pts[0], pts[len(pts)-1])
+	}
+}
+
 // TestQuadrants checks the escapes msopathEscapeEllipticalQuadrantX and
 // msopathEscapeEllipticalQuadrantY: the first quarter starts along its
 // axis, and the next one along the other axis.

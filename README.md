@@ -326,9 +326,10 @@ for the characters that the other fonts do not draw (D74), and the
 Persian IR fonts and Literata, which some Word documents name (D115),
 and DejaVu Sans and DejaVu Sans Condensed, which LibreOffice uses (D114).
 It draws B Lotus, a commercial font, with IRLotus.
+It draws MS PGothic with Konatu, under the MIT license (D123).
 `fonts.TeX()` gives Latin Modern, the fonts of TeX, under the GUST Font
 License, for `Config.TeX` and the package `latex`. The module adds about
-28.7 MB to a program. `Config.SystemFonts` also lets ivy use the fonts of
+34.5 MB to a program. `Config.SystemFonts` also lets ivy use the fonts of
 the system.
 
 ### The art borders

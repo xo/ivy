@@ -83,4 +83,4 @@ The maintainers added on 2026-12-16:
 On 2026-12-25 the maintainers decided that `docx` can take the height of a
 line with Office Math from the metrics of Cambria Math in the table of
 this decision. It still draws the glyphs with STIX Two Math. Word gives
-such a line the height of Cambria Math. It is not built yet.
+such a line the height of Cambria Math. Round 24 built it.

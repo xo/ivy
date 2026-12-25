@@ -1,4 +1,4 @@
-// Copied from github.com/go-tex/engine, the file primitives.go, at the commit a29375ee1625334e2642e2757598346d4c954cac (D62).
+// Copied from github.com/go-tex/engine, the file primitives.go, at the commit 9f199f370f3a1b62acd2b0af7ab122a99740caeb (D62).
 
 // Copyright (c) the go-tex/engine authors.
 // SPDX-License-Identifier: BSD-3-Clause
@@ -1809,11 +1809,20 @@ func (e *Engine) expandList(ts []tok) []tok {
 		if !ok || (t.cs_ && t.cs == sentinel.cs) {
 			break
 		}
+		if e.lookaheadExpands && t.cs_ && !t.noexp {
+			// \@ifstar and \@ifnextchar only choose between two branches by the next
+			// token: they are expandable in TeX, and the body of a robust command run
+			// where \protect does nothing needs them to be (robust.go).
+			if m := e.eq[t.cs]; m != nil && m.kind == mPrim && (m.name == "@ifstar" || m.name == "@ifnextchar") {
+				m.prim(e)
+				continue
+			}
+		}
 		out = append(out, t)
 		// Checked INSIDE the loop: after it, the list is already built and the
 		// memory already spent — the point of the ceiling is that it is never
 		// reached, not that it is reported afterwards.
-		if len(out) > maxTokenList {
+		if len(out) > e.tokenListLimit() { // ivy: the limits of ivy.Config (D125)
 			e.tripTokenCapacity()
 			break
 		}
@@ -1886,13 +1895,7 @@ func (e *Engine) loadMore() {
 		csTok(" "), // control space: the interword glue
 	}}
 	// In an \hbox, \par does nothing at all (tex.web:21178-21185; see buildBoxList).
-	e.prim("par", func(e *Engine) {
-		if e.restrictedH {
-			return
-		}
-		e.suppressParskip = false
-		e.endParagraph()
-	})
+	e.prim("par", func(e *Engine) { e.doPar() })
 	e.prim("halign", func(e *Engine) { e.doHalign() })
 	e.prim("patterns", func(e *Engine) { e.doPatterns() })
 	e.prim("hyphenation", func(e *Engine) { e.doHyphenation() })
@@ -2001,7 +2004,7 @@ func (e *Engine) loadMore() {
 	e.prim("renewcommandx", func(e *Engine) { e.doNewcommandx(xpDeclare) })
 	e.prim("providecommandx", func(e *Engine) { e.doNewcommandx(xpProvide) })
 	e.prim("DeclareRobustCommandx", func(e *Engine) { e.doNewcommandx(xpDeclare) })
-	e.prim("renewcommand", func(e *Engine) { e.doNewcommand() })
+	e.prim("renewcommand", func(e *Engine) { e.doRenewcommand() })
 	e.prim("providecommand", func(e *Engine) { e.doProvidecommand() })
 	e.prim("newenvironment", func(e *Engine) { e.doNewenvironment() })
 	e.prim("renewenvironment", func(e *Engine) { e.doNewenvironment() })
@@ -2061,14 +2064,24 @@ func (e *Engine) loadMore() {
 	e.prim("fancyfoot", func(e *Engine) { e.doFancyPos(fldFL) })
 	e.prim("fancyhf", func(e *Engine) { e.doFancyhf() })
 	// setspace line spacing (see setspace.go).
-	e.prim("singlespacing", func(e *Engine) { e.setLineStretch(1) })
-	e.prim("onehalfspacing", func(e *Engine) { e.setLineStretch(onehalfStretch(e.ptsizeCode())) })
-	e.prim("doublespacing", func(e *Engine) { e.setLineStretch(doubleStretch(e.ptsizeCode())) })
+	e.prim("singlespacing", func(e *Engine) { e.setLocalLineStretch(1) })
+	e.prim("onehalfspacing", func(e *Engine) { e.setLocalLineStretch(onehalfStretch(e.ptsizeCode())) })
+	e.prim("doublespacing", func(e *Engine) { e.setLocalLineStretch(doubleStretch(e.ptsizeCode())) })
 	e.prim("gotex@singlespace", func(e *Engine) { e.singleSpaceUnderSetspace() })
 	e.prim("setstretch", func(e *Engine) { e.doSetstretch() })
 	e.prim("linespread", func(e *Engine) { e.doSetstretch() })
 	e.prim("spacing", func(e *Engine) { e.doSpacing() })
 	e.prim("endspacing", func(e *Engine) { e.endSpacing() })
+	// The named environments (setspace.sty:489-546); the last two close with
+	// \restore@spacing, which is \endspacing.
+	e.prim("singlespace", func(e *Engine) { e.doSinglespace() })
+	e.prim("endsinglespace", func(e *Engine) { e.endSinglespace() })
+	e.prim("singlespace*", func(e *Engine) { e.doSinglespaceStar() })
+	e.prim("endsinglespace*", func(e *Engine) { e.endSinglespaceStar() })
+	e.prim("onehalfspace", func(e *Engine) { e.doStretchSpace(onehalfStretch(e.ptsizeCode())) })
+	e.prim("endonehalfspace", func(e *Engine) { e.endSpacing() })
+	e.prim("doublespace", func(e *Engine) { e.doStretchSpace(doubleStretch(e.ptsizeCode())) })
+	e.prim("enddoublespace", func(e *Engine) { e.endSpacing() })
 	// Applied once at \begin{document} (see kernelhelpers.go) to honor a native
 	// \renewcommand{\baselinestretch}{f} the way \@setfontsize would.
 	e.prim("gotex@applybaselinestretch", func(e *Engine) { e.applyBaselineStretch() })
@@ -2094,6 +2107,8 @@ func (e *Engine) loadMore() {
 	e.prim("eqref", func(e *Engine) { e.doEqref() })
 	e.prim("cite", func(e *Engine) { e.doCite() })
 	e.prim("@tocentry", func(e *Engine) { e.doTOCEntry() })
+	e.prim("gotex@tocshort", func(e *Engine) { e.doTOCShort() })
+	e.prim("gotex@tocshortclear", func(e *Engine) { e.tocShort = nil })
 	e.prim("@tocadd", func(e *Engine) { e.doAddContentsLine() })
 	e.prim("tableofcontents", func(e *Engine) { e.doTableOfContents() })
 	e.prim("listoffigures", func(e *Engine) { e.doListOfFigures() })
@@ -2275,7 +2290,9 @@ func (e *Engine) loadMore() {
 	e.prim("gotex@bodybegins", func(e *Engine) { e.inBody = true; e.saveGeometryAtBody() })
 	// \gotex@shipbands records the head band as the body leaves it; \enddocument
 	// calls it. See recordShipBands.
-	e.prim("gotex@shipbands", func(e *Engine) { e.recordShipBands() })
+	// It also keeps the body's whole local state for the heads and feet: see
+	// recordBodyState.
+	e.prim("gotex@shipbands", func(e *Engine) { e.recordShipBands(); e.recordBodyState() })
 	e.prim("verbatim", func(e *Engine) { e.doVerbatim() })
 	e.prim("endverbatim", func(e *Engine) {}) // consumed literally by doVerbatim; defined for safety
 	// Non-renderable picture environments (TikZ / PGF / tikz-cd): the whole body is
@@ -2354,10 +2371,10 @@ func (e *Engine) loadMore() {
 	// \gotex@classnormalsize{size}: the size the class states for \normalsize.
 	e.prim("gotex@classnormalsize", func(e *Engine) { e.doClassNormalsize() })
 	e.prim("includegraphics", func(e *Engine) { e.doIncludegraphics() })
-	e.prim("includepdf", func(e *Engine) { e.doIncludepdf() })      // pdfpages (includepdf.go)
-	e.prim("Collect@Body", func(e *Engine) { e.doCollectBody() })   // environ (collectbody.go)
-	e.prim("collect@body", func(e *Engine) { e.doCollectBody() })   // amsmath's older name
-	e.prim("graphicspath", func(e *Engine) { e.grabUndelimited() }) // {dir} search path — accepted, not modelled
+	e.prim("includepdf", func(e *Engine) { e.doIncludepdf() })    // pdfpages (includepdf.go)
+	e.prim("Collect@Body", func(e *Engine) { e.doCollectBody() }) // environ (collectbody.go)
+	e.prim("collect@body", func(e *Engine) { e.doCollectBody() }) // amsmath's older name
+	e.prim("graphicspath", func(e *Engine) { e.graphicsPaths = parseGraphicsPath(tokString(e.grabUndelimited())) })
 	// BibTeX bibliography (see bibtex.go): \nocite records keys, \citep/\citet are
 	// natbib's variants, \bibliographystyle is accepted, and \bibliography reads the
 	// .bib file and emits a thebibliography list.
@@ -2393,6 +2410,7 @@ func (e *Engine) loadMore() {
 	e.prim("tabularx", func(e *Engine) { e.doTabularx() })
 	e.prim("endtabularx", func(e *Engine) {}) // consumed by doTabularx; defined for safety
 	e.prim("minipage", func(e *Engine) { e.doMinipage() })
+	e.prim("gotex@wrapput", func(e *Engine) { e.doWrapput() })
 	e.prim("endminipage", func(e *Engine) {})                           // consumed by doMinipage; defined for safety
 	e.prim("subfigure", func(e *Engine) { e.doSubfigure("subfigure") }) // subcaption/subfig sub-panel
 	e.prim("endsubfigure", func(e *Engine) {})                          // consumed by doSubfigure
@@ -2578,6 +2596,7 @@ func (e *Engine) loadMore() {
 	e.prim("lstset", func(e *Engine) { e.doLstset() })
 	e.prim("lstdefinestyle", func(e *Engine) { e.doLstdefinestyle() })
 	e.prim("lstinline", func(e *Engine) { e.doLstinline() })
+	e.prim("lstinputlisting", func(e *Engine) { e.doLstinputlisting() })
 	// minted package: Pygments-highlighted code (see minted.go). With no shell-escape
 	// / Pygments available the faithful fallback is verbatim, exactly as minted's own
 	// draft mode does — the \begin{minted}[opts]{lang} block and the \mintinline /
@@ -2621,6 +2640,7 @@ func (e *Engine) loadMore() {
 	// [key=value] argument of a list environment and reconfigures the current list
 	// group; \@enumitemrec records an enumerate's final counter value for [resume].
 	e.prim("@enumitemopt", func(e *Engine) { e.doEnumitemOpt() })
+	e.prim("@enumitemset", func(e *Engine) { e.doEnumitemSet() })
 	e.prim("@enumitemrec", func(e *Engine) { e.recordEnumitemResume() })
 	e.loadStomach()
 }
@@ -2861,17 +2881,45 @@ func (e *Engine) loadStomach() {
 	// appears at the START of the next line, and no corpus use has one. The pre-break
 	// list is kept as TEXT, which is what makes {}{}{} break WITHOUT the hyphen a
 	// Liang break carries.
+	e.prim("gotex@discretionaryend", func(e *Engine) {}) // see "discretionary"
 	e.prim("discretionary", func(e *Engine) {
 		pre := e.grabUndelimited()
 		e.grabUndelimited() // post-break: see above
 		nobreak := e.grabUndelimited()
 		var b strings.Builder
+		// A pre-break list of \char<number> (what \- is: latex.ltx:1777) names its
+		// character by a number that may itself be \hyphenchar\font or a conditional,
+		// so it is scanned as a number, not skipped as a control sequence.
+		if len(pre) > 0 && pre[0].cs_ && pre[0].cs == "char" {
+			// The rest of the list stays in the input after the number: a sentinel
+			// marks where the list ends, and what is left before it is the rest of
+			// the pre-break text (\discretionary{\char45 x}{}{} is "-x").
+			e.push(append(append([]tok(nil), pre[1:]...), csTok("gotex@discretionaryend")))
+			b.WriteRune(rune(e.scanInt()))
+			pre = nil
+			for {
+				t, ok := e.getNext()
+				if !ok || (t.cs_ && t.cs == "gotex@discretionaryend") {
+					break
+				}
+				if !t.cs_ {
+					b.WriteRune(t.ch)
+				}
+			}
+		}
 		for _, t := range pre {
 			if !t.cs_ {
 				b.WriteRune(t.ch)
 			}
 		}
-		e.place(discNode{penalty: e.hyphenPenalty(), pre: b.String()})
+		d := discNode{penalty: e.hyphenPenalty(), pre: b.String()}
+		if e.curFont != nil {
+			for _, r := range d.pre {
+				w, _, _ := e.curFont.charDimsSP(r)
+				d.preWidth += w
+			}
+		}
+		e.place(d)
 		if len(nobreak) > 0 {
 			e.push(nobreak) // typeset by the ordinary path, not rebuilt here
 		}
@@ -2903,6 +2951,7 @@ func (e *Engine) loadStomach() {
 	e.prim("dp", func(e *Engine) { e.boxDimAssign('d') })
 	// multicols: the environment, its \end sentinel, and its two length parameters.
 	e.prim("multicols", func(e *Engine) { e.doMulticols() })
+	e.registerLandscapePrims()
 	e.prim("endmulticols", func(e *Engine) {}) // consumed by doMulticols; defined for safety
 	e.prim("columnsep", func(e *Engine) { e.scanEquals(); e.columnsep = e.scanDimen() })
 	e.prim("columnseprule", func(e *Engine) { e.scanEquals(); e.columnseprule = e.scanDimen() })
@@ -2990,9 +3039,14 @@ func (e *Engine) shiftAndPlace(shift int, vertical bool) {
 // LaTeX's \@bsphack/\@esphack read it to remember the space before a command
 // that writes but typesets nothing (\label, \index), so the space around the
 // call survives as exactly one. See go-tex/engine#385.
+//
+// ⛔ A pageStyleNode IS LOOKED THROUGH. \thispagestyle appends nothing in LaTeX, but
+// this engine records it on the list, and \maketitle ends with `\vskip 1.5em` then
+// \thispagestyle{plain}: the marker hid the skip, \lastskip read 0, and the next
+// \addpenalty/\addvspace of a \section added their skip to it instead of taking the
+// larger — 15pt too much under the title block (2204.01369, tectonic 0.17.0).
 func (e *Engine) lastSkip() glueSpec {
-	list := *e.currentList()
-	list = list[:lastVisible(list)] // ivy: see ivy_pagebreak.go
+	list := withoutTrailingMarkers(*e.currentList())
 	if len(list) == 0 {
 		return glueSpec{}
 	}
@@ -3006,7 +3060,7 @@ func (e *Engine) lastSkip() glueSpec {
 // the current list, or zero when the last item is not a penalty. The kernel's
 // \fix@penalty reads it to lift a penalty off, put \/ under it, and set it back.
 func (e *Engine) lastPenalty() int {
-	list := *e.currentList()
+	list := withoutTrailingMarkers(*e.currentList())
 	if len(list) == 0 {
 		return 0
 	}
@@ -3014,6 +3068,13 @@ func (e *Engine) lastPenalty() int {
 		return p.penalty
 	}
 	return 0
+}
+
+// withoutTrailingMarkers drops the engine's own page-style markers from the end of
+// a list: they are not nodes of the reference's list, so \lastskip and
+// \lastpenalty see through them.
+func withoutTrailingMarkers(list []node) []node {
+	return list[:lastVisible(list)] // ivy: see ivy_pagebreak.go
 }
 
 // currentList is TeX's "current list" (tex.web §212): the list the next node
@@ -3240,6 +3301,17 @@ func (e *Engine) caseOf(r rune, up bool) rune {
 		return r + 32
 	}
 	return r
+}
+
+// doPar is \par: nothing in an \hbox (tex.web:21178-21185), otherwise the paragraph
+// ends and the \parskip a display suppressed is forgotten. setspace.sty writes this
+// very \par (setspace.sty:521, 526), so \spacing calls it too.
+func (e *Engine) doPar() {
+	if e.restrictedH {
+		return
+	}
+	e.suppressParskip = false
+	e.endParagraph()
 }
 
 // doCharCode implements the \lccode/\uccode assignment: a character code, an

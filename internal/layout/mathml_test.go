@@ -66,3 +66,32 @@ func TestMathML(t *testing.T) {
 		}
 	}
 }
+
+// TestMathSize checks that -ivy-math-size: x-height gives the letter x of a
+// formula the height of the letter x of the text, and that 'auto' sets the
+// formula at the font size of the text (D90).
+func TestMathSize(t *testing.T) {
+	const doc = `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>x <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math></p></body></html>`
+	for _, test := range []struct {
+		mode string
+		same bool
+	}{
+		{"auto", false},
+		{"x-height", true},
+	} {
+		src := Source{
+			FS:          fstest.MapFS{"a.xhtml": &fstest.MapFile{Data: []byte(doc)}},
+			Documents:   []string{"a.xhtml"},
+			StyleSheets: []string{`@page { size: 300px 200px; margin: 0 } body, p { margin: 0 } body { font-size: 80px; -ivy-math-size: ` + test.mode + ` } math { color: red }`},
+		}
+		img := renderSource(t, src)
+		text := inkIn(img, image.Rect(0, 0, 60, 200))
+		math := redIn(img, image.Rect(text.Max.X, 0, 300, 200))
+		if text.Empty() || math.Empty() {
+			t.Fatalf("%s: expected two letters x, got %v and %v", test.mode, text, math)
+		}
+		if same := abs(text.Dy()-math.Dy()) <= 1; same != test.same {
+			t.Errorf("%s: expected the same height %t, got %d px for the text and %d px for the formula", test.mode, test.same, text.Dy(), math.Dy())
+		}
+	}
+}

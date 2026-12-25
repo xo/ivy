@@ -1,6 +1,8 @@
 package msppt
 
 import (
+	"sort"
+
 	"github.com/xo/ivy/internal/fontdb"
 )
 
@@ -21,10 +23,12 @@ const (
 	siSmartTag = 0x0200
 )
 
-// siRun is a run of a TextSpecialInfoAtom: its number of characters and
-// the East Asian language of its characters, from lang or altLang, or "".
+// siRun is a run of a TextSpecialInfoAtom: its number of characters, the
+// offset where it ends in the text, and the East Asian language of its
+// characters, from lang or altLang, or "".
 type siRun struct {
 	count int
+	end   int
 	lang  string
 }
 
@@ -82,22 +86,23 @@ func readSIRuns(b []byte, n int) []siRun {
 			break
 		}
 		off += 4 + size
-		runs = append(runs, siRun{count: count, lang: lang})
+		// a run past the end of the text ends after it, so that the sum
+		// does not overflow
+		count = min(count, n+1-total)
 		total += count
+		runs = append(runs, siRun{count: count, end: total, lang: lang})
 	}
 	return runs
 }
 
 // langAt returns the East Asian language of the character i of the text,
 // and the offset where its run ends. A character without a run takes the
-// language def.
+// language def. It searches the ends of the runs, so that a text of many
+// runs does not scan them for each run (D125).
 func (t *text) langAt(i int, def string) (string, int) {
-	end := 0
-	for _, r := range t.si {
-		end += r.count
-		if i < end {
-			return r.lang, end
-		}
+	k := sort.Search(len(t.si), func(k int) bool { return i < t.si[k].end })
+	if k < len(t.si) {
+		return t.si[k].lang, t.si[k].end
 	}
 	return def, len(t.units) + 1
 }

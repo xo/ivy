@@ -98,6 +98,9 @@ func readWorkbook(ctx context.Context, wb []byte, cfg ivy.Config) (*workbook, er
 		w.other = le.Uint32(wb[12:]) == 0
 	}
 	count := 0
+	// decrypted counts the bytes that each record FILEPASS decrypts again,
+	// against MaxMemory (D125)
+	var decrypted int64
 	var group, theme []byte
 	inTheme := false
 	for rec := range records(wb, 0) {
@@ -119,7 +122,11 @@ func readWorkbook(ctx context.Context, wb []byte, cfg ivy.Config) (*workbook, er
 			if w.version < biff8 {
 				return nil, fmt.Errorf("biff5 workbook with xor obfuscation: %w", ivy.ErrUnsupported)
 			}
-			if err := decrypt(ctx, wb, rec.data, cfg, rec.off+len(rec.data)); err != nil {
+			end := rec.off + len(rec.data)
+			if decrypted += int64(len(wb) - end); decrypted > lim.MaxMemory {
+				return nil, fmt.Errorf("workbook whose records filepass decrypt more than %d bytes: %w", lim.MaxMemory, ivy.ErrLimit)
+			}
+			if err := decrypt(ctx, wb, rec.data, cfg, end); err != nil {
 				return nil, err
 			}
 		case recCodePage:
@@ -256,6 +263,13 @@ func (w *workbook) readFont(r *reader) sheet.Font {
 	}
 	family := r.u8()
 	f.Charset, f.HasCharset = r.u8(), true
+	if f.Charset == 1 {
+		// Excel substitutes a font of the charset 1 (DEFAULT_CHARSET) as
+		// one of the charset 0 (ANSI): the sheet "cs1" of the probe
+		// c135-aum.xlsx of round 24 of the review prints Arial Unicode MS
+		// as Arial (D104)
+		f.Charset = 0
+	}
 	r.skip(1) // a reserved byte
 	// Windows draws a font of the name of a character set, such as Arial
 	// Cyr, with its font
@@ -397,6 +411,8 @@ type rawSheet struct {
 	rowBreaks []int
 	colBreaks []int
 	truncated bool
+	// records is the number of records that readSheet read.
+	records int
 	// drawing is the stream of Office Drawing of the records MSODRAWING,
 	// and objs are the records OBJ.
 	drawing []byte
@@ -462,6 +478,7 @@ func (w *workbook) readSheet(ctx context.Context, bs boundSheet, lim ivy.Limits)
 	inChart := false
 	for rec := range records(w.wb, bs.pos) {
 		count++
+		sh.records = count
 		if count%4096 == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, fmt.Errorf("reading sheet %q: %w", bs.name, err)

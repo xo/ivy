@@ -95,7 +95,9 @@ type Options struct {
 	// part links to, or nil. StylePart reads it. Parse calls Style only for
 	// a chart of Office 2016 whose part has no cx:spPr: Word and Excel
 	// then draw the fill and the line of the chart area of the style. It
-	// is nil for a chart without a style part.
+	// is nil for a chart without a style part. Word and Excel give it, and
+	// PowerPoint does not, so a chart of DrawingML with a Style and no
+	// c:spPr draws the white chart area with a gray border of Word.
 	Style func() []byte
 	// Pictures gives the pictures of the relationships of the chart part,
 	// for a chart area that a picture fills, or is nil.
@@ -109,10 +111,6 @@ type Options struct {
 	// 2007 with other defaults: a 3D chart whose c:view3D does not give
 	// its angles turns by 15 degrees about x and 20 degrees about y.
 	Office2007 bool
-	// PieRoom makes a flat pie or a doughnut with labels smaller, as
-	// PowerPoint draws it (pieRoomScale). Word draws such a pie at the
-	// size of its plot area.
-	PieRoom bool
 }
 
 // Cell is a cell of a reference of a chart, as Options.SourceCells gives
@@ -210,7 +208,10 @@ type Chart struct {
 	// are the planes behind its bars.
 	view                      view3D
 	floor, sideWall, backWall wall
-	// office2007 is Options.Office2007, and flatPieRoom Options.PieRoom.
+	// office2007 is Options.Office2007. flatPieRoom makes a flat pie or a
+	// doughnut with labels smaller, as Office draws a chart of DrawingML
+	// (pieRoomScale), where LibreOffice draws it at the size of its plot
+	// area.
 	office2007  bool
 	flatPieRoom bool
 	// unsupported names the type of a chart that draws as a frame.
@@ -285,8 +286,11 @@ type plot struct {
 	// lines draw as ribbons, or a 3D area chart, c:area3DChart, whose
 	// areas draw as slabs.
 	ribbon3D bool
-	// secondary draws the plot on the secondary axes.
+	// secondary draws the plot on the secondary axes. group2 says that the
+	// file puts the plot on the secondary axes, also when it draws on the
+	// primary ones because the secondary axis of values is deleted.
 	secondary bool
+	group2    bool
 	// hiLow draws the lines from the highest to the lowest value of each
 	// category of a stock chart, and upDown the bars from the first to the
 	// last value.
@@ -355,8 +359,10 @@ type series struct {
 	labels labels
 	// format is the number format of the values, from their cache.
 	format string
-	// totals holds the points of a waterfall that are totals.
-	totals map[int]bool
+	// totals holds the points of a waterfall that are totals, and
+	// noConnectors hides the lines that join the bars of a waterfall.
+	totals       map[int]bool
+	noConnectors bool
 	// trends are the trendlines, and errs the error bars.
 	trends []trendline
 	errs   []errBars
@@ -596,10 +602,9 @@ func newChart(opts Options) *Chart {
 		legendAt: nan4(),
 		plotAt:   nan4(),
 		width:    max(0, opts.Width), height: max(0, opts.Height),
-		fonts:       opts.Fonts,
-		cfg:         opts.Config,
-		office2007:  opts.Office2007,
-		flatPieRoom: opts.PieRoom,
+		fonts:      opts.Fonts,
+		cfg:        opts.Config,
+		office2007: opts.Office2007,
 	}
 }
 

@@ -113,18 +113,28 @@ func (pl *plane) defaultBetween() bool {
 
 // categories returns the names of the categories of the plots: the longest
 // list of category names of a series, with a number for each category
-// that has no name.
+// that has no name. The names of the series on the secondary axes count
+// only when no series on the primary axes has names, as Word draws
+// libreoffice/docx/tdf138773.docx, where the line on the secondary axis
+// names two more categories than it has values.
 func (c *Chart) categories() []string {
 	var names []string
 	n := 0
-	for _, p := range c.plots {
-		if p.kind == kindScatter {
-			continue
-		}
-		for _, s := range p.series {
-			n = max(n, len(s.vals), len(s.cats))
-			if len(s.cats) > len(names) {
-				names = s.cats
+	for _, secondary := range []bool{false, true} {
+		named := names != nil
+		for _, p := range c.plots {
+			if p.kind == kindScatter || (p.secondary || p.group2) != secondary {
+				continue
+			}
+			for _, s := range p.series {
+				n = max(n, len(s.vals))
+				if named {
+					continue
+				}
+				n = max(n, len(s.cats))
+				if len(s.cats) > len(names) {
+					names = s.cats
+				}
 			}
 		}
 	}

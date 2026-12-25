@@ -140,7 +140,17 @@ func (p *player) playEmbedded(r Record, m *embeddedMetafile, place Matrix, clip 
 	// Count the records before playing any, so a large metafile drawn many
 	// times cannot spend more than the budget even on framing.
 	remaining := limit - min(limit, p.budget.records)
+	// ivy: each slot of the object table counts as a record, because each
+	// draw allocates the table again (change 22).
 	var n uint64
+	if m.header.WMF != nil {
+		n = uint64(m.header.WMF.Objects)
+	} else if m.header.EMF != nil {
+		n = uint64(m.header.EMF.Handles) + 1
+	}
+	if n > remaining {
+		return p.embeddedError(r, failure(r.Offset, "embedded metafile records", ErrLimit))
+	}
 	if _, err := Walk(m.data, p.options.Stream.Framing, func(Record) error {
 		if n++; n > remaining {
 			return failure(r.Offset, "embedded metafile records", ErrLimit)

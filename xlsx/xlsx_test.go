@@ -230,6 +230,26 @@ func TestSchemeFont(t *testing.T) {
 	}
 }
 
+// TestFontCharset checks that a font with no charset, or of the charset 1,
+// takes the charset 0, as Excel substitutes Arial Unicode MS with Arial in
+// the probe c135-aum.xlsx of round 24 of the review, and that a font of
+// another charset keeps it.
+func TestFontCharset(t *testing.T) {
+	s := newStyles(nil)
+	for _, test := range []struct {
+		font    string
+		charset uint8
+	}{
+		{`<font><name val="Arial Unicode MS"/></font>`, 0},
+		{`<font><name val="Arial Unicode MS"/><charset val="1"/></font>`, 0},
+		{`<font><name val="Arial Unicode MS"/><charset val="128"/></font>`, 128},
+	} {
+		if f := s.font(mustRoot(t, test.font)); !f.HasCharset || f.Charset != test.charset {
+			t.Errorf("%s: expected the charset %d, got %d (%t)", test.font, test.charset, f.Charset, f.HasCharset)
+		}
+	}
+}
+
 // mustRoot returns the root element of the XML text s.
 func mustRoot(t *testing.T, s string) roxmltree.Node {
 	t.Helper()
