@@ -8,9 +8,9 @@ import (
 )
 
 // TestHyphenation checks that a document with w:autoHyphenation gives its
-// paragraphs hyphens: auto, the hyphenation zone and the language of their
-// text, and that a paragraph with w:suppressAutoHyphens is not hyphenated
-// (D112).
+// paragraphs hyphens: auto, the hyphenation zone, the limits and the
+// language of their text, and that a paragraph with w:suppressAutoHyphens
+// is not hyphenated (D112).
 func TestHyphenation(t *testing.T) {
 	settings := func(content string) fixture.WordPart {
 		return fixture.WordPart{ID: "rIdG", Type: "settings", Name: "word/settings.xml", Data: fixture.WordXML("w:settings", content)}
@@ -30,6 +30,11 @@ func TestHyphenation(t *testing.T) {
 		{"zone", `<w:autoHyphenation w:val="true"/><w:hyphenationZone w:val="425"/>`, []string{
 			"hyphenate-limit-zone: 21.25pt",
 		}, nil},
+		{"limits", `<w:autoHyphenation/><w:consecutiveHyphenLimit w:val="2"/><w:doNotHyphenateCaps/>`, []string{
+			"-ivy-hyphenate-limit-lines: 2", "-ivy-hyphenate-caps: none",
+		}, nil},
+		{"no limits", `<w:autoHyphenation/><w:consecutiveHyphenLimit w:val="0"/><w:doNotHyphenateCaps w:val="0"/>`,
+			[]string{"hyphens: auto"}, []string{"-ivy-hyphenate"}},
 		{"off", `<w:autoHyphenation w:val="false"/>`, nil, []string{"lang=", "hyphens"}},
 		{"none", ``, nil, []string{"lang=", "hyphens"}},
 	} {

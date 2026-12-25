@@ -101,10 +101,8 @@ func lastVisible(list []node) int {
 // not glue, such as the style of the page that \thispagestyle leaves, and
 // kept the \vfil after it: a titlepage that opens with \vfil was centered
 // where LaTeX sets it at the top. pageTop moves such glue before the nodes
-// that TeX keeps, and skips it. Then it changes the space below a float at
-// the top of the page (topFloatSkips).
+// that TeX keeps, and skips it.
 func pageTop(list []node, i int) int {
-	from := i
 	i = skipDiscardable(list, i)
 	for {
 		j := i
@@ -123,7 +121,6 @@ func pageTop(list []node, i int) int {
 		copy(list[i:k], moved)
 		i += k - j
 	}
-	topFloatSkips(list, from, i)
 	return i
 }
 

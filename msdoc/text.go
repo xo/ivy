@@ -125,6 +125,9 @@ type parser struct {
 	olePictures map[uint32]*picture
 	media       []media
 	objects     map[string]layout.Object
+	// blipMemory is the size of the pictures that firstEntry read, which
+	// stays within MaxMemory (D125).
+	blipMemory int64
 	// lists holds the lists of a document of Word 97, or nil.
 	lists *lists
 	// page is the page of the section that the conversion writes,

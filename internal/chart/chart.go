@@ -196,6 +196,9 @@ type Chart struct {
 	// thin one.
 	picture     *drawingml.Paint
 	borderWidth float64
+	// plotBorderWidth is the width of the border of the plot area in
+	// points, or 0 for a thin one.
+	plotBorderWidth float64
 	// colors are the default colors of the series and of the points, in
 	// order.
 	colors []color.NRGBA

@@ -21,3 +21,4 @@ latin-modern	https://github.com/go-tex/engine	copy	LPPL-1.3c	8234996d66f827438f2
 noto-fonts	https://github.com/notofonts/notofonts.github.io	copy	OFL-1.1	d14cc173a70dc57962ed2d4ad278fc9df83bf9f3	d14cc173a70dc57962ed2d4ad278fc9df83bf9f3	fonts/noto
 poi-hdgf	https://github.com/apache/poi	port	Apache-2.0	8d9b40ac4cb62b1c61759c900fb422abfeac4367	8d9b40ac4cb62b1c61759c900fb422abfeac4367	vsdx/internal/hdgf
 poi-hpbf	https://github.com/apache/poi	port	Apache-2.0	8d9b40ac4cb62b1c61759c900fb422abfeac4367	8d9b40ac4cb62b1c61759c900fb422abfeac4367	pub/internal/quill
+icu-thaidict	https://github.com/unicode-org/icu	port	Unicode-3.0	ddc6b66926bfac6036144ca9902992a0d6d50af9	ddc6b66926bfac6036144ca9902992a0d6d50af9	internal/thaidict

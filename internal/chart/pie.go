@@ -154,6 +154,17 @@ func (cv *canvas) pie(b box, inner bool) {
 	if p.hole > 0 {
 		width = r * (1 - p.hole) / float64(len(rings))
 	}
+	if c.look != lookLibre {
+		// Office draws the plot area of a pie as the square around the
+		// pie, with the fill and the line of c:plotArea, as PowerPoint
+		// draws libreoffice/pptx/pie-chart-automatic-layout.pptx.
+		e := r * (1 + explode)
+		lw := thin
+		if c.plotBorderWidth > 0 {
+			lw = c.plotBorderWidth
+		}
+		cv.rect(box{cx - e, cy - e, cx + e, cy + e}, c.plotFill, c.plotBorder, lw)
+	}
 	cv.dev.Save()
 	for ring, s := range rings {
 		total := 0.0
@@ -211,12 +222,64 @@ func (cv *canvas) pie(b box, inner bool) {
 	cv.dev.Restore()
 	for _, l := range tags {
 		if l.moved {
-			cv.line(l.ex, l.ey, l.x, l.y, c.defaultTextColor(), 0.5)
+			cv.leader(l)
 		}
 		// Office and LibreOffice center the lines of a label
 		b := l.b
 		b.center = true
 		cv.t.draw(cv.dev, b, l.x, l.y, l.align(), alignCenter, 0)
+	}
+}
+
+// leaderElbow is the length in points of the level end of the leader line
+// of a pie, next to its label, as Excel draws it in the probes of round 25
+// of the review.
+const leaderElbow = 5.2
+
+// leader draws the leader line from the slice of the label l to the label.
+// Office bends the line near the label, so that it ends with a level
+// stroke at the side of the label, as Excel and Word draw it.
+// LibreOffice draws a straight line.
+func (cv *canvas) leader(l pieLabel) {
+	col := cv.c.defaultTextColor()
+	if cv.c.look == lookLibre {
+		cv.line(l.ex, l.ey, l.x, l.y, col, 0.5)
+		return
+	}
+	x0 := l.x - l.w*float64(l.align())/2
+	if l.ex > x0-leaderElbow && l.ex < x0+l.w+leaderElbow && math.Abs(l.ey-l.y) < l.h/2+leaderElbow {
+		// Word draws no line to a label next to the start of the line,
+		// as libreoffice/docx/outside-long-data-label.docx shows.
+		return
+	}
+	// Word draws a straight line to the middle of the top or the bottom
+	// of a label that is above or below the start of the line, as on
+	// page 2 of libreoffice/docx/pie-chart-data-labels.docx.
+	if l.ex > x0 && l.ex < x0+l.w && math.Abs(l.ey-l.y) > l.h/2 {
+		y := l.y - l.h/2
+		if l.ey > l.y {
+			y = l.y + l.h/2
+		}
+		cv.line(l.ex, l.ey, x0+l.w/2, y, col, 0.5)
+		return
+	}
+	// the side of the label next to the slice
+	x, dir := l.x, -1.0
+	switch l.align() {
+	case alignEnd:
+		dir = 1
+	case alignCenter:
+		x = l.x - l.w/2
+		if l.ex > l.x {
+			x, dir = l.x+l.w/2, 1
+		}
+	}
+	pb := okage.NewPathBuilder()
+	pb.MoveTo(float32(l.ex), float32(l.ey))
+	pb.LineTo(float32(x+dir*leaderElbow), float32(l.y))
+	pb.LineTo(float32(x), float32(l.y))
+	if p, ok := pb.Finish(); ok {
+		cv.stroke(p, col, 0.5, "", false)
 	}
 }
 
@@ -374,6 +437,13 @@ func (cv *canvas) pieLabels(p *plot, s *series, cx, cy, r, start, dir, k float64
 			l.ex, l.ey = polar(ox, oy, r, mid)
 			l.ey = cy + (l.ey-cy)*k
 			l.moved = math.Hypot(l.x-l.ex, l.y-l.ey) > r*0.6
+			if l.moved && cv.c.look != lookLibre {
+				// Word draws no leader line to a label whose middle is
+				// on the pie, as libreoffice/docx/tdf138018.docx shows.
+				mx := l.x - l.w*float64(l.align()-alignCenter)/2
+				my := cy + (oy-cy)*k
+				l.moved = math.Hypot(mx-ox, (l.y-my)/max(k, 0.01)) >= r
+			}
 		}
 		out = append(out, l)
 	}

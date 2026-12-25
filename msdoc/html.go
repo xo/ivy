@@ -589,20 +589,22 @@ func (p *parser) fontFamily(ftc, ftcEA int) string {
 	return strings.Join(names, ", ") + ", " + generic
 }
 
-// fontCharset returns the value of -ivy-font-charset of the font ftc: its
-// charset of Windows in the font table, or "" when the table gives none or
-// when Office draws the font in no other font. The layout draws Arial
+// fontCharset returns the value of -ivy-font-charset of the font ftc: 0
+// for a font that Office draws in another font, else "". Word draws Arial
 // Unicode MS, which neither the program nor the Windows VM of the review
-// has, as Word does: in Arial for the charset 0, and in MS Gothic for the
-// charset 128 (D104).
+// has, in Arial whatever the charset of the font table, and its East Asian
+// text in the East Asian font. The layout draws it in Arial for the
+// charset 0, and in MS Gothic for the charset 128 of Excel (D104). The
+// c141 probes of round 25, the c134 probes of round 24 saved by Word as
+// .doc, give Arial for the charsets 0 and 128, as docx does.
 func (p *parser) fontCharset(ftc int) string {
-	if ftc < 0 || ftc >= len(p.fonts) || p.fonts[ftc].charset < 0 {
+	if ftc < 0 || ftc >= len(p.fonts) {
 		return ""
 	}
 	if _, ok := ivyfont.OfficeSubstitute(p.fonts[ftc].name); !ok {
 		return ""
 	}
-	return strconv.Itoa(p.fonts[ftc].charset)
+	return "0"
 }
 
 // substitute returns the font that Word draws for the font ftc when the

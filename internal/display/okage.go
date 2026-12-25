@@ -308,15 +308,33 @@ func (d *OkageDevice) StrokeAdjusted(p *okage.Path, stroke okage.Stroke, shader 
 	d.strokePath(p, stroke, shader, true)
 }
 
+// minStrokePixels is the width in pixels of the thinnest stroke that the
+// device draws, other than a hairline. MuPDF 1.28 draws a line of 0.01 to
+// 0.2 pixels with about 0.2 pixels of ink, at 72 and at 288 dots for each
+// inch, so that a thin line does not disappear.
+const minStrokePixels = 0.2
+
 // strokePath strokes p with the shader, and with the stroke adjustment of
-// okage when adjust is true.
+// okage when adjust is true. A stroke without the adjustment covers its
+// exact part of each pixel, with CoverageExact of okage (D118, okage D121).
+// A stroke thinner than minStrokePixels draws minStrokePixels wide, and a
+// width of 0 draws a hairline of one pixel.
 func (d *OkageDevice) strokePath(p *okage.Path, stroke okage.Stroke, shader okage.Shader, adjust bool) {
 	if p == nil || shader == nil {
 		return
 	}
+	if !adjust && stroke.Width > 0 {
+		t := d.state.t
+		if scale := math.Sqrt(math.Abs(float64(t.SX)*float64(t.SY) - float64(t.KX)*float64(t.KY))); scale > 0 && float64(stroke.Width)*scale < minStrokePixels {
+			stroke.Width = float32(minStrokePixels / scale)
+		}
+	}
 	d.draw(func() image.Rectangle { return d.strokeBounds(p, &stroke) }, func(dst *okage.Pixmap, shape bool) {
 		pt := d.paint(shader, shape)
 		pt.StrokeAdjust = adjust
+		if !adjust {
+			pt.Coverage = okage.CoverageExact
+		}
 		dst.StrokePath(p, &pt, &stroke, d.state.t, d.state.clip.mask())
 	})
 }

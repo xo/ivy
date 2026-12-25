@@ -74,6 +74,9 @@ func TestSheetParts(t *testing.T) {
 var skipSheetParts = map[string]string{
 	"poi/xlsx/poc-shared-strings.xlsx": "a crafted file whose cells hold the most text that the limits let through, " +
 		"so that each of its pages takes seconds to draw",
+	"poi/xls/shared-formula-test.xls": "10729 pages of blank rows, as Excel prints it: laid out whole, the sheet reaches " +
+		"the limit of the boxes of one document of the layout and stops at 9533 pages, " +
+		"and its parts, which ivy lays out, give the 10729 pages",
 }
 
 // tsvOf returns the rows of a CSV file as a TSV file. A tab in a field

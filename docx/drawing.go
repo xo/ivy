@@ -454,18 +454,22 @@ func (c *converter) inlineDrawing(n roxmltree.Node) {
 		return
 	}
 	rot := pictureRotation(g)
-	if rot == 0 {
+	top, right, bottom, left := effectExtent(n)
+	if rot == 0 && (!isPicture(g) || top == 0 && right == 0 && bottom == 0 && left == 0) {
 		c.graphic(g, w, h, docAlt(n))
 		return
 	}
-	// A turned picture keeps its box, and wp:effectExtent gives the room
-	// that its turned corners take around it in the line
+	// wp:effectExtent gives the room that the effects of the picture,
+	// such as a shadow, take around it in the line. Word puts the picture
+	// 6 points to the right and 12 points lower for an effectExtent of 6
+	// points at the left and 12 at the top, and the line is 36 points
+	// higher for 12 points at the top and 24 at the bottom, as the c141
+	// probe of round 25 shows. A turned picture keeps its box, and the
+	// room holds its turned corners
 	// (libreoffice/docx/tdf143475-rotated-word2007image-inline.docx).
-	var top float64
-	if e, ok := child(n, "effectExtent"); ok {
-		top = max(emu(e, "t"), 0)
-	}
-	left, right, bottom := effectExtent(n)
+	// Word gives no room to the effectExtent of 9 points of the group of
+	// shapes of libreoffice/docx/tdf147485-forcepoint.docx, which has no
+	// effects, so only a picture takes it.
 	var s css
 	s.set("display", "inline-block")
 	s.set("line-height", "0")
@@ -473,9 +477,11 @@ func (c *converter) inlineDrawing(n roxmltree.Node) {
 	// picture: an inline block that is not visible outside has its
 	// baseline at the bottom of its margin.
 	s.set("overflow", "hidden")
-	s.set("margin", pt(min(top, maxDrawingSize))+" "+pt(min(right, maxDrawingSize))+" "+pt(min(bottom, maxDrawingSize))+" "+pt(min(left, maxDrawingSize)))
-	s.set("transform", "rotate("+num(rot)+"deg)")
-	c.w.WriteString(`<span style="` + attrText(s.String()) + `">`)
+	s.set("margin", pt(top)+" "+pt(right)+" "+pt(bottom)+" "+pt(left))
+	if rot != 0 {
+		s.set("transform", "rotate("+num(rot)+"deg)")
+	}
+	c.w.WriteString(`<span class="eff" style="` + attrText(s.String()) + `">`)
 	c.graphic(g, w, h, docAlt(n))
 	c.w.WriteString("</span>")
 }
@@ -504,6 +510,16 @@ func pictureRotation(g roxmltree.Node) float64 {
 		return 0
 	}
 	return rot
+}
+
+// isPicture reports whether the a:graphic g holds a picture (pic:pic).
+func isPicture(g roxmltree.Node) bool {
+	data, ok := child(g, "graphicData")
+	if !ok {
+		return false
+	}
+	_, ok = child(data, "pic")
+	return ok
 }
 
 // docAlt returns the description of a drawing, for the alternate text of
@@ -712,7 +728,7 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	}
 	distL, distR := emu(n, "distL"), emu(n, "distR")
 	distT, distB := emu(n, "distT"), emu(n, "distB")
-	effL, effR, effB := effectExtent(n)
+	effT, effR, effB, effL := effectExtent(n)
 	if (wrap == "wrapSquare" || wrap == "wrapTight" || wrap == "wrapThrough") && sec.cols <= 1 && !anchoredInCell(n) &&
 		ph.relative != "column" && ph.relative != "character" && (x+w+effR+distR <= 0 || x-effL-distL >= colWidth) {
 		// A drawing that the text wraps around, at a place from the page
@@ -724,20 +740,37 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 		// poi/docx/drawing.docx).
 		wrap = "wrapNone"
 	}
+	// The text wraps around the border box of a float of -ivy-wrap-flow,
+	// so the effects of a drawing that the text wraps around, such as a
+	// shadow, are its padding. Word keeps the picture at its place, and
+	// the text wraps around the effects, as the c141 probe of round 25
+	// shows. A wrap polygon is around the picture, and a drawing at an
+	// alignment keeps the effects at the top and the bottom out of its
+	// box.
+	var padT, padR, padB, padL float64
+	if (wrap == "wrapSquare" || wrap == "wrapTight" || wrap == "wrapThrough") && polygon == "" {
+		padR, padL = effR, effL
+		if pv.align == "" {
+			padT, padB = effT, effB
+		}
+	}
 	position := ""
 	if c.margin == "" {
-		position = c.position(pv.relative, pv.align, pv.offset)
-		if pv.offset < 0 && pv.align == "" && wrap != "wrapNone" {
+		position = c.position(pv.relative, pv.align, pv.offset-padT)
+		// A drawing with wrapTopAndBottom lower in its paragraph keeps the
+		// lines of the paragraph that fit above it there, as the c141
+		// probe of round 25 shows.
+		if (pv.offset < 0 || pv.offset > 0 && wrap == "wrapTopAndBottom") && pv.align == "" && wrap != "wrapNone" {
 			switch v := ooxml.Attr(n, "layoutInCell"); {
 			case anchoredInCell(n) && v != "1" && v != "true":
 			case pv.relative == "line":
-				position = "line " + pt(pv.offset)
+				position = "line " + pt(pv.offset-padT)
 			case pv.relative == "paragraph":
 				// Word measures the place from the top of the
 				// paragraph, above its spacing before, which the
 				// layout puts in the margin of the block
 				// (libreoffice/docx/tdf97090.docx).
-				position = "block " + pt(pv.offset-c.paraBefore)
+				position = "block " + pt(pv.offset-c.paraBefore-padT)
 			}
 		}
 	}
@@ -756,8 +789,11 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 		s.set("float", "left")
 		s.set("margin-left", pt(x))
 		s.set("margin-right", pt(max(colWidth-x-w, 0)))
-		s.set("margin-top", pt(distT))
-		s.set("margin-bottom", pt(distB))
+		// The effects of the drawing and its distances from the text
+		// are in the margin of the float, which the text does not enter.
+		// The place of the float is the top of the picture.
+		s.set("margin-top", pt(distT+effT))
+		s.set("margin-bottom", pt(distB+effB))
 		s.set("-ivy-float-position", position)
 		if avoid {
 			s.set("-ivy-float-overlap", "avoid")
@@ -765,20 +801,31 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	case wrap == "wrapSquare" || wrap == "wrapTight" || wrap == "wrapThrough":
 		c.floatSeq = c.paraSeq
 		// The effects of the drawing, such as a shadow, are part of the
-		// box that the text wraps around, and the box stays in the column.
+		// box that the text wraps around.
 		if x+w/2 > colWidth/2 && !crossesColumn(sec, x, w) {
 			s.set("float", "right")
 			// Word moves a drawing that goes out of the page at the right
 			// to the left until it ends at the edge of the page, and the
 			// layout cuts it at the edge of the page
-			s.set("margin-right", pt(max(colWidth-x-w-effR, rightRoom(sec))+effR))
-			s.set("margin-left", pt(distL+effL))
+			s.set("margin-right", pt(max(colWidth-x-w-effR, rightRoom(sec))+effR-padR))
+			s.set("margin-left", pt(distL+effL-padL))
 		} else {
 			s.set("float", "left")
-			s.set("margin-left", pt(max(x-effL, 0)+effL))
-			s.set("margin-right", pt(distR+effR))
+			// Word moves a drawing at a place left of the column until
+			// its effects start at the column. A drawing at a place in the
+			// column stays there, and its effects can pass the left of the
+			// column, as the c141 probe of round 25 shows.
+			left := x
+			if x < 0 {
+				left = max(x-effL, 0) + effL
+			}
+			s.set("margin-left", pt(left-padL))
+			s.set("margin-right", pt(distR+effR-padR))
 		}
-		s.set("margin-bottom", pt(distB+effB))
+		s.set("margin-bottom", pt(distB+effB-padB))
+		if padT != 0 || padR != 0 || padB != 0 || padL != 0 {
+			s.set("padding", pt(padT)+" "+pt(padR)+" "+pt(padB)+" "+pt(padL))
+		}
 		switch {
 		case position != "":
 			s.set("margin-top", pt(distT))
@@ -787,17 +834,27 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 				s.set("-ivy-float-overlap", "avoid")
 			}
 		case (pv.relative == "paragraph" || pv.relative == "line") && pv.offset > 0:
-			s.set("margin-top", pt(pv.offset))
+			s.set("margin-top", pt(pv.offset-padT))
+		case padT != 0:
+			s.set("margin-top", pt(-padT))
 		}
 		s.set("-ivy-wrap-flow", wrapFlow(wrapText)+" "+pt(max(distL, distR)))
 		if polygon != "" {
 			s.set("-ivy-wrap-shape", polygon)
 		}
 	case wrap == "wrapTopAndBottom":
+		// Word puts the picture at its place from the paragraph, and the
+		// text that its distance and its effects at the top cover moves
+		// below it. The text below starts after the distance and the
+		// effects at the bottom, as the c141 probe of round 25 shows. The
+		// layout keeps the lines before the block, so the block starts at
+		// the picture.
 		s.set("display", "block")
 		s.set("margin-left", pt(max(x, 0)))
-		s.set("margin-top", pt(distT))
-		s.set("margin-bottom", pt(distB))
+		if (pv.relative == "paragraph" || pv.relative == "line") && pv.offset > 0 {
+			s.set("margin-top", pt(pv.offset))
+		}
+		s.set("margin-bottom", pt(distB+effB))
 	default:
 		if c.margin != "" {
 			c.marginDrawing(g, w, h, x, pv, docAlt(n))
@@ -847,18 +904,21 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 	c.w.WriteString("</span>")
 }
 
-// effectExtent returns the space that wp:effectExtent of the wp:anchor
-// element n adds to the left, the right and the bottom of a drawing for its
-// effects, such as a shadow, in points. On page 9 of poi/docx/drawing.docx,
-// a picture has 1.5 points of effects on its left. Word draws it 1.5 points
-// from the left of its column, and the text beside it starts 1.5 points
-// further right.
-func effectExtent(n roxmltree.Node) (left, right, bottom float64) {
+// effectExtent returns the space that wp:effectExtent of the wp:anchor or
+// wp:inline element n adds to the top, the right, the bottom and the left
+// of a drawing for its effects, such as a shadow, in points. On page 9 of
+// poi/docx/drawing.docx, a picture has 1.5 points of effects on its left.
+// Word draws it 1.5 points from the left of its column, and the text
+// beside it starts 1.5 points further right.
+func effectExtent(n roxmltree.Node) (top, right, bottom, left float64) {
 	e, ok := child(n, "effectExtent")
 	if !ok {
-		return 0, 0, 0
+		return 0, 0, 0, 0
 	}
-	return max(emu(e, "l"), 0), max(emu(e, "r"), 0), max(emu(e, "b"), 0)
+	side := func(name string) float64 {
+		return min(max(emu(e, name), 0), maxDrawingSize)
+	}
+	return side("t"), side("r"), side("b"), side("l")
 }
 
 // anchoredInCell reports whether the paragraph of the drawing n is in a
@@ -1170,10 +1230,16 @@ func washout(d roxmltree.Node) float64 {
 // pict converts a w:pict or a w:object element, which hold shapes of VML:
 // an image of v:imagedata or the text of v:textbox.
 func (c *converter) pict(n roxmltree.Node) {
+	// Word draws each shape of a w:pict, as the three shapes of one
+	// w:pict of the c141 probe of round 25 show.
+	drawn := false
 	for e := range n.Children() {
 		if e.IsElement() && (c.horizontalRule(e) || c.vmlBox(e) || c.margin == "" && c.vmlGroup(e)) {
-			return
+			drawn = true
 		}
+	}
+	if drawn {
+		return
 	}
 	for d := range n.Descendants() {
 		if !d.IsElement() {

@@ -67,14 +67,11 @@ func (p *dmlParser) chartEx(root, chart roxmltree.Node) {
 			p.plotAreaEx(e, data)
 		}
 	}
-	// A title without text shows the name of the only series, or "Chart
-	// Title", as PowerPoint draws the waterfall of
-	// libreoffice/pptx/forum-mso-de-138303.pptx.
+	// A title without text shows "Chart Title", as PowerPoint draws the
+	// waterfall of libreoffice/pptx/forum-mso-de-138303.pptx. PowerPoint
+	// does not show the name of the only series there.
 	if hasTitle && c.title == nil {
 		c.title = []string{"Chart Title"}
-		if len(c.plots) == 1 && len(c.plots[0].series) == 1 && c.plots[0].series[0].name != "" {
-			c.title = []string{c.plots[0].series[0].name}
-		}
 	}
 }
 

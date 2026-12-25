@@ -214,9 +214,12 @@ func TestIvyFloatPage(t *testing.T) {
 	}
 }
 
-// TestIvyHereFloat makes sure that a heading after a figure[h] adds its
-// space to \intextsep, as pdfLaTeX does, and that a figure[h] at the top
-// of a page keeps the larger of the two, as a figure[H] does.
+// TestIvyHereFloat makes sure that the engine places a figure[h] as a
+// float, as go-tex/engine does since its commit 26cb181 (D122). A figure[h]
+// that fits stays at its place in the text, and a heading after it adds its
+// space to \intextsep, as pdfLaTeX does. A figure[h] that does not fit goes
+// whole to the top of the next page, and the text after it stays on the
+// page.
 func TestIvyHereFloat(t *testing.T) {
 	t.Parallel()
 	// the figures and the sections of article.cls
@@ -224,11 +227,9 @@ func TestIvyHereFloat(t *testing.T) {
 \def\section{\@startsection{section}{1}{\z@}{-3.5ex \@plus -1ex \@minus -.2ex}%
 {2.3ex \@plus.2ex}{\normalfont\Large\bfseries}}
 \def\figure{\@float{figure}}\def\endfigure{\end@float}`)
-	heading := func(place, before string) float32 {
+	compile := func(body string) *Doc {
 		doc, err := Compile(t.Context(), []byte(`\documentclass{article}\begin{document}
-`+before+`\begin{figure}[`+place+`]\rule{1pt}{1cm}\end{figure}
-\section{Zed}
-Bravo.
+`+body+`
 \end{document}`), RunOptions{
 			Faces:   latinModern(t),
 			Resolve: func(name string) ([]byte, bool) { return class, name == "article.cls" },
@@ -236,16 +237,31 @@ Bravo.
 		if err != nil {
 			t.Fatal(err)
 		}
+		return doc
+	}
+	heading := func(place string) float32 {
+		doc := compile(`Alpha.
+\begin{figure}[` + place + `]\rule{1pt}{1cm}\end{figure}
+\section{Zed}
+Bravo.`)
 		return findGlyph(t, drawGlyphs(t, doc, 0), "Z").y
 	}
 	// pdfLaTeX puts the [h] float of a paragraph below the line with no
-	// interline glue, and the heading 9.06pt below the one after an [H]
-	// float. The engine sets the [H] float 1pt higher.
-	if d := heading("h", "Alpha.\n") - heading("H", "Alpha.\n"); !near(d, 9, 1.5) {
+	// interline glue, and the heading 9.02pt below the one after an [H]
+	// float. The engine puts it 10.06pt below.
+	if d := heading("h") - heading("H"); !near(d, 9, 1.5) {
 		t.Errorf("expected the heading after a figure[h] 9pt below the one after a figure[H], got %.2f", d)
 	}
-	if d := heading("h", "") - heading("H", ""); !near(d, 0, 0.5) {
-		t.Errorf("expected the heading after a figure[h] at the top of the page where it is after a figure[H], got %.2f", d)
+	doc := compile(strings.Repeat("Alpha.\n\n", 40) + `\begin{figure}[h]\rule{1pt}{15cm}\caption{Quebec}\end{figure}
+Zulu.`)
+	if n := doc.PageCount(); n != 2 {
+		t.Fatalf("expected two pages, got %d", n)
+	}
+	if _, ok := find(drawGlyphs(t, doc, 0), 0, "Z"); !ok {
+		t.Error("expected the text after the figure[h] on the first page")
+	}
+	if _, ok := find(drawGlyphs(t, doc, 1), 0, "Q"); !ok {
+		t.Error("expected the figure[h] on the second page")
 	}
 }
 

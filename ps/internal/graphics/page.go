@@ -103,7 +103,7 @@ func (m *Machine) opsPage() {
 		return m.showPage()
 	})
 	in.Define("copypage", func(*interp.Interp) error {
-		cp := &Recorder{cmds: append([]func(display.Device, float64){}, m.dev.cmds...), max: m.dev.max, depth: m.dev.depth}
+		cp := &Recorder{cmds: append([]func(display.Device){}, m.dev.cmds...), max: m.dev.max, depth: m.dev.depth}
 		m.clearClip()
 		if len(m.pages) < maxPages {
 			m.pages = append(m.pages, Page{Width: m.width, Height: m.height, List: cp})

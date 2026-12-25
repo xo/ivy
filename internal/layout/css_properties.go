@@ -334,6 +334,9 @@ var InitialValues = map[string]Value{
 	"line_grid":        String("none"),
 	"math_size":        String("auto"),
 
+	"hyphenate_limit_lines": String("no-limit"),
+	"hyphenate_caps":        String("auto"),
+
 	"border_top_lines":    String("none"),
 	"border_right_lines":  String("none"),
 	"border_bottom_lines": String("none"),
@@ -391,6 +394,8 @@ var Inherited = map[string]bool{
 	"hyphenate_character":     true,
 	"hyphenate_limit_chars":   true,
 	"hyphenate_limit_zone":    true,
+	"hyphenate_limit_lines":   true,
+	"hyphenate_caps":          true,
 	"hyphens":                 true,
 	"image_rendering":         true,
 	"image_resolution":        true,

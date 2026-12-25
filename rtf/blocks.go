@@ -1527,6 +1527,7 @@ func (c *converter) openSection() {
 	// The headers and the footers of the section before stay, until the
 	// section gives its own.
 	c.body.out.WriteString(`<div class="section" style="` + attrText(s.String()) + `">`)
+	c.bordered = c.writePageBorders(c.sectionNum)
 	c.writeFixed()
 }
 
@@ -1585,15 +1586,19 @@ func (c *converter) closeSection() {
 		}
 		size = num(min(max(float64(p.Width), 72), 14400)) + "pt " + num(min(max(float64(p.Height), 72), 14400)) + "pt"
 	}
+	all, first := c.pageBorderRules(c.sectionNum, c.bordered)
 	c.sheet.WriteString("@page " + name + " { size: " + size +
 		"; margin: " + pt(top) + " " + pt(sec.right) + " " + pt(bottom) + " " + pt(sec.left) +
 		"; -ivy-margin-box-fit: " + fit + "; " + pageAlign(sec.pageAlign) +
-		margins(box("header", "headerr"), box("footer", "footerr")) + " }\n")
+		margins(box("header", "headerr"), box("footer", "footerr")) + all + " }\n")
 	if _, ok := c.running["headerl"]; ok {
 		c.sheet.WriteString("@page " + name + ":left { " + margins(box("headerl", "header"), box("footerl", "footer")) + " }\n")
 	}
-	if sec.titlePage {
-		c.sheet.WriteString("@page " + name + ":nth(1 of " + name + ") { " + margins(box("headerf"), box("footerf")) + " }\n")
+	switch {
+	case sec.titlePage:
+		c.sheet.WriteString("@page " + name + ":nth(1 of " + name + ") { " + margins(box("headerf"), box("footerf")) + first + " }\n")
+	case first != "":
+		c.sheet.WriteString("@page " + name + ":nth(1 of " + name + ") {" + first + " }\n")
 	}
 	c.closeFrame(c.body)
 	c.body.out.WriteString("</div>")

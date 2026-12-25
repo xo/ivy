@@ -28,3 +28,13 @@ holds the word `Tn` for its row n, and a frame holds the word `Frame`.
 | `float-t-loop2.docx` | the same table | before P12 |
 | `float-t-nofit.docx` | a table of 6 rows, 9.5 inches below the top of the page | before P06 |
 | `float-s-tight.docx` | the picture of `float-s-late.docx`, 1.5 inches from the left of the margin, with tight wrap around a diamond (`wp:wrapPolygon`) | in P12 |
+
+## The art borders
+
+Word 365 wrote `art-border-apples.docx` on the Windows VM of the review,
+in round 25. It has two pages of US Letter with margins of 1 inch. Page 1
+has a border of apples 24 points wide, measured from the text at 1 point
+above and below it and 4 points beside it. Page 2 has a border of stars 16
+points wide with `w:color` FF0000, measured 24 points from the edge of the
+page. Word draws the stars in their own colors and does not recolor them.
+The review keeps the PDF that Word printed of it.

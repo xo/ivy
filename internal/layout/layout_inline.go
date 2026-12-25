@@ -146,15 +146,25 @@ func iterLineBoxes(lc *layoutContext, box *Box, positionY, bottomSpace float64, 
 		// or in a tab, for -ivy-tab-wrap: the tab at the start of the next
 		// line then keeps its width.
 		keepTabs := false
+		// hyphenLines counts the lines in a row that end in a hyphen, for
+		// -ivy-hyphenate-limit-lines.
+		hyphenLines := 0
 		for {
 			lc.spend(1)
 			lc.lineRow, lc.nextRow = row, nil
-			wrapped := lc.wrapped
+			wrapped, outerHyphenLines := lc.wrapped, lc.hyphenLines
 			lc.wrapped = skip != nil && !keepTabs
+			lc.hyphenLines = hyphenLines
 			line, resumeAt := layoutLine(
 				lc, box, positionY, bottomSpace, skip, containingBlock,
 				absoluteBoxes, fixedBoxes, firstLetterStyle, firstLineStyle)
 			lc.wrapped, keepTabs = wrapped, lc.lineForced || endsInTab(line)
+			lc.hyphenLines = outerHyphenLines
+			if resumeAt != nil && endsInHyphen(line) {
+				hyphenLines++
+			} else {
+				hyphenLines = 0
+			}
 			next := lc.nextRow
 			lc.lineRow, lc.nextRow = nil, nil
 			firstLineStyle = nil
@@ -1490,7 +1500,9 @@ func splitTextBoxWidth(lc *layoutContext, box *Box, availableWidth *float64, ski
 	if fontSize == 0 || text == "" {
 		return nil, 0, false, false
 	}
-	m := SplitFirstLine(text, box.Style, availableWidth, box.JustificationSpacing, isLineStart, false)
+	// Port: upstream has no -ivy-hyphenate-limit-lines.
+	m := splitFirstLine(text, box.Style, availableWidth, box.JustificationSpacing, isLineStart, false,
+		!hyphenLimitReached(lc, box.Style))
 	resumeIndex, hasResume = m.ResumeIndex, m.HasResume
 	if hasResume && resumeIndex <= 0 {
 		// Port: upstream asserts that the resume index is not 0. The port

@@ -363,6 +363,8 @@ func init() {
 	property("font-metrics", validateFontMetrics)
 	property("font-charset", validateFontCharset)
 	property("math-size", validateMathSize)
+	property("hyphenate-limit-lines", validateHyphenateLimitLines)
+	property("hyphenate-caps", validateHyphenateCaps)
 	property("orphans-widows", validateOrphansWidowsMode)
 	property("text-outline", validateTextOutline)
 	property("advance-grid", validateAdvanceGrid)

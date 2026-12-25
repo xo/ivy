@@ -319,3 +319,93 @@ func TestLineGrid(t *testing.T) {
 		})
 	}
 }
+
+// TestHyphenateLimitLines checks that -ivy-hyphenate-limit-lines stops
+// hyphens: auto after that many lines in a row that end in a hyphen, as
+// w:consecutiveHyphenLimit of Word does (D112).
+func TestHyphenateLimitLines(t *testing.T) {
+	hyphenRun := func(lines []string) int {
+		run, most := 0, 0
+		for _, line := range lines[:len(lines)-1] {
+			if strings.HasSuffix(line, "‐") {
+				run++
+				most = max(most, run)
+			} else {
+				run = 0
+			}
+		}
+		return most
+	}
+	// Each line of 15 characters of 20px holds "hyphenation hy" and a
+	// hyphen, and then "phenation hy" and a hyphen, without a limit.
+	text := strings.Repeat("hyphenation ", 8)
+	for _, tt := range []struct {
+		limit string
+		most  int
+	}{
+		{"no-limit", 7},
+		{"1", 1},
+		{"2", 2},
+	} {
+		t.Run(tt.limit, func(t *testing.T) {
+			pages := renderPages(t, wordStyle+`<style>@page { size: 400px 400px }</style>`+
+				`<p lang="en" style="width: 300px; hyphens: auto; -ivy-hyphenate-limit-lines: `+tt.limit+`">`+text+`</p>`)
+			_, body := pageBody(t, pages[0])
+			lines := lineTexts(body.Children[0])
+			if got := hyphenRun(lines); got != tt.most {
+				t.Errorf("got %d lines in a row with a hyphen, want %d: %q", got, tt.most, lines)
+			}
+		})
+	}
+}
+
+// TestHyphenateCaps checks that -ivy-hyphenate-caps: none keeps a word of
+// capital letters whole, as w:doNotHyphenateCaps of Word does (D112).
+func TestHyphenateCaps(t *testing.T) {
+	for _, tt := range []struct {
+		caps, text string
+		hyphen     bool
+	}{
+		{"auto", "HYPHENATION HYPHENATION", true},
+		{"none", "HYPHENATION HYPHENATION", false},
+		{"none", "hyphenation hyphenation", true},
+	} {
+		t.Run(tt.caps+" "+tt.text[:1], func(t *testing.T) {
+			pages := renderPages(t, wordStyle+`<style>@page { size: 400px 400px }</style>`+
+				`<p lang="en" style="width: 300px; hyphens: auto; -ivy-hyphenate-caps: `+
+				tt.caps+`">`+tt.text+`</p>`)
+			_, body := pageBody(t, pages[0])
+			lines := lineTexts(body.Children[0])
+			if got := strings.Contains(strings.Join(lines, "|"), "‐"); got != tt.hyphen {
+				t.Errorf("got the lines %q, want a hyphen %v", lines, tt.hyphen)
+			}
+		})
+	}
+}
+
+// TestThaiBreaks checks that a line of Thai breaks between the words of
+// the dictionary of ICU, as Chrome breaks it (D124). UAX #14 gives no
+// break inside the text.
+func TestThaiBreaks(t *testing.T) {
+	pages := renderPages(t, wordStyle+`<p style="width: 120px">ภาษาไทยง่ายนิดเดียว</p>`)
+	_, body := pageBody(t, pages[0])
+	lines := lineTexts(body.Children[0])
+	if len(lines) < 2 {
+		t.Fatalf("got the lines %q, want more than one", lines)
+	}
+	words := map[string]bool{"ภาษา": true, "ไทย": true, "ง่าย": true, "นิด": true, "เดียว": true}
+	for _, line := range lines {
+		for line != "" {
+			found := false
+			for w := range words {
+				if rest, ok := strings.CutPrefix(line, w); ok {
+					line, found = rest, true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("the lines %q break inside a word", lines)
+			}
+		}
+	}
+}

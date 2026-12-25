@@ -132,6 +132,22 @@ func TestRunBorderOutline(t *testing.T) {
 	}
 }
 
+// TestRunBorderDrawing checks that the border of a run goes around its
+// inline drawing, at the distance of the border, and not around a line of
+// the font, as on page 2 of libreoffice/docx/pie-chart-data-labels.docx.
+func TestRunBorderDrawing(t *testing.T) {
+	img := fixture.WordPart{ID: "rIdI", Type: "image", Name: "word/media/a.png", Data: fixture.PNG(4, 4, color.White)}
+	body := `<w:p><w:r><w:rPr><w:bdr w:val="thinThickSmallGap" w:sz="24" w:space="2" w:color="000080" w:frame="1"/></w:rPr>` +
+		`<w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="Picture 1"/>` +
+		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>` +
+		`<pic:blipFill><a:blip r:embed="rIdI"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body, img))
+	want := `<span class="bdr" style="display: inline-block; line-height: 0; text-indent: 0; border: 4.5pt double rgba(0,0,128,1.000); padding: 2pt; -ivy-border-top-lines: 3pt 0.75pt 0.75pt`
+	if !strings.Contains(html, want) {
+		t.Errorf("expected %q:\n%s", want, html)
+	}
+}
+
 // TestRowHeightMargins checks that a row of a least height takes the top
 // and the bottom margins of its cells on top of that height, as Word does
 // in poi/docx/landscape-letter.docx, and that a row of an exact height
@@ -213,13 +229,14 @@ func TestHorizontalRule(t *testing.T) {
 
 // TestVMLPicture checks that a VML picture at a position on the page is a
 // box at that position, behind the text, as on page 4 of
-// aspose/docx/rendering.docx.
+// aspose/docx/rendering.docx. The box holds its line, whose middle is on
+// the outline of the picture.
 func TestVMLPicture(t *testing.T) {
 	img := fixture.WordPart{ID: "rIdI", Type: "image", Name: "word/media/a.png", Data: fixture.PNG(4, 4, color.White)}
 	body := `<w:p><w:r><w:pict><v:shape style="position:absolute;margin-left:486pt;margin-top:27pt;width:101.25pt;height:101.25pt;z-index:-2;` +
 		`mso-position-horizontal-relative:page;mso-position-vertical-relative:page" stroked="t"><v:imagedata r:id="rIdI"/></v:shape></w:pict></w:r></w:p>`
 	html, _ := convertHTML(t, fixture.DOCX(body, img))
-	for _, want := range []string{"position: absolute", "z-index: -1", "width: 101.25pt", "border: 0.75pt solid #000000", `<img src="`} {
+	for _, want := range []string{"position: absolute", "z-index: -1", "width: 102pt", "border: 0.75pt solid #000000", `<img src="`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q:\n%s", want, html)
 		}

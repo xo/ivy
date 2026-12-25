@@ -1,6 +1,6 @@
 # D61. The package icc converts the colors of an image to sRGB
 
-Status: Decided. Amends D16.
+Status: Decided. Amends D16. Amended by D126.
 
 On 2026-11-20 the maintainers asked for a public package of color
 management for iv. iv moves from libvips to decoders in pure Go, for HEIC,
@@ -117,7 +117,8 @@ func FromCICP(c CICP) (*Profile, error)
     34675 only in the reader of TIFF of `internal/gowemf`, for the bitmaps
     of a metafile. That reader refuses a TIFF file in CMYK, in tiles or in
     JPEG before it reads the tag. So the package exports no function that
-    finds an embedded profile. `docs/BACKLOG.md` holds that work.
+    finds an embedded profile. `docs/BACKLOG.md` holds that work. D126
+    replaces this item: `icc` exports `Embedded`, which finds the profile.
 11. The package is a wrapper over the port of moxcms. `icc/` holds the two
     license files of moxcms, byte for byte, as `LICENSE-MOXCMS.md` and
     `LICENSE-MOXCMS-APACHE.md`. `internal/moxcms/assets/LICENSE.txt` holds

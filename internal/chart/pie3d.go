@@ -409,7 +409,7 @@ func (cv *canvas) pie3DLabels(v *pieView, p *plot, s *series, start, dir float64
 	tags := cv.pieLabels(p, s, v.cx, cy, r, start, dir, k)
 	for _, l := range tags {
 		if l.moved {
-			cv.line(l.ex, l.ey, l.x, l.y, cv.c.defaultTextColor(), 0.5)
+			cv.leader(l)
 		}
 		bl := l.b
 		bl.center = true

@@ -230,6 +230,35 @@ func TestMergedWrap(t *testing.T) {
 	}
 }
 
+// TestMergeKeepsColumns checks that the empty cells before and after the
+// columns of a merged cell from a row above stay in their own columns, as
+// the legend of poi/xls/landscape-a4-drawing.xls prints.
+func TestMergeKeepsColumns(t *testing.T) {
+	wb := &Workbook{Styles: []Style{{Font: Font{Family: "Arial", Size: 10}}}}
+	sh := &Sheet{
+		Name: "Merged", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+		Merges: []Range{{Row0: 0, Col0: 2, Row1: 1, Col1: 3}},
+		Rows: []Row{
+			{Index: 0, Cells: []Cell{{Col: 0, Text: "a"}, {Col: 2, Text: "m"}, {Col: 5, Text: "z"}}},
+			{Index: 1, Cells: []Cell{{Col: 0, Text: "b"}, {Col: 5, Text: "y"}}},
+		},
+	}
+	wb.Sheets = []*Sheet{sh}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	i, j := strings.Index(doc, ">b<"), strings.Index(doc, ">y<")
+	if i < 0 || j < i {
+		t.Fatalf("expected the cells b and y, got: %s", doc)
+	}
+	// between b and y: one empty cell on each side of the merged cell
+	if row := doc[i:j]; strings.Count(row, "<td></td>") != 2 || strings.Contains(row, "colspan") {
+		t.Errorf("expected one empty cell on each side of the merged cell, got: %s", row)
+	}
+}
+
 func TestFixedRows(t *testing.T) {
 	wb := &Workbook{Styles: []Style{
 		{Font: Font{Family: "Arial", Size: 10}},
@@ -415,6 +444,43 @@ func TestLimit(t *testing.T) {
 	}
 	if n := strings.Count(doc, "<tr"); n > 90 {
 		t.Errorf("expected at most 90 rows, got: %d", n)
+	}
+}
+
+// TestLimitBlank checks that a blank row counts as 1/64 of a node, and that
+// a sheet of blank rows still stops at Limits.MaxObjects blank rows.
+func TestLimitBlank(t *testing.T) {
+	wb := &Workbook{}
+	sh := &Sheet{Name: "Blank", Page: DefaultPage}
+	sh.Rows = []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "a"}}}, {Index: 3999, Cells: []Cell{{Col: 0, Text: "b"}}}}
+	wb.Sheets = []*Sheet{sh}
+	// 4000 rows, of which 3998 are blank: they count as 63 nodes, less than
+	// the 1000 of the limit, and they are fewer than the 4000 blank rows of
+	// the limit
+	opts := Options{Limits: ivy.Limits{MaxObjects: 4000}}
+	src, err := wb.Source(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	if strings.Contains(doc, "past the limit") {
+		t.Error("expected no note of the limit")
+	}
+	if n := strings.Count(doc, "<tr"); n != 4000 {
+		t.Errorf("expected 4000 rows, got: %d", n)
+	}
+	// 4500 blank rows are more than the limit: the sheet stops after the
+	// blank row past it
+	sh.Rows[1].Index = 4501
+	if src, err = wb.Source(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	doc = document(t, src, 0)
+	if !strings.Contains(doc, "past the limit") {
+		t.Error("expected the note of the limit")
+	}
+	if n := strings.Count(doc, "<tr"); n != 4002 {
+		t.Errorf("expected 4002 rows, got: %d", n)
 	}
 }
 

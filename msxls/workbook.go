@@ -658,6 +658,10 @@ func (w *workbook) sheetRecord(sh *rawSheet, rec record, add func(cell), pending
 			sh.drawing = append(sh.drawing, joined(rec)...)
 		}
 	case recObj:
+		if w.version < biff8 {
+			sh.addObj5(r)
+			return
+		}
 		// the structure FtCmo comes first: ft 0x15, cb, the type, the id
 		// and the flags
 		if ft := r.u16(); ft == 0x15 && len(sh.objs) < 4096 {
@@ -809,6 +813,34 @@ const hfScaleWithDoc = 0x0004
 // clears fHFScaleWithDoc.
 func (sh *rawSheet) scaleHeaderFooter() bool {
 	return !sh.hasHF || sh.hfFlags&hfScaleWithDoc != 0
+}
+
+// obj5Print is the bit fPrint of the flags of a record OBJ of BIFF5: the
+// object shows on the printed pages.
+const obj5Print = 0x0400
+
+// addObj5 adds the record OBJ of BIFF5 of r. A workbook of BIFF5 has no
+// drawing of Office Drawing: the record gives the cell anchor of its
+// object. It holds the number of objects in 4 bytes, the type, the id, the
+// flags, and then the cell anchor: the column, the offset in 1/1024 of its
+// width, the row and the offset in 1/256 of its height of the top left
+// corner, and the same of the bottom right corner.
+func (sh *rawSheet) addObj5(r *reader) {
+	if len(sh.objs) >= 4096 {
+		return
+	}
+	r.skip(4)
+	o := drawObj{at: -1, ot: int(r.u16()), anchored: true}
+	r.skip(2)
+	if r.u16()&obj5Print != 0 {
+		o.flags = cmoPrint
+	}
+	for i := range o.anchor {
+		o.anchor[i] = int(r.u16())
+	}
+	if !r.bad {
+		sh.objs = append(sh.objs, o)
+	}
 }
 
 // addChart gives the records of a chart substream to the last record OBJ

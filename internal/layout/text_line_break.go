@@ -31,6 +31,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/xo/ivy/internal/hyphenation"
+	"github.com/xo/ivy/internal/thaidict"
 	"github.com/xo/okage/svg"
 	"github.com/xo/okage/typesetting/di"
 	"github.com/xo/okage/typesetting/font"
@@ -1254,6 +1255,11 @@ func (fc *FontConfiguration) lineBreaks(text string) []LogAttr {
 
 // setLineBreaks sets IsLineBreak in the attributes of the runes that seg
 // holds.
+//
+// Port: UAX #14 gives Thai, of the class SA, no opportunity to break
+// between its words. Pango breaks Thai with libthai, and Chrome with the
+// dictionary of ICU. The port breaks it between the words of the
+// dictionary of ICU, as Chrome does (D124).
 func setLineBreaks(seg *segmenter.Segmenter, runes []rune, attrs []LogAttr) {
 	lines := seg.LineIterator()
 	for lines.Next() {
@@ -1263,6 +1269,7 @@ func setLineBreaks(seg *segmenter.Segmenter, runes []rune, attrs []LogAttr) {
 		}
 	}
 	tailorSpaceBreaks(runes, attrs)
+	thaidict.Breaks(runes, func(i int) { attrs[i].IsLineBreak = true })
 }
 
 // tailorSpaceBreaks allows a break after a space and before a closing
@@ -1429,6 +1436,13 @@ func runeSlice(s string, start, end int) string {
 // the hyphenation. The port takes the patterns of internal/hyphenation,
 // which are shared.
 func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) FirstLineMetrics {
+	return splitFirstLine(text, style, maxWidth, justificationSpacing, isLineStart, minimum, true)
+}
+
+// splitFirstLine is SplitFirstLine. With autoHyphens false, the line does
+// not hyphenate a word with the patterns of hyphens: auto, because the
+// lines before it reach the limit of hyphenate-limit-lines.
+func splitFirstLine(text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum, autoHyphens bool) FirstLineMetrics {
 	// See https://www.w3.org/TR/css-text-3/#white-space-property
 	whiteSpace := style.Get("white_space")
 	textWrap := isStrIn(whiteSpace, "normal", "pre-wrap", "pre-line")
@@ -1610,7 +1624,10 @@ func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 	// strings of Python are. The loop sets nextWord, the variable of step
 	// #3, as upstream sets next_word.
 	nextTextIndex := 0
-	if isStr(hyphens, "auto") && dictionary != nil {
+	// Port: upstream has no hyphenate-limit-lines and no
+	// -ivy-hyphenate-caps (D112).
+	hyphenateCaps := !isStr(style.Get("hyphenate_caps"), "none")
+	if isStr(hyphens, "auto") && dictionary != nil && autoHyphens {
 		// Get text until next line break opportunity.
 		nextText := secondLineText
 		if nextBreakPoint, ok := getNextBreakPointFromText(secondLineText, lang); ok && nextBreakPoint != 0 {
@@ -1625,7 +1642,7 @@ func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 			}
 			// We have a word to hyphenate.
 			nextWord = runeSlice(nextText, startWord, stopWord)
-			if stopWord-startWord >= total {
+			if stopWord-startWord >= total && (hyphenateCaps || !allCaps(nextWord)) {
 				// This word is long enough.
 				firstLineWidth, _ := lineSize(firstLine, style)
 				space := *maxWidth - firstLineWidth
@@ -1752,6 +1769,22 @@ func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 	}
 
 	return firstLineMetrics(firstLine, text, layout, resumeIndex, hasResume, spaceCollapse, style, hyphenated, hyphenateCharacter)
+}
+
+// allCaps reports whether the letters of word are all capital letters, a
+// word that -ivy-hyphenate-caps: none does not hyphenate. A word without a
+// capital letter is not.
+func allCaps(word string) bool {
+	caps := false
+	for _, r := range word {
+		switch {
+		case unicode.IsUpper(r) || unicode.IsTitle(r):
+			caps = true
+		case unicode.IsLetter(r):
+			return false
+		}
+	}
+	return caps
 }
 
 // hyphenateLimitChars returns the minimum number of runes of a word that

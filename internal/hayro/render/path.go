@@ -28,19 +28,19 @@ const minDashPeriod = 0.1
 // Port: upstream sets a stroke of kurbo on the context. A dash array of
 // okage has an even length, so the port repeats an array of odd length, as
 // PDF reads it. A dash array that okage refuses draws no dashes.
-func (r *renderer) strokeProperties(props *interpret.StrokeProps, transform kurbo.Affine, isText bool) okage.Stroke {
-	threshold := float32(1)
-	if isText {
-		threshold = 0.25
-	}
-	// Text gets a lower minimum width, since 1.0 makes it look bold at low
-	// resolutions.
+//
+// Port (D118): upstream widens a stroke thinner than a pixel to a pixel,
+// and the outline of text to a quarter of a pixel, outside a pattern and a
+// Type 3 glyph. The port keeps the width, and the device covers the exact
+// part of each pixel, as MuPDF does. A width of 0, the thinnest line that
+// the device can draw, is a hairline of okage, one pixel wide, outside a
+// pattern and a Type 3 glyph.
+func (r *renderer) strokeProperties(props *interpret.StrokeProps, transform kurbo.Affine) okage.Stroke {
 	minFactor := maxFactor(transform)
 	lineWidth := rustMaxF32(props.LineWidth, 0.01/minFactor)
 	transformedWidth := lineWidth * minFactor
-	if transformedWidth < threshold && !r.insidePattern && !r.inType3Glyph {
-		lineWidth /= transformedWidth
-		lineWidth *= threshold
+	if !(props.LineWidth > 0) && !r.insidePattern && !r.inType3Glyph {
+		lineWidth = 0
 	}
 	// At most one pixel wide, round caps and joins look like square and
 	// bevel ones and are cheaper.
@@ -87,7 +87,7 @@ func (r *renderer) strokeProperties(props *interpret.StrokeProps, transform kurb
 
 // strokePath is Renderer::stroke_path in hayro src/path.rs.
 func (r *renderer) strokePath(path *kurboext.BezPath, props interpret.DrawProps, strokeProps *interpret.StrokeProps, isText bool) {
-	stroke := r.strokeProperties(strokeProps, props.Transform, isText)
+	stroke := r.strokeProperties(strokeProps, props.Transform)
 	extent := float64(stroke.Width) / 2 * math.Max(float64(stroke.MiterLimit), math.Sqrt2)
 	bbox := kurboext.RectInflate(controlBox(path), extent, extent)
 	if r.missesTarget(props.Transform.TransformRectBbox(bbox)) {
@@ -104,7 +104,10 @@ func (r *renderer) strokePath(path *kurboext.BezPath, props interpret.DrawProps,
 	defer r.dev.Restore()
 	r.dev.Concat(toTransform(props.Transform))
 	adjust := strokeAdjust(strokeProps, isText)
-	if !adjust {
+	// Port (D118): a stroke thinner than a pixel goes to the device as a
+	// stroke, which covers the exact part of each pixel, and not as the
+	// outline of upstream, which a fill covers with a grid of samples.
+	if !adjust && float64(stroke.Width)*float64(maxFactor(props.Transform)) >= 1 {
 		if outline := singleSegmentOutline(path, &stroke); outline != nil {
 			r.dev.FillPath(outline, okage.FillRuleWinding, shader)
 			return

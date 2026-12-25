@@ -12,6 +12,7 @@ import (
 	"github.com/xo/okage/roxmltree"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/artborder"
 	"github.com/xo/ivy/internal/drawingml"
 	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/formula"
@@ -53,7 +54,7 @@ td { overflow-wrap: normal }
 td p { overflow-wrap: inherit }
 a { color: inherit; text-decoration: none }
 img { vertical-align: baseline }
-p.pictures img, p.pictures > .group, p.pictures > span > .group { vertical-align: bottom }
+p.pictures img, p.pictures > .group, p.pictures > span > .group, p.pictures > .bdr, p.pictures > .eff { vertical-align: bottom }
 .pg::before { content: counter(page) }
 .pg-lower-roman::before { content: counter(page, lower-roman) }
 .pg-upper-roman::before { content: counter(page, upper-roman) }
@@ -163,9 +164,9 @@ type converter struct {
 	// recolored maps a picture with its colors changed to its path in fs,
 	// or to "" for a picture whose colors cannot change.
 	recolored map[recolorKey]string
-	// art maps the name of a picture of Config.ArtBorders to the picture
-	// in fs, or to a zero picture for a file that cannot be read.
-	art map[string]artPicture
+	// art holds the pictures of Config.ArtBorders that the conversion
+	// adds to fs.
+	art *artborder.Set
 	// objects counts the files and the objects of the conversion.
 	objects int
 	// charts are the charts that the layout draws, by name.

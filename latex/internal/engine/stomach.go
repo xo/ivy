@@ -41,11 +41,6 @@ type glueNode struct { // \hskip/\vskip and the fil glues
 	// tiles are laid out in the glue's width.
 	tile  node
 	lmode leaderMode
-	// ivy: float marks the glue above and below a float that LaTeX sets
-	// here, and floatMax is the largest \addvspace after the glue below it
-	// (ivy_herefloat.go).
-	float    floatSkip
-	floatMax int
 }
 
 // glueLeader marks a glue node that should be rendered as \leaders-like fill:

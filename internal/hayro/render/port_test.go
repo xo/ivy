@@ -192,18 +192,24 @@ func TestStrokeProperties(t *testing.T) {
 	props := interpret.DefaultStrokeProps()
 	props.LineCap = kurboext.CapRound
 	props.DashArray = []float32{3}
-	stroke := r.strokeProperties(&props, kurbo.AffineScale(4), false)
+	stroke := r.strokeProperties(&props, kurbo.AffineScale(4))
 	if stroke.Dash == nil {
 		t.Error("expected a dash array of odd length to repeat")
 	}
 	if stroke.LineCap != okage.LineCapRound || stroke.Width != 1 {
 		t.Errorf("expected a round cap and a width of 1, got %+v", stroke)
 	}
-	// a hairline grows to one pixel, and its round cap becomes square
+	// a width of 0 is a hairline, and its round cap becomes square
 	props.LineWidth = 0
-	stroke = r.strokeProperties(&props, kurbo.AffineScale(4), false)
-	if stroke.LineCap != okage.LineCapSquare || stroke.Width < 0.24 || stroke.Width > 0.26 {
-		t.Errorf("expected a square cap and a width of 0.25, got %+v", stroke)
+	stroke = r.strokeProperties(&props, kurbo.AffineScale(4))
+	if stroke.LineCap != okage.LineCapSquare || stroke.Width != 0 {
+		t.Errorf("expected a square cap and a width of 0, got %+v", stroke)
+	}
+	// a line thinner than a pixel keeps its width (D118)
+	props.LineWidth = 0.05
+	stroke = r.strokeProperties(&props, kurbo.AffineScale(4))
+	if stroke.Width != 0.05 {
+		t.Errorf("expected a width of 0.05, got %+v", stroke)
 	}
 }
 

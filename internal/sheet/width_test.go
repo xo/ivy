@@ -57,7 +57,7 @@ func TestArialTextWidth(t *testing.T) {
 // TestMeasure checks that a Measure takes the advance of a face for a
 // character past U+017F, and the widths of ArialTextWidth for the others.
 func TestMeasure(t *testing.T) {
-	m := NewMeasure(fontdb.Default(), 0, "Go")
+	m := NewMeasure(fontdb.Default(), 0, "Go", "")
 	if got, exp := m.ArialTextWidth("Hello", 10), ArialTextWidth("Hello", 10); math.Abs(got-exp) > 1e-9 {
 		t.Errorf("expected %g for Latin text, got: %g", exp, got)
 	}
@@ -70,7 +70,7 @@ func TestMeasure(t *testing.T) {
 	if got := m.ArialTextWidth("ع", 10); math.Abs(got-5) > 1e-9 {
 		t.Errorf("expected 5 for ع, got: %g", got)
 	}
-	if got := NewMeasure(nil, 0, "Arial").ArialTextWidth("Ж", 10); math.Abs(got-5) > 1e-9 {
+	if got := NewMeasure(nil, 0, "Arial", "").ArialTextWidth("Ж", 10); math.Abs(got-5) > 1e-9 {
 		t.Errorf("expected 5 without a font database, got: %g", got)
 	}
 }

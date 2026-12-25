@@ -210,13 +210,12 @@ func (ss *styleSheet) heading(istd int) int {
 }
 
 // font is a font of the table of fonts: its name, the generic family of CSS
-// that is closest to it, its alternative name, the font that Word draws
-// when Windows has neither (wordSubstitute), and its charset of Windows,
-// the chs of its FFN, or -1.
+// that is closest to it, its alternative name, and the font that Word
+// draws when Windows has neither (wordSubstitute). Word draws a font
+// whatever the chs of its FFN (fontCharset).
 type font struct {
 	name, generic string
 	alt, word     string
-	charset       int
 }
 
 // The generic families of the ff of an FFN (MS-DOC 2.9.85).
@@ -301,13 +300,9 @@ func parseFonts(buf []byte, maxFonts int) []font {
 			name:    ivyfont.WindowsFamily(string(utf16.Decode(name))),
 			alt:     string(utf16.Decode(alt)),
 			generic: "serif",
-			charset: -1,
 		}
 		if len(ffn) > 0 {
 			f.generic = generics[ffn[0]>>4&7]
-		}
-		if len(ffn) > 3 {
-			f.charset = int(ffn[3])
 		}
 		// a FONTSIGNATURE after the PANOSE number that names Hebrew or
 		// Arabic takes no substitute: Word draws the font with a font of

@@ -15,9 +15,11 @@ import (
 // TestRecolorTransfer checks the change of a channel by the contrast and the
 // brightness. The washout of Word, a factor of contrast of 0.3 and a
 // brightness of 0.7, gives 0.3 x + 0.805, as the export of
-// floating-pictures.doc to PDF by Word shows. Three values fall half way
-// between two levels: 64 with the contrast 2, 100 with the brightness 0.5
-// and 255 with the brightness -0.5. The arithmetic of float32 in the
+// floating-pictures.doc to PDF by Word shows. A factor of 2 with a
+// brightness of 0.3 gives 2 x - 0.05, as the VML gain of 2 and black level
+// of 0.15 of the c141 probe of round 25 shows in Word. Three values fall
+// half way between two levels: 64 with the contrast 2, 100 with the
+// brightness 0.5 and 255 with the brightness -0.5. The arithmetic of float32 in the
 // transfer function of okage decides which level each one takes.
 func TestRecolorTransfer(t *testing.T) {
 	for _, c := range []struct {
@@ -28,6 +30,7 @@ func TestRecolorTransfer(t *testing.T) {
 	}{
 		{"washout", Recolor{Bright: 0.7, Contrast: ContrastOf(0.3)}, []int{0, 128, 255}, []int{205, 244, 255}},
 		{"contrast 2", Recolor{Contrast: ContrastOf(2)}, []int{0, 64, 128, 192, 255}, []int{0, 1, 129, 255, 255}},
+		{"contrast 2 and brightness 0.3", Recolor{Bright: 0.3, Contrast: ContrastOf(2)}, []int{0, 16, 32, 64, 128, 255}, []int{0, 19, 51, 115, 243, 255}},
 		{"contrast 0", Recolor{Contrast: ContrastOf(0)}, []int{0, 255}, []int{128, 128}},
 		{"brightness 0.5", Recolor{Bright: 0.5}, []int{0, 100, 200}, []int{128, 228, 255}},
 		// 255 gives 127.5, which the kernel rounds up

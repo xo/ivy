@@ -497,43 +497,34 @@ func (p *evaluator) callThemeVal(depth int) (float64, bool) {
 
 // colorFunc computes the functions of the colors: LUM, LUMDIFF, SHADE,
 // TINT, HUE, SAT and HSL. The values of HUE, SAT and LUM go from 0 to 240,
-// as in the color dialog of Windows. SHADE takes the amount from the
-// luminance, and TINT moves the luminance toward white by the percentage:
-// the values of the cells of the masters of poi/vsdx/test.vsdx, such as
-// SHADE(#c7c7c7,40), which gives #9c9c9c, and TINT(#c7c7c7,72), which gives
-// #efefef, follow these rules. color is false for any other function.
+// as in the color dialog of Windows, and shade gives the rules of SHADE and
+// TINT. color is false for any other function.
 func (p *evaluator) colorFunc(name string, args []float64) (v float64, ok, color bool) {
-	hsl := func(a float64) (h, s, l float64, ok bool) {
-		c, ok := p.color(a)
-		if !ok {
-			return 0, 0, 0, false
-		}
-		h, s, l = rgbToHSL(c)
-		return h, s, l, true
-	}
 	switch name {
 	case "LUM", "HUE", "SAT":
-		h, s, l, ok := hsl(args[0])
-		v := map[string]float64{"LUM": l, "HUE": h, "SAT": s}[name]
-		return math.Round(v), ok, true
+		c, ok := p.color(args[0])
+		h, l, s := rgbToHLS(c)
+		v := map[string]int{"LUM": l, "HUE": h, "SAT": s}[name]
+		return float64(v), ok, true
 	case "LUMDIFF":
-		_, _, l1, ok1 := hsl(args[0])
-		_, _, l2, ok2 := hsl(args[1])
-		return math.Round(l1) - math.Round(l2), ok1 && ok2, true
+		c1, ok1 := p.color(args[0])
+		c2, ok2 := p.color(args[1])
+		_, l1, _ := rgbToHLS(c1)
+		_, l2, _ := rgbToHLS(c2)
+		return float64(l1 - l2), ok1 && ok2, true
 	case "SHADE", "TINT":
-		h, s, l, ok := hsl(args[0])
+		c, ok := p.color(args[0])
 		if !ok {
 			return 0, false, true
 		}
-		l = math.Round(l)
-		if name == "SHADE" {
-			l -= args[1]
-		} else {
-			l += (240 - l) * args[1] / 100
-		}
-		return colorNum(hslToRGB(h, s, l)), true, true
+		return colorNum(shade(c, args[1], name == "TINT")), true, true
 	case "HSL":
-		return colorNum(hslToRGB(args[0], args[1], args[2])), true, true
+		// the luminance goes down to the whole number below it
+		h, s, l := math.Round(args[0]), math.Round(args[1]), math.Trunc(args[2])
+		if !(math.Abs(h) <= 1<<20 && math.Abs(s) <= 1<<20 && math.Abs(l) <= 1<<20) {
+			return 0, false, true
+		}
+		return colorNum(hlsToRGB(int(h), int(l), int(s))), true, true
 	}
 	return 0, false, false
 }
@@ -550,69 +541,116 @@ func (p *evaluator) color(v float64) (drawingml.RGBA, bool) {
 	return p.env.palette(int(v))
 }
 
-// rgbToHSL returns the hue, the saturation and the luminance of c, from 0
-// to 240.
-func rgbToHSL(c drawingml.RGBA) (h, s, l float64) {
-	hi, lo := max(c.R, c.G, c.B), min(c.R, c.G, c.B)
-	l = (hi + lo) / 2
+// hlsMax is the largest hue, luminance and saturation of the color dialog
+// of Windows.
+const hlsMax = 240
+
+// rgbToHLS returns the hue, the luminance and the saturation of c, from 0
+// to 240, in the whole numbers of ColorRGBToHLS of Windows. The hue of a
+// gray is 0, as HUE gives it in Visio.
+func rgbToHLS(c drawingml.RGBA) (h, l, s int) {
+	b := func(v float64) int {
+		return int(math.Round(min(max(v, 0), 1) * 255))
+	}
+	r, g, bl := b(c.R), b(c.G), b(c.B)
+	hi, lo := max(r, g, bl), min(r, g, bl)
+	l = ((hi+lo)*hlsMax + 255) / (2 * 255)
 	if hi == lo {
-		return 0, 0, l * 240
+		return 0, l, 0
 	}
 	d := hi - lo
-	if l <= 0.5 {
-		s = d / (hi + lo)
+	if l <= hlsMax/2 {
+		s = (d*hlsMax + (hi+lo)/2) / (hi + lo)
 	} else {
-		s = d / (2 - hi - lo)
+		s = (d*hlsMax + (2*255-hi-lo)/2) / (2*255 - hi - lo)
+	}
+	dist := func(v int) int {
+		return ((hi-v)*(hlsMax/6) + d/2) / d
 	}
 	switch hi {
-	case c.R:
-		h = (c.G - c.B) / d
-	case c.G:
-		h = 2 + (c.B-c.R)/d
+	case r:
+		h = dist(bl) - dist(g)
+	case g:
+		h = hlsMax/3 + dist(r) - dist(bl)
 	default:
-		h = 4 + (c.R-c.G)/d
+		h = 2*hlsMax/3 + dist(g) - dist(r)
 	}
-	h /= 6
 	if h < 0 {
-		h++
+		h += hlsMax
 	}
-	return h * 240, s * 240, l * 240
+	if h > hlsMax {
+		h -= hlsMax
+	}
+	return h, l, s
 }
 
-// hslToRGB returns the color of the hue, the saturation and the luminance,
-// from 0 to 240. The values are whole numbers, as in the color dialog of
-// Windows, and the luminance goes down to the whole number below it.
-func hslToRGB(h, s, l float64) drawingml.RGBA {
-	h = math.Mod(math.Round(h), 240)
+// hlsToRGB returns the color of the hue, the luminance and the saturation,
+// from 0 to 240, in the whole numbers of ColorHLSToRGB of Windows. The 280
+// colors of SHADE, TINT and HSL that Visio gave in the probes of round 25
+// follow it.
+func hlsToRGB(h, l, s int) drawingml.RGBA {
+	h %= hlsMax
 	if h < 0 {
-		h += 240
+		h += hlsMax
 	}
-	s = min(max(math.Round(s), 0), 240) / 240
-	l = min(max(math.Trunc(l), 0), 240) / 240
+	l = min(max(l, 0), hlsMax)
+	s = min(max(s, 0), hlsMax)
+	unit := func(v int) float64 {
+		return float64(min(max((v*255+hlsMax/2)/hlsMax, 0), 255)) / 255
+	}
 	if s == 0 {
-		return drawingml.RGBA{R: l, G: l, B: l, A: 1}
+		v := unit(l)
+		return drawingml.RGBA{R: v, G: v, B: v, A: 1}
 	}
-	var q float64
-	if l <= 0.5 {
-		q = l * (1 + s)
+	var m2 int
+	if l <= hlsMax/2 {
+		m2 = (l*(hlsMax+s) + hlsMax/2) / hlsMax
 	} else {
-		q = l + s - l*s
+		m2 = l + s - (l*s+hlsMax/2)/hlsMax
 	}
-	m := 2*l - q
-	channel := func(t float64) float64 {
-		t -= math.Floor(t)
-		switch {
-		case t < 1.0/6:
-			return m + (q-m)*6*t
-		case t < 0.5:
-			return q
-		case t < 2.0/3:
-			return m + (q-m)*(2.0/3-t)*6
+	m1 := 2*l - m2
+	channel := func(h int) float64 {
+		if h < 0 {
+			h += hlsMax
 		}
-		return m
+		if h > hlsMax {
+			h -= hlsMax
+		}
+		v := m1
+		switch {
+		case h < hlsMax/6:
+			v = m1 + ((m2-m1)*h+hlsMax/12)/(hlsMax/6)
+		case h < hlsMax/2:
+			v = m2
+		case h < hlsMax*2/3:
+			v = m1 + ((m2-m1)*(hlsMax*2/3-h)+hlsMax/12)/(hlsMax/6)
+		}
+		return unit(v)
 	}
-	h /= 240
-	return drawingml.RGBA{R: channel(h + 1.0/3), G: channel(h), B: channel(h - 1.0/3), A: 1}
+	return drawingml.RGBA{R: channel(h + hlsMax/3), G: channel(h), B: channel(h - hlsMax/3), A: 1}
+}
+
+// shade returns the color c with its luminance moved by the amount: down
+// for SHADE, and up for TINT. SHADE takes the amount from a luminance of 100
+// or more, and the part amount/100 of a lower luminance. TINT adds the
+// amount to a luminance of 140 or less, and the part amount/100 of the
+// distance to white above it. A negative amount moves the other way. The
+// part is truncated to a whole number, as in Visio.
+func shade(c drawingml.RGBA, amount float64, tint bool) drawingml.RGBA {
+	h, l, s := rgbToHLS(c)
+	if math.IsNaN(amount) {
+		amount = 0
+	}
+	amount = min(max(amount, -1000), 1000)
+	if amount < 0 {
+		amount, tint = -amount, !tint
+	}
+	if tint {
+		l += int(amount * float64(min(hlsMax-l, 100)) / 100)
+	} else {
+		l -= int(amount * float64(min(l, 100)) / 100)
+	}
+	return hlsToRGB(h, l, s)
 }
 
 // comma reads a comma between two arguments.

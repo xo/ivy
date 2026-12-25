@@ -156,7 +156,7 @@ func (r *renderer) fillOutlineRun(run *interpret.GlyphRun, props *interpret.Draw
 // strokeOutlineRun is Renderer::stroke_outline_run in hayro src/glyph.rs.
 func (r *renderer) strokeOutlineRun(run *interpret.GlyphRun, props *interpret.DrawProps, strokeProps *interpret.StrokeProps) {
 	outlines, bbox := r.transformedOutlines(run)
-	stroke := r.strokeProperties(strokeProps, props.Transform, true)
+	stroke := r.strokeProperties(strokeProps, props.Transform)
 	if _, ok := props.Paint.(interpret.Color); ok {
 		bbox = kurbo.Rect{}
 	}

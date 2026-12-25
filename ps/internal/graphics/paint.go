@@ -122,8 +122,8 @@ func (m *Machine) fillPath(p *Path, evenOdd bool) error {
 func (m *Machine) strokeStyle() okage.Stroke {
 	st := okage.DefaultStroke()
 	// a width of 0 is the thinnest line that the device draws, which okage
-	// draws as a hairline. The page widens a thinner line to minLinePixels when
-	// it replays the stroke.
+	// draws as a hairline. A thinner line than a pixel keeps its width
+	// (D118).
 	st.Width = float32(m.gs.lineWidth)
 	st.MiterLimit = float32(m.gs.miterLimit)
 	switch m.gs.lineCap {
@@ -185,7 +185,7 @@ func (m *Machine) stroke() error {
 		m.dev.ClipPath(clip, okage.FillRuleWinding)
 	}
 	m.dev.Concat(toTransform(m.gs.ctm))
-	m.dev.strokeMin(p, m.strokeStyle(), m.gs.strokeAdjust, m.userShader(shader, inv), m.gs.ctm.Scale())
+	m.dev.stroke(p, m.strokeStyle(), m.gs.strokeAdjust, m.userShader(shader, inv))
 	m.dev.Restore()
 	return nil
 }

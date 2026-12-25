@@ -385,7 +385,6 @@ func isPageCounterSet(n node) bool {
 func (e *Engine) loadIvyPrims() {
 	e.initClearDouble()
 	e.initShortVerb()
-	e.initHereFloat()
 	e.initMarginpar()
 	e.initMathcode()
 	// \babelprovide[options]{language} of babel loads a language from its

@@ -91,6 +91,9 @@ func (c *converter) word(s *state, t token) {
 			return
 		}
 	}
+	if c.pageBorderWord(t) {
+		return
+	}
 	switch t.word {
 	case "s":
 		// A style that is not based on the style Normal does not take its

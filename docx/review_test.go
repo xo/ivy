@@ -342,16 +342,30 @@ func TestDocGridLines(t *testing.T) {
 }
 
 // TestVMLShapeBox checks that a VML ellipse of the body whose position is
-// absolute draws with its fill, its line and its text.
+// absolute draws with its fill, its line and its text. The box holds the
+// line of 0.75 points, which Word centers on the outline of the ellipse.
 func TestVMLShapeBox(t *testing.T) {
 	body := `<w:p><w:r><w:pict><v:oval style="position:absolute;margin-left:20pt;margin-top:10pt;width:140pt;height:92pt;v-text-anchor:middle" fillcolor="aqua">` +
 		`<v:textbox inset="0,0,0,0"><w:txbxContent><w:p><w:r><w:t>Shape: Ellipse</w:t></w:r></w:p></w:txbxContent></v:textbox>` +
 		`<w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="tight"/></v:oval></w:pict></w:r><w:r><w:t>Body</w:t></w:r></w:p>`
 	html, _ := convertHTML(t, fixture.DOCX(body))
-	for _, want := range []string{"float: left", "border-radius: 50%", "background-color: aqua", "width: 140pt", "justify-content: center", "Shape: Ellipse"} {
+	for _, want := range []string{"float: left", "border-radius: 50%", "background-color: aqua", "margin-left: 19.63pt", "width: 140.75pt", "justify-content: center", "Shape: Ellipse"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)
 		}
+	}
+}
+
+// TestVMLShapes checks that each shape of one w:pict draws, as in Word.
+func TestVMLShapes(t *testing.T) {
+	shape := func(name, x string) string {
+		return `<v:` + name + ` style="position:absolute;margin-left:` + x + `;margin-top:10pt;width:100pt;height:50pt" fillcolor="aqua">` +
+			`<w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="none"/></v:` + name + `>`
+	}
+	body := `<w:p><w:r><w:pict>` + shape("rect", "20pt") + shape("oval", "140pt") + shape("rect", "260pt") + `</w:pict></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	if got := strings.Count(html, "background-color: aqua"); got != 3 {
+		t.Errorf("got %d shapes, want 3:\n%s", got, html)
 	}
 }
 
@@ -611,7 +625,7 @@ func TestInlineRotation(t *testing.T) {
 		fixture.Entry{Name: "word/media/p.png", Data: fixture.PNG(4, 2, color.NRGBA{R: 255, A: 255})},
 	)
 	html, _ := convertHTML(t, buf)
-	want := `<span style="display: inline-block; line-height: 0; overflow: hidden; margin: 61.5pt 0pt 60.05pt 0pt; transform: rotate(75deg)"><img `
+	want := `<span class="eff" style="display: inline-block; line-height: 0; overflow: hidden; margin: 61.5pt 0pt 60.05pt 0pt; transform: rotate(75deg)"><img `
 	if !strings.Contains(html, want) {
 		t.Errorf("expected %q in the xhtml:\n%s", want, html)
 	}
@@ -788,10 +802,65 @@ func TestEffectExtent(t *testing.T) {
 		`<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
 		`</wp:anchor></w:drawing></w:r><w:r><w:t>Text</w:t></w:r></w:p>`
 	html, _ := convertHTML(t, fixture.DOCX(body))
-	for _, want := range []string{"float: left", "margin-left: 1.5pt", "margin-right: 1pt", "margin-bottom: 2pt"} {
+	// The effects are the padding of the float, as the text wraps around
+	// its border box, and the box starts at the column.
+	for _, want := range []string{"float: left", "margin-left: 0pt", "margin-right: 0pt", "margin-bottom: 0pt", "padding: 0pt 1pt 2pt 1.5pt"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q in the xhtml:\n%s", want, html)
 		}
+	}
+}
+
+// TestEffectExtentSides checks the effects of the c141 probe of round 25,
+// a picture of 144 by 72 points with an effectExtent of 6, 12, 18 and 24
+// points. Word keeps a picture at the left of the column there, and the
+// text wraps around the effects. A drawing with wrapTopAndBottom keeps its
+// place, and the text below it starts after its effects. An inline
+// picture has the effects around it in the line, and a group of shapes
+// does not (libreoffice/docx/tdf147485-forcepoint.docx).
+func TestEffectExtentSides(t *testing.T) {
+	const ext = `<wp:extent cx="1828800" cy="914400"/><wp:effectExtent l="76200" t="152400" r="228600" b="304800"/>`
+	const graphic = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>`
+	const picture = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+		`<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphicData></a:graphic>`
+	anchor := func(wrap, voff string) string {
+		return `<w:p><w:r><w:drawing><wp:anchor distT="76200" distB="0" distL="0" distR="0" layoutInCell="1">` +
+			`<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+			`<wp:positionV relativeFrom="paragraph"><wp:posOffset>` + voff + `</wp:posOffset></wp:positionV>` +
+			ext + wrap + graphic + `</wp:anchor></w:drawing></w:r><w:r><w:t>Text</w:t></w:r></w:p>`
+	}
+	for _, tt := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"square", anchor(`<wp:wrapSquare wrapText="bothSides"/>`, "0"), []string{
+			"float: left; margin-left: -6pt; margin-right: 0pt; margin-bottom: 0pt; padding: 12pt 18pt 24pt 6pt; margin-top: -12pt",
+		}},
+		{"square lower", anchor(`<wp:wrapSquare wrapText="bothSides"/>`, "457200"), []string{
+			"padding: 12pt 18pt 24pt 6pt; margin-top: 24pt",
+		}},
+		{"top and bottom", anchor(`<wp:wrapTopAndBottom/>`, "0"), []string{
+			"display: block; margin-left: 0pt; margin-bottom: 24pt; width: 144pt",
+		}},
+		{"top and bottom lower", anchor(`<wp:wrapTopAndBottom/>`, "457200"), []string{
+			"margin-top: 18pt; margin-bottom: 24pt; -ivy-float-position: block 36pt",
+		}},
+		{"inline", `<w:p><w:r><w:drawing><wp:inline>` + ext + picture + `</wp:inline></w:drawing></w:r></w:p>`, []string{
+			`<span class="eff" style="display: inline-block; line-height: 0; overflow: hidden; margin: 12pt 18pt 24pt 6pt">`,
+		}},
+		{"inline group", `<w:p><w:r><w:drawing><wp:inline>` + ext + graphic + `</wp:inline></w:drawing></w:r></w:p>`, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, fixture.DOCX(tt.body))
+			if tt.want == nil && strings.Contains(html, `class="eff"`) {
+				t.Errorf("expected no room for the effects in the xhtml:\n%s", html)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(html, want) {
+					t.Errorf("expected %q in the xhtml:\n%s", want, html)
+				}
+			}
+		})
 	}
 }
 

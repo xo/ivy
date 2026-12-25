@@ -153,8 +153,8 @@ func TestUpright(t *testing.T) {
 
 // TestLeadsRTL checks the texts of the alignment General that Excel puts at
 // the right of a cell, in a sheet from left to right and in a sheet from
-// right to left, as the probes c126-rtl.xlsx of round 23 and c135-rtl.xlsx
-// of round 24 of the review print them.
+// right to left, as the probes c126-rtl.xlsx of round 23, c135-rtl.xlsx of
+// round 24 and c142-at.xlsx of round 25 of the review print them.
 func TestLeadsRTL(t *testing.T) {
 	for _, rtl := range []bool{false, true} {
 		sh := &Sheet{Name: "Sheet", DefaultColWidth: 20, DefaultRowHeight: 15, Page: DefaultPage, RightToLeft: rtl}
@@ -173,10 +173,50 @@ func TestLeadsRTL(t *testing.T) {
 			"#1 שלום":       "",
 			"- مرحبا":       "",
 			"abc def":       "",
+			"@@שלום":        "right",
+			"1@שלום":        "right",
+			"?שלום":         "right",
+			"{שלום":         "right",
+			"§שלום":         "right",
+			"\u00a0שלום":    "right",
+			"@(שלום":        "",
+			"@-שלום":        "",
+			"-שלום":         "",
+			"'שלום":         "",
+			"1.5 שלום":      "",
+			"\u200eשלום":    "",
+			"@abc":          "",
 		} {
 			if got := w.align(&Cell{Text: text, Kind: KindText}, st); got != exp {
 				t.Errorf("%q, from right to left %t: expected %q, got %q", text, rtl, exp, got)
 			}
+		}
+	}
+}
+
+// TestFirstStrongRTL checks that a sheet of another program than Excel puts
+// a text of the alignment General at the right of a cell when its first
+// letter is of a script from right to left, in both directions of the
+// sheet, as LibreOffice prints datasets/csv/country-codes.csv.
+func TestFirstStrongRTL(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		sh := &Sheet{Name: "Sheet", DefaultColWidth: 20, DefaultRowHeight: 15, Page: DefaultPage, RightToLeft: rtl}
+		w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}}, sh, ivy.Limits{}.WithDefaults())
+		st := &Style{}
+		for text, exp := range map[string]string{
+			"جمهورية السنغال": "right",
+			"* دولة فلسطين":   "right",
+			"שלום abc":        "right",
+			"abc שלום":        "",
+			"abc def":         "",
+			"123":             "",
+		} {
+			if got := w.align(&Cell{Text: text, Kind: KindText}, st); got != exp {
+				t.Errorf("%q, from right to left %t: expected %q, got %q", text, rtl, exp, got)
+			}
+		}
+		if got := w.align(&Cell{Text: "مرحبا", Kind: KindText}, &Style{HAlign: "left"}); got != "left" {
+			t.Errorf("from right to left %t: expected the alignment of the style, got %q", rtl, got)
 		}
 	}
 }

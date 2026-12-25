@@ -163,7 +163,8 @@ func TestFloatOverlap(t *testing.T) {
 // them float in their column in a section with columns, without
 // -ivy-float-position, and that a shape that crosses the right side of its
 // column floats at the left with a margin that gives its place (D60).
-// The section has 3 columns of 120pt, with 36pt between them.
+// The section has 3 columns of 120pt, with 36pt between them. The line of
+// 0.75 points of a VML shape starts 0.375 points before its place.
 func TestColumnFloat(t *testing.T) {
 	const sect = `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
 		`<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>` +
@@ -184,14 +185,14 @@ func TestColumnFloat(t *testing.T) {
 	for _, tt := range []struct {
 		name, body, want, position string
 	}{
-		{"vml across", vml("270pt", "text", "tight"), "float: left; margin-left: 270pt; margin-right: 9pt; margin-top: 72pt; -ivy-wrap-flow: both 9pt", ""},
-		{"vml in its column", vml("-20pt", "text", "square"), "float: left; margin-left: 0pt; margin-right: 9pt; margin-top: 72pt; -ivy-wrap-flow: both 9pt", ""},
+		{"vml across", vml("270pt", "text", "tight"), "float: left; margin-left: 269.63pt; margin-right: 9pt; margin-top: 71.63pt; -ivy-wrap-flow: both 9pt", ""},
+		{"vml in its column", vml("-20pt", "text", "square"), "float: left; margin-left: 0pt; margin-right: 9pt; margin-top: 71.63pt; -ivy-wrap-flow: both 9pt", ""},
 		// A position from the margin or from the page is kept in a column.
-		{"vml from the margin", vml("270pt", "margin", "square"), "float: left; margin-left: 270pt; margin-right: 9pt; -ivy-float-position: page 144pt; -ivy-wrap-flow: both 9pt", "page 144pt"},
+		{"vml from the margin", vml("270pt", "margin", "square"), "float: left; margin-left: 269.63pt; margin-right: 9pt; -ivy-float-position: page 143.63pt; -ivy-wrap-flow: both 9pt", "page 143.63pt"},
 		// A shape above and below the text floats from the top of the part
 		// of its paragraph in the column, with no room beside it.
-		{"vml above and below", vml("20pt", "text", "topAndBottom"), "float: left; margin-left: 20pt; margin-right: 0pt; -ivy-float-position: block 72pt", "block 72pt"},
-		{"vml above and below from the line", vml("20pt", "line", "topAndBottom"), "-ivy-float-position: line 72pt", "line 72pt"},
+		{"vml above and below", vml("20pt", "text", "topAndBottom"), "float: left; margin-left: 19.63pt; margin-right: 0pt; -ivy-float-position: block 71.63pt", "block 71.63pt"},
+		{"vml above and below from the line", vml("20pt", "line", "topAndBottom"), "-ivy-float-position: line 71.63pt", "line 71.63pt"},
 		// 50pt wide at 100pt crosses the column, at 60pt it does not
 		{"drawing across", drawing("1270000"), "float: left; margin-left: 100pt; margin-right: 9pt", ""},
 		{"drawing at the right", drawing("762000"), "float: right; margin-right: 10pt; margin-left: 9pt", ""},
@@ -231,7 +232,8 @@ func TestFitText(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			html, _ := convertHTML(t, fixture.DOCX(tt.body))
 			fit := strings.Contains(html, `<span class="fit"`)
-			if fit != tt.fit || fit == strings.Contains(html, "width: 114pt") {
+			// the box holds the line of 0.75 points of the shape
+			if fit != tt.fit || fit == strings.Contains(html, "width: 114.75pt") {
 				t.Errorf("fit = %t, want %t, in the xhtml:\n%s", fit, tt.fit, html)
 			}
 		})

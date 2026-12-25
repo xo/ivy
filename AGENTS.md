@@ -80,7 +80,7 @@ A bare number, such as D3, names a decision of this repository, in
 `docs/decisions/`. A decision of another repository names that repository,
 such as dbmeta D110 or okage D16. An open question has a number, and it is at
 the end of `docs/PLAN.md` until the maintainers answer it. The numbers do not
-repeat. The next decision has the number 126, and the next question is
+repeat. The next decision has the number 127, and the next question is
 question 41.
 
 ## Hard rules
@@ -184,6 +184,7 @@ On 2026-11-25 the repository holds these files:
 | `epub/`, `html/`, `text/`, `fb2/`, `markdown/`, `mobi/`, `chm/` | the ebooks and the documents of text of phase 4, each with its tests and its `testdata/` |
 | `internal/layout/` | the port of the layout and the drawing of WeasyPrint (D15, D21), and the book that puts a whole ebook on pages |
 | `internal/hyphenation/` | the copy of the hyphenation of go-typeset, with the patterns of TeX for English, German, Dutch, Russian and Slovak from hyph-utf8, which the layout and `latex` share (D112) |
+| `internal/thaidict/` | the Thai dictionary of ICU, and the port of its Thai word breaks, with which the layout breaks the lines of Thai text (D124) |
 | `internal/ebook/`, `internal/memfs/`, `internal/charset/` | the code that the ebooks share: the style sheets, the metadata, the text encodings and the pages, a file system in memory, and the encodings of the WHATWG Encoding Standard |
 | `internal/goldmark/` | the copy of goldmark, for Markdown (D7, D21) |
 | `emf/` | EMF, EMF+ and WMF, with EMZ and WMZ, the first format of phase 5 |
@@ -213,6 +214,7 @@ On 2026-11-25 the repository holds these files:
 | `internal/formula/` | the equations of Office Math, MathML and the formulas of OpenDocument, laid out with `texmath` of okage and drawn as an object of the layout |
 | `internal/raster/`, `internal/zipdoc/`, `internal/ooxml/` | the code that the formats share: raster images and pages, zip archives, Office Open XML |
 | `internal/wordnum/` | the number formats of the lists of Word (MSONFC), with the formats of Chinese, Japanese and Korean, which `rtf` and `msdoc` share |
+| `internal/artborder/` | the art borders of the pages of Word, rows of small pictures around a page, which `docx`, `msdoc` and `rtf` share, with the pictures of `ivy.Config.ArtBorders` (D79) |
 | `internal/fixture/` | the files that the tests build in memory |
 | `test/` | the test module, with the oracles (D13) |
 
@@ -234,7 +236,7 @@ Before you stage a change to a document, make sure of these facts:
 3. A new decision has a row in `docs/decisions/README.md`.
 4. A link to another document of this repository goes to a file that exists.
 
-On 2026-12-23 the `go.mod` of ivy requires okage v0.26.4 and magic v0.10.5.
+On 2026-12-25 the `go.mod` of ivy requires okage v0.27.1 and magic v0.10.5.
 If a change needs a commit of okage or magic that is pushed and not tagged,
 require it as a pseudo-version. When okage and magic tag that commit,
 require the tag. A change that needs a commit of okage or magic that is not

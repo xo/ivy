@@ -77,8 +77,10 @@ const gridColor = "#cccccc"
 // prints nothing gives one empty page.
 //
 // A sheet shows at most Limits.MaxObjects / 4 cells and rows in all, with
-// the bands of its columns. At the limit, the sheet stops, its last line
-// says so, and the log has a warning. The sheets after it still show.
+// the bands of its columns. A blank row, which shows no cell, counts as
+// 1/64 of a row, and a sheet shows at most Limits.MaxObjects blank rows.
+// At the limit, the sheet stops, its last line says so, and the log has a
+// warning. The sheets after it still show.
 //
 // A sheet of 32 pages or more is also cut into parts of about 16 pages,
 // which the book lays out on their own (D55). The Splitter of the source
@@ -179,8 +181,12 @@ type writer struct {
 	// columns only when the text goes past it (carry).
 	dataEnd int
 	// nodes counts the elements and the texts of the document, and max
-	// bounds them.
-	nodes, max int
+	// bounds them. blank counts the blank rows, and maxBlank bounds them
+	// (spendBlank). wrote is set when the row that the writer wrote last
+	// wrote a cell (cells).
+	nodes, max      int
+	blank, maxBlank int
+	wrote           bool
 	// stopped is set when the sheet stopped at max.
 	stopped bool
 	// cutText is set when the text of the sheet went past its budget, and
@@ -265,6 +271,7 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 		sh:        sh,
 		used:      make(map[int]bool),
 		max:       max(64, lim.MaxObjects/4),
+		maxBlank:  max(64, lim.MaxObjects),
 		rowBreaks: make(map[int]bool),
 		colBreaks: make(map[int]bool),
 		dataEnd:   -1,
@@ -560,6 +567,28 @@ func (w *writer) spend(n int) bool {
 		return false
 	}
 	w.nodes += n
+	return true
+}
+
+// blankShare is the number of blank rows that count as one node. A page of
+// blank rows counts less than one node.
+const blankShare = 64
+
+// spendBlank counts a blank row: a row that writes only the empty cell that
+// spans its band. It reports whether the sheet can still write rows. A
+// sheet writes at most maxBlank blank rows, so that a sheet of blank pages
+// still stops: Excel prints the blank pages of the 130 columns and the
+// 32770 rows of poi/xls/shared-formula-test.xls, 10729 pages, of which 5
+// have ink.
+func (w *writer) spendBlank() bool {
+	if w.blank >= w.maxBlank {
+		w.stopped = true
+		return false
+	}
+	w.blank++
+	if w.blank%blankShare == 1 {
+		return w.spend(1)
+	}
 	return true
 }
 
@@ -2026,6 +2055,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 				}
 			}
 		}
+		before := w.nodes
 		if !w.spend(1) {
 			return nil
 		}
@@ -2068,6 +2098,12 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 			}
 		}
 		ok := w.cells(i, row, band, cover, text, skipTitles, cr)
+		if ok && !w.wrote && cr == nil && w.headW == 0 {
+			// a blank row gives back what it spent, and counts as a blank
+			// row
+			w.nodes = before
+			ok = w.spendBlank()
+		}
 		w.body.WriteString("</tr>")
 		if rec := w.rec; rec != nil {
 			last := &rec.rows[len(rec.rows)-1]
@@ -2107,11 +2143,11 @@ type carried struct {
 // band, or nil. It returns false when the sheet stops at its limit.
 func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []bool, skipTitles bool, cr *carried) bool {
 	b := &w.body
-	// empty counts the empty cells that the row has not written yet. gap
-	// is set when a merged cell of an earlier row is among their columns.
+	// empty counts the empty cells that the row has not written yet, and
 	// wrote is set when the row wrote a cell.
 	empty := 0
-	gap, wrote := false, false
+	wrote := false
+	defer func() { w.wrote = wrote }()
 	flush := func() bool {
 		if empty == 0 {
 			return true
@@ -2125,7 +2161,7 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			b.WriteString(`<td colspan="` + strconv.Itoa(empty) + `"></td>`)
 		}
 		w.borders(0)
-		empty, gap = 0, false
+		empty = 0
 		return true
 	}
 	for k := 0; k < len(band); k++ {
@@ -2143,7 +2179,14 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		colspan, rowspan := 1, 1
 		if m != nil {
 			if m.started || k != m.lo {
-				gap = gap || empty > 0
+				// the empty cells before a merged cell of an earlier row
+				// end at it: one cell across it would take the columns
+				// after it, and move the cells of the row to the left, as
+				// the rows under the title of poi/xls/landscape-a4-drawing.xls
+				// moved
+				if !flush() {
+					return false
+				}
 				continue
 			}
 			m.started = true
@@ -2416,7 +2459,7 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		b.WriteString("</td>")
 		k += colspan - 1
 	}
-	if empty > 0 && wrote && !gap && !w.style(0).visible() {
+	if empty > 0 && wrote && !w.style(0).visible() {
 		// The empty cells at the end of a row draw nothing, so the row
 		// leaves them out, which saves their styles and their boxes. They
 		// still count, so that the sheet stops at the same cell.
@@ -2589,9 +2632,11 @@ func (w *writer) anchored(cell *Cell, st *Style, m *mergeState) bool {
 // page: the alignment of the style. In a sheet of Excel, a text of the
 // alignment General goes to the right when it starts with a letter of a
 // script from right to left, such as Hebrew (leadsRTL), in both
-// directions of the sheet. In a sheet from right to left of another
-// program, it goes to the right when its first letter with a direction is
-// of such a script. A text of the alignment
+// directions of the sheet. In a sheet of another program, it goes to the
+// right when its first letter with a direction is of such a script (rtlText),
+// in both directions of the sheet: LibreOffice prints the Arabic names of
+// datasets/csv/country-codes.csv at the right of their cells in a sheet
+// from left to right. A text of the alignment
 // General that goes up goes to the right in every sheet of Excel. align
 // returns "" or "general" for a number of the alignment General: the class
 // n of the cell puts it at the right in every sheet, as the numbers of
@@ -2615,22 +2660,27 @@ func (w *writer) align(cell *Cell, st *Style) string {
 		if leadsRTL(cell) {
 			return "right"
 		}
-	} else if w.sh.RightToLeft && rtlText(cell) {
+	} else if rtlText(cell) {
 		return "right"
 	}
 	return st.HAlign
 }
 
-// leadsRTL reports whether the first character of the text of a cell after
-// its digits, its spaces and its signs @ is a letter of a script from
-// right to left. Excel puts a text of the alignment General that starts so
-// at the right of its cell, and any other text at the left, in a sheet
-// from left to right and in a sheet from right to left, whatever its
-// reading order: the probe c126-rtl.xlsx of round 23 of the review prints
-// "שלום abc" and "123 שלום" at the right, and "abc שלום", "(שלום)" and
-// "- مرحبا" at the left, and the sheets "rtl" and "ltr" of the probe
-// c135-rtl.xlsx of round 24 print "@שלום" and " שלום" at the right, and
-// "(שלום)", "...שלום", "#1 שלום" and "abc" at the left.
+// leadsRTL reports whether the first letter of the text of a cell is a
+// letter of a script from right to left, and no sign from U+0021 to U+002F
+// ("!" to "/") or LEFT-TO-RIGHT MARK comes before it. Excel skips the other
+// characters before the first letter: the digits, the spaces and the other
+// signs, such as "@", "?", "[", "§" and "€". Excel puts a text of the
+// alignment General that starts so at the right of its cell, and any other
+// text at the left, in a sheet from left to right and in a sheet from
+// right to left, whatever its reading order: the probe c126-rtl.xlsx of
+// round 23 of the review prints "שלום abc" and "123 שלום" at the right,
+// and "abc שלום", "(שלום)" and "- مرحبا" at the left. The sheets "ltr" and
+// "rtl" of the probe c142-at.xlsx of round 25 print "@שלום", "@@שלום",
+// "1@שלום", "?שלום", ":שלום", "`שלום", "{שלום", "~שלום", "§שלום" and the
+// text after a no-break space at the right, and "@(שלום", "@-שלום",
+// "!שלום", "'שלום", "-שלום", "/שלום", "1.5 שלום", "@abc" and the text
+// after a LEFT-TO-RIGHT MARK at the left.
 func leadsRTL(cell *Cell) bool {
 	text := cell.Text
 	if len(cell.Runs) > 0 {
@@ -2641,10 +2691,12 @@ func leadsRTL(cell *Cell) bool {
 		text = b.String()
 	}
 	for _, r := range text {
-		if unicode.IsSpace(r) || (r >= '0' && r <= '9') || r == '@' {
-			continue
+		switch {
+		case unicode.IsLetter(r):
+			return rtlLetter(r)
+		case r >= '!' && r <= '/', r == '\u200e':
+			return false
 		}
-		return rtlLetter(r)
 	}
 	return false
 }

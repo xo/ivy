@@ -559,6 +559,7 @@ func (c *converter) pageRules(s *section) {
 // the corner of the paper.
 func (c *converter) pageBorders(s *section) {
 	var lines, art [4]string
+	color := [4]int{-1, -1, -1, -1}
 	// size is the size of the border of each side, and inset the distance
 	// from its outside to its line: the width of the line and 0, or the
 	// size of an art border, whose line is in its middle. An art border
@@ -568,7 +569,7 @@ func (c *converter) pageBorders(s *section) {
 	for i, v := range s.borders {
 		if art[i] = c.artBorder(v); art[i] != "" {
 			_, space[i] = border(v)
-			size[i], drawn = artSize(v), true
+			size[i], color[i], drawn = artSize(v), artColor(v), true
 			continue
 		}
 		lines[i], space[i] = border(v)
@@ -643,7 +644,7 @@ func (c *converter) pageBorders(s *section) {
 	if lines != [4]string{} {
 		c.w.WriteString(`<div style="` + attrText(st.String()) + `"></div>`)
 	}
-	c.writeArt(art, size, left, top, right, bottom)
+	c.writeArt(art, size, color, left, top, right, bottom)
 	c.w.WriteString(`</div></div>`)
 }
 

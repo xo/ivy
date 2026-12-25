@@ -295,6 +295,16 @@ line is the sum of the advances of its clusters, with the letter spacing
 and the word spacing. A line does not shape its text again: a long text
 is shaped once, and its lines are measured from its clusters.
 
+### Thai
+
+UAX #14 gives no opportunity to break a line inside a run of Thai
+characters, because Thai puts no space between its words. The layout breaks
+such a run between its words, as ICU and Chrome do (D124).
+`internal/thaidict` holds `thaidict`, the Thai dictionary of ICU, and the
+rules of ThaiBreakEngine of ICU. They take the longest words that the next
+words follow, and they join a text that no word matches to the word before
+it.
+
 ### The hyphenation
 
 The text whose `hyphens` is `auto` is hyphenated with the patterns of TeX
@@ -1075,6 +1085,20 @@ style sheet names each one with the prefix `-ivy-`, such as
     Liberation Sans, the formula is 1.116 times the font size. The book
     style of `internal/ebook` sets `x-height`, and an HTML file keeps
     `auto`. The property is inherited. See `handleMath`.
+26. `-ivy-hyphenate-limit-lines` is `no-limit`, the initial value, or an
+    integer from 1. It is `hyphenate-limit-lines` of CSS Text Module Level
+    4. With an integer, a line does not hyphenate a word with the patterns
+    of `hyphens: auto` when that many lines in a row before it, in the
+    same block, end in the `hyphenate-character`. A line that a soft hyphen
+    breaks counts too. `docx` gives the `w:consecutiveHyphenLimit` of a
+    document that sets `w:autoHyphenation` (D112). The property is
+    inherited. See `hyphenLimitReached`.
+27. `-ivy-hyphenate-caps` is `auto`, the initial value, or `none`. With
+    `none`, `hyphens: auto` does not hyphenate a word whose letters are
+    all capital letters, such as "WORKBOOKS". It can still hyphenate the
+    next word of the line. `docx` gives `none` to a document that sets
+    `w:autoHyphenation` and `w:doNotHyphenateCaps` (D112). The property is
+    inherited. See `allCaps`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the
@@ -1295,7 +1319,9 @@ Each guard is marked with `Port:` in the code.
 9. The runs of a line from right to left are in the reverse order. Pango
    orders the runs with the levels of the bidirectional algorithm.
 10. The language does not change the opportunities to break the lines.
-    Pango tailors the rules for some languages.
+    Pango tailors the rules for some languages. Thai text breaks between
+    the words of the dictionary of ICU in `internal/thaidict`, in every
+    language, as Chrome breaks it. Pango breaks it with libthai (D124).
 11. The hyphenation of `hyphens: auto` takes the patterns of TeX in
     `internal/hyphenation`, not Pyphen and its dictionaries (D112). See
     "The hyphenation". A word can break in other places than in upstream.

@@ -508,16 +508,16 @@ func TestChartExStyle(t *testing.T) {
 	}
 }
 
-// TestChartExEmptyTitle checks that a title without text shows the name
-// of the only series, and "Chart Title" for a series without a name, as
-// PowerPoint draws the waterfall of
-// libreoffice/pptx/forum-mso-de-138303.pptx.
+// TestChartExEmptyTitle checks that a title without text shows "Chart
+// Title", with or without the name of a series, as PowerPoint draws the
+// waterfall of libreoffice/pptx/forum-mso-de-138303.pptx and a waterfall
+// with a named series.
 func TestChartExEmptyTitle(t *testing.T) {
 	buf := strings.Replace(string(exXML("", "waterfall", "", []string{"a"}, []float64{1})), `<cx:plotArea>`, `<cx:title pos="t" align="ctr" overlay="0"/><cx:plotArea>`, 1)
 	for _, c := range []struct {
 		name, buf string
 	}{
-		{"S", buf},
+		{"Chart Title", buf},
 		{"Chart Title", strings.Replace(buf, `<cx:tx><cx:txData><cx:v>S</cx:v></cx:txData></cx:tx>`, "", 1)},
 	} {
 		ch, err := Parse([]byte(c.buf), Options{})
@@ -552,5 +552,37 @@ func TestWaterfallConnectors(t *testing.T) {
 	off := gray(`<cx:layoutPr><cx:visibility connectorLines="0"/></cx:layoutPr>`)
 	if on < off+40 {
 		t.Errorf("expected the connector lines, got %d gray pixels with them and %d without", on, off)
+	}
+}
+
+// TestWaterfallValueLine checks that a waterfall draws the line of its
+// axis of values, a vertical line in the color of the gridlines, as
+// PowerPoint draws libreoffice/pptx/forum-mso-de-138303.pptx.
+func TestWaterfallValueLine(t *testing.T) {
+	column := func(layout string) int {
+		c, err := Parse(exXML("", layout, "", []string{"a", "b", "c", "d"}, []float64{10, -4, 3, 2}), Options{Theme: testTheme(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pm := render(t, c, 400, 300)
+		// the tallest column of gray pixels in the left half
+		best := 0
+		for x := range 200 {
+			best = max(best, count(pm, gridGray, x, 0, x+1, 300))
+		}
+		return best
+	}
+	if n := column("waterfall"); n < 150 {
+		t.Errorf("expected the line of the axis of values of a waterfall, got a column of %d gray pixels", n)
+	}
+}
+
+// TestWaterfallLabelGap checks that the labels of the axes of a waterfall
+// keep the room that PowerPoint adds to them.
+func TestWaterfallLabelGap(t *testing.T) {
+	fall := &plane{c: &Chart{plots: []*plot{{special: "waterfall"}}}}
+	bars := &plane{c: &Chart{plots: []*plot{{}}}}
+	if d := fall.labelGap(axis{}) - bars.labelGap(axis{}); d != waterfallGap {
+		t.Errorf("expected %g points more room for the labels of a waterfall, got %g", waterfallGap, d)
 	}
 }

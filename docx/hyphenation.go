@@ -1,6 +1,8 @@
 package docx
 
 import (
+	"strconv"
+
 	"github.com/xo/ivy/internal/ooxml"
 	"github.com/xo/okage/roxmltree"
 )
@@ -9,6 +11,10 @@ import (
 // w:hyphenationZone, in points: 360 twentieths of a point (ECMA-376 Part 1,
 // 17.15.1.53).
 const defaultHyphenationZone = 18
+
+// maxHyphenLimit is the largest w:consecutiveHyphenLimit that the
+// conversion keeps. A larger one sets no limit in practice.
+const maxHyphenLimit = 1000
 
 // hyphenation holds the settings of the automatic hyphenation of a
 // document (D112).
@@ -21,13 +27,16 @@ type hyphenation struct {
 	// hyphenate-limit-zone does.
 	zone    float64
 	hasZone bool
+	// limit is the number of lines in a row that can end in a hyphen,
+	// from w:consecutiveHyphenLimit, or 0 for no limit.
+	limit int
+	// noCaps is set by w:doNotHyphenateCaps: Word does not hyphenate a
+	// word of capital letters.
+	noCaps bool
 }
 
 // hyphenationSetting reads the element n of the settings when it is a
 // setting of the hyphenation, and reports whether it is.
-//
-// The layout has no property for w:consecutiveHyphenLimit and
-// w:doNotHyphenateCaps, so the conversion does not read them.
 func (c *converter) hyphenationSetting(n roxmltree.Node) bool {
 	switch n.TagName().Name() {
 	case "autoHyphenation":
@@ -36,6 +45,14 @@ func (c *converter) hyphenationSetting(n roxmltree.Node) bool {
 		if v := number(ooxml.Attr(n, "val"), -1); v >= 0 {
 			c.hyphenation.zone, c.hyphenation.hasZone = v/20, true
 		}
+	case "consecutiveHyphenLimit":
+		// ST_DecimalNumber; 0 and a bad value set no limit.
+		c.hyphenation.limit = 0
+		if v := number(ooxml.Attr(n, "val"), 0); v >= 1 && v <= maxHyphenLimit {
+			c.hyphenation.limit = int(v)
+		}
+	case "doNotHyphenateCaps":
+		c.hyphenation.noCaps = on(ooxml.Attr(n, "val"))
 	default:
 		return false
 	}
@@ -62,7 +79,14 @@ func (c *converter) hyphenationStyle(ppr props) string {
 	if c.hyphenation.hasZone {
 		zone = c.hyphenation.zone
 	}
-	return "hyphens: auto; hyphenate-limit-chars: auto 2 3; hyphenate-limit-zone: " + pt(zone)
+	css := "hyphens: auto; hyphenate-limit-chars: auto 2 3; hyphenate-limit-zone: " + pt(zone)
+	if c.hyphenation.limit > 0 {
+		css += "; -ivy-hyphenate-limit-lines: " + strconv.Itoa(c.hyphenation.limit)
+	}
+	if c.hyphenation.noCaps {
+		css += "; -ivy-hyphenate-caps: none"
+	}
+	return css
 }
 
 // defaultLang is the language of the text without a w:val of w:lang in a

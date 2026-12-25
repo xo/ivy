@@ -15,6 +15,7 @@ import (
 	"github.com/xo/okage/svg"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/artborder"
 	"github.com/xo/ivy/internal/charset"
 	ivyfont "github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/fontdb"
@@ -217,6 +218,9 @@ type sectionProps struct {
 	// lineGrid is set when the lines snap to it.
 	linePitch int
 	lineGrid  bool
+	// pageBorders are the borders of the pages of the section, from
+	// \pgbrdrt, \pgbrdrl, \pgbrdrb and \pgbrdrr.
+	pageBorders pageBorders
 }
 
 // lineNumbers returns the value of -ivy-line-numbers of the section, or ""
@@ -475,6 +479,11 @@ type converter struct {
 	running    map[string]string
 	hfNum      int
 	files      int
+	// art holds the pictures of Config.ArtBorders that the conversion
+	// adds to fs, and bordered is set when the open section has borders
+	// of its pages.
+	art      *artborder.Set
+	bordered bool
 
 	// lists holds the list table and the counters of the lists.
 	lists *listTable

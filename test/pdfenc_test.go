@@ -316,7 +316,6 @@ var pdfencDiffers = map[string]string{
 	"libreoffice/docx/tdf130088.docx":                 denseDiffers,
 	"libreoffice/odp/slide-tile-background.odp":       pictureDiffers,
 	"libreoffice/odt/horizontal-multilevel.odt":       mupdfTurned,
-	"libreoffice/odt/tables-move-backwards.odt":       thinStrokes,
 	"libreoffice/odt/tdf122800.odt":                   mupdfTurned,
 	"libreoffice/odt/tdf127304.odt":                   mupdfTurned,
 	"libreoffice/odt/tdf152106.odt": "page 4 is a picture of a gradient over the whole page, which Poppler scales " +
@@ -324,8 +323,8 @@ var pdfencDiffers = map[string]string{
 	"libreoffice/pptx/tdf128206.pptx":    mupdfTurned,
 	"pdfjs/pdf/copy-paste-ligatures.pdf": textDiffers,
 	"pdfjs/pdf/issue16316.pdf":           textDiffers,
-	"pdfjs/pdf/issue7454.pdf": "the lines of the table are strokes of 0.25 points, which ivy widens to a pixel on the " +
-		"screen, and which the written file holds as fills that no viewer widens (BACKLOG.md item 49)",
+	"pdfjs/pdf/issue7454.pdf": "the text of the source file is paths, which Poppler fills darker than ivy and MuPDF. " +
+		"Poppler draws the source file about as far from the source page of ivy",
 	"pdfjs/pdf/perf-patterns-tiling-colored.pdf":                               "Poppler draws the tiles of the fine patterns at another phase than ivy and MuPDF",
 	"pdfjs/pdf/perf-text-cff.pdf":                                              textDiffers,
 	"pdfjs/pdf/perf-text-labels.pdf":                                           textDiffers,
@@ -333,10 +332,6 @@ var pdfencDiffers = map[string]string{
 	"pdfjs/pdf/text-office-nonembedded.pdf":                                    textDiffers,
 	"poi/doc/cap-stanford-edu-profiles-viewbiosketch-facultyid-4009-name-.doc": denseDiffers,
 	"poi/ppt/backgrounds.ppt":                                                  "Poppler draws the tiles of the background at another phase than ivy and MuPDF",
-	"poi/xls/36947.xls":                                                        thinStrokes,
-	"poi/xls/external-name.xls":                                                thinStrokes,
-	"poi/xls/landscape-a4-drawing.xls":                                         thinStrokes,
-	"poi/xlsx/structured-refs-lots-with-lookups.xlsx":                          thinStrokes,
 	"poi/xlsx/poc-shared-strings.xlsx": "a crafted file whose cells hold the most text that the limits let through: " +
 		"small dense text, as textDiffers says",
 	"repo/pdf/font-type3-widths-with-matrix.pdf": "the glyphs of the Type 3 font are image masks, which the written file holds as " +
@@ -351,8 +346,6 @@ const (
 	pictureDiffers = "a picture of fine detail, which the viewer scales down with another filter"
 	denseDiffers   = "a page of small dense text in an embedded font, which Poppler draws lighter than ivy and MuPDF, " +
 		"also at 4 times the resolution"
-	thinStrokes = "the lines of the table are thinner than a pixel at 72 dots for each inch. The layout draws them at " +
-		"their width, and the PDF reader of ivy widens them to a pixel, as hayro does (D118)"
 	mupdfTurned = "MuPDF 1.28 draws a text that turns by 45 degrees with huge glyphs. It draws the same text right " +
 		"at 30 degrees, and the PDF file of LibreOffice of libreoffice/pptx/tdf128206.pptx in the same way"
 	textDiffers = "small dense text: the glyphs of a PDF file stay paths (D58), and Poppler fills them with another " +

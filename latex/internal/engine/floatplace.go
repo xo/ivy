@@ -84,12 +84,7 @@ const FloatPlacementSubstrate = `
 %
 % ivy: a float sets its body with no indent and not centered, with
 % \gotex@ivyfloatreset of ivy_herefloat.go.
-%
-% ivy: a float that LaTeX sets here, such as a figure[h], ends as the output
-% routine ends it: \vskip\intextsep, and \lastskip zero, so the \addvspace
-% of a heading after it adds its space. ivy_herefloat.go marks the two
-% skips, so that a float at the top of a page keeps the old space.
-\long\def\gotex@herefloat#1{\par\addvspace\intextsep\gotex@floatskip0\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\vskip\intextsep\gotex@floatskip1\vskip\z@}\gotex@ivyfloatreset\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
+
 \def\@float#1{\gotex@floatbegin{#1}}
 `
 
@@ -119,7 +114,6 @@ func (e *Engine) doFloatBegin() {
 	// \@currenvir and sends this float down the inline path with no \@captype —
 	// see scanOptBracketToksNoExpand for the whole shape.
 	forceHere := false // [H] (float.sty): truly inline, never floated
-	here := false      // ivy: [h] without [H], see ivy_herefloat.go
 	if toks, ok := e.scanOptBracketToksNoExpand(); ok {
 		for _, t := range toks {
 			if !t.cs_ && t.ch == 'H' {
@@ -129,7 +123,6 @@ func (e *Engine) doFloatBegin() {
 		if s := placementBits(toks); s != "" {
 			place = floatSpecifier(s)
 		}
-		here = hereOnly(toks)
 	}
 	// Capture is only safe when \@float is the body of a STANDARD float environment
 	// (\@currenvir is figure/table/figure*/table*): then \end{\@currenvir} bounds the
@@ -141,19 +134,9 @@ func (e *Engine) doFloatBegin() {
 	// A float type declared by \newfloat (algorithm, program, …) is its own environment,
 	// so env == kind bounds its body just as figure/table do.
 	env := e.currentEnvName()
-	// ivy: a float that asks for h stays inline, as before the update, and an [h]
-	// float takes the space of \@addtocurcol (ivy_herefloat.go).
-	if e.inTwoColumnRegion() || forceHere || strings.ContainsRune(place, 'h') || !(isStandardFloatEnv(env) || env == kind) {
+	if e.inTwoColumnRegion() || forceHere || !(isStandardFloatEnv(env) || env == kind) {
 		// The [placement] was consumed above, so the inline helper just typesets the body.
-		// ivy: a float that LaTeX sets here takes the space of \@addtocurcol below it.
-		helper := "gotex@inlinefloat"
-		if here && !e.inTwoColumnRegion() && isStandardFloatEnv(env) {
-			helper = "gotex@herefloat"
-			if e.hereInParagraph(env, kind) { // ivy: see ivy_herefloat.go
-				return
-			}
-		}
-		e.push(append([]tok{csTok(helper)}, braceNameToks(kind)...))
+		e.push(append([]tok{csTok("gotex@inlinefloat")}, braceNameToks(kind)...))
 		return
 	}
 	e.define("@captype", &meaning{kind: mMacro, body: stringToToks(kind)}, true)

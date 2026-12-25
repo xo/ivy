@@ -260,7 +260,7 @@ func (p *parser) inlineShape(b []byte) (*odraw.Shape, []odraw.Entry) {
 		sh := odraw.ReadShape(b[8 : 8+h.Size])
 		entries := odraw.ReadEntries(b[8+h.Size:], p.lim.MaxObjects)
 		if len(entries) == 0 {
-			if e, ok := firstEntry(b, p.s.word, p.lim.MaxMemory, 8); ok {
+			if e, ok := p.firstEntry(b, 8); ok {
 				entries = []odraw.Entry{e}
 			}
 		}
@@ -277,7 +277,7 @@ func (p *parser) inlineShape(b []byte) (*odraw.Shape, []odraw.Entry) {
 		}
 		return sh, entries
 	}
-	if e, ok := firstEntry(b, p.s.word, p.lim.MaxMemory, 8); ok {
+	if e, ok := p.firstEntry(b, 8); ok {
 		return nil, []odraw.Entry{e}
 	}
 	return nil, nil
@@ -285,9 +285,12 @@ func (p *parser) inlineShape(b []byte) (*odraw.Shape, []odraw.Entry) {
 
 // firstEntry returns the first entry of the records in b with a picture
 // that odraw reads: an OfficeArtFBSE, whose picture can be in the stream
-// WordDocument, or a picture record alone. A metafile stays within
-// maxMemory bytes. It looks into the containers, depth deep at most.
-func firstEntry(b, word []byte, maxMemory int64, depth int) (odraw.Entry, bool) {
+// WordDocument, or a picture record alone. It looks into the containers,
+// depth deep at most. Each picture that it reads counts against MaxMemory,
+// with the pictures that it read for the other inline pictures, also when
+// many entries name the same picture (D125). It stops when they pass
+// MaxMemory.
+func (p *parser) firstEntry(b []byte, depth int) (odraw.Entry, bool) {
 	if depth <= 0 {
 		return odraw.Entry{}, false
 	}
@@ -299,12 +302,19 @@ func firstEntry(b, word []byte, maxMemory int64, depth int) (odraw.Entry, bool) 
 		rec, body := b[:8+h.Size], b[8:8+h.Size]
 		switch {
 		case h.Ver == 0xF:
-			if e, ok := firstEntry(body, word, maxMemory, depth-1); ok {
+			if e, ok := p.firstEntry(body, depth-1); ok {
 				return e, true
 			}
 		case h.Type == odraw.RecFBSE:
 			for _, e := range odraw.ReadEntries(rec, 1) {
-				if odraw.Data(e.Record(word), maxMemory) != nil {
+				blip := e.Record(p.s.word)
+				left := p.lim.MaxMemory - p.blipMemory
+				size := blipSize(blip)
+				if size > left {
+					return odraw.Entry{}, false
+				}
+				p.blipMemory += size
+				if odraw.Data(blip, left) != nil {
 					return e, true
 				}
 			}
@@ -314,6 +324,32 @@ func firstEntry(b, word []byte, maxMemory int64, depth int) (odraw.Entry, bool) 
 		b = b[8+h.Size:]
 	}
 	return odraw.Entry{}, false
+}
+
+// blipSize returns the bytes that odraw.Data can take to read the
+// OfficeArtBlip record at the start of b: the size of the record, or the
+// size of its picture after decompression when it is a metafile and that
+// size is larger (MS-ODRAW 2.2.31).
+func blipSize(b []byte) int64 {
+	h, ok := odraw.ReadHeader(b)
+	if !ok {
+		return 0
+	}
+	size := int64(min(uint64(h.Size), uint64(len(b)-8)))
+	switch h.Type {
+	case odraw.RecBlipEMF, odraw.RecBlipWMF, odraw.RecBlipPICT:
+		// the identifiers, of 32 bytes for an odd instance, then the
+		// OfficeArtMetafileHeader, which starts with the size of the
+		// picture after decompression
+		uids := 16
+		if h.Inst&1 == 1 {
+			uids = 32
+		}
+		if size >= int64(uids)+4 {
+			size = max(size, int64(le.Uint32(b[8+uids:])))
+		}
+	}
+	return size
 }
 
 // The types of the picture records of Office Drawing (MS-ODRAW 2.2.23).

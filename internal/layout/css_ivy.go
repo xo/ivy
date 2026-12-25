@@ -128,6 +128,11 @@
 //     FontConfiguration.scaledChain (D104).
 //   - -ivy-math-size gives a formula of MathML the x-height of the text,
 //     as MathJax in calibre scales it, see validateMathSize (D90).
+//   - -ivy-hyphenate-limit-lines limits the number of lines in a row that
+//     end in a hyphen, as w:consecutiveHyphenLimit of Word does, see
+//     validateHyphenateLimitLines (D112).
+//   - -ivy-hyphenate-caps keeps a word of capital letters whole, as
+//     w:doNotHyphenateCaps of Word does, see validateHyphenateCaps (D112).
 //
 // It also adds the keyword -ivy-internal-center of text-align, which
 // centers a th as Chromium does, see computeTextAlign.
@@ -191,6 +196,9 @@ var ivyProperties = map[string]bool{
 	"line-grid":           true,
 	"font-charset":        true,
 	"math-size":           true,
+
+	"hyphenate-limit-lines": true,
+	"hyphenate-caps":        true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -812,6 +820,33 @@ func validateLineGrid(tokens []tinycss2.Node, _ string) (Value, error) {
 // (D77).
 var validateLineBreak = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "word" || keyword == "word97"
+})
+
+// validateHyphenateLimitLines validates -ivy-hyphenate-limit-lines:
+// 'no-limit' or an integer from 1, the hyphenate-limit-lines of CSS Text
+// Module Level 4. With an integer, hyphens: auto does not hyphenate the
+// next line of a block after that many lines in a row that end in a
+// hyphen, as Word limits the consecutive hyphens of a document. The
+// property is inherited (D112).
+func validateHyphenateLimitLines(tokens []tinycss2.Node, _ string) (Value, error) {
+	if getSingleKeyword(tokens) == "no-limit" {
+		return String("no-limit"), nil
+	}
+	if len(tokens) != 1 {
+		return nil, nil
+	}
+	if n, ok := numberValue(getNumber(tokens[0], false, true), true).(Int); ok && n >= 1 {
+		return n, nil
+	}
+	return nil, nil
+}
+
+// validateHyphenateCaps validates -ivy-hyphenate-caps: 'auto' or 'none'.
+// With 'none', hyphens: auto does not hyphenate a word whose letters are
+// all capital letters, as Word does with w:doNotHyphenateCaps. The
+// property is inherited (D112).
+var validateHyphenateCaps = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "none"
 })
 
 // validateBreakJustify validates -ivy-break-justify: 'none' or 'justify'.

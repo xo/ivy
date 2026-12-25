@@ -246,6 +246,17 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 	case "center":
 		x = (colWidth - w) / 2
 	}
+	// Word centers the line of a shape on its outline, so half of the line
+	// is outside the box of the style. The box of the layout holds the
+	// whole line in its border. On pages 1 and 2 of
+	// libreoffice/docx/mixed-orientation.docx, the line of 0.75 points of
+	// the ellipse and of the rectangle starts 0.375 points left of their
+	// boxes.
+	bw, bh := w, h
+	if stroke != "" {
+		x, y = x-weight/2, y-weight/2
+		bw, bh = w+weight, h+weight
+	}
 	wrap, side := "", ""
 	for e := range shape.Children() {
 		if e.IsElement() && e.TagName().Name() == "wrap" {
@@ -275,7 +286,7 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 		c.floatSeq = c.paraSeq
 		if x+w/2 > colWidth/2 && !crossesColumn(sec, x, w) && !fit {
 			s.set("float", "right")
-			s.set("margin-right", pt(max(colWidth-x-w, 0)))
+			s.set("margin-right", pt(max(colWidth-x-bw, 0)))
 			s.set("margin-left", "9pt")
 		} else {
 			s.set("float", "left")
@@ -305,7 +316,7 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 				// The shape can be narrower than w.
 				s.set("margin-right", pt(max(colWidth-x, 0)))
 			} else {
-				s.set("margin-right", pt(max(colWidth-x-w, 0)))
+				s.set("margin-right", pt(max(colWidth-x-bw, 0)))
 			}
 			s.set("-ivy-float-position", position)
 			if avoid {
@@ -355,9 +366,9 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 		}
 	}
 	if !fit {
-		s.set("width", pt(w))
+		s.set("width", pt(bw))
 	}
-	s.set("height", pt(h))
+	s.set("height", pt(bh))
 	s.set("box-sizing", "border-box")
 	// The first line of the box does not take the indent of the first
 	// line of its paragraph, which CSS inherits.

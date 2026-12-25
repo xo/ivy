@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/artborder"
 )
 
 // This file writes the sections of a document: each section on pages of its
@@ -54,6 +55,9 @@ type docSection struct {
 	// of the section takes, or 0: a continuous section after a section that
 	// holds no paragraph goes on with the page of that section.
 	first int
+	// art holds the pictures of the art borders of ivy.Config.ArtBorders,
+	// or nil without them.
+	art *artborder.Set
 }
 
 // docSections reads the sections of the document, with their pages and
@@ -61,12 +65,13 @@ type docSection struct {
 // of their headers and footers, by the key of the story.
 func (p *parser) docSections(ctx context.Context, paper ivy.Paper) ([]docSection, map[string]string, error) {
 	plc, n := p.sedPlc()
+	art := p.artPictures()
 	if n == 0 {
-		return []docSection{{name: "s1", page: p.sectionPage(0, paper)}}, nil, nil
+		return []docSection{{name: "s1", page: p.sectionPage(0, paper), art: art}}, nil, nil
 	}
 	secs := make([]docSection, n)
 	for i := range secs {
-		secs[i] = docSection{cp: u32(plc, 4*i), page: p.sectionPage(i, paper), name: "s" + strconv.Itoa(i+1), running: storyNames}
+		secs[i] = docSection{cp: u32(plc, 4*i), page: p.sectionPage(i, paper), name: "s" + strconv.Itoa(i+1), running: storyNames, art: art}
 	}
 	stories := p.headerStories(n)
 	running := map[string]string{}
@@ -141,15 +146,37 @@ func bordersName(s docSection) string {
 	return "pb-" + s.name
 }
 
+// artPictures returns the pictures of the art borders of
+// ivy.Config.ArtBorders, which it adds to the media of the document, or nil
+// without them.
+func (p *parser) artPictures() *artborder.Set {
+	return artborder.NewSet(p.cfg.ArtBorders, p.lim.MaxMemory, p.lim.MaxPixels, func(path string, data []byte) bool {
+		if len(p.media) >= p.lim.MaxObjects {
+			return false
+		}
+		p.media = append(p.media, media{name: path, data: data})
+		return true
+	})
+}
+
 // pageBorders returns the HTML of the running element of the borders of
 // the pages of the section s, or "" when its pages have no borders. The
 // element is a box at the distance of each border from the edge of the
 // page, or from the text when pgbOffsetFrom, bits 5 to 7 of pgbProp, is
 // 0, as docx does for w:pgBorders. The box is in the margin box at the top
 // left corner of the page, which is at the corner of the paper.
+//
+// A brcType of 64 or more is an art border, whose number is the type
+// minus 63, as \brdrartN of RTF numbers it. Word writes its width in whole
+// points in the byte of the width, which brc80 and brc97 read in eighths
+// of a point. When s.art holds its pictures, the border draws them, in the
+// color of the border, or in their own colors for the color 0, which is
+// also the automatic color. Without them it draws a line.
 func pageBorders(s docSection) string {
 	pg := s.page
 	var size, space [4]float64
+	var art [4]string
+	color := [4]int{-1, -1, -1, -1}
 	drawn := false
 	for i, br := range pg.borders {
 		if br.none() {
@@ -157,6 +184,12 @@ func pageBorders(s docSection) string {
 		}
 		drawn = true
 		size[i], space[i] = br.paraWidth(), float64(br.space)
+		if name := artborder.Name(int(br.typ) - 63); name != "" && s.art.Has(name) {
+			art[i], size[i] = name, min(max(br.width*8, 1), 31)
+			if br.color != 0 {
+				color[i] = int(br.color)
+			}
+		}
 	}
 	if !drawn {
 		return ""
@@ -174,18 +207,35 @@ func pageBorders(s docSection) string {
 	}
 	style := "position: absolute; left: " + num(left) + "pt; top: " + num(top) + "pt; width: " + num(right-left) +
 		"pt; height: " + num(bottom-top) + "pt; box-sizing: border-box"
+	lines := false
 	for i, side := range [...]string{"top", "left", "bottom", "right"} {
 		br := pg.borders[i]
-		if br.none() {
+		if br.none() || art[i] != "" {
 			continue
 		}
+		lines = true
 		style += "; border-" + side + ": " + br.cssOf(br.paraWidth())
 		if v, _ := br.lines(); v != "" {
 			style += "; -ivy-border-" + side + "-lines: " + v
 		}
 	}
-	return `<div style="position: running(` + bordersName(s) + `)"><div style="position: relative; height: 0"><div style="` +
-		style + `"></div></div></div>` + "\n"
+	var b strings.Builder
+	b.WriteString(`<div style="position: running(` + bordersName(s) + `)"><div style="position: relative; height: 0">`)
+	if lines {
+		b.WriteString(`<div style="` + style + `"></div>`)
+	}
+	// the art borders are in the order top, right, bottom and left
+	var sides [4]string
+	var widths [4]float64
+	var colors [4]int
+	for k, i := range [4]int{0, 3, 2, 1} {
+		sides[k], widths[k], colors[k] = art[i], size[i], color[i]
+	}
+	for _, t := range s.art.Layout(sides, widths, colors, left, top, right, bottom) {
+		b.WriteString(t.HTML())
+	}
+	b.WriteString("</div></div>\n")
+	return b.String()
 }
 
 // shapesKey ends the key of the HTML of the shapes that a footer puts into

@@ -306,6 +306,40 @@ func canBreakTextStyle(text string, style *Style) bool {
 	return ok
 }
 
+// hyphenLimitReached reports whether the lines in a row before the line
+// that the layout places, which end in a hyphen, reach the limit of
+// -ivy-hyphenate-limit-lines of style. The line then does not hyphenate a
+// word with the patterns, as Word limits its consecutive hyphens (D112).
+func hyphenLimitReached(lc *layoutContext, style *Style) bool {
+	limit, ok := style.Get("hyphenate_limit_lines").(Int)
+	return ok && lc.hyphenLines >= int(limit)
+}
+
+// endsInHyphen reports whether the last text of line ends in the
+// hyphenate-character of its style, which the layout adds where it
+// hyphenates a word.
+func endsInHyphen(line *Box) bool {
+	for line != nil {
+		var last *Box
+		for _, child := range line.Children {
+			if child.IsInNormalFlow() {
+				last = child
+			}
+		}
+		switch {
+		case last == nil:
+			return false
+		case last.Kind == KindText:
+			hyphen := str(last.Style.Get("hyphenate_character"))
+			return hyphen != "" && strings.HasSuffix(last.Text, hyphen)
+		case !last.IsParent() || last.IsAtomicInlineLevel():
+			return false
+		}
+		line = last
+	}
+	return false
+}
+
 // trailingSpace reports whether Word leaves r out of the height of a line
 // when it ends the line: a space, a tab, an en space, an em space or a
 // four-per-em space. The other spaces, such as a no-break space, count

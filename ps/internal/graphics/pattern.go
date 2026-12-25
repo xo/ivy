@@ -204,7 +204,7 @@ func (m *Machine) renderTile(pat *pattern) {
 		for j := -1; j <= 1; j++ {
 			dev.Save()
 			dev.Concat(okage.TransformFromTranslate(float32(float64(i)*pw), float32(float64(j)*ph)))
-			rec.Replay(dev, 1)
+			rec.Replay(dev)
 			dev.Restore()
 		}
 	}

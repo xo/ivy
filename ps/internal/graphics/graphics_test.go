@@ -61,7 +61,7 @@ func render(t *testing.T, p Page) pixmap {
 	pix.Fill(okage.ColorFromRGBA8(255, 255, 255, 255))
 	s := float32(1 / resolutionScale)
 	dev := display.NewOkage(pix, okage.TransformFromScale(s, s))
-	p.List.Replay(dev, 1/resolutionScale)
+	p.List.Replay(dev)
 	return pixmap{pix: pix}
 }
 
@@ -576,7 +576,7 @@ func TestStrokeAdjust(t *testing.T) {
 			t.Fatalf("%s: expected a page, got %v", tt.adjust, r.err)
 		}
 		var l display.List
-		r.pages[0].List.Replay(&l, 1)
+		r.pages[0].List.Replay(&l)
 		if got := strings.Contains(l.String(), "stroke adjusted"); got != tt.want {
 			t.Errorf("%s: expected an adjusted stroke %t, got:\n%s", tt.adjust, tt.want, l.String())
 		}

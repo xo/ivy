@@ -210,3 +210,10 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     `emf/testdata/emfplus-tile.emf` so for the wrap modes Tile,
     TileFlipXY and Clamp with an opaque color. Before this change, ivy
     reported the record. A bitmap keeps the wrap mode of change 17.
+25. `playback_plus_caps.go` draws two custom line caps as GDI+ draws
+    them in `emf/testdata/emfplus-custom-caps.emf`. An adjustable arrow
+    that is not filled is an open chevron: the pen strokes its two sides
+    and not its base, and the line goes on to its vertex. A path cap whose
+    base cap is the triangle ends the line flat and adds the triangle of
+    change 23. Before this change, ivy outlined the whole arrow, and
+    reported the cap with the triangle.

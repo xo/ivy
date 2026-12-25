@@ -13,7 +13,7 @@ import (
 // device. It counts its commands, and past the limit it drops them and
 // keeps the error.
 type Recorder struct {
-	cmds []func(display.Device, float64)
+	cmds []func(display.Device)
 	max  int
 	// depth is the depth of Save that the commands reached.
 	depth int
@@ -46,12 +46,6 @@ func (r *Recorder) Len() int {
 
 // record keeps one command. It returns false past the limit.
 func (r *Recorder) record(cmd func(display.Device)) bool {
-	return r.recordScaled(func(d display.Device, _ float64) { cmd(d) })
-}
-
-// recordScaled keeps one command that takes the number of the pixels of
-// the target for each unit of the device space.
-func (r *Recorder) recordScaled(cmd func(display.Device, float64)) bool {
 	if len(r.cmds) >= r.max {
 		if r.err == nil {
 			r.err = limitError("commands of a page", int64(r.max))
@@ -63,11 +57,10 @@ func (r *Recorder) recordScaled(cmd func(display.Device, float64)) bool {
 }
 
 // Replay sends the commands to d, in order, and restores the states that
-// they left saved. pixels is the number of the pixels of d for each unit of
-// the device space, which sets the width of a thin line.
-func (r *Recorder) Replay(d display.Device, pixels float64) {
+// they left saved.
+func (r *Recorder) Replay(d display.Device) {
 	for _, cmd := range r.cmds {
-		cmd(d, pixels)
+		cmd(d)
 	}
 	for range max(r.depth, 0) {
 		d.Restore()
@@ -103,27 +96,17 @@ func (r *Recorder) StrokePath(p *okage.Path, stroke okage.Stroke, shader okage.S
 	r.record(func(d display.Device) { d.StrokePath(p, stroke, shader) })
 }
 
-// minLinePixels is the width in pixels of the target of the thinnest line
-// that is not a hairline. With it, a thin line has about the weight that
-// Ghostscript gives it with anti-aliasing: 0.7 gave the closest pages of
-// tiger.eps, golfer.eps and escher.ps.
-const minLinePixels = 0.7
-
-// strokeMin records a stroke whose width is at least minLinePixels of the
-// target. scale is the number of the units of the device space for each
-// unit of the space of the stroke. When adjust is true, the stroke has the
-// stroke adjustment of strokeadjust (PLRM 6.5.2).
-func (r *Recorder) strokeMin(p *okage.Path, stroke okage.Stroke, adjust bool, shader okage.Shader, scale float64) {
-	r.recordScaled(func(d display.Device, pixels float64) {
-		st := stroke
-		if px := float64(st.Width) * scale * pixels; st.Width > 0 && px < minLinePixels && scale*pixels > 0 {
-			st.Width = float32(minLinePixels / (scale * pixels))
-		}
+// stroke records a stroke. When adjust is true, the stroke has the stroke
+// adjustment of strokeadjust (PLRM 6.5.2). A line thinner than a pixel
+// keeps its width, and the device covers its exact part of each pixel
+// (D118).
+func (r *Recorder) stroke(p *okage.Path, stroke okage.Stroke, adjust bool, shader okage.Shader) {
+	r.record(func(d display.Device) {
 		if adjust {
-			display.StrokeAdjusted(d, p, st, shader)
+			display.StrokeAdjusted(d, p, stroke, shader)
 			return
 		}
-		d.StrokePath(p, st, shader)
+		d.StrokePath(p, stroke, shader)
 	})
 }
 

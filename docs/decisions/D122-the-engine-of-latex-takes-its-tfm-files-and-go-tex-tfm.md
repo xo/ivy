@@ -40,4 +40,6 @@ The TFM files stay in `latex/internal/engine/fonts/tfm`, where upstream
 keeps them, and not in the module fonts: they hold metrics, not glyphs.
 The maintainers decided this on 2026-12-25. Round 24 kept the [h] floats
 in the text, where upstream now takes them out as floats. On 2026-12-25
-the maintainers decided that ivy follows upstream. It is not built yet.
+the maintainers decided that ivy follows upstream. Round 25 built it: the
+float placer of the engine places an [h] float as upstream does, and the
+code of ivy that set it in the text is gone.

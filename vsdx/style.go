@@ -733,7 +733,9 @@ func drawArrow(dev display.Device, kind, size int, tip, from pt, w float64, sh o
 	}
 	if p, ok := endPath(le.line, u, at); ok {
 		st := okage.DefaultStroke()
-		st.Width = float32(max(w, 0.75))
+		// the width of the line, also when it is thinner than a pixel at
+		// 96 dots for each inch (D118)
+		st.Width = float32(max(w, 0))
 		st.LineJoin = okage.LineJoinRound
 		st.LineCap = okage.LineCapRound
 		dev.StrokePath(p, st, sh)

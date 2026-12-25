@@ -64,7 +64,7 @@ const artSection = `<w:sectPr><w:pgSz w:w="8391" w:h="11907"/>` +
 // Config.ArtBorders, as Word draws the border basicWideMidline of page 1
 // of poi/docx/stress004.docx: the border is as wide as its w:sz in
 // points, outside its space from the text, a corner is a square as wide
-// as the border, and a side holds a whole number of pictures, stretched
+// as the border, and a side holds as many whole pictures as fit, stretched
 // to fill it.
 func TestPageBordersArtPictures(t *testing.T) {
 	buf := fixture.DOCX(`<w:p><w:r><w:t>Text</w:t></w:r></w:p>` + artSection)
@@ -82,9 +82,9 @@ func TestPageBordersArtPictures(t *testing.T) {
 	}
 	html := string(data)
 	// The border runs from 54 to 68 points from each edge. The top side
-	// is 283.55 points long between the corners, which holds 10
-	// pictures of 28 points best, and the left side 459.35 points, which
-	// holds 16.
+	// is 283.55 points long between the corners, which holds 10 whole
+	// pictures of 28 points, and the left side 459.35 points, which holds
+	// 16.
 	for name, want := range map[string]int{
 		"art/test_topLeft.png": 1, "art/test_bottomRight.png": 1,
 		"art/test_top.png": 10, "art/test_bottom.png": 10, "art/test_left.png": 16, "art/test_right.png": 16,

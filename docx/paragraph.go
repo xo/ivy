@@ -1761,7 +1761,14 @@ func (c *converter) runContent(r roxmltree.Node, p, base props) {
 		case "drawing":
 			flush()
 			if !c.fieldHidden() && !p.on("vanish") {
+				border := c.drawingBorder(e, p)
+				if border != "" {
+					c.w.WriteString(`<span class="bdr" style="` + attrText(border) + `">`)
+				}
 				c.drawing(e)
+				if border != "" {
+					c.w.WriteString("</span>")
+				}
 			}
 		case "pict", "object":
 			flush()

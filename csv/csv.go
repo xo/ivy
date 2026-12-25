@@ -333,11 +333,14 @@ func (d *Document) source(ctx context.Context) (src layout.Source, err error) {
 
 // The font and the height of a row, as LibreOffice opens a CSV file: in
 // Liberation Sans of 10 points, in rows of 256 twips. LibreOffice prints
-// such a row 4.51 mm high, 12.784 points.
+// such a row 4.51 mm high, 12.784 points. LibreOffice draws the characters
+// that Liberation Sans does not draw, such as Arabic, in its fallback font,
+// DejaVu Sans (D114).
 const (
-	fontFamily = "Liberation Sans"
-	fontSize   = 10
-	rowHeight  = 451 * 72 / 2540.0
+	fontFamily     = "Liberation Sans"
+	fallbackFamily = "DejaVu Sans"
+	fontSize       = 10
+	rowHeight      = 451 * 72 / 2540.0
 )
 
 // The sizes of the columns, in points: the width of a column without text,
@@ -356,7 +359,7 @@ const (
 
 // workbook returns the sheet of the records.
 func (d *Document) workbook() *sheet.Workbook {
-	def := sheet.Style{Font: sheet.Font{Family: fontFamily, Size: fontSize}}
+	def := sheet.Style{Font: sheet.Font{Family: fontFamily, Fallback: fallbackFamily, Size: fontSize}}
 	// LibreOffice prints the file from its cell A1, also when the first
 	// column is empty
 	wb := &sheet.Workbook{Styles: []sheet.Style{def, def}, FromA1: true}
@@ -371,7 +374,7 @@ func (d *Document) workbook() *sheet.Workbook {
 	// or US Letter in portrait, with the margins of Excel (D32).
 	sh.Page.SetPaper(d.cfg.Paper)
 	db, first := fontdb.Load(d.cfg.Fonts, d.cfg.SystemFonts, d.lim, d.cfg.Log())
-	m := sheet.NewMeasure(db, first, fontFamily)
+	m := sheet.NewMeasure(db, first, fontFamily, fallbackFamily)
 	// LibreOffice makes a column as wide as its first field with the most
 	// characters, which is not always its widest field: the field "RRW"
 	// after the field "ITU" of datasets/csv/country-codes.csv does not

@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -1167,6 +1168,12 @@ func TestPlayEMFPlusCustomCaps(t *testing.T) {
 	if s := b.strokes[0]; s.stroke.EndCap != CapRound || !pointsNear(s.path.Points, Point{10, 10}, Point{46, 10}) || !pointsNear(b.fills[0].path.Points[2:], Point{58, 10}) {
 		t.Fatalf("inset cap %+v %v", s, b.fills[0].path.Points)
 	}
+	// ivy: a base cap of the triangle ends the line flat and adds the
+	// triangle, half a width out (change 25)
+	b, _ = play(t, on, capPen(1, 0xff000000, 0, 0xff, nil, pathCapObj(1, 3, 0, 1, triangle, nil)), line)
+	if len(b.strokes) != 1 || b.strokes[0].stroke.EndCap == CapRound || len(b.fills) != 2 || !slices.ContainsFunc(b.fills[1].path.Points, func(q Point) bool { return math.Abs(q.X-51) < 1e-9 && math.Abs(q.Y-10) < 1e-9 }) {
+		t.Fatalf("triangle base cap %+v %+v", b.strokes, b.fills)
+	}
 	// A line path is stroked with the pen; it wins over a fill path.
 	b, _ = play(t, on, capPen(1, 0xff000000, 0, 0xff, nil, pathCapObj(3, 0, 0, 1, triangle, plusPathObj([]float64{0, 0, 0, 3}, []byte{0, 1}))), line)
 	if len(b.fills) != 0 || len(b.strokes) != 2 || !pointsNear(b.strokes[1].path.Points, Point{50, 10}, Point{56, 10}) || b.strokes[1].stroke.Width != 2 {
@@ -1178,8 +1185,11 @@ func TestPlayEMFPlusCustomCaps(t *testing.T) {
 	if !pointsNear(b.strokes[0].path.Points, Point{10, 10}, Point{47, 10}) || !pointsNear(b.fills[0].path.Points, Point{50, 10}, Point{46, 7}, Point{47, 10}, Point{46, 13}) {
 		t.Fatalf("arrow %v %v", b.strokes[0].path.Points, b.fills[0].path.Points)
 	}
+	// ivy: an arrow that is not filled is an open chevron, and the line
+	// goes on to its vertex, as GDI+ draws it (change 25)
 	b, _ = play(t, on, capPen(1, 0xff000000, 0, 0xff, nil, arrowCapObj(3, 2, 0, 0)), line)
-	if len(b.fills) != 0 || len(b.strokes) != 2 || b.strokes[1].path.Verbs[len(b.strokes[1].path.Verbs)-1] != PathClose {
+	if len(b.fills) != 0 || len(b.strokes) != 2 || !pointsNear(b.strokes[0].path.Points, Point{10, 10}, Point{50, 10}) ||
+		!pointsNear(b.strokes[1].path.Points, Point{46, 7}, Point{50, 10}, Point{46, 13}) || slices.Contains(b.strokes[1].path.Verbs, PathClose) {
 		t.Fatal("open arrow outline", b.strokes)
 	}
 	// Closed figures have no caps.
@@ -1194,7 +1204,7 @@ func TestPlayEMFPlusCustomCaps(t *testing.T) {
 		{[][]byte{capPen(1, 0x80000000, 0, 0xff, nil, arrowCapObj(3, 2, 0, 1)), line}, "translucent"},
 		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, nil), line}, "without LineCapTypeCustom"},
 		{[][]byte{capPen(1, 0xff000000, 0, 0, nil, arrowCapObj(3, 2, 0, 1)), line}, "without LineCapTypeCustom"},
-		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, pathCapObj(1, 3, 0, 1, triangle, nil)), line}, "base cap"},
+		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, pathCapObj(1, 0x11, 0, 1, triangle, nil)), line}, "base cap"},
 		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, pathCapObj(1, 0, 30, 1, triangle, nil)), line}, "inset beyond"},
 		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, arrowCapObj(3, 2, 0, 1)), plusRec(PlusDrawBeziersRecord, 1, dwords(4), fl(0, 0, 10, 0, 20, 0, 30, 0))}, "inset beyond"},
 		{[][]byte{plusObj(1, 2, plusPen(4|32|0x1000, 0, 2, cat(dwords(0xff, 1), dwords(uint32(len(arrowCapObj(3, 2, 0, 1)))), arrowCapObj(3, 2, 0, 1)), solidBrush(0xff000000))), line}, "dashed"},

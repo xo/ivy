@@ -581,6 +581,7 @@ func (p *dmlParser) plotArea(n roxmltree.Node) {
 			first = axisIDs(e)
 		case name == "spPr":
 			c.plotFill, c.plotBorder = p.shapeColors(e)
+			_, _, _, c.plotBorderWidth, _ = p.lineOf(e)
 		case name == "dTable":
 			c.table = p.dataTable(e)
 		case name == "layout":

@@ -678,6 +678,36 @@ func TestEvalColors(t *testing.T) {
 	}
 }
 
+// TestShadeTint checks SHADE and TINT against the colors that Visio gave in
+// the probes of round 25, in the cell FillForegnd of a shape.
+func TestShadeTint(t *testing.T) {
+	for _, tt := range []struct {
+		c      uint32
+		amount float64
+		tint   bool
+		want   string
+	}{
+		{0xc7c7c7, 40, false, "#9c9c9c"},
+		{0xc7c7c7, 72, true, "#efefef"},
+		{0x000000, 72, true, "#4d4d4d"},
+		{0x000000, 150, true, "#9f9f9f"},
+		{0x000000, -20, false, "#151515"},
+		{0x4472c4, 25, false, "#3258a0"},
+		{0x4472c4, 100, true, "#e6ecf7"},
+		{0x4472c4, -20, true, "#355ea8"},
+		{0x1e3c5a, 25, false, "#162d43"},
+		{0x1e3c5a, 72, true, "#4d88c4"},
+		{0x1e3c5a, 150, true, "#c9dbed"},
+		{0xffc000, 100, false, "#2b2000"},
+		{0xffc000, 25, true, "#ffcd35"},
+		{0xffc000, 150, true, "#ffffff"},
+	} {
+		if s := formatValue(colorNum(shade(hex(tt.c), tt.amount, tt.tint))); s != tt.want {
+			t.Errorf("shade(%06x, %g, %v): expected %s, got: %s", tt.c, tt.amount, tt.tint, tt.want, s)
+		}
+	}
+}
+
 // TestLineEnds checks the sizes of the line ends that Visio 2016 draws: the
 // unit of the size 2 on a line of 0.72 points is 3.24 points, and the line
 // end 5 of poi/vsdx/60973.vsdx, of the size 2 on a line of 2.25 points, is

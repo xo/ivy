@@ -172,7 +172,7 @@ func TestHTML(t *testing.T) {
 		`<colgroup><col style="width:511.2pt"></colgroup>`,
 		`<tr><td class="s1 c">Note</td>`,
 		`<td class="s1 c">long long`,
-		`font-family:"Liberation Sans", sans-serif;font-size:10pt;`,
+		`font-family:"Liberation Sans", "DejaVu Sans", sans-serif;font-size:10pt;`,
 		"tr{break-inside:avoid;height:12.78pt}",
 		"border:0.5pt solid #cccccc;-ivy-stroke-adjust:pixels;",
 	} {

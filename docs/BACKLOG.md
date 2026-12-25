@@ -10,8 +10,6 @@ A unit is one package, or one file of a port with its tests. Claim a unit
 here before you start it, with the date. When the change is committed,
 delete the claim.
 
-No unit is in progress on 2026-12-25.
-
 ## Found by the visual review
 
 The review command in `test/cmd/review` renders the corpus of
@@ -51,15 +49,6 @@ found these faults. Each item names a file of the corpus.
     LibreOffice numbers the lines of each frame from 1, apart from the count
     of the body. D56 gives no number to the lines of a float. Source: `odf`
     and D56, 2026-11-27.
-11. Measure the picture effects of Word with more values. The contrast and the
-    brightness of `internal/drawingml/recolor.go` come from the washout, the
-    brightness of 75 percent and the contrast of 75 percent of pages 4 and 5
-    of `poi/doc/floating-pictures.doc`. With a contrast below 1, Word adds
-    less of the brightness, and the rule of ivy for this fits only the
-    washout. On 2026-11-19 a script made pictures with 9 other values through
-    COM in the Windows VM of the review, but Word 2024 stopped when the script
-    saved or exported the document, so these pictures have no reference.
-    Source: `internal/odraw`, 2026-11-19.
 12. Measure in Word how it draws the borders of a row that a page break
     splits. `odf` gives `box-decoration-break: clone` to its tables and its
     cells, so the layout draws the borders of a split cell on both pages, as
@@ -77,18 +66,6 @@ found these faults. Each item names a file of the corpus.
     word. No Word page of the corpus has a part narrower than 0.25 inch, so
     the layout leaves such a part empty. Source: the layout and D63,
     2026-11-27.
-16. Measure the Arabic fields of `datasets/csv/country-codes.csv` as
-    LibreOffice does. LibreOffice shapes them in its fallback font, DejaVu
-    Sans on the machine of the review, and makes columns 31, 33 and 44 225.7
-    points wide. `csv` measures each character in Noto Arabic and gives 251.2
-    points, so the bands on A4 landscape differ from column 31 on. The other
-    columns match within 0.3 points. Source: `csv`, 2026-11-27.
-17. Check where Office draws the axis of categories of a waterfall chart of
-    Office 2016 with negative totals. `internal/chart` puts it at the bottom
-    for a box and whisker chart only. Round 24 could not measure it:
-    `Workbooks.Add` of Excel failed through COM on the VM with "Unable to
-    cast object of type 'System.Int32' to type 'System.String'". Source:
-    `internal/chart`, 2026-11-25, and round 24 of the review.
 18. Give the pages that start in a continuous section of `docx` the margins of
     that section, with headers that follow them, as Word does in
     `libreoffice/docx/mixed-orientation.docx`. Since 2026-11-27 the section
@@ -100,18 +77,6 @@ found these faults. Each item names a file of the corpus.
     has such a row with cell margins: no `.docx` has `hRule="exact"`, and the
     exact rows of `libreoffice/doc/landscape-letter-form.doc` have no top or
     bottom margins. Source: `docx` and `msdoc`, 2026-11-27.
-20. Color the code of the review as Shiki does where transit does not tell the
-    tokens apart: the names of functions in Go, `*` in SQL, the references to
-    classes in Python and JavaScript, and `$` in bash. Shiki colors them by
-    their context. It needs work on the grammars of transit. Source:
-    `test/review`, 2026-11-25.
-21. Read more of the metroBlob (property 0x03A9) of a shape that PowerPoint
-    2007 or later wrote into a .ppt file. `msppt` takes only `marL` and
-    `indent` of its paragraphs, when the number of paragraphs matches, and
-    rotWithShape of a gradient (`msppt/draw.go`). PowerPoint draws the whole
-    DrawingML shape when the checksums of `drs/downrev.xml` (shapeCheckSum
-    and textCheckSum) match the binary shape.
-    Source: `msppt`, 2026-11-25.
 22. Measure the line ratio of Century Gothic, 1.2261, which `docx`, `msdoc`
     and `rtf` give to Century Gothic and to URW Gothic. It is not read from
     the font. Page 1 of `poi/doc/floating-pictures.doc` matches Word with it.
@@ -141,25 +106,20 @@ found these faults. Each item names a file of the corpus.
     `odf/testdata/table-relative.odt`, LibreOffice ignored a `style:width` of
     4 inches on such a table and wrote the table without it. ivy uses
     `style:width`. Source: `odf`, 2026-11-27.
-33. Center the line of a VML shape on its outline, as Word does. ivy draws the
-    line as a CSS border inside the box. On pages 1 and 2 of
-    `libreoffice/docx/mixed-orientation.docx`, the ellipse and the rectangle
-    are 0.375 point to the right of those of Word. Source: `docx`, 2026-11-27.
-34. Read the top of `wp:effectExtent`, and the effects of a drawing with the
-    wrap top and bottom. No file of the corpus has one. Source: `docx`,
-    2026-11-27.
-37. Draw the border of a run, `w:bdr` with `w:frame`, around an inline drawing
-    of `docx`. On page 2 of `libreoffice/docx/pie-chart-data-labels.docx`,
-    Word draws a border of thinThickSmallGap of 3 points around the chart, and
-    ivy draws none. Source: `docx`, 2026-11-27.
-38. Measure in PowerPoint the shapes of Office Drawing whose geometry follows
-    LibreOffice: the ribbons 53 and 54, which map to ribbon and ribbon2, an
-    arc with other angles, whose box holds the arc and the center of its
-    circle, the head of the circular arrow, which ECMA-376 puts on the ring,
-    and the U-turn arrow. Source: `internal/odraw`, 2026-11-27.
-39. Draw the line of a line callout (41 to 52, 178 to 181) of Excel 97.
-    `msxls` draws nothing of the line that goes left of the box, though
-    `Bleed` now holds it. Source: `msxls`, 2026-11-27.
+38. Measure the shapes of Office Drawing whose geometry follows
+    LibreOffice with a file of PowerPoint 97 to 2003: an arc (type 19) with
+    other angles, whose box holds the arc and the center of its circle, the
+    head of the circular arrow (type 99), which ECMA-376 puts on the ring,
+    and the U-turn arrow (type 101). PowerPoint 2016 saves these shapes as
+    freeforms, so it cannot give them. The ribbons 53 and 54 match
+    PowerPoint within a few pixels. Source: `internal/odraw`, 2026-11-27,
+    and round 25 of the review.
+39. Draw the line callouts of Excel 97 with two and three segments
+    (AutoShapes 110, 111, 114, 115, 118 and 119, from `AddCallout` types 2
+    and 3) as Excel does. `msxls` draws the lines of the callouts, but it
+    cuts these callouts at the left. The callouts of types 1 and 4 match
+    Excel. Source: `msxls` and `internal/odraw`, 2026-11-27, and round 25
+    of the review.
 41. The QuickDraw drawing of `internal/pict` has no reference. No file of
     the corpus has a PICT picture, and PowerPoint and Word 2016 on the VM
     cannot draw PICT. LibreOffice does not draw as QuickDraw does, so it is
@@ -171,9 +131,6 @@ found these faults. Each item names a file of the corpus.
     outline and shadow, which draw as plain text, and the arithmetic modes,
     which draw as patCopy. Source: `internal/pict`, 2026-11-27, and round
     23 of the review.
-42. Let `wordCollector` of `test/pdfenc_text_test.go` implement
-    `display.GlyphStroker`, so that the text test of the corpus checks the
-    words of outlined text. Source: `test`, 2026-11-27.
 43. Bend the WordArt of a `wps` shape of `docx` with its preset text warp
     (`a:prstTxWarp` of `wps:bodyPr`). `docx` draws the text box of a shape
     through HTML, and only the shapes of `internal/drawingml` bend their
@@ -194,7 +151,11 @@ found these faults. Each item names a file of the corpus.
     picture at -58.1 points from its paragraph at the top of the page starts
     at 12.75 points in LibreOffice. The layout puts it at 18.7 points, but
     the page shows it from the top of the page area, at 70.85 points.
-    Source: `docx` and the layout, 2026-11-29.
+    The fix needs the layout. Word paints the headers and the footers
+    behind a `behindDoc` picture of the body. `StackingContextFromPage` of
+    `internal/layout/stacking.go` paints the margin boxes after the content
+    of the root with a z-index of -1. Source: `docx` and the layout,
+    2026-11-29, and round 25 of the review.
 
 53. Print the sheets as Excel does in these cases:
     - Find the padding of a wrapped cell. `poi/xls/42464-exp-ptg-ok.xls`
@@ -294,19 +255,6 @@ found these faults. Each item names a file of the corpus.
     Source: the review, 2026-11-29.
 
 57. Settle these points of the review of D80:
-    - Settle pages 6, 8 to 10, 12 and 15 to 17 of `pdfjs/pdf/calrgb.pdf`.
-      ivy follows pdf.js, which hayro ports. On page 17 a CalRGB space has
-      the WhitePoint [2 1 1.7] and the BlackPoint [3 2 1], and ivy, MuPDF,
-      Chrome, Poppler and Ghostscript draw five different pages. ISO 32000
-      gives no formula that uses BlackPoint. Round 21 found that the
-      references disagree on all these pages, with a WhitePoint of [0.2 1
-      0.2].
-    - pdf.js does not apply TR2 in
-      `pdfjs/pdf/perf-structure-transfer-functions.pdf`, the second panel
-      from the top. Chrome and Ghostscript apply it, as ivy does. A row of
-      `pdf/pdfjs` can record it.
-    - Chrome and pdf.js draw no hatched backdrop through the knockout
-      groups of `pdfjs/pdf/knockout-groups.pdf`, and MuPDF and ivy do.
     - Most mixed pages drift by more than 12 pixels, such as rows that
       grow, or hold other content. The shift search cannot change them.
     - A metafile compared by GDI+ and Inkscape has no PDF for a third vote,
@@ -323,9 +271,6 @@ found these faults. Each item names a file of the corpus.
       poem. D34 rule 2 keeps them, and D84 keeps D34, so the text of
       `gutenberg/txt/pg11.txt` [A4 landscape] stays about 8 lines below
       calibre (21.71).
-    - Thai needs line breaks with a dictionary of words. calibre breaks
-      inside words (`fbreaderj/fb2/minihelp.th.fb2`). D124 decides the
-      dictionary, and item 3 of "Decided on 2026-12-25" builds it.
     - The pages of long books drift: Chrome leaves one line at the top of
       the next page in place of moving a paragraph of 3 lines, and the CJK
       line heights come from the fonts of the machine of the reference.
@@ -370,22 +315,6 @@ found these faults. Each item names a file of the corpus.
     `poi/emf/simple-emf-windows.emf` (GDI+),
     `psd-tools/psd/32bit.psd` (ImageMagick) and `microsoft/xps/mb01.oxps`
     (libgxps) as wrong. Source: the review, 2026-11-29.
-
-63. Draw the art borders of Word in these cases:
-    - msdoc and rtf draw no page borders (`sprmSBrc*` and `\pgbrdr`), so
-      they need page borders before art borders.
-    - An art border does not take `w:color`. Word recolors the black
-      borders.
-    - Word can round down the number of pictures of a side, not to the
-      nearest. `poi/docx/stress004.docx` cannot tell the two apart.
-    - The corners of babyRattle, heartBalloon, iceCreamCones and
-      paperClips are not square, and ivy stretches them to a square. Check
-      this against Word.
-    - The corpus has no other document with an art border. Add one with
-      apples or stars and a reference of Word.
-
-    Source: chain 27 of the review,
-    2026-11-29.
 
 64. Finish phase 9, the layout of SmartArt (D76, D89):
     - custLinFactNeighborX and Y: find the size whose fraction the move
@@ -439,6 +368,10 @@ found these faults. Each item names a file of the corpus.
 67. Build the decisions of 2026-12-09, second part:
     - D106: the review leaves out the name of a sheet that
       `internal/sheet` draws when a sheet has no header and no footer.
+      Round 25 of the review counted about 60 sheets whose label of the
+      name counts as extra ink, such as `poi/xls/simple.xls`,
+      `poi/xlsx/simple-normal.xlsx`, `poi/xlsx/comments.xlsx`,
+      `poi/xls/d-star.xls` and `libreoffice/xls/cell-borders.xls`.
 
     Source: the review chains 52 to 59, 2026-12-09.
 
@@ -480,20 +413,14 @@ found these faults. Each item names a file of the corpus.
 ## Decided on 2026-12-23
 
 The maintainers answered the questions of rounds 18 to 20 on 2026-12-23.
-Round 21 built most of the answers. These are not built yet:
+Round 21 built most of the answers, and round 25 of the review built
+D118.
 
-1. D118: a line thinner than a pixel covers its exact part in every
-   format. It needs item 3 of "Work for okage" first. Then the PDF reader,
-   the interpreter of PostScript (`minLinePixels`) and `vsdx` stop
-   widening such a line to one pixel, so a PDF file of `pdfenc` keeps a
-   thin line thin at every resolution. The entries of `pdfencDiffers` in
-   `test/pdfenc_test.go` with the reason `thinStrokes`, and the entry of
-   `pdfjs/pdf/issue7454.pdf`, then go (D118 point 4).
-2. The maintainers keep: the rule that Publisher never hyphenates a
-   centered paragraph, the change of round 20 to `7zip/chm/7zip.chm`, the
-   review without Chrome above 480 dots for each inch, and
-   `poi/emf/simple-emf-windows.emf` without a scored reference. GDI+ and
-   Inkscape both leave out the EMR_ALPHABLEND icon of that file.
+The maintainers keep the rule that Publisher never hyphenates a centered
+paragraph, the change of round 20 to `7zip/chm/7zip.chm`, the review
+without Chrome above 480 dots for each inch, and
+`poi/emf/simple-emf-windows.emf` without a scored reference. GDI+ and
+Inkscape both leave out the EMR_ALPHABLEND icon of that file.
 
 ## Decided on 2026-12-24
 
@@ -571,30 +498,8 @@ Markdown reference of round 22.
 
 ## Decided on 2026-12-25, after round 24
 
-The maintainers answered the questions of round 24 on 2026-12-25. These
-answers are not built yet:
-
-1. A blank page of a sheet counts less than a whole object toward
-   `MaxObjects`/4, so that `poi/xls/shared-formula-test.xls` reaches the
-   10729 pages of Excel. Today ivy stops at 2383 pages. Only 5 pages of
-   Excel have ink. Source: round 24 of the review (c135).
-2. `latex/internal/engine` takes [h] floats out of the text as floats, as
-   go-tex/engine does since commit 26cb181. Round 24 kept them in the
-   text. Source: round 24 of the review (c139) and D122.
-3. Measure again on the VM these rules of round 24, which rest on little
-   data:
-   - Excel skips a leading "@" before a letter from right to left when it
-     aligns General text. One probe shows it (c135).
-   - The sizes of the anchor caps of EMF+, measured from two widths of a
-     pen only. The square anchor is larger than MS-EMFPLUS says, as GDI+
-     and LibreOffice draw it (c137).
-   - The theme formulas of Visio: the monotone variant, TINT and SHADE
-     come from the data, not from Visio (c137).
-   - The room of a pie with labels outside it in Excel. ivy uses the rule
-     of Word and PowerPoint, 0.862 of the plot, because the probes of Excel
-     failed through COM (c136).
-
-   Source: round 24 of the review.
+The maintainers answered the questions of round 24 on 2026-12-25. Round 25
+of the review built these answers.
 
 The maintainers also decided on 2026-12-25:
 
@@ -609,14 +514,10 @@ The maintainers also decided on 2026-12-25:
 The maintainers answered the questions of round 23 on 2026-12-25. These
 answers are not built yet:
 
-1. Build D124. Copy the dictionary `thaidict` of ICU into `internal/`, with
-   its license, and break the lines of Thai text between its words.
-   `fbreaderj/fb2/minihelp.th.fb2` shows it (item 59 of the visual review).
-   Source: round 23 of the review and D124.
-2. Port `BrotliDecode` of hayro, `a7153e9f185f`, with the decoder of Brotli
+1. Port `BrotliDecode` of hayro, `a7153e9f185f`, with the decoder of Brotli
    that magic is adding. Take it when magic tags that decoder (D8). Source:
    round 23 of the review and `~/.cache/ivy-ci/extra/upstream-audit.md`.
-3. The maintainers will install the TeX Live packages pgf,
+2. The maintainers will install the TeX Live packages pgf,
    `collection-latexextra` and `repstopdf` on the machine of the review.
    Item 3 of "Found by the review of LaTeX" names the items that wait for
    them. Source: round 23 of the review.
@@ -648,6 +549,144 @@ The maintainers also decided on 2026-12-25:
   page on A4 worse, from 17.63 to 22.44, and page 1 better, from 8.35 to
   2.16.
 
+## Left by round 25 of the review
+
+Round 25 of the review, on 2026-12-25, worked on seven lanes. The Windows
+VM `ivy-win11` ran beside the VMs `kmsd` and `kmsd-win11`. The items name
+the documents that show them.
+
+1. The layout and the fonts:
+   - `msdoc` (the settings of fAutoHyphen) and `rtf` (`\hyphconsec` and
+     `\hyphcaps`) can set `-ivy-hyphenate-limit-lines` and
+     `-ivy-hyphenate-caps`, as `docx` does. Point 2 of D112 allows it.
+     (round 25, c140)
+   - With `wp:wrapTopAndBottom`, or with effects at the top of a square
+     wrap, Word moves the lines above the anchor paragraph that `distT`
+     and the effects cover. The layout keeps these lines in place.
+     (round 25, c141)
+   - The layout leaves seams of 1 pixel between shaded paragraphs
+     (`libreoffice/docx/tdf161718.docx`). (round 25, c141)
+   - An absolutely placed box with `translateY` near the bottom of the
+     page loses the lines past the end of the page. The wm cell of
+     `poi/xls/landscape-a4-drawing.xls` shows one line, and Excel shows
+     two (`internal/layout`). (round 25, c142)
+2. Word, RTF and Word 97:
+   - On page 1 of `libreoffice/docx/mixed-orientation.docx`, Word wraps
+     the text beside the ellipse, and ivy does not. (round 25, c141)
+   - Word draws the picture of `libreoffice/docx/tdf97090.docx` lighter
+     than ivy. No effect in the XML explains it. (round 25, c141)
+   - Word gives the thin line and the gap of a thinThickSmallGap border
+     0.72 points each, and ivy gives them 0.75 points. (round 25, c141)
+   - Word draws the VML boxes of `libreoffice/docx/tdf123622.docx` 0.4
+     points lower than ivy. Probe whether Word rounds the top margin to
+     whole pixels. (round 25, c141)
+   - Probe whether Word ignores `wp:effectExtent` for every drawing that
+     is not a picture. Only `libreoffice/docx/tdf147485-forcepoint.docx`
+     shows it. (round 25, c141)
+   - Word joins a paragraph whose mark is hidden with the next paragraph,
+     and ivy does not. `libreoffice/docx/hidden-para-separator.docx`,
+     `libreoffice/rtf/hidden-para-separator.rtf`,
+     `libreoffice/docx/merge-hidden-redline.docx` and
+     `libreoffice/rtf/section-break-hidden-paragraphs.rtf` show it.
+     (round 25, c145)
+3. The sheets:
+   - The LibreOffice of the review draws the Arabic fields of
+     `datasets/csv/country-codes.csv` narrower than DejaVu Sans, but it
+     makes the columns as wide as DejaVu Sans does. (round 25, c142)
+   - The charts of `libreoffice/xls/chartx2.xls` differ from Excel in the
+     values of the stacked scatter chart, the color of the markers, the
+     gray plot area and the fourth bar (`internal/chart`). (round 25,
+     c142)
+4. The charts:
+   - Word bends the leader line of a pie at the line of the label that is
+     nearest to the pie, not at the middle of the label. Word also draws
+     a short line to "Reporting Compliance" on page 2 of
+     `libreoffice/docx/pie-chart-data-labels.docx`, and ivy draws none.
+     (round 25, c143)
+   - ivy places the manual label of `libreoffice/docx/tdf138018.docx` far
+     from the place that Word gives it. (round 25, c143)
+   - Excel did not open the files of the probe with a waterfall chart of
+     Office 2016, so the room of a waterfall chart in Excel is not
+     measured. (round 25, c143)
+   - Measure in PowerPoint whether the gap of 3.5 points between an axis
+     and its labels also holds for the other charts of Office 2016: the
+     histogram, the Pareto chart and the box and whisker chart. Only the
+     waterfall chart has the gap now. (round 25, c143)
+5. The art borders and the metafiles:
+   - Some art borders do not follow the rule of the recoloring. southwest
+     keeps the color c1c1c1, and quadrants maps 878700 to ff8700. The
+     anti-aliased pixels differ too (`internal/artborder`). (round 25,
+     c144)
+   - Probe in Word whether an art border of a .doc file with the color
+     auto differs from an art border with the color black. (round 25,
+     c144)
+   - Probe in Word whether Word clips or squeezes an art border picture
+     that is longer than its side. (round 25, c144)
+   - The Inkscape reference of `emf/testdata/emfplus-custom-caps.emf` is
+     stale, because round 25 made the file again. Make the reference
+     again, or add a row to `test/review/reference-faults.tsv`. Its score
+     of 11.79 against Inkscape means nothing. (round 25, c144)
+6. The review:
+   - The colors of code of `test/review/highlight.go` need work on the
+     grammars of transit, another repository. The maintainers file it.
+     Shiki colors these tokens, and transit does not tell them apart. In
+     SQL, Shiki colors the names of tables and columns as types, and the
+     functions of the user as functions. In Go, it colors the name of a
+     package, the path of an import, the parameters and the receivers. In
+     bash, it colors the operators `=` and `||`, and the targets of a
+     redirect as strings. It also colors the escape `%d` and `->` of C,
+     the namespace `std` and `<<` of C++, and `implements`, the type
+     annotations and the built-in types of TypeScript. (round 25, c145)
+7. The review counted the faults of the 282 documents under 3 of rounds 10
+   to 24. These are the most common faults after the name of a sheet,
+   which item 67 of the visual review holds:
+   - The charts: the plot area, the scale of an axis, the wrap of the
+     labels and the legend. tdf134659, tdf136061, tdf129095, tdf75659,
+     chart.docx, xaxis-labelbreak.docx, tdf40260.odt, tdf125334.odt,
+     charttable.odt, tdf136816.odt, 49096.xls and simple-scatter-chart.xls
+     show it. (round 25, c145)
+   - ivy places or splits floating tables in the wrong place. The
+     floattable-compat14 files -body, -header, -rowsplit, -move-master,
+     -widow, -overlap, -vertoffset and -multi-col, float-t-loop2.docx and
+     float-f-late.doc show it. (round 25, c145)
+   - ivy does not turn vertical text (btLr and tbRl). tdf124754,
+     tdf128399, tdf127825, tbrl-frame-vml.docx, btlr-cell.doc,
+     btlr-cell.odt, btlr-nested-cell.odt and btlr-table-row-span.odt show
+     it. (round 25, c145)
+   - ivy anchors or aligns text boxes and shapes in the wrong place.
+     tdf131922, tdf131775, anchor-id, wps-char-color, fdo74401, n758883,
+     tdf168777, tdf115094 and tdf173671-textline-top.doc show it. (round
+     25, c145)
+   - The fields and the content controls differ from Word. tdf124986,
+     customxml-two-data-stores, tdf151548.doc, tdf150166, tdf81507,
+     sdt-header, landscape-a4-table, tdf141964-num-id0.rtf and
+     datetime.ppt show it. (round 25, c145)
+   - The separators and the places of footnotes and endnotes differ.
+     inline-endnote-and-section.odt, endnote-cont-separator,
+     test-footnote, inline-endnote-and-footnote.doc, tdf54465.odt and
+     tdf130817.rtf show it. (round 25, c145)
+   - ivy does not draw some VML, WordArt, shapes and images. fdo43641,
+     fdo78300, sorted-objs-insert, tdf135653, tdf95707.rtf,
+     math-mso2007.rtf and table-cell-fill.odp show it. (round 25, c145)
+   - Thin borders are too light, and some border styles are missing.
+     table-extrusion1.odt, table-extrusion2.odt, bug45269.doc,
+     tdf106390.odt, border-types.odt and the double borders of
+     cell-borders.xls show it. (round 25, c145)
+   - The numbers of lists differ. The list text of cp950 is garbled in
+     cp950listleveltext2.rtf and cp950-list-levels.rtf. tdf104239,
+     number-portion-format.odt, tdf77747.ppt, spellout-numbering.odt and
+     starbats-bullet show it too. (round 25, c145)
+8. PDF, PostScript and LaTeX:
+   - A group in a knockout group loses the backdrop on pages 2 and 3 of
+     `pdfjs/pdf/knockout-groups.pdf` (`internal/display/okage.go`).
+     (round 25, c145)
+   - A link underline of 0.67 pixel in `pdfjs/pdf/bug1978317.pdf` is
+     lighter than in MuPDF (`internal/hayro/render`). Its worst page went
+     from 0.82 to 1.21. (round 25, c146)
+   - `latex/internal/engine` puts an [h] float at the top of a page as a
+     top float. pdfLaTeX sets it about 12 points lower than an [H] float,
+     and the engine sets it about 3 points lower. (round 25, c146)
+
 ## Left by round 24 of the review
 
 Round 24 of the review, on 2026-12-25, worked on seven lanes. The Windows
@@ -678,16 +717,14 @@ the documents that show them.
      2.35 points too tall.
    - Word draws the East Asian text of Arial Unicode MS with the line of
      Yu Gothic, 20.04 points, or of MS Gothic for charset 128, 15.60
-     points. ivy gives 13.9 points.
+     points. ivy gives 13.9 points. No document of the corpus shows it.
+     The probes are in `~/.cache/ivy-ci/r24-c134/vm/out1/`.
    - Malgun Gothic at 10.5 points needs 18.18 points. On a grid of 18
      points, Word gives it 2 lines, and the rule of 1% of `snapLine` keeps
      1 line.
    - In mode 15, Word moves the second row of the probe
      `c134-ft-t-08-x0-15` to page 2. ivy keeps the row on page 1, below the
      margin. The probes are in `~/.cache/ivy-ci/r24-c134/`.
-   - Measure the charset of Arial Unicode MS in `msdoc` on the VM.
-   - Count the loop over `odraw.Data` of `msdoc/picture.go` against
-     `MaxMemory` (D125).
 3. The sheets:
    - Excel draws a centered text that spills to the right when the cell to
      its left holds a value, and the print range grows to the end of the
@@ -700,24 +737,17 @@ the documents that show them.
    - The height of a wrapped row matches Excel, but ivy can draw on one
      line a text that Excel breaks. Excel breaks at a GDI width of 132
      pixels in a column of 140 pixels, as "aaaaaaaaaaaaaaaaaa i" of the
-     probe `c135-wrapw-cal.xlsx` shows.
+     probe `c135-wrapw-cal.xlsx` shows. Round 25 of the review found that
+     the room depends on the font and the size. Calibri 11 and Arial 10
+     wrap at 64, 132 and 267 pixels in columns of 70, 140 and 280 pixels,
+     and Calibri 20 wraps at 128 pixels in a column of 140 pixels. The
+     estimate of the rows (136 of 140 pixels) and the layout (about 134.7
+     pixels) also disagree (`internal/sheet`).
    - ivy draws the row numbers of the headings about 0.6 points to the
      left of those of Excel.
    - A General number at -45 degrees is 3 points to the right of where
      Excel prints it.
-   - Read the OBJ anchors of BIFF5 in `msxls/workbook.go` and
-     `msxls/drawing.go`, so that the charts of `libreoffice/xls/chartx2.xls`
-     get their place.
-4. The charts:
-   - Bend the leader line of a pie near its label, as Word does.
-   - Draw the frame of the plot area of
-     `libreoffice/pptx/pie-chart-automatic-layout.pptx`.
-   - Move the first rotated label of the categories inside the chart, as
-     Word does in `libreoffice/docx/tdf138773.docx`.
 5. The metafiles and Visio:
-   - Make `emf/testdata/emfplus-custom-caps.emf` again by another route.
-     It holds only adjustable arrows, because `CustomLineCap(fill, stroke)`
-     of .NET throws NotImplemented.
    - ivy reports ROP2 with a styled pen and an opaque background
      (`emf/testdata/emf-rop2-dash.emf`) as not drawn.
    - ivy reports DrawDriverString with glyph indexes
@@ -1143,8 +1173,6 @@ fixed the turned gradients of `msppt`.
    - Hungarian has no patterns. `hyph-hu.tex` of hyph-utf8 offers only MPL
      1.1, GPL 2.0 or LGPL 2.1 (hard rule 6). It needs patterns under
      another license.
-   - `w:consecutiveHyphenLimit` and `w:doNotHyphenateCaps` have no
-     property in the layout.
 2. Fonts (D111, D114):
    - Word likely gives a run of complex script the line of its `w:cs`
      font. No cached page showed a gain yet.
@@ -1246,7 +1274,10 @@ From the request of the maintainers of 2026-11-20 for the package `icc`
    the `ICCP` chunk of WebP. ivy reads none of them now. The reader of TIFF
    in `internal/gowemf` reads the tag 34675 only for the bitmaps of a
    metafile, and it refuses most TIFF files before the tag. iv reads the
-   profile itself until then. Source: item 10 of D61.
+   profile itself until then. Item 10 of D61 says that `icc` exports no
+   function that finds an embedded profile. D126 replaces that item: build
+   `func Embedded(data []byte) ([]byte, error)` as D126 says. Source: item
+   10 of D61, D126, and round 25 of the review.
 3. An image in PQ or HLG looks dark after `FromCICP`, because moxcms has no
    tone mapping. A tone mapping for iv needs a decision of the maintainers
    first. Source: item 9 of D61.

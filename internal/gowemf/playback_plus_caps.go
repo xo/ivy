@@ -23,8 +23,12 @@ import "math"
 //   - An adjustable arrow has its vertex at the end point, its base Width
 //     cap units wide and Height cap units back along the line, and the
 //     base's midpoint moved MiddleInset units toward the vertex (Microsoft's
-//     AdjustableArrowCap reference). It is filled, or outlined with the pen
-//     when FillState is clear; the figure ends flat at the base midpoint.
+//     AdjustableArrowCap reference). It is filled, and the figure ends flat
+//     at the base midpoint. When FillState is clear, the pen strokes its
+//     two sides as an open chevron, and the figure goes on to the vertex
+//     (ivy: change 25).
+//   - A path cap whose BaseCap is the triangle ends the figure flat and
+//     adds the triangle of a pen without a custom cap (ivy: change 25).
 
 // plusCustomCaps checks a pen's custom caps and returns the base caps used
 // for the figure's own ends.
@@ -48,6 +52,11 @@ func (p *player) plusCustomCaps(r Record, pen PlusPen, startCap, endCap LineCap)
 		case c.custom.Default != nil:
 			d := c.custom.Default
 			b, ok := plusCaps[d.BaseCap]
+			if d.BaseCap == plusCapTriangle {
+				// ivy: the figure ends flat, and plusDrawCaps adds the
+				// triangle (change 25)
+				b, ok = CapFlat, true
+			}
 			if !ok {
 				return caps, base, p.unsupported(r, "EMF+ custom line cap with an unspecified base cap")
 			}
@@ -189,7 +198,11 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 				inset = c.Default.BaseInset * scale
 			default:
 				scale *= c.Arrow.WidthScale
-				inset = (c.Arrow.Height - c.Arrow.MiddleInset) * scale
+				// ivy: the line of an arrow that is not filled goes on to
+				// its vertex (change 25)
+				if c.Arrow.Filled {
+					inset = (c.Arrow.Height - c.Arrow.MiddleInset) * scale
+				}
 			}
 			// Cap space: +y along u, +x a quarter turn clockwise from it.
 			frame := Matrix{M11: u.Y * scale, M12: -u.X * scale, M21: u.X * scale, M22: u.Y * scale}.Then(s.Transform)
@@ -209,6 +222,16 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 				// cannot shorten (change 23)
 			}
 			draws = append(draws, capDraw{c, end, frame})
+			if c.Default != nil && c.Default.BaseCap == plusCapTriangle {
+				// ivy: the triangle at the end of the shortened figure,
+				// sized by the width of the pen (change 25)
+				w := s.Width
+				tri := Matrix{M11: u.Y * w, M12: -u.X * w, M21: u.X * w, M22: u.Y * w}.Then(s.Transform)
+				if !tri.Finite() {
+					return malformed(r.Offset, "non-finite EMF+ custom line cap")
+				}
+				draws = append(draws, capDraw{anchorCap(plusCapTriangle), capEnd{at: trimmed.Points[end.index]}, tri})
+			}
 		}
 	}
 	clip := p.plusCurrentClip()
@@ -239,6 +262,13 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 				}
 				continue
 			}
+			// ivy: GDI+ draws an arrow that is not filled as an open
+			// chevron, its two sides without the base (change 25)
+			b = pathBuilder{limit: 5}
+			sh = shape{&b, place}
+			sh.moveTo(Point{a.Width / 2, -a.Height})
+			sh.lineTo(Point{0, 0})
+			sh.lineTo(Point{-a.Width / 2, -a.Height})
 			outline := *s
 			outline.Cap, outline.EndCap, outline.Join, outline.MiterLimit = CapFlat, 0, [...]LineJoin{JoinMiter, JoinBevel, JoinRound}[a.LineJoin], a.LineMiterLimit
 			if err := p.backend.StrokePath(b.path, outline, clip); err != nil {

@@ -48,4 +48,11 @@ Round 14 of the review built the decision, and the maintainers added on
 
 On 2026-12-17 the maintainers chose that the text of Publisher also
 hyphenates with these patterns, because Publisher hyphenates its columns.
-It is not built yet.
+Round 19 of the review built it in `pub` and `internal/drawingml`, with the
+hyphenation zone of each story. Publisher never hyphenates a centered
+paragraph, and the maintainers kept that rule on 2026-12-23.
+
+Round 25 of the review gave the layout the properties
+`-ivy-hyphenate-limit-lines` and `-ivy-hyphenate-caps`. `docx` sets them
+from `w:consecutiveHyphenLimit` and `w:doNotHyphenateCaps`, as point 2
+asks.

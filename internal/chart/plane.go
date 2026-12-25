@@ -513,6 +513,20 @@ func (pl *plane) stack(p *plot) (lows, highs [][]float64) {
 	return lows, highs
 }
 
+// waterfallGap is the room in points that PowerPoint adds between an axis
+// of a waterfall and its labels. It is 3.5 points on both axes of the
+// waterfalls that PowerPoint drew in the probes of round 25 of the review.
+const waterfallGap = 3.5
+
+// labelGap returns the room between the axis a and its labels.
+func (pl *plane) labelGap(a axis) float64 {
+	g := gapLabel + pl.tickOut(a)
+	if pl.waterfall() {
+		g += waterfallGap
+	}
+	return g
+}
+
 // tickOut returns the length of a tick mark outside of the plot.
 func (pl *plane) tickOut(a axis) float64 {
 	switch pl.tick(a.majorTick) {
@@ -566,12 +580,12 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 		_, texts := valueTexts(pl.vs, c.val, pl.fmt1)
 		st := c.val.text
 		if pl.horizontal {
-			valDepth = st.size*lineHeight + gapLabel + pl.tickOut(c.val)
+			valDepth = st.size*lineHeight + pl.labelGap(c.val)
 			if len(texts) > 0 {
 				valHalf = t.width(texts[len(texts)-1], st) / 2
 			}
 		} else {
-			valDepth = pl.widest(texts, st) + gapLabel + pl.tickOut(c.val)
+			valDepth = pl.widest(texts, st) + pl.labelGap(c.val)
 			valHalf = st.size * lineHeight / 2
 		}
 	}
@@ -588,7 +602,7 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 	if pl.tableOnCats() {
 		catDepth = pl.catL.depth
 	} else if c.cat.shown() {
-		catDepth = pl.catL.depth + gapLabel + pl.tickOut(c.cat)
+		catDepth = pl.catL.depth + pl.labelGap(c.cat)
 		if pl.scatter || !pl.between {
 			st := c.cat.text
 			if pl.horizontal {
@@ -607,9 +621,9 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 		_, texts := valueTexts(pl.vs2, c.val2, pl.fmt2)
 		st := c.val2.text
 		if pl.horizontal {
-			depth2 = st.size*lineHeight + gapLabel + pl.tickOut(c.val2)
+			depth2 = st.size*lineHeight + pl.labelGap(c.val2)
 		} else {
-			depth2 = pl.widest(texts, st) + gapLabel + pl.tickOut(c.val2)
+			depth2 = pl.widest(texts, st) + pl.labelGap(c.val2)
 		}
 		if c.val2.title != "" {
 			depth2 += c.val2.titleBlock().lineSize(0)*lineHeight + gapLabel
@@ -634,6 +648,8 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 	}
 	left, bottom, top = valDepth, catDepth, max(valHalf, 2)
 	right = max(catHalf, 2)
+	overLeft, overRight := pl.turnedOverhang()
+	left, right = max(left, overLeft), max(right, overRight)
 	if pl.hasTable() {
 		left = max(left, pl.tableNames())
 		right = max(right, 2)
@@ -645,6 +661,33 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 		right = max(right, depth2)
 	}
 	return left, top, right, bottom
+}
+
+// turnedOverhang returns how far the turned labels of a horizontal axis of
+// categories reach out of the inner box, at the left and at the right.
+// Office moves the plot in, so that a label that goes down to the left of
+// its tick ends at the side of the chart, as Word draws the first label of
+// libreoffice/docx/tdf138773.docx. LibreOffice does not.
+func (pl *plane) turnedOverhang() (left, right float64) {
+	l := pl.catL
+	if pl.c.look == lookLibre || pl.horizontal || pl.scatter || l.angle == 0 || pl.n == 0 || pl.tableOnCats() {
+		return 0, 0
+	}
+	st := pl.c.cat.text
+	cos := math.Cos(math.Abs(l.angle) * math.Pi / 180)
+	for i, lines := range l.texts {
+		if l.skip > 1 && i%l.skip != 0 {
+			continue
+		}
+		pos := pl.catCoord(pl.center(i))
+		w := pl.widest(lines, st) * cos
+		if l.angle > 0 {
+			left = max(left, pl.in.x0-(pos-w))
+		} else {
+			right = max(right, pos+w-pl.in.x1)
+		}
+	}
+	return left, right
 }
 
 // categoryLabels lays out the labels of the axis of categories: in one
@@ -850,6 +893,11 @@ func (pl *plane) gridColor(minor bool) color.NRGBA {
 	return officeGray
 }
 
+// waterfall reports whether the plane draws a waterfall.
+func (pl *plane) waterfall() bool {
+	return len(pl.c.plots) > 0 && pl.c.plots[0].special == "waterfall"
+}
+
 // axisColor returns the color of the line of an axis, or transparent for
 // none.
 func (pl *plane) axisColor(a axis, values bool) color.NRGBA {
@@ -861,7 +909,10 @@ func (pl *plane) axisColor(a axis, values bool) color.NRGBA {
 	}
 	switch pl.c.look {
 	case lookModern:
-		if values {
+		// PowerPoint draws the axis of values of a waterfall with a line,
+		// at the left of the plot, as in
+		// libreoffice/pptx/forum-mso-de-138303.pptx.
+		if values && !pl.waterfall() {
 			return color.NRGBA{}
 		}
 		return gridGray
@@ -1158,7 +1209,7 @@ func (pl *plane) catAxis(at float64) {
 			labelAt = in.x1
 		}
 	}
-	off := pl.tickOut(a) + gapLabel
+	off := pl.labelGap(a)
 	st := a.text
 	l := pl.catL
 	for i, lines := range l.texts {
@@ -1276,7 +1327,7 @@ func (pl *plane) valueAxis(a axis, s scale, format string, at float64, end bool)
 			labelAt = in.y0
 		}
 	}
-	off := pl.tickOut(a) + gapLabel
+	off := pl.labelGap(a)
 	for i, txt := range texts {
 		b := block{lines: []string{txt}, st: a.text}
 		switch {

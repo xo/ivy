@@ -9,7 +9,11 @@ import "math"
 // size: the triangle and the square, round, diamond and arrow anchors.
 // GDI+ draws them as filled shapes at the ends of the figure, which grow
 // with the width of the pen. The sizes come from the picture that GDI+ draws
-// of emf/testdata/emfplus-caps.emf, with pens 4 and 12 pixels wide:
+// of emf/testdata/emfplus-caps.emf, with pens 4 and 12 pixels wide. The
+// pictures of the anchors at widths 1, 2, 3, 4, 6 and 8 pixels, drawn at 384
+// dpi in round 25, give the same sizes at each width. GraphicsPath.Widen
+// draws the anchors of a pen thinner than 2 as on a pen of 2, but the
+// picture does not:
 //
 //   - the triangle has the end of the line as its base, and its apex half
 //     a width out;

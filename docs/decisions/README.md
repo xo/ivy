@@ -80,7 +80,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D58 | [pdfenc writes the pages of a document as PDF through okage](D058-pdfenc-writes-the-pages-of-a-document-as-pdf-through-okage.md) | Decided |
 | D59 | [The space before is left out at the top of a column](D059-the-space-before-is-left-out-at-the-top-of-a-column.md) | Decided. Amends D56 |
 | D60 | [The layout places a float at a position on the page](D060-the-layout-places-a-float-at-a-position-on-the-page.md) | Decided. Amended by D87. Amended by D88. Amended by D98. Amended by D102 |
-| D61 | [The package icc converts the colors of an image to sRGB](D061-the-package-icc-converts-the-colors-of-an-image-to-srgb.md) | Decided. Amends D16 |
+| D61 | [The package icc converts the colors of an image to sRGB](D061-the-package-icc-converts-the-colors-of-an-image-to-srgb.md) | Decided. Amends D16. Amended by D126 |
 | D62 | [ivy reads and writes LaTeX with a copy of go-tex/engine](D062-ivy-reads-and-writes-latex-with-a-copy-of-go-tex-engine.md) | Decided |
 | D63 | [The layout wraps the text on both sides of a float](D063-the-layout-wraps-the-text-on-both-sides-of-a-float.md) | Decided |
 | D64 | [A page gives its text and its places through one capability](D064-a-page-gives-its-text-and-its-places-through-one-capability.md) | Decided |
@@ -145,3 +145,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D123 | [The module fonts holds Konatu for MS PGothic](D123-the-module-fonts-holds-konatu-for-ms-pgothic.md) | Decided |
 | D124 | [The layout breaks Thai lines with the dictionary of ICU](D124-the-layout-breaks-thai-lines-with-the-dictionary-of-icu.md) | Decided |
 | D125 | [A limit counts each use of an object](D125-a-limit-counts-each-use-of-an-object.md) | Decided |
+| D126 | [The package icc reads the profile that an image embeds](D126-the-package-icc-reads-the-profile-that-an-image-embeds.md) | Decided. Amends D61 |

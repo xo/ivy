@@ -1053,6 +1053,10 @@ type layoutContext struct {
 	wrapped    bool
 	wrapStart  float64
 	lineForced bool
+	// hyphenLines is the number of lines in a row before the line that the
+	// layout places that end in a hyphen, for -ivy-hyphenate-limit-lines.
+	// Upstream has no such limit.
+	hyphenLines int
 
 	// lines is the state of the layout of the lines that the port adds:
 	// the lines at a height of 0 and the galley (D57).

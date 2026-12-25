@@ -77,6 +77,10 @@ type drawObj struct {
 	hAlign, vAlign int
 	// chart holds the records of the chart substream of a chart.
 	chart []record
+	// anchor is the cell anchor of a record OBJ of BIFF5, which anchored
+	// marks (addObj5). A record of BIFF8 takes the anchor of its shape.
+	anchor   [8]int
+	anchored bool
 }
 
 // drawing is the drawing of a sheet, with the objects of its shapes.
@@ -97,7 +101,22 @@ type drawing struct {
 // drawings adds the drawing objects of raw to the images of sh, and their
 // objects to book.
 func (w *workbook) drawings(ctx context.Context, sh *sheet.Sheet, raw *rawSheet, book *sheet.Workbook, pics *odraw.Pictures, look *chartLookup, cfg ivy.Config) {
-	if len(raw.objs) == 0 || len(raw.drawing) < 8 {
+	if len(raw.objs) == 0 {
+		return
+	}
+	if w.version < biff8 {
+		d := &drawing{w: w, sh: sh, raw: raw, book: book, ctx: ctx, cfg: cfg, look: look}
+		for i := range raw.objs {
+			if len(sh.Images) >= 4096 {
+				break
+			}
+			if o := &raw.objs[i]; o.anchored {
+				d.addChart(o, o.anchor)
+			}
+		}
+		return
+	}
+	if len(raw.drawing) < 8 {
 		return
 	}
 	h, _ := odraw.ReadHeader(raw.drawing)
@@ -197,18 +216,12 @@ func (d *drawing) add(top *odraw.Shape) {
 	if !ok {
 		return
 	}
-	img, ok := anchorImage(d.sh, a)
-	if !ok {
+	if o.ot == objChart {
+		d.addChart(o, a)
 		return
 	}
-	if o.ot == objChart {
-		if img.Width >= 1 && img.Height >= 1 {
-			img.Label = "Chart"
-			if obj := d.w.chartObject(d.look, o.chart, img.Width, img.Height, d.cfg); obj != nil {
-				img.Label, img.Object = "", d.addObject("chart", obj)
-			}
-			d.sh.Images = append(d.sh.Images, img)
-		}
+	img, ok := anchorImage(d.sh, a)
+	if !ok {
 		return
 	}
 	if d.plainPicture(top, &img) {
@@ -237,6 +250,24 @@ func (d *drawing) add(top *odraw.Shape) {
 	}
 	img.DX, img.DY, img.Width, img.Height = img.DX-pad, img.DY-pad, obj.w, obj.h
 	img.Object = d.addObject("shape", obj)
+	d.sh.Images = append(d.sh.Images, img)
+}
+
+// addChart adds the chart of the record OBJ o, which the cell anchor a
+// places on the sheet, as an image. A chart that the package cannot read
+// shows as a frame.
+func (d *drawing) addChart(o *drawObj, a [8]int) {
+	if o.ot != objChart || o.flags&cmoPrint == 0 {
+		return
+	}
+	img, ok := anchorImage(d.sh, a)
+	if !ok || !(img.Width >= 1 && img.Height >= 1) {
+		return
+	}
+	img.Label = "Chart"
+	if obj := d.w.chartObject(d.look, o.chart, img.Width, img.Height, d.cfg); obj != nil {
+		img.Label, img.Object = "", d.addObject("chart", obj)
+	}
 	d.sh.Images = append(d.sh.Images, img)
 }
 

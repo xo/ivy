@@ -104,16 +104,19 @@ func (c *Colors) ParseRecolor(n roxmltree.Node) Recolor {
 
 // transfer returns the change of each channel for the contrast and the
 // brightness, a linear function from 0 to 1. It returns false when r changes
-// neither. Office keeps the middle gray for the contrast alone. With a
-// contrast below 1, Office adds less of the brightness: the washout of Word,
-// a factor of 0.3 and a brightness of 0.7, gives 0.3 x + 0.805, which the
-// export of Word to PDF shows.
+// neither. Office keeps the middle gray for the contrast alone, and adds the
+// brightness times (1 + k) / 2 for the factor k of the contrast. The
+// washout of Word, a factor of 0.3 and a brightness of 0.7, gives
+// 0.3 x + 0.805, and a factor of 2 with a brightness of 0.3 gives
+// 2 x - 0.05. The exports of Word to PDF of the c141 probes of round 25
+// show this for 49 pairs of a:lum, from -75% to 75%, and for 35 pairs of
+// the gain and the black level of VML.
 func (r Recolor) transfer() (filter.TransferFunction, bool) {
 	if r.Bright == 0 && r.Contrast == 0 {
 		return filter.TransferFunction{}, false
 	}
 	k := r.factor()
-	b := r.Bright * (1 + min(k, 1)) / 2
+	b := r.Bright * (1 + k) / 2
 	return filter.TransferLinear(float32(k), float32(0.5-k/2+b)), true
 }
 

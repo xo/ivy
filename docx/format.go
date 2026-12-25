@@ -776,6 +776,45 @@ func (c *converter) runBorder(p props) []decl {
 	return out
 }
 
+// drawingBorder returns the style of the box of the border of a run with
+// the properties p (w:bdr) around its inline drawing d, or "". Word draws
+// the border around the drawing, at the distance of the border from it,
+// and not around a line of the font. On page 2 of
+// libreoffice/docx/pie-chart-data-labels.docx, Word draws a border of
+// thinThickSmallGap of 3 points around a chart. In a paragraph of pictures
+// alone, the line is as high as the box of the border, as the c141 probe
+// of round 25 shows, so the box takes the class bdr, which sits at the
+// bottom of the line.
+func (c *converter) drawingBorder(d roxmltree.Node, p props) string {
+	value, space := border(p["bdr"])
+	if value == "" {
+		return ""
+	}
+	if _, ok := child(d, "inline"); !ok {
+		return ""
+	}
+	var s css
+	s.set("display", "inline-block")
+	s.set("line-height", "0")
+	s.set("text-indent", "0")
+	s.set("border", value)
+	s.set("padding", pt(space))
+	if lines := borderLines(p["bdr"]); lines != "" {
+		for _, side := range [...]string{"top", "right", "bottom", "left"} {
+			s.set("-ivy-border-"+side+"-lines", lines)
+		}
+	}
+	if c.joinBorder[0] {
+		s.set("border-left", "none")
+		s.set("padding-left", "0")
+	}
+	if c.joinBorder[1] {
+		s.set("border-right", "none")
+		s.set("padding-right", "0")
+	}
+	return s.String()
+}
+
 // border returns the value of a border of CSS for a border of
 // WordprocessingML, "val sz color space", and the space in points.
 func border(v string) (string, float64) {

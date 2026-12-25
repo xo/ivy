@@ -3,8 +3,14 @@ package sheet
 import (
 	"math"
 	"strings"
+	"unicode"
 
 	"github.com/xo/okage/svg"
+	"github.com/xo/okage/typesetting/di"
+	gofont "github.com/xo/okage/typesetting/font"
+	"github.com/xo/okage/typesetting/language"
+	"github.com/xo/okage/typesetting/shaping"
+	"golang.org/x/image/math/fixed"
 
 	"github.com/xo/ivy/internal/font"
 	"github.com/xo/ivy/internal/fontdb"
@@ -134,34 +140,53 @@ func runeUnits(widths *[0x180 - 0x20]uint16, r rune) int {
 
 // Measure measures text in Arial or Liberation Sans as ArialTextWidth
 // does, and measures a character past U+017F with the advance of a face of
-// a font database: the face of the family when it draws the character, or
-// else the face that Covering finds, which the layout draws it with too.
-// A character that no face draws takes the width that ArialTextWidth gives
-// it. A Measure is not safe for concurrent use.
+// a font database: the face of the family when it draws the character, then
+// the face of the fallback family, and else the face that Covering finds,
+// which the layout draws it with too. A character that no face draws takes
+// the width that ArialTextWidth gives it. A Measure is not safe for
+// concurrent use.
 type Measure struct {
 	db    *svg.FontDatabase
 	first int
 	// base is the face of the family, and hasBase is set when db holds it.
 	base    svg.FontKey
 	hasBase bool
-	faces   map[svg.FontKey]*font.Face
+	// fallback is the face of the fallback family, and hasFallback is set
+	// when db holds it.
+	fallback    svg.FontKey
+	hasFallback bool
+	faces       map[svg.FontKey]*font.Face
 	// ems holds the advance of each character past U+017F, in ems, or -1
 	// for a character that no face draws.
 	ems map[rune]float64
+	// shaped holds whether the shaper measures a character in the face of
+	// the fallback family (shapes).
+	shaped map[rune]bool
+	// shapeFace is the face of the fallback family for the shaper, and
+	// shapeDone is set when shapeFace was read.
+	shapeFace *gofont.Face
+	shapeDone bool
+	shaper    shaping.HarfbuzzShaper
+	runes     []rune
 }
 
 // NewMeasure returns a Measure for the family of db, whose first faces
-// come from the font files of a program (fontdb.Load). A nil db gives the
-// widths of ArialTextWidth.
-func NewMeasure(db *svg.FontDatabase, first int, family string) *Measure {
+// come from the font files of a program (fontdb.Load). The family fallback,
+// or "", draws the characters that family does not draw, before the face
+// that Covering finds. A nil db gives the widths of ArialTextWidth.
+func NewMeasure(db *svg.FontDatabase, first int, family, fallback string) *Measure {
 	m := &Measure{
-		db:    db,
-		first: first,
-		faces: make(map[svg.FontKey]*font.Face),
-		ems:   make(map[rune]float64),
+		db:     db,
+		first:  first,
+		faces:  make(map[svg.FontKey]*font.Face),
+		ems:    make(map[rune]float64),
+		shaped: make(map[rune]bool),
 	}
 	if db != nil {
 		m.base, m.hasBase = fontdb.Find(db, family, 400, false)
+		if fallback != "" {
+			m.fallback, m.hasFallback = fontdb.Find(db, fallback, 400, false)
+		}
 	}
 	return m
 }
@@ -179,13 +204,133 @@ func (m *Measure) ArialTextWidth(s string, size float64) float64 {
 // PixelTextWidth returns the width in points of the text s as LibreOffice
 // measures the text of a cell on the screen: each character is a whole
 // number of pixels wide in a font of ppem pixels to the em, and a pixel is
-// pixel points wide.
+// pixel points wide. A word of a complex script, such as Arabic, that the
+// face of the family does not draw is shaped in the face of the fallback
+// family, as LibreOffice shapes it in its fallback font, and each of its
+// glyphs is a whole number of pixels wide.
 func (m *Measure) PixelTextWidth(s string, ppem, pixel float64) float64 {
 	px := 0.0
+	run := m.runes[:0]
 	for _, r := range s {
+		if m.shapes(r, len(run) > 0) {
+			run = append(run, r)
+			continue
+		}
+		if len(run) > 0 {
+			px += m.shapedPixels(run, ppem)
+			run = run[:0]
+		}
 		px += math.Round(m.units(r) * ppem / 2048)
 	}
+	if len(run) > 0 {
+		px += m.shapedPixels(run, ppem)
+	}
+	m.runes = run[:0]
 	return px * pixel
+}
+
+// shapes reports whether the shaper measures r in the face of the fallback
+// family: r is a letter of a complex script, or a mark after such a letter
+// when inRun is set, that the face of the family does not draw and the
+// face of the fallback family draws.
+func (m *Measure) shapes(r rune, inRun bool) bool {
+	if r < 0x300 || !m.hasFallback {
+		return false
+	}
+	mark := unicode.In(r, unicode.Mn, unicode.Me)
+	if mark && !inRun {
+		return false
+	}
+	if v, ok := m.shaped[r]; ok {
+		return v
+	}
+	if len(m.shaped) >= maxMeasured {
+		return false
+	}
+	v := (mark || !simpleScripts[language.LookupScript(r)]) &&
+		(!m.hasBase || m.advance(m.base, r) < 0) && m.advance(m.fallback, r) >= 0
+	m.shaped[r] = v
+	return v
+}
+
+// simpleScripts are the scripts whose characters are their glyphs. The
+// other scripts, such as Arabic or Devanagari, need the shaper.
+var simpleScripts = map[language.Script]bool{
+	language.Latin: true, language.Greek: true, language.Cyrillic: true,
+	language.Common: true, language.Inherited: true, language.Han: true,
+	language.Hiragana: true, language.Katakana: true, language.Hangul: true,
+	language.Bopomofo: true, language.Unknown: true,
+}
+
+// shapedPixels returns the width in pixels of the run of characters run,
+// shaped in the face of the fallback family in a font of ppem pixels to
+// the em, with each glyph a whole number of pixels wide. A run that the
+// shaper cannot shape takes the widths of its characters.
+func (m *Measure) shapedPixels(run []rune, ppem float64) (px float64) {
+	perRune := func() float64 {
+		px := 0.0
+		for _, r := range run {
+			px += math.Round(m.units(r) * ppem / 2048)
+		}
+		return px
+	}
+	face := m.shapeFont()
+	if face == nil {
+		return perRune()
+	}
+	defer func() {
+		// go-text can panic on a malformed font (D5, D18)
+		if recover() != nil {
+			px = perRune()
+		}
+	}()
+	upem := float64(face.Upem())
+	if upem <= 0 {
+		upem = 1000
+	}
+	script := language.Common
+	for _, r := range run {
+		if s := language.LookupScript(r); s.Strong() {
+			script = s
+			break
+		}
+	}
+	dir := di.DirectionLTR
+	if rtlLetter(run[0]) {
+		dir = di.DirectionRTL
+	}
+	out := m.shaper.Shape(shaping.Input{
+		Text:      run,
+		RunEnd:    len(run),
+		Direction: dir,
+		Face:      face,
+		Size:      fixed.I(int(upem)),
+		Script:    script,
+	})
+	// the shaper gives its advances in 1/64 of a unit of the font
+	for _, g := range out.Glyphs {
+		px += math.Round(float64(g.Advance) / 64 / upem * ppem)
+	}
+	return px
+}
+
+// shapeFont returns the face of the fallback family for the shaper, or nil.
+func (m *Measure) shapeFont() *gofont.Face {
+	if !m.shapeDone {
+		m.shapeDone = true
+		func() {
+			defer func() {
+				// go-text can panic on a malformed font (D5, D18)
+				if recover() != nil {
+					m.shapeFace = nil
+				}
+			}()
+			if face, ok := m.db.NewFace(m.fallback, nil); ok {
+				m.shapeFace = face
+			}
+		}()
+	}
+	return m.shapeFace
 }
 
 // units returns the advance of r in units of 1/2048 em.
@@ -212,6 +357,9 @@ func (m *Measure) em(r rune) float64 {
 	em := -1.0
 	if m.hasBase {
 		em = m.advance(m.base, r)
+	}
+	if em < 0 && m.hasFallback {
+		em = m.advance(m.fallback, r)
 	}
 	if em < 0 {
 		if id, ok := fontdb.Covering(m.db, m.first, r); ok {

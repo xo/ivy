@@ -65,8 +65,6 @@ func (e *Engine) placeAdjust(n node, line *boxNode) {
 	switch c := n.(type) {
 	case marginNoteNode:
 		e.placeMarginNote(c, line.depth)
-	case hereFloatNode:
-		e.placeHereFloat(c)
 	default:
 		e.contribute(n)
 	}

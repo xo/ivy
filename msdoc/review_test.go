@@ -40,6 +40,33 @@ func TestWindowsFonts(t *testing.T) {
 	}
 }
 
+// TestFontCharset checks that Arial Unicode MS takes the charset 0 of
+// -ivy-font-charset whatever the chs of its FFN, as Word draws it in Arial
+// in the c141 probes of round 25, and that a font that Office draws in no
+// other font takes none.
+func TestFontCharset(t *testing.T) {
+	ffn := func(chs byte, name string) []byte {
+		b := make([]byte, 39)
+		b[3] = chs
+		for _, c := range utf16.Encode([]rune(name)) {
+			b = binary.LittleEndian.AppendUint16(b, c)
+		}
+		b = append(b, 0, 0)
+		return append([]byte{byte(len(b))}, b...)
+	}
+	buf := u16s(3, 0)
+	buf = append(buf, ffn(0, "Arial Unicode MS")...)
+	buf = append(buf, ffn(128, "Arial Unicode MS")...)
+	buf = append(buf, ffn(128, "Times New Roman")...)
+	p := testParser(nil, nil)
+	p.fonts = parseFonts(buf, 10)
+	for ftc, want := range []string{"0", "0", ""} {
+		if got := p.fontCharset(ftc); got != want {
+			t.Errorf("font %d: got the charset %q, want %q", ftc, got, want)
+		}
+	}
+}
+
 // TestFontSignature checks the FONTSIGNATURE of an FFN after its PANOSE
 // number (D97), and that a short FFN gives the words that it holds.
 func TestFontSignature(t *testing.T) {

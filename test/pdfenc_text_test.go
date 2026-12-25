@@ -1,6 +1,7 @@
 package test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +16,9 @@ import (
 	"github.com/xo/okage"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/docx"
 	"github.com/xo/ivy/internal/display"
+	"github.com/xo/ivy/internal/fixture"
 )
 
 // The text tests of D58 read the text of each written page with pdftotext
@@ -84,7 +87,8 @@ func pageWords(ctx context.Context, page ivy.Page) ([]string, error) {
 	return c.words, nil
 }
 
-// wordCollector is a device that keeps the words of the runs of glyphs.
+// wordCollector is a device that keeps the words of the runs of glyphs,
+// filled or stroked.
 type wordCollector struct {
 	words []string
 	// page is the box of the page
@@ -95,6 +99,8 @@ type wordCollector struct {
 	// the outer one.
 	pixels int
 }
+
+var _ display.GlyphStroker = (*wordCollector)(nil)
 
 // collectorState is the transform and the bounds of the clip on the page.
 // hidden is true when the clip is empty.
@@ -166,6 +172,18 @@ func (c *wordCollector) EndGroup() {
 
 // FillGlyphs satisfies the display.Device interface.
 func (c *wordCollector) FillGlyphs(run display.GlyphRun, _ okage.Shader) {
+	c.collect(run)
+}
+
+// StrokeGlyphs satisfies the display.GlyphStroker interface. The PDF device
+// strokes the outlines of the glyphs and gives their text to a reader as
+// it gives the text of a filled run, so outlined text has words too.
+func (c *wordCollector) StrokeGlyphs(run display.GlyphRun, _ okage.Stroke, _ okage.Shader) {
+	c.collect(run)
+}
+
+// collect keeps the words of run that the page shows.
+func (c *wordCollector) collect(run display.GlyphRun) {
 	if c.pixels > 0 || c.state.hidden || run.Face == nil || !run.TextRanges() || len(run.Glyphs) == 0 || !(run.Size > 0) {
 		return
 	}
@@ -214,6 +232,29 @@ func (c *wordCollector) FillGlyphs(run display.GlyphRun, _ okage.Shader) {
 		}
 	}
 	c.words = append(c.words, strings.Fields(b.String())...)
+}
+
+// TestPageWordsOutline makes sure that the words of a page hold the words of
+// a text that the page strokes and does not fill, such as w:outline of
+// Word, because the PDF device gives its text to a reader too.
+func TestPageWordsOutline(t *testing.T) {
+	body := `<w:p><w:r><w:t>Solid</w:t></w:r><w:r><w:rPr><w:outline/></w:rPr><w:t xml:space="preserve"> Hollow</w:t></w:r></w:p>`
+	d, err := docx.Open(t.Context(), bytes.NewReader(fixture.DOCX(body)), docx.WithConfig(ivy.Config{Fonts: officeFonts(t)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	page, err := d.Page(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words, err := pageWords(t.Context(), page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Solid", "Hollow"}; !slices.Equal(words, want) {
+		t.Errorf("expected the words %q, got: %q", want, words)
+	}
 }
 
 // pdfBlend reports whether PDF has the blend mode b, as the PDF device
