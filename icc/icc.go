@@ -8,7 +8,7 @@
 // once with Parse, and calls the method ToSRGB of the Profile.
 //
 // The package is a wrapper over internal/moxcms, the port of a subset of the
-// Rust crate moxcms by Radzivon Bartoshyk, under the BSD-3-Clause license or
+// Rust crate moxcms, under the BSD-3-Clause license or
 // the Apache-2.0 license. LICENSE-MOXCMS.md and LICENSE-MOXCMS-APACHE.md in
 // this folder are its license files. The default CMYK profile is a profile of
 // Compact-ICC-Profiles, under CC0 1.0 Universal.
