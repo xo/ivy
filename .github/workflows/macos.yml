@@ -1,11 +1,11 @@
 # This workflow tests ivy on macOS. It is apart from the workflow test,
 # because GitHub often has no macOS runner and then cancels the job. A
-# result of this workflow does not stop a release.
+# cancelled job marks the run as failed, also with continue-on-error, so
+# the workflow runs only when a maintainer starts it. A result of this
+# workflow does not stop a release.
 name: macos
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
