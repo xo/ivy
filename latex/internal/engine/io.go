@@ -206,6 +206,9 @@ func (e *Engine) popInputLevel() bool {
 // the end of a file. The marker's name has no @ in it, since a file may be read in
 // wherever the catcode of @ happens to be.
 func (e *Engine) spliceInputFile(data []byte) {
+	if e.ivy.maxLevels > 0 && len(e.levels) >= e.ivy.maxLevels { // ivy: see RunOptions.MaxDepth
+		return
+	}
 	e.pushInputLevel(normalizeEOL(string(data)) + " \\gotexendinput ")
 }
 

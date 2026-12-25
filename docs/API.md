@@ -282,6 +282,15 @@ type Config struct {
 	// text file, an HTML file or an ebook. The zero Paper keeps the default
 	// of the format, US Letter in portrait (D32).
 	Paper Paper
+	// Language is the language of a document that names none, such as a
+	// text file, as a tag of BCP 47, such as "zh" or "ja". A program that
+	// knows the language gives it. The language picks the fonts of CJK
+	// text, the hyphenation and the breaks of the lines. A format uses it
+	// only when the document names no language of its own. A language
+	// that the document names wins. Without Language, a format keeps its
+	// own rule, such as the language that it guesses from the text. A
+	// format ignores a tag that is not well formed (D121).
+	Language string
 	// Name is the file name of the document, without its folder, such as
 	// report.xlsx. A program that knows the name gives it. A field of a
 	// format that prints the file name, such as the field &F of a header

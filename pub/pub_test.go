@@ -81,6 +81,16 @@ func FuzzOpen(f *testing.F) {
 			{X: 10, Y: 60, W: 80, H: 30, Story: 2},
 		}}},
 	}.Bytes())
+	// a publication of Publisher 98, for Read98
+	f.Add(fixture.Publication{
+		V98: true,
+		W:   200, H: 100,
+		Stories: []string{"One\rTwo\r"},
+		Pages: []fixture.PubPage{{Shapes: []fixture.PubShape{
+			{X: 10, Y: 10, W: 80, H: 40, Story: 1},
+			{X: 100, Y: 10, W: 50, H: 50, Fill: 0x00FF00, Filled: true},
+		}}},
+	}.Bytes())
 	cfg := ivy.Config{Limits: ivy.Limits{MaxMemory: 4 << 20, MaxPixels: 1 << 20, MaxObjects: 10000, MaxDepth: 16}}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		d, err := Open(t.Context(), bytes.NewReader(data), WithConfig(cfg))

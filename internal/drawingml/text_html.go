@@ -141,6 +141,8 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 		fmt.Fprintf(&sb, `<div style="column-count:%d;column-gap:%spt;column-fill:auto;height:%spt">`, cols, num(b.ColumnGap.Or(0)), num(h))
 	} else if cols > 1 {
 		fmt.Fprintf(&sb, `<div style="column-count:%d;column-gap:%spt">`, cols, num(b.ColumnGap.Or(0)))
+	} else if end := tb.lastDescent(scale, reduction); end > 0 && align != "top" {
+		fmt.Fprintf(&sb, `<div style="margin-bottom:-%spt">`, num(end))
 	} else {
 		sb.WriteString("<div>")
 	}
@@ -149,6 +151,47 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 	}
 	sb.WriteString("</div></td></tr></table></body></html>")
 	return sb.String()
+}
+
+// winDescent is usWinDescent of the fonts of Windows in ems, about that of
+// Arial, Times New Roman and Tahoma (0.21 to 0.22 em).
+const winDescent = 0.215
+
+// lastDescent returns the space in points under the baseline of the last
+// line of the body that PowerPoint does not count in the height of the
+// text, with LineBaselines. For a spacing of more than 100%, the baseline
+// is at 0.75 of the line below its top, and PowerPoint ends the text at
+// the baseline plus usWinDescent of the font. So the text of the anchors
+// b and ctr is lower than the bottom of its last line (the slides 7 to 9
+// of ls.ppt of round 21 of the review).
+func (tb *TextBody) lastDescent(scale, reduction float64) float64 {
+	if !tb.WinBaseline || !tb.LineBaselines || len(tb.Paragraphs) == 0 {
+		return 0
+	}
+	p := &tb.Paragraphs[len(tb.Paragraphs)-1]
+	ls := p.Style.LineSpacing
+	multiple := max(1-reduction, 0.1)
+	if ls.OK {
+		if ls.V.Points {
+			return 0
+		}
+		multiple = max(ls.V.Pct-reduction, 0.1)
+	}
+	if multiple <= 1 {
+		return 0
+	}
+	size := 0.0
+	for _, r := range p.Runs {
+		if r.Text != "" {
+			size = max(size, r.Style.Size.Or(defaultSize))
+		}
+	}
+	if size == 0 {
+		size = p.End.Size.Or(defaultSize)
+	}
+	size = scaledSize(size, scale)
+	line := multiple * tb.paraLineFactor(&p.Style) * size
+	return max(0.25*line-winDescent*size, 0)
 }
 
 // FlowBox is a box of a text that flows through several boxes, such as the
@@ -363,15 +406,23 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	// With FontLines, a line of single spacing is as high as the ascent
 	// and the descent of its fonts, the line-height normal of the layout.
 	factor := tb.paraLineFactor(s)
+	multiple := 0.0
 	switch ls := s.LineSpacing; {
 	case ls.OK && ls.V.Points:
 		fmt.Fprintf(sb, "line-height:%spt;", num(ls.V.Pt))
 	case tb.FontLines && !s.LineFactor.OK && reduction == 0 && (!ls.OK || ls.V.Pct == 1):
 		sb.WriteString("line-height:normal;")
 	case ls.OK:
-		fmt.Fprintf(sb, "line-height:%s;", num(max(ls.V.Pct-reduction, 0.1)*factor))
+		multiple = max(ls.V.Pct-reduction, 0.1)
+		fmt.Fprintf(sb, "line-height:%s;", num(multiple*factor))
 	default:
-		fmt.Fprintf(sb, "line-height:%s;", num(max(1-reduction, 0.1)*factor))
+		multiple = max(1-reduction, 0.1)
+		fmt.Fprintf(sb, "line-height:%s;", num(multiple*factor))
+	}
+	// A line of a spacing in percent other than 100% has its baseline where
+	// PowerPoint puts it for that multiple.
+	if tb.WinBaseline && tb.LineBaselines && multiple > 0 && multiple != 1 {
+		fmt.Fprintf(sb, "-ivy-line-baseline:win %s;", num(multiple))
 	}
 	sb.WriteString(`">`)
 	if paragraphEmpty(p) {
@@ -677,10 +728,36 @@ func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Them
 		// The character of a symbol font draws with the font of the text,
 		// but it keeps the advance of the symbol font, as PowerPoint draws
 		// the bullet "u" of Wingdings of poi/ppt/54332a.ppt
-		glyph = fmt.Sprintf(`<span style="display:inline-block;min-width:%spt">%s</span>`, num(math.Round(adv*size*1000)/1000), glyph)
+		inner := ""
+		if b.Advance == 0 && wingdingsDisc(b.Char, s.BulletFont.Or("")) {
+			// The disc "l" of Wingdings is 0.58 em wide, and ● of Arial
+			// 0.43 em, so the disc draws larger, as PowerPoint draws it
+			// on page 6 of poi/pptx/45541-header.pptx. A line height of 0
+			// keeps the larger size out of the line.
+			inner = fmt.Sprintf(";font-family:Arial;font-size:%spt;line-height:0", num(size*wingdingsDiscInk/arialDiscInk))
+		}
+		glyph = fmt.Sprintf(`<span style="display:inline-block;min-width:%spt%s">%s</span>`, num(math.Round(adv*size*1000)/1000), inner, glyph)
 	}
 	fmt.Fprintf(sb, `<span class="b" style="min-width:%spt;font-size:%spt;font-family:%s;color:%s">%s%s</span>`,
 		num(width), num(size), fontFamily(font, generic, theme), color.CSS(), glyph, space)
+}
+
+// wingdingsDiscInk and arialDiscInk are the widths of the ink in ems of the
+// disc "l" of Wingdings, from the images of PowerPoint, and of ● (U+25CF)
+// of Arial, which Liberation Sans has too.
+const (
+	wingdingsDiscInk = 0.58
+	arialDiscInk     = 0.43
+)
+
+// wingdingsDisc says whether the character char of the font is the disc
+// "l" of Wingdings.
+func wingdingsDisc(char, font string) bool {
+	r, _ := utf8.DecodeRuneInString(char)
+	if r >= 0xf000 && r <= 0xf0ff {
+		r -= 0xf000
+	}
+	return r == 0x6c && strings.EqualFold(font, "wingdings")
 }
 
 // wingdingsAdvances holds the advances of the characters of Wingdings that

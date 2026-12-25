@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/ioutil"
 	"math"
+	"strconv"
 	"unicode/utf16"
 )
 
@@ -127,6 +128,10 @@ func adjustAlign4(r io.Reader, l int) (read int, err error) {
 }
 
 func discard(r io.Reader, skip int) (read int, err error) {
+	// ivy: a negative length would seek back, and read the same bytes again.
+	if skip < 0 {
+		return 0, errors.New("psd: negative length " + itoa(skip))
+	}
 	type discarder interface {
 		Discard(n int) (discarded int, err error)
 	}
@@ -144,10 +149,28 @@ func discard(r io.Reader, skip int) (read int, err error) {
 	}
 }
 
+// ivy: maxLen is the largest length of a part of the file that the decoder
+// reads, so that the length fits in an int on a target of 32 bits.
+const maxLen = math.MaxInt32
+
+// ivy: lenInt converts a length of the file to an int. A length past maxLen
+// is an error. On a target of 32 bits, int(v) of such a length is negative,
+// and it passes the tests of the lengths.
+func lenInt(v uint64) (int, error) {
+	if v > maxLen {
+		return 0, errors.New("psd: length " + strconv.FormatUint(v, 10) + " past the limit of " + itoa(maxLen) + " bytes")
+	}
+	return int(v), nil
+}
+
 // ivy: readN reads n bytes of r. It grows its buffer as the bytes arrive,
 // so that a length in a broken file does not allocate more than the file
 // holds. Upstream allocates the length before it reads.
 func readN(r io.Reader, n int) ([]byte, int, error) {
+	// ivy: a negative length, from a sum that overflows, is an error.
+	if n < 0 {
+		return nil, 0, errors.New("psd: negative length " + itoa(n))
+	}
 	if n <= 1<<16 {
 		b := make([]byte, n)
 		l, err := io.ReadFull(r, b)

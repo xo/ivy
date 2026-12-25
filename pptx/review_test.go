@@ -188,3 +188,24 @@ func TestEffects(t *testing.T) {
 	expect(t, img, 440, 226, white)
 	expect(t, img, 440, 234, black)
 }
+
+// TestMissingCells checks that a column that a row has no a:tc for draws
+// as a white cell with black borders, as PowerPoint draws page 8 of
+// poi/pptx/libre-office-100610-0.pptx.
+func TestMissingCells(t *testing.T) {
+	cell := `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></a:txBody>` +
+		`<a:tcPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:tcPr></a:tc>`
+	frame := `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="t"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
+		`<p:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="635000"/></p:xfrm>` +
+		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/>` +
+		`<a:tblGrid><a:gridCol w="1270000"/><a:gridCol w="1270000"/></a:tblGrid>` +
+		`<a:tr h="635000">` + cell + `</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
+	img := render(t, (&fixture.PPTX{Slides: []fixture.PPTXSlide{{Shapes: frame}}}).Bytes(), 0)
+	expect(t, img, 150, 125, color.NRGBA{255, 0, 0, 255})
+	expect(t, img, 250, 125, white)
+	// the right border of 1 point of the missing cell at 300 points
+	// covers half of the pixels 299 and 300
+	if n := count(img, image.Rect(298, 105, 303, 145), color.NRGBA{0, 0, 0, 255}, 135); n < 70 {
+		t.Errorf("expected the black right border of the missing cell, got %d dark pixels", n)
+	}
+}

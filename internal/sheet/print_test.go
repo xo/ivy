@@ -1,6 +1,7 @@
 package sheet
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -161,5 +162,31 @@ func TestImageEndOnBoundary(t *testing.T) {
 	}
 	if row, _ := w.imageEnd(Image{Width: 10, Height: 29.5}); row != 1 {
 		t.Errorf("expected the image to end in the row 1, got: %d", row)
+	}
+}
+
+func TestRightToLeftBorders(t *testing.T) {
+	// In a sheet from right to left, the styles of the writer hold the
+	// left border at the right. The right border of the last column of a
+	// merged cell, and the left border of a conditional format, go at the
+	// left and at the right.
+	thick := Border{Width: 2.25, Line: "solid"}
+	wb := &Workbook{Excel: true, Styles: []Style{
+		{Font: Font{Family: "Calibri", Size: 11}},
+		{Font: Font{Family: "Calibri", Size: 11}, Borders: [4]Border{{}, thick, {}, {}}},
+	}}
+	sh := &Sheet{Name: "RTL", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage, RightToLeft: true}
+	wb.Sheets = []*Sheet{sh}
+	w := newWriter(t.Context(), wb, sh, ivy.Limits{}.WithDefaults())
+	st := w.style(w.mergeStyle(0, 1, 0))
+	if st.Borders[3] != thick || st.Borders[1].Width != 0 {
+		t.Errorf("expected the right border of the last column at the left, got: %+v", st.Borders)
+	}
+	d := &Diff{Borders: [4]Border{{}, {}, {}, thick}}
+	if b := applyDiffs(DefaultStyle, []*Diff{d}, color.NRGBA{}, true).Borders; b[1] != thick || b[3].Width != 0 {
+		t.Errorf("expected the left border of the format at the right, got: %+v", b)
+	}
+	if b := applyDiffs(DefaultStyle, []*Diff{d}, color.NRGBA{}, false).Borders; b[3] != thick {
+		t.Errorf("expected the left border of the format at the left, got: %+v", b)
 	}
 }

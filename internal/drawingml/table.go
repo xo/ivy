@@ -128,6 +128,19 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 			cell.ColSpan = min(cell.ColSpan, 1+mergedAfter(tcs[col+1:]))
 			row.Cells = append(row.Cells, cell)
 		}
+		// PowerPoint draws the columns that a row has no a:tc for as white
+		// cells with black borders of 1 pixel, over the borders of 0.96
+		// points of the cells next to them (page 8 of
+		// poi/pptx/libre-office-100610-0.pptx). A border of 1 point wins
+		// over them in the collapsed borders of the layout.
+		for range max(len(cols)-len(tcs), 0) {
+			cells++
+			if cells > maxTableCells {
+				break
+			}
+			black := &Line{Paint: Solid(Black), Width: 1}
+			row.Cells = append(row.Cells, TableCell{ColSpan: 1, RowSpan: 1, Fill: Solid(White), Borders: [4]*Line{black, black, black, black}})
+		}
 		tab.Rows = append(tab.Rows, row)
 	}
 	t.Scene.AddTable(tab, w, h, m, t.Colors.Theme)
@@ -395,6 +408,7 @@ func (t *Tree) cell(c roxmltree.Node, style *cellStyle, list *ListStyle, pics Pi
 		run := style.text
 		cell.Text = t.Colors.ParseTextBody(body, list, &run, BodyStyle{}, t.Fields)
 		cell.Text.Word97Breaks = t.Word97Breaks
+		cell.Text.LineBaselines = t.LineBaselines
 		cell.Text.ResolvePictures(pics)
 	}
 	return cell

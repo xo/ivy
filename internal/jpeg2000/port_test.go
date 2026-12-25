@@ -162,6 +162,10 @@ func FuzzDecode(f *testing.F) {
 		"tile_parts_truncated_layers.j2k",
 		"jp2_colr_sycc_420.jp2",
 		"packets_ppt_sop_eph_tiny_tiles.j2k",
+		"errors_too_many_bitplanes.j2k",
+		"packets_components_256.j2k",
+		"errors_palette_column_too_deep.jp2",
+		"errors_palette_empty_cmap.jp2",
 	} {
 		data, err := os.ReadFile(filepath.Join("testdata", "streams", name))
 		if err != nil {

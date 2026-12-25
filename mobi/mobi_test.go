@@ -959,6 +959,35 @@ func TestPaper(t *testing.T) {
 	}
 }
 
+// TestConfigLanguage checks that a book whose header names no language
+// takes the language of the configuration, and that the locale of the
+// header wins (D121).
+func TestConfigLanguage(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		locale uint32
+		want   bool
+	}{
+		{"locale", 0x0409, false},
+		{"no locale", 0, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			buf := testBook{locale: tt.locale, text: []byte("<html><body><p>Text</p></body></html>")}.build()
+			d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(ivy.Config{Language: "fr"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, err := d.source()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Contains(src.StyleSheets, ebook.LanguageStyle("fr")); got != tt.want {
+				t.Errorf("expected the style sheet of the language %t, got: %q", tt.want, src.StyleSheets)
+			}
+		})
+	}
+}
+
 func TestMOBI6Attrs(t *testing.T) {
 	for _, tt := range []struct {
 		tag, want string

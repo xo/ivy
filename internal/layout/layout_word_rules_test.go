@@ -196,9 +196,10 @@ func TestBreakJustify(t *testing.T) {
 }
 
 func TestTrailingHeight(t *testing.T) {
-	// A space or a tab of 40px at the end of a line of 20px makes the line
-	// taller, but not with 'none', also when the line holds only spaces.
-	// A no-break space and a space before the text still count.
+	// A space or a tab of 40px in a line of 20px makes the line taller, but
+	// not with 'none', at the end, in the middle or at the start of the
+	// line, also when the line holds only spaces. A no-break space and a
+	// letter still count.
 	for _, tt := range []struct {
 		name, value, html string
 		tall              bool
@@ -209,7 +210,10 @@ func TestTrailingHeight(t *testing.T) {
 		{"nested", "none", `a<span style="font-size: 40px"><span> </span>&#x2002;</span>`, false},
 		{"only spaces", "none", `<span style="font-size: 40px"> </span>`, false},
 		{"no-break space", "none", `a<span style="font-size: 40px">&#xa0;</span>`, true},
-		{"before the text", "none", `<span style="font-size: 40px"> </span>a`, true},
+		{"before the text", "none", `<span style="font-size: 40px"> </span>a`, false},
+		{"middle", "none", `a<span style="font-size: 40px">  </span>b`, false},
+		{"middle auto", "auto", `a<span style="font-size: 40px">  </span>b`, true},
+		{"letter", "none", `a<span style="font-size: 40px"> x </span>b`, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pages := renderPages(t, wordStyle+`<p style="white-space: pre-wrap; -ivy-trailing-height: `+tt.value+`">`+tt.html+`</p><p>c</p>`)
@@ -227,6 +231,42 @@ func TestTrailingHeight(t *testing.T) {
 			assertNear(t, "the baseline of the line", line.PositionY+line.Baseline, 16)
 		})
 	}
+}
+
+func TestMultipleExtent(t *testing.T) {
+	// The line of 40px at the multiple 2 holds "a" of 20px, with a single
+	// line of 20px, and "b" of 40px, whose text of 40px fills its line.
+	// The font has an ascent of 0.8 em and a descent of 0.2 em. "a" has
+	// 4px below the baseline and the room of 20px of the multiple below
+	// that, and "b" has 32px above the baseline and 8px below. CSS gives
+	// the line 32px + 24px. Word gives it the largest ascent, the largest
+	// descent and the largest room, 32px + 8px + 20px, with 'win'.
+	for _, tt := range []struct {
+		metrics string
+		height  float64
+	}{
+		{"auto", 56},
+		{"win", 60},
+	} {
+		t.Run(tt.metrics, func(t *testing.T) {
+			pages := renderPages(t, wordStyle+`<p style="line-height: 40px; -ivy-line-multiple: 2; -ivy-font-metrics: `+
+				tt.metrics+`">a<span style="font-size: 40px">b</span></p>`)
+			_, body := pageBody(t, pages[0])
+			assertNear(t, "the height of the paragraph", body.Children[0].Height, tt.height)
+		})
+	}
+	// A span of 40px that holds only white space gives no room and no
+	// descent with 'win', so the line is as high as with 'auto'.
+	t.Run("space", func(t *testing.T) {
+		heights := make([]float64, 0, 2)
+		for _, metrics := range []string{"auto", "win"} {
+			pages := renderPages(t, wordStyle+`<p style="line-height: 40px; -ivy-line-multiple: 2; -ivy-font-metrics: `+
+				metrics+`">a<span style="font-size: 40px"> </span>c</p>`)
+			_, body := pageBody(t, pages[0])
+			heights = append(heights, body.Children[0].Height)
+		}
+		assertNear(t, "the height of the paragraph with 'win'", heights[1], heights[0])
+	})
 }
 
 func TestAdvanceGrid(t *testing.T) {

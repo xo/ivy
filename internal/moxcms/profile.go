@@ -514,10 +514,19 @@ func NewFromSliceWithOptions(b []byte, options ParsingOptions) (*ColorProfile, e
 // upstream and not in the port.
 func (p *ColorProfile) readTags(b, tags []byte, options ParsingOptions) error {
 	colorSpace := p.ColorSpace
+	var seen uint64
 	for i := 0; i+tagSize <= len(tags); i += tagSize {
 		t := tag(binary.BigEndian.Uint32(tags[i:]))
 		entry := uint64(binary.BigEndian.Uint32(tags[i+4:]))
 		size := uint64(binary.BigEndian.Uint32(tags[i+8:]))
+		// The ICC specification forbids a repeated tag signature.
+		if k, ok := knownTagIndex(uint32(t)); ok {
+			bit := uint64(1) << k
+			if seen&bit != 0 {
+				return cmsError(InvalidProfile)
+			}
+			seen |= bit
+		}
 		var err error
 		switch t {
 		case tagRedXyz:

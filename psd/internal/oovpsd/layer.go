@@ -230,6 +230,11 @@ func buildTree(layer []Layer) ([]Layer, error) {
 func readSectionDividerSetting(l *Layer) (typ int, blendMode BlendMode, subType int, err error) {
 	b, ok := l.AdditionalLayerInfo[AdditionalInfoKeySectionDividerSetting]
 	if ok {
+		// ivy: the setting holds at least its type. Upstream reads past
+		// shorter data.
+		if len(b) < 4 {
+			return 0, "", 0, errors.New("psd: section divider setting of " + itoa(len(b)) + " bytes")
+		}
 		typ = int(readUint32(b, 0))
 		if len(b) < 12 {
 			return typ, "", 0, nil
@@ -246,6 +251,10 @@ func readSectionDividerSetting(l *Layer) (typ int, blendMode BlendMode, subType 
 	}
 	b, ok = l.AdditionalLayerInfo[AdditionalInfoKeySectionDividerSetting2]
 	if ok {
+		// ivy: as above.
+		if len(b) < 4 {
+			return 0, "", 0, errors.New("psd: section divider setting 2 of " + itoa(len(b)) + " bytes")
+		}
 		typ = int(readUint32(b, 0))
 		if len(b) < 12 {
 			return typ, "", 0, nil

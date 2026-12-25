@@ -98,7 +98,7 @@ type Type3Glyph struct {
 	cache           *InterpreterCache
 	xref            *syntax.XRef
 	settings        InterpreterSettings
-	nestingDepth    uint32
+	activeStreams   []syntax.ObjectIdentifier
 	run             *runState
 }
 
@@ -153,7 +153,7 @@ func getGlyph(font *pdffont.Font, glyph pdffont.GlyphID, charCode uint32, ctx *C
 			cache:           ctx.interpreterCache,
 			xref:            ctx.xref,
 			settings:        ctx.settings,
-			nestingDepth:    nextNestingDepth(ctx.nestingDepth),
+			activeStreams:   ctx.nestedActiveStreams(),
 			run:             ctx.run,
 		}
 	}

@@ -622,6 +622,31 @@ func TestPagesDRM(t *testing.T) {
 	}
 }
 
+// TestConfigLanguage checks that a book whose package names no language
+// takes the language of the configuration, and that dc:language wins
+// (D121).
+func TestConfigLanguage(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		entries []fixture.Entry
+		want    bool
+	}{
+		{"dc:language", book3(), false},
+		{"no dc:language", fixedBook(), true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := mustOpen(t, tt.entries, WithConfig(ivy.Config{Language: "fr"}))
+			src, err := d.source()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Contains(src.StyleSheets, ebook.LanguageStyle("fr")); got != tt.want {
+				t.Errorf("expected the style sheet of the language %t, got: %q", tt.want, src.StyleSheets)
+			}
+		})
+	}
+}
+
 func TestPaper(t *testing.T) {
 	d := mustOpen(t, book3(), WithConfig(ivy.Config{Paper: ebooktest.Landscape}))
 	ebooktest.CheckPaper(t, d)

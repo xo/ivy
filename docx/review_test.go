@@ -405,6 +405,26 @@ func TestPanoseSubstitute(t *testing.T) {
 	}
 }
 
+// TestFontCharset checks that a font of the font table that has a
+// substitute of Office gives its w:charset to the layout, so that Arial
+// Unicode MS takes Arial for charset 0 and MS Gothic for charset 128
+// (D104), and that another font does not.
+func TestFontCharset(t *testing.T) {
+	fonts := fixture.WordPart{ID: "rIdF", Type: "fontTable", Name: "word/fontTable.xml", Data: fixture.WordXML("w:fonts", `
+<w:font w:name="Arial Unicode MS"><w:charset w:val="80"/><w:family w:val="swiss"/></w:font>
+<w:font w:name="Times New Roman"><w:charset w:val="00"/><w:family w:val="roman"/></w:font>`)}
+	run := func(font string) string {
+		return `<w:p><w:r><w:rPr><w:rFonts w:ascii="` + font + `" w:hAnsi="` + font + `"/></w:rPr><w:t>Text</w:t></w:r></w:p>`
+	}
+	html, _ := convertHTML(t, fixture.DOCX(run("Arial Unicode MS")+run("Times New Roman"), fonts))
+	if !strings.Contains(html, "-ivy-font-charset: 128") {
+		t.Errorf("expected the charset 128 of Arial Unicode MS:\n%s", html)
+	}
+	if n := strings.Count(html, "-ivy-font-charset"); n != 1 {
+		t.Errorf("expected the charset on the paragraph of Arial Unicode MS only, got %d:\n%s", n, html)
+	}
+}
+
 // TestFontSignature checks the signature of a font of the font table, as
 // Noto Sans of libreoffice/docx/tdf134063.docx gives it, which picks the
 // font of Windows for its script (D97).

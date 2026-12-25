@@ -120,7 +120,8 @@ func readTAGX(rec []byte, off int) ([]tagDef, int, error) {
 		return nil, 0, fmt.Errorf("index without its TAGX: %w", ivy.ErrFormat)
 	}
 	length, controls := int(be32(rec, off+4)), int(be32(rec, off+8))
-	if length < tagxHeader || off+length > len(rec) || controls < 1 || controls > 8 {
+	// length > len(rec)-off, because the sum can overflow an int of 32 bits
+	if length < tagxHeader || length > len(rec)-off || controls < 1 || controls > 8 {
 		return nil, 0, fmt.Errorf("TAGX of %d bytes and %d control bytes: %w", length, controls, ivy.ErrFormat)
 	}
 	tags := make([]tagDef, 0, (length-tagxHeader)/4)
@@ -304,7 +305,9 @@ func (b *kf8Book) assemble(skeletons, fragments []indexEntry, lim ivy.Limits) er
 		count, _ := s.value(tagCount, 0)
 		start, ok1 := s.value(tagGeometry, 0)
 		length, ok2 := s.value(tagGeometry, 1)
-		if !ok1 || !ok2 || start < 0 || length < 0 || start+length > len(text) {
+		// length > len(text)-start, because the sum can overflow an int of
+		// 32 bits
+		if !ok1 || !ok2 || start < 0 || length < 0 || length > len(text)-start {
 			return fmt.Errorf("skeleton %d out of the text: %w", i, ivy.ErrFormat)
 		}
 		part := bytes.Clone(text[start : start+length])
@@ -316,7 +319,7 @@ func (b *kf8Book) assemble(skeletons, fragments []indexEntry, lim ivy.Limits) er
 			f := fragments[next]
 			insert, err := strconv.Atoi(strings.TrimSpace(f.label))
 			flen, ok := f.value(tagGeometry, 1)
-			if err != nil || !ok || flen < 0 || pos+flen > len(text) {
+			if err != nil || !ok || flen < 0 || flen > len(text)-pos {
 				return fmt.Errorf("fragment %d out of the text: %w", next, ivy.ErrFormat)
 			}
 			at := min(max(insert-start, 0), len(part))

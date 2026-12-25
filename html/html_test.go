@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/ebook"
 	"github.com/xo/ivy/internal/ebook/ebooktest"
 	"github.com/xo/ivy/internal/fixture"
 	"github.com/xo/ivy/internal/layout"
@@ -66,6 +67,63 @@ func TestHTML(t *testing.T) {
 	}
 	if err := d.Close(); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestConfigLanguage checks that a document without a language takes the
+// language of the configuration, and that the language of the document
+// wins (D121).
+func TestConfigLanguage(t *testing.T) {
+	noLang := strings.Replace(page, `<html lang="en">`, "<html>", 1)
+	for _, tt := range []struct {
+		name, doc string
+		want      []string
+	}{
+		{"named", page, []string{ebook.PaperStyleFor(ivy.Paper{})}},
+		{"not named", noLang, []string{ebook.PaperStyleFor(ivy.Paper{}), ebook.LanguageStyle("fr")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := Open(t.Context(), strings.NewReader(tt.doc), WithConfig(ivy.Config{Language: "fr"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, err := d.source()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(src.StyleSheets, tt.want) {
+				t.Errorf("expected the style sheets %q, got: %q", tt.want, src.StyleSheets)
+			}
+		})
+	}
+	// the language reaches the layout: English hyphenates a long word in a
+	// narrow box, and a text without a language does not
+	const word = `<html><body><p style="hyphens: auto; width: 5em; font-size: 24px">extraordinarily extraordinarily</p></body></html>`
+	render := func(lang string) image.Image {
+		t.Helper()
+		d, err := Open(t.Context(), strings.NewReader(word), WithConfig(ivy.Config{Language: lang}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := d.Page(t.Context(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := ivy.RenderImage(t.Context(), p, 36, color.White)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	none, en := render(""), render("en")
+	same := none.Bounds() == en.Bounds()
+	for y := none.Bounds().Min.Y; same && y < none.Bounds().Max.Y; y++ {
+		for x := none.Bounds().Min.X; same && x < none.Bounds().Max.X; x++ {
+			same = none.At(x, y) == en.At(x, y)
+		}
+	}
+	if same {
+		t.Error("expected the language of the configuration to hyphenate the text")
 	}
 }
 

@@ -184,7 +184,7 @@ func (b *book) readWorksheet(sh *sheet.Sheet, part string, index int) error {
 	}
 	sh.Page.Fit = fit
 	sh.Sort()
-	b.readPivotTables(sh, part)
+	b.applyPivotTables(sh, part)
 	b.applyTableStyles(sh, tables)
 	rows.Fit(sh, b.styles.cells)
 	b.printSetup(sh, index)

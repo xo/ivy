@@ -326,7 +326,7 @@ func TestParseColor(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{"red", "#12", "sc#1", "ContextColor"} {
+	for _, bad := range []string{"red", "#12", "sc#1", "ContextColor", "ContextColor /p.icc 1,0.5,0.5"} {
 		if _, err := parseColor(bad, nil); err == nil {
 			t.Errorf("%q: expected an error", bad)
 		}
@@ -517,6 +517,19 @@ func TestDecodeText(t *testing.T) {
 	}
 }
 
+// TestContextColorChannels checks that a ContextColor of 2 channels, which
+// no profile converts, leaves the path out with an error, and does not
+// crash ivy (D5).
+func TestContextColorChannels(t *testing.T) {
+	_, err := render(t, pkgFile(contextColor2))
+	if _, ok := errors.AsType[*ivy.PartialError](err); !ok || strings.Contains(err.Error(), "panic") {
+		t.Errorf("expected a partial error, got: %v", err)
+	}
+}
+
+// contextColor2 is a path whose ContextColor has 2 channels.
+const contextColor2 = `<Path Data="M 0,0 H 9 V 9 Z" Fill="ContextColor /p.icc 1,0.5,0.5"/>`
+
 func TestResolve(t *testing.T) {
 	tests := []struct{ base, ref, want string }{
 		{"/Documents/1/FixedDoc.fdoc", "Pages/1.fpage", "/Documents/1/Pages/1.fpage"},
@@ -548,20 +561,37 @@ func FuzzOpen(f *testing.F) {
 		`</VisualBrush></ResourceDictionary></FixedPage.Resources>` +
 		`<Path Data="M 0,0 H 9 V 9 Z" Fill="{StaticResource v}" Stroke="{StaticResource v}"/>`))
 	f.Add(linkFile(2))
+	f.Add(pkgFile(contextColor2))
+	prof, err := os.ReadFile(filepath.Join("testdata", "ProPhoto-v2-micro.icc"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(pkgFile(`<Path Data="M 0,0 H 9 V 9 Z" Fill="ContextColor /Resources/p.icc 1,0.5,0.5,0.5"/>`,
+		fixture.Entry{Name: "Resources/p.icc", Data: prof}))
 	cfg := ivy.Config{Limits: ivy.Limits{MaxMemory: 4 << 20, MaxPixels: 1 << 20, MaxObjects: 1000, MaxDepth: 16}}
 	f.Fuzz(func(t *testing.T, buf []byte) {
+		// a recover turns a panic into an error, and the test fails on it
+		panicked := func(err error) {
+			if err != nil && strings.Contains(err.Error(), "panic") {
+				t.Fatal(err)
+			}
+		}
 		d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
 		if err != nil {
+			panicked(err)
 			return
 		}
+		_, err = d.Describe(t.Context())
+		panicked(err)
 		p, err := d.Page(t.Context(), 0)
 		if err != nil {
+			panicked(err)
 			return
 		}
 		dst, _ := okage.NewPixmap(32, 32)
-		_ = p.Render(t.Context(), dst, okage.TransformFromScale(0.05, 0.05))
+		panicked(p.Render(t.Context(), dst, okage.TransformFromScale(0.05, 0.05)))
 		// a list takes the links, the anchors and the bookmarks
-		_ = p.(display.Drawer).Draw(t.Context(), display.NewRecording(), 0.05)
+		panicked(p.(display.Drawer).Draw(t.Context(), display.NewRecording(), 0.05))
 	})
 }
 

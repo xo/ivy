@@ -130,6 +130,10 @@ name	kind	url	sha256	size	license	source	note
   the first N pages of the document and its last page, as `-pages N` does.
   A smaller `-pages` wins. `gutenberg/txt/pg24264.txt` has about 1000
   pages, so the note keeps its review short.
+- `note` can give `lang=TAG`, a tag of BCP 47, such as `lang=en`. ivy then
+  gets the language in the field `Language` of `ivy.Config`, for a document
+  that names no language (D121). A document that names its language
+  keeps it.
 
 An empty line and a line that starts with `#` are skipped.
 

@@ -288,6 +288,7 @@ func (w *workbook) book(ctx context.Context, title string, cfg ivy.Config) (*she
 	}
 	rows := sheet.NewExcelRows(fontdb.Of(cfg), def)
 	rows.Refit, rows.Strict = true, true
+	rows.Indents(book.Styles)
 	cells := 0
 	book.Files = make(map[string][]byte)
 	look := &chartLookup{ctx: ctx, lim: lim, w: w}

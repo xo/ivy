@@ -65,6 +65,7 @@ func TestLiteralEscapeParens(t *testing.T)     { testLiteral(t, `(Hi \()`, "Hi (
 func TestLiteralOctalThreeDigits(t *testing.T) { testLiteral(t, `(\053)`, "+") }
 func TestLiteralOctalTwoDigits(t *testing.T)   { testLiteral(t, `(\36)`, "\x1e") }
 func TestLiteralOctalOneDigit(t *testing.T)    { testLiteral(t, `(\3)`, "\x03") }
+func TestLiteralOctalOverflow(t *testing.T)    { testLiteral(t, `(\777\400)`, "\xff\x00") }
 func TestLiteralLineContinuationLF(t *testing.T) {
 	testLiteral(t, "(Hi \\\nthere)", "Hi there")
 }

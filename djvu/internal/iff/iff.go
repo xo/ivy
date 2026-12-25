@@ -107,12 +107,16 @@ func parse(b []byte, off, limit, depth int) (*Chunk, int, error) {
 		return nil, 0, fmt.Errorf("iff: truncated chunk header at offset %d", off)
 	}
 	id := string(b[off : off+4])
-	n := int(binary.BigEndian.Uint32(b[off+4 : off+8]))
+	size := binary.BigEndian.Uint32(b[off+4 : off+8])
 	start := off + 8
 	var damage error
-	if n > limit-start {
-		damage = fmt.Errorf("iff: chunk %q at offset %d: size %d exceeds container", id, off, n)
-		n = limit - start
+	// the test is in int64, because a size of 2^31 or more is negative as
+	// an int of 32 bits
+	n := limit - start
+	if int64(size) > int64(n) {
+		damage = fmt.Errorf("iff: chunk %q at offset %d: size %d exceeds container of %d bytes", id, off, size, n)
+	} else {
+		n = int(size)
 	}
 	end := start + n
 	c := &Chunk{ID: id, Offset: off, Data: b[start:end]}

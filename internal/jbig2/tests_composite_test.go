@@ -24,6 +24,12 @@ func TestComposite(t *testing.T) {
 	t.Run("and_xnor_refine", func(t *testing.T) {
 		check(t, "composite_and_xnor_refine", "truchet")
 	})
+	t.Run("regions_outside_page", func(t *testing.T) {
+		check(t, "composite_regions_outside_page", "truchet")
+	})
+	t.Run("refinement_region_outside_page", func(t *testing.T) {
+		check(t, "composite_refinement_region_outside_page", "truchet")
+	})
 	t.Run("page_replace", func(t *testing.T) {
 		check(t, "composite_page_replace", "truchet")
 	})

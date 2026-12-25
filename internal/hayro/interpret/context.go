@@ -10,7 +10,7 @@ package interpret
 import (
 	"errors"
 	"fmt"
-	"math"
+	"slices"
 
 	"github.com/xo/okage/kurbo"
 
@@ -23,15 +23,6 @@ import (
 // maxNestedInterpretationDepth is MAX_NESTED_INTERPRETATION_DEPTH in
 // hayro-interpret src/context.rs.
 const maxNestedInterpretationDepth = 50
-
-// nextNestingDepth returns depth + 1, and the largest uint32 when that
-// overflows. It is nesting_depth().saturating_add(1) of upstream.
-func nextNestingDepth(depth uint32) uint32 {
-	if depth == math.MaxUint32 {
-		return depth
-	}
-	return depth + 1
-}
 
 // InterpreterCache is InterpreterCache in hayro-interpret src/context.rs.
 // It is a cache that the interpretations of the pages of one document
@@ -135,21 +126,24 @@ type Context struct {
 	interpreterCache *InterpreterCache
 	xref             *syntax.XRef
 	ocgState         *ocgState
-	nestingDepth     uint32
-	glyphScratch     []PositionedGlyph
-	run              *runState
+	// activeStreams holds the content streams that run, from the outermost.
+	// It is ActiveStreams of upstream.
+	activeStreams []syntax.ObjectIdentifier
+	glyphScratch  []PositionedGlyph
+	run           *runState
 }
 
 // NewContext is Context::new in hayro-interpret src/context.rs. It returns
 // the context of a page that draws with the initial transform into the
 // box bbox of the device.
 func NewContext(initialTransform kurbo.Affine, bbox kurbo.Rect, cache *InterpreterCache, xref *syntax.XRef, settings InterpreterSettings) *Context {
-	return newContextWith(initialTransform, bbox, cache, xref, settings, newState(initialTransform), 0, nil)
+	return newContextWith(initialTransform, bbox, cache, xref, settings, newState(initialTransform), nil, nil)
 }
 
 // newContextWith is Context::new_with in hayro-interpret src/context.rs. A
-// nil run starts a new count of the work.
-func newContextWith(initialTransform kurbo.Affine, bbox kurbo.Rect, cache *InterpreterCache, xref *syntax.XRef, settings InterpreterSettings, s state, nestingDepth uint32, run *runState) *Context {
+// nil run starts a new count of the work. The context takes activeStreams,
+// so the caller passes a copy.
+func newContextWith(initialTransform kurbo.Affine, bbox kurbo.Rect, cache *InterpreterCache, xref *syntax.XRef, settings InterpreterSettings, s state, activeStreams []syntax.ObjectIdentifier, run *runState) *Context {
 	ocg := &ocgState{}
 	if xref != nil {
 		if catalog, ok := xref.Get[syntax.Dict](xref.RootID()); ok {
@@ -170,7 +164,7 @@ func newContextWith(initialTransform kurbo.Affine, bbox kurbo.Rect, cache *Inter
 		bbox:             []kurbo.Rect{bbox},
 		interpreterCache: cache,
 		ocgState:         ocg,
-		nestingDepth:     nestingDepth,
+		activeStreams:    activeStreams,
 		run:              run,
 	}
 }
@@ -381,21 +375,29 @@ func (ctx *Context) numStates() int {
 }
 
 // beginNestedInterpretation is Context::begin_nested_interpretation in
-// hayro-interpret src/context.rs. It fails past the largest depth.
-func (ctx *Context) beginNestedInterpretation() bool {
-	if ctx.nestingDepth >= maxNestedInterpretationDepth {
+// hayro-interpret src/context.rs. It fails past the largest depth, and for
+// a content stream that already runs, so that a stream that invokes itself
+// is skipped.
+func (ctx *Context) beginNestedInterpretation(stream syntax.ObjectIdentifier) bool {
+	if len(ctx.activeStreams) >= maxNestedInterpretationDepth || slices.Contains(ctx.activeStreams, stream) {
 		return false
 	}
-	ctx.nestingDepth++
+	ctx.activeStreams = append(ctx.activeStreams, stream)
 	return true
 }
 
 // endNestedInterpretation is Context::end_nested_interpretation in
 // hayro-interpret src/context.rs.
 func (ctx *Context) endNestedInterpretation() {
-	if ctx.nestingDepth > 0 {
-		ctx.nestingDepth--
+	if n := len(ctx.activeStreams); n > 0 {
+		ctx.activeStreams = ctx.activeStreams[:n-1]
 	}
+}
+
+// nestedActiveStreams is the copy of the active streams of
+// Context::nested in hayro-interpret src/context.rs.
+func (ctx *Context) nestedActiveStreams() []syntax.ObjectIdentifier {
+	return slices.Clone(ctx.activeStreams)
 }
 
 // fallbackFont is Context::fallback_font in hayro-interpret src/context.rs.

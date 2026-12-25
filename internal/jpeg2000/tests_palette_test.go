@@ -36,4 +36,7 @@ func TestPalette(t *testing.T) {
 		s.ResolvePaletteIndices = false
 		checkWith(t, "palette_basic", s, reference(t, "palette_unresolved"))
 	})
+	t.Run("column_too_deep_ignored", func(t *testing.T) {
+		check(t, "errors_palette_column_too_deep", reference(t, "palette_unresolved"))
+	})
 }

@@ -176,12 +176,19 @@ func TestPads(t *testing.T) {
 		{"# ??/???", 0.5, "  1/2  ", []Pad{{1, "0"}, {5, "0"}, {6, "0"}}},
 		{"0.0?", 1.5, "1.5 ", []Pad{{3, "0"}}},
 		{acct, 0, " $-   ", []Pad{{0, "("}, {3, "0"}, {4, "0"}, {5, ")"}}},
+		// the space of _) in a fraction of zero takes the width of ")"
+		// once
+		{"# _)?/?", 2, "2     ", []Pad{{1, " "}, {2, ")"}, {3, "0"}, {4, "/"}, {5, "0"}}},
 	}
 	for _, tt := range tests {
 		res := Number(tt.code, tt.v, false)
 		if res.Text != tt.text || !slices.Equal(res.Pads, tt.pads) {
 			t.Errorf("Number(%q, %v): expected %q with %v, got: %q with %v", tt.code, tt.v, tt.text, tt.pads, res.Text, res.Pads)
 		}
+	}
+	// the fill of a fraction of zero stays
+	if res := Number("# *-?/?", 2, false); !res.Fill {
+		t.Errorf("expected the fill of a fraction of zero, got: %+v", res)
 	}
 	if res := Text("@_)", "a\x01b"); res.Text != "ab " || !slices.Equal(res.Pads, []Pad{{2, ")"}}) {
 		t.Errorf("Text: expected %q with a pad, got: %q with %v", "ab ", res.Text, res.Pads)

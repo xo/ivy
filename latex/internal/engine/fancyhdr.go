@@ -180,6 +180,9 @@ func (e *Engine) fancyHeader() (head *boxNode, ruled bool) {
 		// ivy: the head of fancyhdr, with its rule (ivy_fancyhdr.go)
 		return e.fancyHeadBox(e.fancyLine(fldHL, fldHC, fldHR)), true
 	}
+	if e.pageStyle == "fancy" { // ivy: see ivy_fancyhdr.go
+		return e.fancyHeadBox(e.fancyEmptyLine()), true
+	}
 	line := e.latexHead() // no fancyhdr field: LaTeX's own \@oddhead, if any
 	if line == nil {
 		return nil, false
@@ -326,6 +329,9 @@ func (e *Engine) pageMarginShift(num int) int {
 
 func (e *Engine) fancyFooter() *boxNode {
 	if len(e.fancyHF[fldFL])+len(e.fancyHF[fldFC])+len(e.fancyHF[fldFR]) == 0 {
+		if e.pageStyle == "fancy" && e.footRule > 0 { // ivy: see ivy_fancyhdr.go
+			return e.fancyEmptyLine()
+		}
 		return nil
 	}
 	return e.fancyLine(fldFL, fldFC, fldFR)

@@ -162,12 +162,6 @@ func shl32(x, n uint32) uint32 {
 	return x << (n & 31)
 }
 
-// shlI32 is `x << n` of Rust on i32 in a build for release: the shift takes
-// n modulo 32.
-func shlI32(x int32, n uint32) int32 {
-	return x << (n & 31)
-}
-
 // divCeil32 is u32::div_ceil of Rust. It does not overflow.
 func divCeil32(a, b uint32) uint32 {
 	q := a / b

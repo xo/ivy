@@ -48,6 +48,28 @@ var (
 	tagLuminance                  = tag(sig("lumi"))
 )
 
+// knownTags holds the signature of each case of Tag in moxcms src/tag.rs,
+// in the order of the enum. It includes the tags that the subset skips.
+var knownTags = [...]uint32{
+	sig("rXYZ"), sig("gXYZ"), sig("bXYZ"), sig("rTRC"), sig("gTRC"),
+	sig("bTRC"), sig("kTRC"), sig("wtpt"), sig("cicp"), sig("chad"),
+	sig("bkpt"), sig("A2B0"), sig("A2B1"), sig("A2B2"), sig("B2A0"),
+	sig("B2A1"), sig("B2A2"), sig("desc"), sig("cprt"), sig("vued"),
+	sig("dmnd"), sig("dmdd"), sig("gamt"), sig("lumi"), sig("meas"),
+	sig("chrm"), sig("view"), sig("targ"), sig("tech"), sig("calt"),
+}
+
+// knownTagIndex is Tag::try_from in moxcms src/tag.rs. It returns the index
+// of the case of Tag for the signature s.
+func knownTagIndex(s uint32) (int, bool) {
+	for i, k := range knownTags {
+		if k == s {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 // tagTypeDefinition is TagTypeDefinition in moxcms src/tag.rs. It is the
 // signature of the type of a tag.
 type tagTypeDefinition uint32

@@ -131,12 +131,46 @@ func TestUpright(t *testing.T) {
 	if css := w.rotateCSS(cell, st); !strings.HasSuffix(css, ";transform:rotate(-90deg)") {
 		t.Errorf("expected no shift of a centered text, got: %s", css)
 	}
+	// at 45 degrees, the box of the turned line, which is narrower than
+	// the line, moves to the left of the cell, in its middle
 	st.Rotation = 45
-	if css := w.rotateCSS(cell, st); css != "transform:rotate(-45deg)" {
-		t.Errorf("expected a plain rotation at 45 degrees, got: %s", css)
+	if css := w.rotateCSS(cell, st); !regexp.MustCompile(`^transform:translate\(-[0-9.]+pt,0pt\) rotate\(-45deg\)$`).MatchString(css) {
+		t.Errorf("expected a shift to the left at 45 degrees, got: %s", css)
 	}
 	if got := w.align(cell, st); got != "" {
 		t.Errorf("expected the alignment General at 45 degrees, got: %q", got)
+	}
+	// at -45 degrees, the text of the alignment General goes to the right,
+	// and the box to the bottom, as the probe c126-rot.xlsx prints
+	st.Rotation, st.VAlign = -45, ""
+	if got := w.align(cell, st); got != "right" {
+		t.Errorf("expected the alignment right at -45 degrees, got: %q", got)
+	}
+	if css := w.rotateCSS(cell, st); !regexp.MustCompile(`^transform:translate\([0-9.]+pt,-[0-9.]+pt\) rotate\(45deg\)$`).MatchString(css) {
+		t.Errorf("expected a shift to the right and up at -45 degrees, got: %s", css)
+	}
+}
+
+// TestLeadsRTL checks the texts of the alignment General that Excel puts at
+// the right of a cell in a sheet from left to right, as the probe
+// c126-rtl.xlsx of round 23 of the review prints them.
+func TestLeadsRTL(t *testing.T) {
+	sh := &Sheet{Name: "LTR", DefaultColWidth: 20, DefaultRowHeight: 15, Page: DefaultPage}
+	w := newWriter(t.Context(), &Workbook{Sheets: []*Sheet{sh}, Excel: true}, sh, ivy.Limits{}.WithDefaults())
+	st := &Style{}
+	for text, exp := range map[string]string{
+		"שלום עולם":     "right",
+		"مرحبا بالعالم": "right",
+		"שלום abc":      "right",
+		"123 שלום":      "right",
+		"abc שלום":      "",
+		"(שלום)":        "",
+		"- مرحبا":       "",
+		"abc def":       "",
+	} {
+		if got := w.align(&Cell{Text: text, Kind: KindText}, st); got != exp {
+			t.Errorf("%q: expected %q, got %q", text, exp, got)
+		}
 	}
 }
 

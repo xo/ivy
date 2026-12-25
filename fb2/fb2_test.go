@@ -279,6 +279,35 @@ func TestSource(t *testing.T) {
 	}
 }
 
+// TestConfigLanguage checks that a book without a lang element takes the
+// language of the configuration, and that the lang element wins (D121).
+func TestConfigLanguage(t *testing.T) {
+	for _, tt := range []struct {
+		name, book, want string
+	}{
+		{"lang element", book("utf-8"), `lang="ru" xml:lang="ru"`},
+		{"no lang element", strings.Replace(book("utf-8"), "<lang>ru</lang>", "", 1), `lang="uk" xml:lang="uk"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := Open(t.Context(), strings.NewReader(tt.book), WithConfig(ivy.Config{Language: "uk"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, err := d.source(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			buf, err := fs.ReadFile(src.FS, documentName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(buf), tt.want) {
+				t.Errorf("expected %q in:\n%s", tt.want, buf)
+			}
+		})
+	}
+}
+
 func TestErrors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		buf  string

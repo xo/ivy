@@ -95,11 +95,12 @@ const (
 )
 
 // IndentStep is the width of a step of the indent of a cell of Excel, in
-// points: 11 pixels. Excel prints the steps of the cells of
-// poi/xls/legal-portrait.xls, in Arial of 10 points, 8.25 points apart on
-// a page of a scale of 37%, so the scale of the page does not apply to the
-// indent. poi/xlsx/landscape-letter-budget.xlsx, in Century Gothic of 9
-// points, gives about 9 points.
+// points, when ivy has no face for the default font: 11 pixels. The
+// decoders give Style.Indent in this step, and ExcelRows.Indents converts
+// it to the step of the default font (ExcelRows.IndentStep). Excel prints
+// the steps of the cells of poi/xls/legal-portrait.xls, in Arial of 10
+// points, 8.25 points apart on a page of a scale of 37%, so the scale of
+// the page does not apply to the indent.
 const IndentStep = 8.25
 
 // Digit is the width of a digit of the default font of a workbook, the
@@ -191,8 +192,10 @@ func ExcelFileName(name string) string {
 // its codes, such as "&LPage &P of &N&R&A" (ECMA-376 Part 1, 18.3.1.46). It
 // reads the sections &L, &C and &R, the page &P, the pages &N, the sheet &A
 // and the file &F. It leaves out the date &D, the time &T, the path &Z and
-// the picture &G, and the codes of the fonts, except the first font and the
-// first size, which become the font of the whole header.
+// the picture &G, and the codes of the fonts, except the first font, the
+// first size and the first underline, &U or &E, which become the font of
+// the whole header. Excel underlines the header of poi/xlsx/47737.xlsx,
+// whose whole text is between &U and &U.
 func ParseHeaderFooter(s string) HeaderFooter {
 	var hf HeaderFooter
 	part := &hf.Center
@@ -208,7 +211,7 @@ func ParseHeaderFooter(s string) HeaderFooter {
 		*part = append(*part, Field{Kind: k})
 	}
 	var font Font
-	hasFont := false
+	hasFont, underline := false, false
 	for i := 0; i < len(s); i++ {
 		if s[i] != '&' || i+1 >= len(s) {
 			text.WriteByte(s[i])
@@ -249,6 +252,14 @@ func ParseHeaderFooter(s string) HeaderFooter {
 				hasFont = true
 			}
 			i += j + 1
+		case 'U', 'E':
+			if !underline {
+				font.Underline = 1
+				if c == 'E' {
+					font.Underline = 2
+				}
+				underline, hasFont = true, true
+			}
 		case 'K':
 			// a color: six digits, or a color of the theme
 			i += min(6, len(s)-i-1)

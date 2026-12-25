@@ -15,8 +15,39 @@
 // text, and the space below it then took the larger of the two skips. That
 // was near the page of pdfLaTeX, so pageTop takes it again for a float at
 // the top of a page.
+//
+// \@xfloat of LaTeX sets the body of a float with \@parboxrestore, with no
+// indent. A float that does not say \centering is set at the left, and
+// \@makecaption centers a caption of one line by itself. The engine set
+// the body of every float centered, so a table[h] with no \centering
+// was in the middle of the page (t3/w.tex of the round 22 of the review).
+//
+// \gotex@ivycaption is the test of \@makecaption of article.cls: a caption
+// that fits on one line is centered in a box of \hsize, and a longer one
+// is set as a paragraph. \@caption runs \@parboxrestore around it, so the
+// \centering of the float does not center the lines of a long caption. The
+// two captions of the engine set their text with it.
 
 package engine
+
+// ivyFloat is the format of the floats of ivy.
+const ivyFloat = `\catcode64=11
+\def\gotex@ivyfloatreset{\parindent\z@}
+\long\def\gotex@ivycaption#1{\begingroup
+  \leftskip\z@skip \rightskip\z@skip \parfillskip\z@ \@plus 1fil\relax \parindent\z@
+  \setbox\@tempboxa\hbox{#1}%
+  \ifdim\wd\@tempboxa>\hsize #1\par\else\hb@xt@\hsize{\hfil\box\@tempboxa\hfil}\fi
+  \endgroup}
+\def\gotex@caption@untyped#1{\par\vskip\abovecaptionskip
+  \gotex@ivycaption{\captionfont #1}\par\vskip\belowcaptionskip}
+\def\gotex@caption@typed#1{\par\vskip\abovecaptionskip
+  \global\expandafter\advance\csname c@\@captype\endcsname by1\relax
+  \edef\@currentlabel{\csname the\@captype\endcsname}\edef\@currentreftype{\@captype}%
+  \def\@currentlabelname{#1}%
+  \@tocentry{\@captype}{1}{\csname the\@captype\endcsname}{#1}%
+    {\gotex@ivycaption{\captionfont{\captionlabelfont\csname fnum@\@captype\endcsname:} #1}}%
+  \par\vskip\belowcaptionskip}
+`
 
 // floatSkip marks the glue above and below a float that LaTeX sets here.
 type floatSkip uint8
@@ -149,4 +180,58 @@ func hereOnly(toks []tok) bool {
 		}
 	}
 	return h
+}
+
+// hereFloatNode is a float that LaTeX sets here, written inside a
+// paragraph. It rides an adjustNode out of the line that holds it, as the
+// \vadjust of \end@float takes the float out of the paragraph in
+// latex.ltx:
+//
+//	\vadjust{\penalty -\@Miv\vbox{}\penalty\@floatpenalty}\@Esphack
+//
+// The output routine then sets the float below that line, and the
+// paragraph goes on after it. The engine ended the paragraph at the float,
+// so the text after a figure[h] started a new paragraph (t3/w.tex of the
+// round 22 of the review).
+type hereFloatNode struct{ box *boxNode }
+
+func (hereFloatNode) isNode() {}
+
+// hereInParagraph sets the body of the float env of the type kind, which a
+// paragraph of the main list holds, below the line that holds it. It
+// reports false, and reads nothing, outside such a paragraph.
+func (e *Engine) hereInParagraph(env, kind string) bool {
+	if !e.inPar || e.restrictedH || e.internalVertical > 0 || e.buildingFootnote {
+		return false
+	}
+	e.define("@captype", &meaning{kind: mMacro, body: stringToToks(kind)}, true)
+	body := e.collectEnvBody(env)
+	e.beginGroup()
+	e.singleSpaceUnderSetspace()
+	box := e.typesetGroupToVbox(append([]tok{csTok("gotex@ivyfloatreset")}, body...))
+	e.endGroup()
+	box.width = e.hsize
+	e.place(adjustNode{list: []node{hereFloatNode{box: box}}})
+	return true
+}
+
+// placeHereFloat sets the float of n below the line before it, as
+// \@addtocurcol does in the output routine of LaTeX: \intextsep, the float
+// and \intextsep. The output routine starts its list with no \prevdepth,
+// so no glue of \baselineskip goes above the float, and the \vadjust
+// leaves \prevdepth to the line, so the line after the float takes the
+// glue of \baselineskip from the depth of the line before it.
+//
+// \@addtocurcol ends with \vskip-\parskip, so \lastskip is zero after the
+// float, and the \addvspace of a heading that follows adds its space to
+// \intextsep. The empty glue does that here, as \end@float of
+// \gotex@herefloat does in vertical mode.
+func (e *Engine) placeHereFloat(n hereFloatNode) {
+	sep := e.namedSkip("intextsep")
+	e.mvl = append(e.mvl,
+		glueNode{spec: sep, float: floatSkipBefore},
+		n.box,
+		glueNode{spec: sep, float: floatSkipAfter},
+		glueNode{},
+	)
 }

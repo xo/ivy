@@ -23,7 +23,10 @@
 // encrypt. Its text gives an error that wraps ivy.ErrDRM (D12).
 //
 // The layout puts the documents on the pages of an ebook (D10, D21), and Page
-// lays them out only as far as the page that a program asks for. As in
+// lays them out only as far as the page that a program asks for. A book
+// whose header names no language, in EXTH record 524 or in its locale,
+// takes the field Language of ivy.Config for each document whose root
+// element names none (D121). As in
 // calibre, the first page shows the cover image, scaled to fit the page. An AZW4
 // book holds PDF files in its text, and its pages are the pages of those
 // PDF files, one after the other, which the package pdf renders.
@@ -376,11 +379,12 @@ func (d *Document) convert() (layout.Source, error) {
 		return layout.Source{}, err
 	}
 	fsys := zipdoc.NewFS()
+	info := h.info(d.db)
 	src := layout.Source{
 		FS:          fsys,
 		StyleSheets: []string{ebook.BookStyleFor(d.cfg.Paper), mobiStyle},
 		MediaType:   ebook.BookMediaType,
-		Title:       h.info(d.db).Title,
+		Title:       info.Title,
 		FontSize:    ebook.BookFontSize,
 		MaxShrink:   layout.ShrinkFactor,
 	}
@@ -407,6 +411,11 @@ func (d *Document) convert() (layout.Source, error) {
 		l := d.addKF8(fsys, book, res, h)
 		src.Documents = l.parts
 		src.TOC = d.kf8TOC(d.readNCX(h), l)
+	}
+	if lang := ebook.ConfigLanguage(d.cfg); lang != "" && info.Language == "" {
+		// the language of the header wins over the one of the
+		// configuration (D121)
+		src.StyleSheets = append(src.StyleSheets, ebook.LanguageStyle(lang))
 	}
 	n := len(src.Documents)
 	src.Documents = d.withCover(fsys, res, src.Documents, src.Title)

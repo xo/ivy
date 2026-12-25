@@ -465,6 +465,9 @@ func (p *parser) lineNumberFont() string {
 	}
 	if f := p.fontFamily(c.ftc, c.ftcEA); f != "" {
 		s += "; font-family: " + f
+		if v := p.fontCharset(c.ftc); v != "" {
+			s += "; -ivy-font-charset: " + v
+		}
 	}
 	return s
 }
@@ -584,6 +587,22 @@ func (p *parser) fontFamily(ftc, ftcEA int) string {
 		return strings.Join(names, ", ")
 	}
 	return strings.Join(names, ", ") + ", " + generic
+}
+
+// fontCharset returns the value of -ivy-font-charset of the font ftc: its
+// charset of Windows in the font table, or "" when the table gives none or
+// when Office draws the font in no other font. The layout draws Arial
+// Unicode MS, which neither the program nor the Windows VM of the review
+// has, as Word does: in Arial for the charset 0, and in MS Gothic for the
+// charset 128 (D104).
+func (p *parser) fontCharset(ftc int) string {
+	if ftc < 0 || ftc >= len(p.fonts) || p.fonts[ftc].charset < 0 {
+		return ""
+	}
+	if _, ok := ivyfont.OfficeSubstitute(p.fonts[ftc].name); !ok {
+		return ""
+	}
+	return strconv.Itoa(p.fonts[ftc].charset)
 }
 
 // substitute returns the font that Word draws for the font ftc when the
@@ -786,14 +805,18 @@ func (p *parser) hangulFont(c chp, s string) (string, bool) {
 
 // hangulLineHeight returns the line-height of a run whose Hangul the font
 // word draws in the current paragraph, or "" for the line-height of the
-// paragraph (runLineHeight).
-func (p *parser) hangulLineHeight(word string) string {
+// paragraph (runLineHeight). It reports false when the line of word or of
+// the paragraph is not known.
+func (p *parser) hangulLineHeight(word string) (string, bool) {
 	sp := p.spacing
 	ratio, ok := p.fontLine(word)
-	if sp.mult == 0 || !ok || ratio == sp.ratio {
-		return ""
+	if sp.mult == 0 || !ok {
+		return "", false
 	}
-	return strconv.FormatFloat(ratio*sp.mult, 'f', 4, 64)
+	if ratio == sp.ratio {
+		return "", true
+	}
+	return strconv.FormatFloat(ratio*sp.mult, 'f', 4, 64), true
 }
 
 // lineMultiple returns the value of -ivy-line-multiple of the multiple v,
@@ -891,6 +914,7 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 		closeFrame()
 	}
 	paras = slices.Clone(paras)
+	autoSpacing(paras)
 	p.joinBoxes(paras)
 	for _, para := range paras {
 		// a section starts between the rows of a table at the earliest
@@ -1162,6 +1186,39 @@ func (p *parser) joinBoxes(paras []paragraph) {
 	}
 }
 
+// autoSpacing gives the paragraphs with the automatic spacing of HTML,
+// sprmPFDyaBeforeAuto and sprmPFDyaAfterAuto, 14 points of spacing in
+// place of dyaBefore and dyaAfter (MS-DOC 2.6.3), as Word does and as the
+// package docx does. The first paragraph of the text or of a cell has none
+// before, the last paragraph of a cell none after, and two paragraphs of
+// lists none between them. The spacing collapses with the spacing of the
+// paragraph before it unless Word adds them (addsSpacing). The rules
+// around the text of poi/doc/bug51890.doc show it.
+func autoSpacing(paras []paragraph) {
+	const auto = 280
+	cellEnd := func(pp paragraph) bool {
+		return pp.end == 0x07 || pp.pap.innerCell || pp.pap.innerTtp || pp.pap.ttp
+	}
+	for i := range paras {
+		pp := &paras[i].pap
+		if pp.autoBefore {
+			pp.before = auto
+			if i == 0 {
+				pp.before = 0
+			} else if prev := paras[i-1]; cellEnd(prev) || prev.pap.itap < pp.itap ||
+				prev.pap.ilfo > 0 && pp.ilfo > 0 {
+				pp.before = 0
+			}
+		}
+		if pp.autoAfter {
+			pp.after = auto
+			if cellEnd(paras[i]) || i+1 < len(paras) && paras[i+1].pap.ilfo > 0 && pp.ilfo > 0 {
+				pp.after = 0
+			}
+		}
+	}
+}
+
 // writeParagraph writes one paragraph: its tag, its style and its runs.
 func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	// the notes and the text boxes of the paragraph are not in the flow
@@ -1288,6 +1345,9 @@ func (p *parser) writeParagraph(b *strings.Builder, para paragraph) {
 	}
 	if f := p.fontFamily(line.ftc, line.ftcEA); f != "" {
 		style = append(style, "font-family: "+f)
+		if v := p.fontCharset(line.ftc); v != "" {
+			style = append(style, "-ivy-font-charset: "+v)
+		}
 	}
 	if para.pap.noLineNumb {
 		style = append(style, "-ivy-line-numbers: none")
@@ -1365,6 +1425,9 @@ func (p *parser) markLine(mark, line chp) string {
 	style := []string{"font-size: " + strconv.FormatFloat(float64(mark.hps)/2, 'f', -1, 64) + "pt"}
 	if f := p.fontFamily(mark.ftc, mark.ftcEA); f != "" {
 		style = append(style, "font-family: "+f)
+		if v := p.fontCharset(mark.ftc); v != "" {
+			style = append(style, "-ivy-font-charset: "+v)
+		}
 	}
 	if v := p.runLineHeight(mark.ftc); v != "" {
 		style = append(style, "line-height: "+v)
@@ -1472,6 +1535,12 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 	if r.pic != nil {
 		b.WriteString(`<img src="` + html.EscapeString(r.pic.name) + `" alt=""`)
 		switch pad := r.pic.pad; {
+		case r.pic.width > 0 && pad == 0 && r.chp.hpsPos != 0:
+			// the picture of sprmCHpsPos goes up or down from the
+			// baseline, as the equations of
+			// poi/doc/20-force-on-a-current-s00.doc, which Word lowers by
+			// 2 and 4 points into the descent of their lines
+			fmt.Fprintf(b, ` style="width: %.2fpt; height: %.2fpt; vertical-align: %s"`, r.pic.width, r.pic.height, pt(10*r.chp.hpsPos))
 		case pad > 0:
 			// the object of a shape is larger than the shape by its bleed,
 			// which takes no room in the line
@@ -1530,10 +1599,15 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 		ftc := p.lineFtc(c, eastAsianText(r.text))
 		v := p.borderLineHeight(c)
 		eastAsian := p.eastAsianFont(ftc)
+		// Hangul takes the line of the Korean font of Word, also when it
+		// is the line of the paragraph, and not the line of the font of
+		// the run, as in the packages docx and rtf
+		korean := false
 		if word, ok := p.hangulFont(c, r.text); ok && v == "" {
-			v, eastAsian = p.hangulLineHeight(word), eastAsianName(word)
+			v, korean = p.hangulLineHeight(word)
+			eastAsian = eastAsianName(word)
 		}
-		if v == "" {
+		if v == "" && !korean {
 			v = p.runLineHeight(ftc)
 		}
 		if v != "" {
@@ -1567,6 +1641,9 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 	}
 	if f := p.fontFamily(c.ftc, c.ftcEA); f != "" {
 		style = append(style, "font-family: "+f)
+		if v := p.fontCharset(c.ftc); v != "" {
+			style = append(style, "-ivy-font-charset: "+v)
+		}
 	}
 	text := html.EscapeString(p.symbolText(c.ftc, r.text))
 	if r.noteMark {
@@ -1769,10 +1846,16 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 			style = append(style, "z-index: "+strconv.Itoa(f.z))
 		}
 	default:
+		// The bleed of the object of a shape at the side of the column
+		// passes the side, as the line of a text box at the margin.
+		bleed := 0.0
+		if f.pic != nil {
+			bleed = f.pic.pad
+		}
 		if x+w/2 > col/2 {
-			style = append(style, "float: right", "margin-right: "+num(max(col-x-w, 0))+"pt", "margin-left: 9pt")
+			style = append(style, "float: right", "margin-right: "+num(max(col-x-w, -bleed))+"pt", "margin-left: 9pt")
 		} else {
-			style = append(style, "float: left", "margin-left: "+num(max(x, 0))+"pt", "margin-right: 9pt")
+			style = append(style, "float: left", "margin-left: "+num(max(x, -bleed))+"pt", "margin-right: 9pt")
 		}
 		switch {
 		case position != "":

@@ -19,10 +19,10 @@ func TestPageFloatFiles(t *testing.T) {
 		name string
 		want []string
 	}{
-		// In a compatibility mode before 15, the table moves to the left
-		// by the padding of its cells, and the text beside it keeps its
-		// place 9 points after the place of the table.
-		{"t-late", []string{"float: left; margin: 0pt 14.4pt 0pt -5.4pt; -ivy-float-position: page 144pt; -ivy-float-break: anchor"}},
+		// The file names no compatibility mode, so the edge of the table
+		// is at its place, as in Word 2013 and later, and the text beside
+		// it starts 9 points after it.
+		{"t-late", []string{"float: left; margin: 0pt 9pt 0pt 0pt; -ivy-float-position: page 144pt; -ivy-float-break: anchor"}},
 		{"t-page2", []string{"-ivy-float-position: page 144pt"}},
 		{"f-late", []string{"width: 216pt; height: 144pt; display: flex; flex-direction: column; float: left; margin: 0pt 9pt 0pt 0pt; -ivy-float-position: page 144pt"}},
 		{"s-late", []string{"float: left; margin-left: 0pt; margin-right: 9pt; margin-bottom: 0pt; margin-top: 0pt; -ivy-float-position: page 144pt"}},

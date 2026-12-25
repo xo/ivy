@@ -224,18 +224,18 @@ func execute(code []postScriptOp, stack *psStack) bool {
 			ok = number(func(a, b float32) float32 { return a - b })
 		case psBitshift:
 			ok = number(func(a, b float32) float32 {
-				num, shift := asU32(a), asI32(b)
+				// The number is a signed integer of 32 bits. A right shift
+				// is logical, and the result is signed again.
+				num, shift := uint32(asI32(a)), asI32(b)
+				var result uint32
 				if shift >= 0 {
-					if shift >= 32 {
-						return 0
+					if shift < 32 {
+						result = num << uint(shift)
 					}
-					return float32(num << uint(shift))
+				} else if s := uint32(-int64(shift)); s < 32 {
+					result = num >> s
 				}
-				s := uint32(-int64(shift))
-				if s >= 32 {
-					return 0
-				}
-				return float32(num >> s)
+				return float32(int32(result))
 			})
 		case psEq:
 			ok = compare(func(a, b float32) bool { return a == b })

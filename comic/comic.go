@@ -89,7 +89,8 @@ type entry struct {
 
 // Open opens a CBZ or a CBT file. It returns an error that wraps ivy.ErrFormat
 // if src is neither a zip nor a tar archive.
-func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error) {
+func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err error) {
+	defer recoverTo("opening comic book archive", &err)
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -98,7 +99,6 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error
 		return nil, fmt.Errorf("opening comic book archive: %w", err)
 	}
 	d := &Document{lim: o.cfg.Limits.WithDefaults(), pages: make(map[int]*raster.Page)}
-	var err error
 	if d.entries, err = zipEntries(ctx, src, o.cfg); errors.Is(err, ivy.ErrFormat) {
 		d.entries, err = tarEntries(src, d.lim)
 	}
@@ -222,7 +222,8 @@ func isComicInfo(name string) bool {
 // from its ComicInfo.xml. A comic without one has no facts. The title is the
 // field Title, or the fields Series and Number. The GTIN is the field of
 // ComicInfo 2.1 for an ISBN, an EAN or a UPC, and it is the identifier.
-func (d *Document) Describe(ctx context.Context) (ivy.Info, error) {
+func (d *Document) Describe(ctx context.Context) (_ ivy.Info, err error) {
+	defer recoverTo("describing comic", &err)
 	if err := ctx.Err(); err != nil {
 		return ivy.Info{}, fmt.Errorf("describing comic: %w", err)
 	}
@@ -282,7 +283,8 @@ func (d *Document) PageCount(context.Context) (int, error) {
 
 // Page satisfies the ivy.Pager interface. It reads the size of the image, and
 // decodes the image when the page renders.
-func (d *Document) Page(ctx context.Context, n int) (ivy.Page, error) {
+func (d *Document) Page(ctx context.Context, n int) (_ ivy.Page, err error) {
+	defer recoverTo("reading comic page", &err)
 	if n < 0 || n >= len(d.entries) {
 		return nil, ivy.ErrPageRange
 	}
@@ -350,7 +352,8 @@ func (d *Document) config(ctx context.Context, e entry) (image.Point, error) {
 }
 
 // decode decodes the image of e.
-func (d *Document) decode(ctx context.Context, e entry) (image.Image, error) {
+func (d *Document) decode(ctx context.Context, e entry) (_ image.Image, err error) {
+	defer recoverTo("decoding "+e.name, &err)
 	rc, err := e.open()
 	if err != nil {
 		return nil, err
@@ -361,6 +364,16 @@ func (d *Document) decode(ctx context.Context, e entry) (image.Image, error) {
 		return nil, err
 	}
 	return raster.Decode(ctx, buf, d.lim)
+}
+
+// recoverTo turns a panic into an error that wraps ivy.ErrFormat, and sets
+// *err to it. An entry point of the package defers it, because a file must
+// never crash ivy (D5). A fuzz test still sees the panic in the text of the
+// error.
+func recoverTo(what string, err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("%s: panic: %v: %w", what, p, ivy.ErrFormat)
+	}
 }
 
 // naturalCompare compares two names, and compares each run of digits as a

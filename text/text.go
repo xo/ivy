@@ -25,9 +25,12 @@
 // Text that is not valid UTF-8 is read as windows-1252. Markdown is the
 // package markdown.
 //
-// The document takes the language of the text: the language of the header of
-// a Project Gutenberg file, or else the East Asian language that the letters
-// show. The layout takes the fonts of that language for the CJK characters.
+// The document takes the language that a TXTZ file names in metadata.opf. A
+// text file names no language, so it takes the field Language of ivy.Config
+// (D121). Without it, the package guesses the language of the text: the
+// language of the header of a Project Gutenberg file, or else the East Asian
+// language that the letters show. The layout takes the fonts of that
+// language for the CJK characters.
 //
 // The layout of phase 4 puts the document on pages (D10, D15): a page of US
 // Letter in a monospace font for a text file, and the page of an ebook for a
@@ -129,6 +132,8 @@ type Document struct {
 	fonts ebook.Fonts
 	// paper is the paper of the configuration, or zero (D32).
 	paper ivy.Paper
+	// lang is the language of the configuration, or empty (D121).
+	lang string
 	// fsys holds the document of HTML that the package makes from the text,
 	// and the files of a TXTZ file.
 	fsys fs.FS
@@ -165,7 +170,7 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 		return nil, fmt.Errorf("opening text: %w", err)
 	}
 	defer ebook.Recover("opening text", &err)
-	d = &Document{lim: o.cfg.Limits.WithDefaults(), log: o.cfg.Log(), fonts: ebook.FontsOf(o.cfg), paper: o.cfg.Paper}
+	d = &Document{lim: o.cfg.Limits.WithDefaults(), log: o.cfg.Log(), fonts: ebook.FontsOf(o.cfg), paper: o.cfg.Paper, lang: ebook.ConfigLanguage(o.cfg)}
 	var magic [4]byte
 	if n, _ := src.ReadAt(magic[:], 0); n == len(magic) && string(magic[:]) == "PK\x03\x04" {
 		err = d.openTXTZ(ctx, src, o.cfg)
@@ -187,7 +192,7 @@ func (d *Document) openText(src ivy.Source) error {
 	if err != nil {
 		return fmt.Errorf("reading text: %w", err)
 	}
-	doc, err := d.convert(data, "", "", true)
+	doc, err := d.convert(data, "", d.lang, true)
 	if err != nil {
 		return err
 	}
@@ -227,9 +232,15 @@ func (d *Document) openTXTZ(ctx context.Context, src ivy.Source, cfg ivy.Config)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", name, err)
 	}
-	var title, lang string
+	// the language of metadata.opf wins over the one of the configuration
+	// (D121)
+	var title string
+	lang := d.lang
 	if d.pkg != nil {
-		title, lang = d.pkg.Metadata.Title, d.pkg.Metadata.Language
+		title = d.pkg.Metadata.Title
+		if d.pkg.Metadata.Language != "" {
+			lang = d.pkg.Metadata.Language
+		}
 	}
 	// a TXTZ file keeps the lines of its text (D34)
 	doc, err := d.convert(data, title, lang, false)
@@ -276,7 +287,8 @@ func depth(name string) int {
 }
 
 // convert converts the text data into a document of HTML, within the limit
-// of memory. An empty lang takes the language that the text shows. If join
+// of memory. An empty lang takes the language that the text shows, which
+// ebook.TextLanguage guesses. If join
 // is set, the lines of a paragraph join, as toHTML says, unless the text is
 // in Chinese or Japanese, which keeps its lines, as calibre does (D68).
 func (d *Document) convert(data []byte, title, lang string, join bool) ([]byte, error) {

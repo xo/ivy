@@ -246,7 +246,8 @@ func (w *workbook) dxfn12(b []byte, at int) (*sheet.Diff, int, bool) {
 		// 2 reserved bytes
 		return nil, at + 2, at+2 <= len(b)
 	}
-	if cb < 0 || at+cb > len(b) {
+	// cb > len(b)-at, because the sum at+cb can overflow an int of 32 bits
+	if cb < 0 || cb > len(b)-at {
 		return nil, 0, false
 	}
 	body := b[at : at+cb]

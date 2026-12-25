@@ -354,6 +354,10 @@ type state struct {
 	// \shptxt, which the end of the group restores.
 	shapeGroup bool
 	outer      *shapeData
+	// direct holds the control words of the characters that the group
+	// set since the last \plain, the last of each word, in order. A style
+	// of \s or \cs does not override them (see applyStyle).
+	direct []token
 }
 
 // styleEntry is a style of the style sheet: its kind, 'p' for a paragraph
@@ -590,12 +594,14 @@ func (c *converter) convert() (layout.Source, error) {
 // the layout of Word of the document (D77): the justification of a line
 // that ends in \line with \expshrtn, and the line breaks of Word, which
 // break after a hyphen before a digit, and with \lnbrkrule do not break
-// after a slash.
+// after a slash. The text of each font of Windows takes the metrics that
+// Word gives it (D119).
 func (c *converter) wordRules() string {
 	rules := "-ivy-line-break: word"
 	if c.word97Breaks {
 		rules = "-ivy-line-break: word97"
 	}
+	rules += "; -ivy-font-metrics: win"
 	if c.expandBreaks {
 		rules += "; -ivy-break-justify: justify"
 	}

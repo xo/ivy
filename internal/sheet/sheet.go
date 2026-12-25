@@ -311,6 +311,11 @@ type Font struct {
 	Color color.NRGBA
 	// VertAlign is 0, or 1 for superscript and 2 for subscript.
 	VertAlign int
+	// Charset is the charset of Windows of the font, such as 128 for
+	// SHIFTJIS, when HasCharset is set. It selects the font that Office
+	// draws for a font that neither ivy nor Windows has (D104).
+	Charset    uint8
+	HasCharset bool
 }
 
 // Border is a side of the border of a cell.

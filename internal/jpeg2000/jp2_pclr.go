@@ -30,7 +30,9 @@ func pclrParse(boxes *imageBoxes, data []byte) error {
 			return errInvalidBox
 		}
 		bitDepth := descriptor&0x7f + 1
-		if descriptor&0x80 != 0 {
+		// Up to 38 bits are allowed, but like SIZ precisions we only
+		// support 31.
+		if descriptor&0x80 != 0 || bitDepth > 31 {
 			return errInvalidBox
 		}
 		columns = append(columns, paletteColumn{bitDepth: bitDepth})

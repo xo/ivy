@@ -9,6 +9,7 @@ package iwork
 import (
 	"context"
 	"fmt"
+	"image"
 	"iter"
 
 	"github.com/xo/ivy"
@@ -64,7 +65,8 @@ var _ ivy.Previewer = (*Document)(nil)
 
 // Open opens an iWork file. It returns an error that wraps ivy.ErrFormat if
 // src is not a zip archive.
-func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error) {
+func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err error) {
+	defer recoverTo("opening iwork", &err)
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -86,5 +88,33 @@ func (d *Document) Close() error {
 
 // Previews satisfies the ivy.Previewer interface.
 func (d *Document) Previews(ctx context.Context) iter.Seq2[ivy.Preview, error] {
-	return d.archive.Previews(ctx, previews...)
+	return recoverPreviews(d.archive.Previews(ctx, previews...))
+}
+
+// recoverTo turns a panic into an error that wraps ivy.ErrFormat, and sets
+// *err to it. An entry point of the package defers it, because a file must
+// never crash ivy (D5). A fuzz test still sees the panic in the text of the
+// error.
+func recoverTo(what string, err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("%s: panic: %v: %w", what, p, ivy.ErrFormat)
+	}
+}
+
+// recoverPreviews returns the previews of seq, whose Decode recovers from a
+// panic.
+func recoverPreviews(seq iter.Seq2[ivy.Preview, error]) iter.Seq2[ivy.Preview, error] {
+	return func(yield func(ivy.Preview, error) bool) {
+		for p, err := range seq {
+			if decode := p.Decode; decode != nil {
+				p.Decode = func(ctx context.Context) (_ image.Image, err error) {
+					defer recoverTo("decoding preview", &err)
+					return decode(ctx)
+				}
+			}
+			if !yield(p, err) {
+				return
+			}
+		}
+	}
 }

@@ -187,3 +187,39 @@ func TestSeriesName(t *testing.T) {
 		t.Errorf("expected Sales, got %q", name)
 	}
 }
+
+// TestLegendPitch checks that the entries of a legend on the right are a
+// line of the text and 6 points apart, 18 points for the text of 10
+// points, as Word draws libreoffice/docx/chart-prop.docx, and that the
+// legend is in the middle of the chart without a title.
+func TestLegendPitch(t *testing.T) {
+	cats := strCache("A", "one")
+	plot := `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>` +
+		ser(0, "First", solid("FF0000"), cats, "13") + ser(1, "Second", solid("00C000"), cats, "6") +
+		axisRefs + `</c:barChart>`
+	c, err := Parse(chartXML("", plot, categoryAxes, "r"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := render(t, c, 400, 300)
+	middle := func(col color.NRGBA) float64 {
+		sum, n := 0, 0
+		for y := range 300 {
+			if k := count(pm, col, 340, y, 400, y+1); k > 0 {
+				sum += y * k
+				n += k
+			}
+		}
+		if n == 0 {
+			return math.NaN()
+		}
+		return float64(sum) / float64(n)
+	}
+	red, green := middle(color.NRGBA{R: 255, A: 255}), middle(color.NRGBA{G: 192, A: 255})
+	if d := green - red; math.Abs(d-18) > 0.6 {
+		t.Errorf("expected the entries 18 points apart, got %v", d)
+	}
+	if m := (red + green) / 2; math.Abs(m-150) > 2 {
+		t.Errorf("expected the legend in the middle of the chart, got %v", m)
+	}
+}

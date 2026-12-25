@@ -1959,6 +1959,17 @@ func (fc *FontConfiguration) Strut(style *Style) (lineHeight, baseline float64) 
 	}
 
 	key := fontStyleCacheKey(style, true)
+	// Port: upstream has no -ivy-font-metrics. With 'win', the strut of a
+	// line of 'center' of -ivy-line-multiple, the line of a font of East
+	// Asia, has the height of an East Asian character. It then takes the
+	// face and the metrics of that font (winExtent), as Word gives such a
+	// line the metrics of the East Asian font and not those of the Latin
+	// font before it, which draws the space.
+	text := " "
+	if isStr(style.Get("font_metrics"), "win") && lineMultipleHas(style, "center") {
+		text = "水"
+		key += "\x00ea"
+	}
 	if result, ok := fc.strutLayouts[key]; ok {
 		return result[0], result[1]
 	}
@@ -1971,7 +1982,7 @@ func (fc *FontConfiguration) Strut(style *Style) (lineHeight, baseline float64) 
 	measured.Set("word_spacing", Int(0))
 	layout := newTextLayout(measured, 0, nil)
 	layout.fc = fc
-	layout.SetText(" ", false)
+	layout.SetText(text, false)
 	line, _, _ := layout.FirstLine()
 	metrics := firstLineMetrics(line, "", layout, 0, false, false, measured, false, "")
 	textHeight, baseline := metrics.Height, metrics.Baseline

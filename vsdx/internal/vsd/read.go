@@ -492,7 +492,9 @@ func (o *object) startList(c *hdgf.Chunk, level int) *list {
 	if c.Header.HasTrailer() && len(data) >= 8 {
 		sub := int(binary.LittleEndian.Uint32(data))
 		n := int(binary.LittleEndian.Uint32(data[4:]))
-		if sub >= 0 && n >= 0 && 8+sub <= len(data) {
+		// sub <= len(data)-8, because the sum can overflow an int of 32
+		// bits
+		if sub >= 0 && n >= 0 && sub <= len(data)-8 {
 			ids := data[8+sub:]
 			n = min(n, len(ids)) / 4
 			for i := range n {

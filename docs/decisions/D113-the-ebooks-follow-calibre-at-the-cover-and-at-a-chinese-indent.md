@@ -48,3 +48,10 @@ book whose justified line almost fills the width takes 63/64 px more, such
 as 720.98 px on Letter. ivy cannot yet tell such a book from the others. On
 2026-12-16 the maintainers chose that every book takes the wider width
 until the layout can tell them apart.
+
+On 2026-12-25 the maintainers decided that a unit can replace the rule of
+the wider width with the rule of Chromium. Chromium rounds each justified
+piece of a line up to 1/64 pixel. With that rule, every book takes the
+width of calibre again, such as 720 px on Letter. The unit that builds the
+rule writes the amendment of this decision, with its measures. It is not
+built yet.

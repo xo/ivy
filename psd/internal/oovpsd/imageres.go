@@ -80,8 +80,13 @@ func readImageResource(r io.Reader) (resMap map[int]ImageResource, read int, err
 			return nil, read, err
 		}
 		read += l
-		// ivy: readN, for a length that the file does not hold.
-		if res.Data, l, err = readN(r, int(readUint32(b, 0))); err != nil {
+		// ivy: lenInt, for a length past an int of 32 bits, and readN,
+		// for a length that the file does not hold.
+		var n int
+		if n, err = lenInt(uint64(readUint32(b, 0))); err != nil {
+			return nil, read, err
+		}
+		if res.Data, l, err = readN(r, n); err != nil {
 			return nil, read, err
 		}
 		read += l

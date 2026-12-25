@@ -532,6 +532,21 @@ func TestFloatingTable(t *testing.T) {
 	}
 }
 
+// TestFloatBlockWide checks that a block wider than the column floats at
+// the right, with the text at its left, when it passes the right side of
+// the column and leaves half an inch at its left
+// (libreoffice/doc/tdf80635-page-right-rtl.doc), and that it stays a block
+// when it passes the left side.
+func TestFloatBlockWide(t *testing.T) {
+	got := floatBlock([4]int{}, 0, 1979, 5103, 4422, 0)
+	if want := []string{"float: right", "margin: 0pt -133pt 0pt 0pt"}; !slices.Equal(got, want) {
+		t.Errorf("expected %q, got %q", want, got)
+	}
+	if got := floatBlock([4]int{}, 0, -1677, 2772, 3000, 0); got != nil {
+		t.Errorf("expected a block, got %q", got)
+	}
+}
+
 // TestPageFloatTable checks that a table at a position from the margin or
 // from the page floats at that position, for each position of sprmTPc and
 // sprmTDyaAbs, and that a table too wide for text beside it fills the

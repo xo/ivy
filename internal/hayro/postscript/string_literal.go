@@ -28,12 +28,7 @@ func decodeLiteral(data, out []byte) ([]byte, bool) {
 			}
 
 			if isOctalDigit(next) {
-				digits := readOctalEscape(r, next)
-				value := int(digits[0]-'0')*64 + int(digits[1]-'0')*8 + int(digits[2]-'0')
-				// A value over 255 does not fit in a byte. Upstream drops it.
-				if value <= 0xff {
-					out = append(out, byte(value))
-				}
+				out = append(out, readOctalEscape(r, next))
 				continue
 			}
 
@@ -65,35 +60,20 @@ func decodeLiteral(data, out []byte) ([]byte, bool) {
 }
 
 // readOctalEscape is the octal branch of decode_into in hayro-postscript
-// src/string/literal.rs. It reads up to two more octal digits after next,
-// and it returns three digits with leading zeros.
+// src/string/literal.rs. It reads up to two more octal digits after next. A
+// code above 255 keeps its low 8 bits.
 //
 // Port: upstream writes the branch inside decode_into.
-func readOctalEscape(r *reader, next byte) [3]byte {
-	n1, ok1 := r.readByte()
-	n2, ok2 := r.readByte()
-
-	switch {
-	case ok1 && ok2:
-		switch {
-		case isOctalDigit(n1) && isOctalDigit(n2):
-			return [3]byte{next, n1, n2}
-		case isOctalDigit(n1):
-			r.jump(r.getOffset() - 1)
-			return [3]byte{'0', next, n1}
-		default:
-			r.jump(r.getOffset() - 2)
-			return [3]byte{'0', '0', next}
+func readOctalEscape(r *reader, next byte) byte {
+	code := next - '0'
+	for range 2 {
+		digit, ok := r.eat(isOctalDigit)
+		if !ok {
+			break
 		}
-	case ok1:
-		if isOctalDigit(n1) {
-			return [3]byte{'0', next, n1}
-		}
-		r.jump(r.getOffset() - 1)
-		return [3]byte{'0', '0', next}
-	default:
-		return [3]byte{'0', '0', next}
+		code = code*8 + digit - '0'
 	}
+	return code
 }
 
 // isOctalDigit is is_octal_digit in hayro-postscript src/string/literal.rs.

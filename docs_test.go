@@ -4,10 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/xo/ivy"
 )
 
 // These tests read the documents of the repository, not the package. They
@@ -220,6 +224,38 @@ func TestEveryDecisionReferenceExists(t *testing.T) {
 		}
 	}
 }
+
+// TestConfigFollowsTheAPI fails when the fields of ivy.Config differ from the
+// fields of Config in docs/API.md, in their names or in their order. A field
+// goes in docs/API.md before it goes in the code (D11, D121).
+func TestConfigFollowsTheAPI(t *testing.T) {
+	t.Parallel()
+	text := read(t, filepath.Join("docs", "API.md"))
+	_, block, ok := strings.Cut(text, "\ntype Config struct {\n")
+	if !ok {
+		t.Fatal("expected the struct Config in docs/API.md")
+	}
+	block, _, ok = strings.Cut(block, "\n}\n")
+	if !ok {
+		t.Fatal("expected the end of the struct Config in docs/API.md")
+	}
+	matches := configField.FindAllStringSubmatch(block, -1)
+	documented := make([]string, 0, len(matches))
+	for _, m := range matches {
+		documented = append(documented, m[1])
+	}
+	var fields []string
+	for f := range reflect.TypeFor[ivy.Config]().Fields() {
+		fields = append(fields, f.Name)
+	}
+	if !slices.Equal(fields, documented) {
+		t.Errorf("expected the fields of ivy.Config to be the fields of docs/API.md:\n%v\ngot:\n%v", documented, fields)
+	}
+}
+
+// configField matches the name of a field of a struct in docs/API.md, at the
+// start of a line with one tab.
+var configField = regexp.MustCompile(`(?m)^\t([A-Z]\w*) `)
 
 func read(t *testing.T, path string) string {
 	t.Helper()

@@ -276,8 +276,10 @@ func (r *reader) op(op int) error {
 		}
 		return nil
 	case 0x8200, 0x8201:
+		// n > len(r.b)-r.pos, because the sum can overflow an int of 32
+		// bits
 		n := r.u32()
-		if n < 0 || r.pos+n > len(r.b) {
+		if n < 0 || n > len(r.b)-r.pos {
 			return errShort
 		}
 		data := r.b[r.pos : r.pos+n]
@@ -288,7 +290,7 @@ func (r *reader) op(op int) error {
 	if !ok {
 		return fmt.Errorf("pict opcode %#04x: %w", op, ivy.ErrFormat)
 	}
-	if n < 0 || r.pos+n > len(r.b) {
+	if n < 0 || n > len(r.b)-r.pos {
 		return errShort
 	}
 	at := r.pos
@@ -421,7 +423,7 @@ func (r *reader) drawOp(op int) error {
 	if !ok {
 		return fmt.Errorf("pict opcode %#04x: %w", op, ivy.ErrFormat)
 	}
-	if n < 0 || r.pos+n > len(r.b) {
+	if n < 0 || n > len(r.b)-r.pos {
 		return errShort
 	}
 	r.pos += n

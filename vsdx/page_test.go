@@ -9,7 +9,10 @@ import (
 	"math"
 	"testing"
 
+	"github.com/xo/okage"
+
 	"github.com/xo/ivy"
+	"github.com/xo/ivy/internal/display"
 	"github.com/xo/ivy/internal/fixture"
 )
 
@@ -616,52 +619,144 @@ func TestEval(t *testing.T) {
 	}
 }
 
-// TestArrowSize checks the sizes of the arrows that Visio draws for the
-// line ends 1, 4 and 13 on lines of 0.72 and 3 points.
-func TestArrowSize(t *testing.T) {
+// TestLineEnds checks the sizes of the line ends that Visio 2016 draws: the
+// unit of the size 2 on a line of 0.72 points is 3.24 points, and the line
+// end 5 of poi/vsdx/60973.vsdx, of the size 2 on a line of 2.25 points, is
+// 12.5 by 12.5 pixels at 96 dpi.
+func TestLineEnds(t *testing.T) {
 	for _, tt := range []struct {
 		kind, size int
 		w          float64
 		l, wd      float64
 	}{
-		{4, 2, 0.72, 6.44, 6.44},
-		{4, 6, 3, 42.1, 42.1},
-		{13, 2, 0.72, 9.66, 6.44},
-		{1, 5, 0.72, 9.77, 19.54},
-		{5, 0, 1, 4.3, 3.44},
+		{4, 2, 0.72, 6.48, 6.48},
+		{4, 6, 3, 42, 42},
+		{13, 2, 0.72, 9.72, 6.48},
+		{1, 5, 0.72, 9.72, 19.44},
+		{5, 2, 2.25, 9.54, 9.54},
+		{10, 0, 1, 3.66, 3.66},
+		{22, 3, 2, 23.58, 11.79},
+		{38, 2, 1, 21.12, 8.096},
 	} {
-		l, wd := arrowSize(tt.kind, tt.size, tt.w)
-		if math.Abs(l-tt.l) > 1e-9 || math.Abs(wd-tt.wd) > 1e-9 {
-			t.Errorf("arrowSize(%d, %d, %g): expected %g by %g, got: %g by %g", tt.kind, tt.size, tt.w, tt.l, tt.wd, l, wd)
+		le, ok := lineEndOf(tt.kind)
+		if !ok {
+			t.Fatalf("expected the line end %d", tt.kind)
+		}
+		u := arrowUnit(tt.size, tt.w)
+		// the tip is at the origin, and the line comes from the left
+		at := func(along, across float64) (float32, float32) {
+			return float32(-u * along), float32(-u * across)
+		}
+		var l, r, top, bottom float32
+		for _, spec := range []string{le.fill, le.line} {
+			p, ok := endPath(spec, u, at)
+			if !ok {
+				continue
+			}
+			b := p.Bounds()
+			l, r, top, bottom = min(l, b.Left()), max(r, b.Right()), min(top, b.Top()), max(bottom, b.Bottom())
+		}
+		gl, gw := float64(r-l), float64(bottom-top)
+		if math.Abs(gl-tt.l) > 0.05 || math.Abs(gw-tt.wd) > 0.05 {
+			t.Errorf("line end %d of the size %d on %g points: expected %g by %g, got: %g by %g", tt.kind, tt.size, tt.w, tt.l, tt.wd, gl, gw)
+		}
+	}
+	for _, kind := range []int{0, 46, customArrow} {
+		if _, ok := lineEndOf(kind); ok {
+			t.Errorf("expected no line end %d", kind)
+		}
+	}
+	for kind := 1; kind < len(lineEnds); kind++ {
+		le := lineEnds[kind]
+		if le.fill == "" && le.line == "" {
+			t.Errorf("expected a path for the line end %d", kind)
+		}
+		for _, spec := range []string{le.fill, le.line} {
+			if _, ok := endPath(spec, 1, func(x, y float64) (float32, float32) { return float32(x), float32(y) }); spec != "" && !ok {
+				t.Errorf("line end %d: expected the path %q to parse", kind, spec)
+			}
+		}
+	}
+}
+
+// strokeBounds is a device that records the width and the height of the
+// bounds of the paths that it strokes.
+type strokeBounds struct {
+	*display.List
+	w, h float64
+}
+
+// StrokePath records the bounds of p.
+func (sb *strokeBounds) StrokePath(p *okage.Path, _ okage.Stroke, _ okage.Shader) {
+	b := p.Bounds()
+	sb.w, sb.h = float64(b.Width()), float64(b.Height())
+}
+
+// TestCustomEnd checks the sizes of a custom line end of 0.1 inch, which
+// Visio 2016 draws at its own size for a master with the flag 0x400 of
+// PatternFlags, and scales by the size of the arrow and by the width of
+// the line for any other master.
+func TestCustomEnd(t *testing.T) {
+	tri := []subpath{{start: pt{0, 0}, closed: true, segs: []seg{
+		{op: opLine, p: [3]pt{{-0.1, 0.05}}},
+		{op: opLine, p: [3]pt{{-0.1, -0.05}}},
+		{op: opLine, p: [3]pt{{0, 0}}},
+	}}}
+	for _, tt := range []struct {
+		scaled bool
+		size   int
+		w      float64
+		want   float64
+	}{
+		{false, 2, 0.72, 7.2},
+		{false, 6, 6, 7.2},
+		{true, 6, 1.5, 14.688},
+		{true, 5, 3, 14.04},
+		{true, 2, 3, 3.024},
+	} {
+		dev := &strokeBounds{List: &display.List{}}
+		ce := &customEnd{line: tri, width: 0.72, scaled: tt.scaled}
+		ce.draw(dev, tt.size, pt{100, 100}, pt{0, 100}, tt.w, okage.SolidColor(okage.ColorBlack))
+		if math.Abs(dev.w-tt.want) > 1e-3 || math.Abs(dev.h-tt.want) > 1e-3 {
+			t.Errorf("scaled %v, size %d, width %g: expected %g by %g, got: %g by %g", tt.scaled, tt.size, tt.w, tt.want, tt.want, dev.w, dev.h)
 		}
 	}
 }
 
 // TestTrimArrows checks that a line with a solid arrow at its end stops
-// half the length of the arrow before its tip, and that a line with an
-// open arrow keeps its end.
+// at the back of the arrow, and that a line with an open arrow keeps its
+// end.
 func TestTrimArrows(t *testing.T) {
 	subs := []subpath{{start: pt{0, 0}, segs: []seg{{op: opLine, p: [3]pt{{10, 0}}}, {op: opLine, p: [3]pt{{100, 0}}}}}}
 	id := affine{a: 1, d: 1}
-	// the arrow of the size 2 is 7 points long on a line of 1 point
+	// the arrow of the size 2 is 7.04 points long on a line of 1 point
 	got := trimArrows(subs, arrows{end: 4, endSize: 2}, id, 1)
-	if p := got[0].segs[1].p[0]; math.Abs(p.x-96.5) > 1e-9 || p.y != 0 {
-		t.Errorf("expected the line to end at 96.5, got: %+v", p)
+	if p := got[0].segs[1].p[0]; math.Abs(p.x-92.96) > 1e-9 || p.y != 0 {
+		t.Errorf("expected the line to end at 92.96, got: %+v", p)
 	}
 	if subs[0].segs[1].p[0].x != 100 {
 		t.Errorf("expected the subpaths to stay as they were, got: %+v", subs)
 	}
 	got = trimArrows(subs, arrows{begin: 4, beginSize: 2}, id, 1)
-	if p := got[0].start; math.Abs(p.x-3.5) > 1e-9 {
-		t.Errorf("expected the line to start at 3.5, got: %+v", p)
+	if p := got[0].start; math.Abs(p.x-7.04) > 1e-9 {
+		t.Errorf("expected the line to start at 7.04, got: %+v", p)
 	}
 	got = trimArrows(subs, arrows{end: 1, endSize: 2}, id, 1)
 	if p := got[0].segs[1].p[0]; p.x != 100 {
 		t.Errorf("expected an open arrow to keep the end of the line, got: %+v", p)
 	}
-	// a segment that is shorter than the cut keeps its end
+	// a segment that is shorter than the cut of an open end keeps its end,
+	// and one under a solid end keeps 0.01 of its length
 	short := []subpath{{start: pt{0, 0}, segs: []seg{{op: opLine, p: [3]pt{{2, 0}}}}}}
-	if got := trimArrows(short, arrows{end: 4, endSize: 2}, id, 1); got[0].segs[0].p[0].x != 2 {
+	if got := trimArrows(short, arrows{end: 14, endSize: 2}, id, 1); got[0].segs[0].p[0].x != 2 {
 		t.Errorf("expected a short line to keep its end, got: %+v", got)
+	}
+	if got := trimArrows(short, arrows{end: 4, endSize: 2}, id, 1); math.Abs(got[0].segs[0].p[0].x-0.02) > 1e-9 {
+		t.Errorf("expected a short line to end at 0.02, got: %+v", got)
+	}
+	// a segment as long as the cut keeps 0.01 of its length
+	exact := []subpath{{start: pt{0, 0}, segs: []seg{{op: opLine, p: [3]pt{{7.04, 0}}}}}}
+	if got := trimArrows(exact, arrows{end: 4, endSize: 2}, id, 1); math.Abs(got[0].segs[0].p[0].x-0.0704) > 1e-9 {
+		t.Errorf("expected the line to end at 0.0704, got: %+v", got)
 	}
 }

@@ -18,6 +18,7 @@ package layout
 import (
 	"maps"
 	"math"
+	"strings"
 	"unicode"
 )
 
@@ -317,47 +318,46 @@ func trailingSpace(r rune) bool {
 	return false
 }
 
-// trailingBoxes adds to set the boxes at the end of box, a line box or an
-// inline box, that hold only the spaces of trailingSpace. It reports
-// whether box holds only such boxes.
-func trailingBoxes(box *Box, set map[*Box]bool) bool {
-	for i := len(box.Children) - 1; i >= 0; i-- {
-		child := box.Children[i]
+// spaceBoxes adds to set the boxes of box, a line box or an inline box,
+// that hold only the spaces of trailingSpace, wherever they are in the
+// line. It reports whether box holds only such boxes.
+func spaceBoxes(box *Box, set map[*Box]bool) bool {
+	all := true
+	for _, child := range box.Children {
 		if !child.IsInNormalFlow() {
 			continue
 		}
 		switch child.Kind {
 		case KindText:
-			for _, r := range child.Text {
-				if !trailingSpace(r) {
-					return false
-				}
+			if strings.ContainsFunc(child.Text, func(r rune) bool { return !trailingSpace(r) }) {
+				all = false
+				continue
 			}
 		case KindInline:
-			if !trailingBoxes(child, set) {
-				return false
+			if !spaceBoxes(child, set) {
+				all = false
+				continue
 			}
 		default:
-			return false
+			all = false
+			continue
 		}
 		set[child] = true
 	}
-	return true
+	return all
 }
 
 // trailingExtent returns the bottom and the top of a line, from the
-// bottom and the top that lineBoxVerticality gives, without the boxes at
-// its end that hold only spaces, with -ivy-trailing-height 'none'. Word
-// does not count them in the height of the line, so a tab or a space of a
-// large font at the end of a paragraph does not make its line taller, and
-// a line of only such spaces takes the height of its block. A line with a
-// box of vertical-align top or bottom keeps its extent.
+// bottom and the top that lineBoxVerticality gives, without the boxes that
+// hold only spaces, with -ivy-trailing-height 'none'. Word does not count
+// them in the height of the line, so a tab or a space of a large font at
+// the end of a paragraph does not make its line taller, and a line of only
+// such spaces takes the height of its block. A tab of Calibri in a line of
+// Times New Roman does not make the line taller either, in the middle of
+// the line (libreoffice/docx/tdf164499.docx) or at its start. A line with
+// a box of vertical-align top or bottom keeps its extent.
 func trailingExtent(line *Box, bottom, top float64) (float64, float64) {
-	if !isStr(line.Style.Get("trailing_height"), "none") {
-		return bottom, top
-	}
-	set := map[*Box]bool{}
-	trailingBoxes(line, set)
+	set := trailingSet(line)
 	if len(set) == 0 {
 		return bottom, top
 	}
@@ -386,4 +386,85 @@ func trailingExtent(line *Box, bottom, top float64) (float64, float64) {
 		return bottom, top
 	}
 	return maxY, minY
+}
+
+// trailingSet returns the boxes of a line that hold only spaces, with
+// -ivy-trailing-height 'none', and nil otherwise.
+func trailingSet(line *Box) map[*Box]bool {
+	if !isStr(line.Style.Get("trailing_height"), "none") {
+		return nil
+	}
+	set := map[*Box]bool{}
+	spaceBoxes(line, set)
+	return set
+}
+
+// multipleExtent returns the bottom of a line, from the bottom that
+// trailingExtent gives, with -ivy-font-metrics 'win' and a multiple of
+// -ivy-line-multiple above 1. Word makes a line of several fonts at the
+// multiple m as high as the single line of those fonts, plus m - 1 times
+// the highest single line of one of the fonts. The layout gives each
+// inline box the room of its own multiple below its text, so the line
+// takes the lowest bottom of the text plus the largest room below a text.
+// A line of Times New Roman and Courier New at 2 lines is then 57.2 pt
+// high at 24 pt, as in Word, and not 56.9 pt. The room of a box is its
+// line less the larger of its text and its single line, the part of its
+// line that the multiple adds. A box that is not text, such as a picture,
+// has no room. A line with a box of vertical-align top or bottom keeps its
+// extent.
+func multipleExtent(line *Box, bottom float64) float64 {
+	if !isStr(line.Style.Get("font_metrics"), "win") {
+		return bottom
+	}
+	if m, _, ok := lineMultipleOf(line.Style); !ok || m <= 1 {
+		return bottom
+	}
+	// A run of white space adds no height in Word, in any font and at
+	// any place of the line, without -ivy-trailing-height too. A tab in
+	// another face then does not move the line (the headings of
+	// libreoffice/doc/line-numbers.doc).
+	skip := map[*Box]bool{}
+	spaceBoxes(line, skip)
+	// below returns the room of the multiple below the text of a box,
+	// whose text is textHeight high.
+	below := func(box *Box, textHeight float64) float64 {
+		m, _, ok := lineMultipleOf(box.Style)
+		if !ok || m <= 1 {
+			return 0
+		}
+		lineHeight := box.MarginHeight()
+		return max(lineHeight-max(textHeight, lineHeight/m), 0)
+	}
+	// The strut of the line box keeps its own bottom, which bottom holds
+	// already, as the font of the paragraph need not be a font of the
+	// text.
+	room, text := 0.0, math.Inf(-1)
+	var walk func(box *Box) bool
+	walk = func(box *Box) bool {
+		for _, child := range box.Children {
+			if !child.IsInNormalFlow() || skip[child] {
+				continue
+			}
+			if isStrIn(child.Style.Get("vertical_align"), "top", "bottom") {
+				return false
+			}
+			var r float64
+			switch child.Kind {
+			case KindText:
+				r = below(child, child.Height)
+			case KindInline:
+				r = below(child, strutTextHeight(child.Style))
+			}
+			room = max(room, r)
+			text = max(text, child.PositionY+child.MarginHeight()-r)
+			if child.Kind == KindInline && !walk(child) {
+				return false
+			}
+		}
+		return true
+	}
+	if !walk(line) || math.IsInf(text, -1) {
+		return bottom
+	}
+	return max(bottom, text+room)
 }

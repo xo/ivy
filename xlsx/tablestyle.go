@@ -14,8 +14,10 @@ import (
 // (ECMA-376 Part 1, 18.5.1.5 and 18.8.40). A table style gives a
 // differential format to each area of a table: the whole table, the
 // stripes of the rows and of the columns, the first and the last column,
-// the header row and the total row. The built-in styles of Excel, such as
-// TableStyleMedium2, come from presetTableStyles.xml of ECMA-376, in
+// the header row and the total row. A pivot table style formats more
+// areas, such as the subtotal rows and the page fields (pivot.go). The
+// built-in styles of Excel, such as TableStyleMedium2 and
+// PivotStyleLight16, come from presetTableStyles.xml of ECMA-376, in
 // tablestyle_table.go. A workbook can define more styles in styles.xml.
 //
 // The format of a cell wins over the format of its table, as in Excel. A
@@ -24,8 +26,9 @@ import (
 // border take the format of the table.
 
 // tableArea is an area of a table that a table style formats. The order of
-// the constants is the order in which Excel applies the formats (ECMA-376
-// Part 1, 18.8.41): the format of a later area wins.
+// the constants is the order in which Excel applies the formats to a table
+// (ECMA-376 Part 1, 18.8.41): the format of a later area wins. A pivot
+// table applies them in the order of pivotAreas.
 type tableArea uint8
 
 // The areas of a table.
@@ -43,6 +46,22 @@ const (
 	areaLastHeaderCell
 	areaFirstTotalCell
 	areaLastTotalCell
+	// the areas that only a pivot table has
+	areaFirstSubtotalColumn
+	areaSecondSubtotalColumn
+	areaThirdSubtotalColumn
+	areaFirstSubtotalRow
+	areaSecondSubtotalRow
+	areaThirdSubtotalRow
+	areaBlankRow
+	areaFirstColumnSubheading
+	areaSecondColumnSubheading
+	areaThirdColumnSubheading
+	areaFirstRowSubheading
+	areaSecondRowSubheading
+	areaThirdRowSubheading
+	areaPageFieldLabels
+	areaPageFieldValues
 	numAreas
 )
 
@@ -54,11 +73,17 @@ var areaNames = [numAreas]string{
 	areaFirstColumn: "firstColumn", areaHeaderRow: "headerRow",
 	areaTotalRow: "totalRow", areaFirstHeaderCell: "firstHeaderCell",
 	areaLastHeaderCell: "lastHeaderCell", areaFirstTotalCell: "firstTotalCell",
-	areaLastTotalCell: "lastTotalCell",
+	areaLastTotalCell: "lastTotalCell", areaFirstSubtotalColumn: "firstSubtotalColumn",
+	areaSecondSubtotalColumn: "secondSubtotalColumn", areaThirdSubtotalColumn: "thirdSubtotalColumn",
+	areaFirstSubtotalRow: "firstSubtotalRow", areaSecondSubtotalRow: "secondSubtotalRow",
+	areaThirdSubtotalRow: "thirdSubtotalRow", areaBlankRow: "blankRow",
+	areaFirstColumnSubheading: "firstColumnSubheading", areaSecondColumnSubheading: "secondColumnSubheading",
+	areaThirdColumnSubheading: "thirdColumnSubheading", areaFirstRowSubheading: "firstRowSubheading",
+	areaSecondRowSubheading: "secondRowSubheading", areaThirdRowSubheading: "thirdRowSubheading",
+	areaPageFieldLabels: "pageFieldLabels", areaPageFieldValues: "pageFieldValues",
 }
 
-// areaOf returns the area of a name of ST_TableStyleType. The areas of the
-// pivot tables are not areas of a table.
+// areaOf returns the area of a name of ST_TableStyleType.
 func areaOf(name string) (tableArea, bool) {
 	i := slices.Index(areaNames[:], name)
 	return tableArea(i), i >= 0
@@ -66,10 +91,12 @@ func areaOf(name string) (tableArea, bool) {
 
 // tableFormat is the format of an area of a table: a differential format,
 // whose borders are the edges of the area, and the borders between the
-// cells of the area.
+// cells of the area. clear holds the sides top, right, bottom, left,
+// vertical and horizontal that remove the border of an area before.
 type tableFormat struct {
 	diff                 sheet.Diff
 	vertical, horizontal sheet.Border
+	clear                [6]bool
 }
 
 // tableStyle is a table style: the format of each area, or nil, and the
@@ -128,14 +155,15 @@ func (s *styles) innerBorders(n roxmltree.Node) [2]sheet.Border {
 	return out
 }
 
-// readTableStyles reads the table styles of styles.xml, which name the
-// differential formats of dxfs by their index from zero. A style without
-// elements is a built-in style of Excel (ECMA-376 Part 1, 18.8.40), and
-// the package takes it from presetTableStyles.
+// readTableStyles reads the table styles and the pivot table styles of
+// styles.xml, which name the differential formats of dxfs by their index
+// from zero. A style without elements is a built-in style of Excel
+// (ECMA-376 Part 1, 18.8.40), and the package takes it from
+// presetTableStyles.
 func (s *styles) readTableStyles(n roxmltree.Node) {
 	for ts := range children(n, "tableStyle") {
 		name := attr(ts, "name")
-		if name == "" || !flag(ts, "table", true) {
+		if name == "" || (!flag(ts, "table", true) && !flag(ts, "pivot", true)) {
 			continue
 		}
 		if len(s.tableStyles) >= maxTableStyles {
@@ -197,6 +225,9 @@ func (s *styles) tableStyle(name string) *tableStyle {
 		}
 		tf.vertical = s.presetBorder(f.borders[4])
 		tf.horizontal = s.presetBorder(f.borders[5])
+		for k, b := range f.borders {
+			tf.clear[k] = b.style == "none"
+		}
 		st.formats[f.area] = tf
 	}
 	if s.tableStyles == nil {
@@ -234,7 +265,8 @@ type presetColor struct {
 }
 
 // presetBorder is a side of a border of a preset table style: its style,
-// such as "thin", or "" for none, and its color.
+// such as "thin", "none" to remove the side, or "" to keep it, and its
+// color.
 type presetBorder struct {
 	style string
 	color presetColor
@@ -274,7 +306,8 @@ func (b *book) applyTableStyles(sh *sheet.Sheet, tables []table) {
 		if st == nil {
 			continue
 		}
-		if b.applyTableStyle(sh, t, st) {
+		format := func(r, c int) sheet.Diff { return t.cellFormat(st, r, c) }
+		if b.applyFormats(sh, t.ref, format) {
 			added = true
 		}
 	}
@@ -283,10 +316,10 @@ func (b *book) applyTableStyles(sh *sheet.Sheet, tables []table) {
 	}
 }
 
-// applyTableStyle gives the cells of the table t the formats of st. It
-// reports whether it added cells or rows, which leave sh to sort.
-func (b *book) applyTableStyle(sh *sheet.Sheet, t *table, st *tableStyle) bool {
-	ref := t.ref
+// applyFormats gives the cells of the range ref of sh the formats that
+// format returns. It reports whether it added cells or rows, which leave
+// sh to sort.
+func (b *book) applyFormats(sh *sheet.Sheet, ref sheet.Range, format func(r, c int) sheet.Diff) bool {
 	cols := ref.Col1 - ref.Col0 + 1
 	// a damaged table can be the whole sheet
 	last := min(ref.Row1, ref.Row0+max(1, b.lim.MaxObjects/cols)-1)
@@ -302,7 +335,7 @@ func (b *book) applyTableStyle(sh *sheet.Sheet, t *table, st *tableStyle) bool {
 		var extra []sheet.Cell
 		i := 0
 		for c := ref.Col0; c <= ref.Col1; c++ {
-			d := t.cellFormat(st, r, c)
+			d := format(r, c)
 			if row != nil {
 				for i < len(row.Cells) && row.Cells[i].Col < c {
 					i++
@@ -369,42 +402,50 @@ func (t *table) cellFormat(st *tableStyle, r, c int) sheet.Diff {
 		if f == nil {
 			continue
 		}
-		area, ok := t.area(st, a, r, c)
-		if !ok {
-			continue
-		}
-		fd := &f.diff
-		if fd.Color.A != 0 {
-			d.Color = fd.Color
-		}
-		if fd.Fill.A != 0 {
-			d.Fill = fd.Fill
-		}
-		if fd.Bold != sheet.Keep {
-			d.Bold = fd.Bold
-		}
-		if fd.Italic != sheet.Keep {
-			d.Italic = fd.Italic
-		}
-		if fd.Strike != sheet.Keep {
-			d.Strike = fd.Strike
-		}
-		if fd.Underline != 0 {
-			d.Underline = fd.Underline
-		}
-		// the borders of the edges of the area, and between its cells
-		sides := [4]sheet.Border{f.horizontal, f.vertical, f.horizontal, f.vertical}
-		edges := [4]bool{r == area.Row0, c == area.Col1, r == area.Row1, c == area.Col0}
-		for k := range 4 {
-			if edges[k] {
-				sides[k] = fd.Borders[k]
-			}
-			if sides[k].Width > 0 {
-				d.Borders[k] = sides[k]
-			}
+		if area, ok := t.area(st, a, r, c); ok {
+			f.apply(&d, area, r, c)
 		}
 	}
 	return d
+}
+
+// apply adds the format f of the area to the format d of the cell of the
+// row r and the column c of the area.
+func (f *tableFormat) apply(d *sheet.Diff, area sheet.Range, r, c int) {
+	fd := &f.diff
+	if fd.Color.A != 0 {
+		d.Color = fd.Color
+	}
+	if fd.Fill.A != 0 {
+		d.Fill = fd.Fill
+	}
+	if fd.Bold != sheet.Keep {
+		d.Bold = fd.Bold
+	}
+	if fd.Italic != sheet.Keep {
+		d.Italic = fd.Italic
+	}
+	if fd.Strike != sheet.Keep {
+		d.Strike = fd.Strike
+	}
+	if fd.Underline != 0 {
+		d.Underline = fd.Underline
+	}
+	// the borders of the edges of the area, and between its cells
+	sides := [4]sheet.Border{f.horizontal, f.vertical, f.horizontal, f.vertical}
+	cleared := [4]bool{f.clear[5], f.clear[4], f.clear[5], f.clear[4]}
+	edges := [4]bool{r == area.Row0, c == area.Col1, r == area.Row1, c == area.Col0}
+	for k := range 4 {
+		if edges[k] {
+			sides[k], cleared[k] = fd.Borders[k], f.clear[k]
+		}
+		switch {
+		case sides[k].Width > 0:
+			d.Borders[k] = sides[k]
+		case cleared[k]:
+			d.Borders[k] = sheet.Border{}
+		}
+	}
 }
 
 // area returns the cells of the area a of the table that holds the cell

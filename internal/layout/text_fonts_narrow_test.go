@@ -239,6 +239,42 @@ func TestMissingExtents(t *testing.T) {
 	}
 }
 
+// TestEastAsianExtents checks that a font of East Asia of the table of
+// D111 gives its line 1.3 times usWinAscent plus usWinDescent with
+// -ivy-font-metrics: win, with half of the 0.3 above the text and half
+// below, as Word sets it. MS Gothic has the usWinAscent 220 and the
+// usWinDescent 36 in 256 units of the em, so its line of 332.8 units has
+// 258.4 above the baseline and 74.4 below. The strut of a line of
+// 'center' takes the metrics of MS Gothic too, and not those of Times New
+// Roman before it. A copy of Droid Sans Fallback draws MS Gothic.
+func TestEastAsianExtents(t *testing.T) {
+	fc := eastAsianConfig(t, true)
+	style := eastAsianStyleOf(fc, "ja", "MS Gothic")
+	style.Set("font_size", Float(256))
+	style.Set("font_metrics", String("win"))
+	line, _, _ := CreateLayout("水", style, nil, 0).FirstLine()
+	if math.Abs(line.Ascent-258.4) > 1e-6 || math.Abs(line.Height-332.8) > 1e-6 {
+		t.Errorf("expected an ascent of 258.4 and a height of 332.8, got %g and %g", line.Ascent, line.Height)
+	}
+	for _, tt := range []struct {
+		name     string
+		multiple Value
+		baseline float64
+	}{
+		{"1", Float(1), 1825.0 / 2048 * 256},
+		{"1 center", Tuple{Float(1), String("center")}, 258.4},
+	} {
+		style := eastAsianStyleOf(fc, "ja", "Times New Roman", "MS Gothic")
+		style.Set("font_size", Float(256))
+		style.Set("font_metrics", String("win"))
+		style.Set("line_multiple", tt.multiple)
+		_, baseline := fc.Strut(style)
+		if math.Abs(baseline-tt.baseline) > 1e-6 {
+			t.Errorf("%s: expected the baseline of the strut at %g, got %g", tt.name, tt.baseline, baseline)
+		}
+	}
+}
+
 // TestFontCharset checks that -ivy-font-charset selects the font that
 // Office draws for Arial Unicode MS: Arial in the charset 0, and MS Gothic
 // in the charset 128 and without a charset (D104).

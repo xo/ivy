@@ -194,36 +194,17 @@ func readLiteral(r *Reader) ([]byte, bool) {
 			}
 			continue
 		}
-		second, okSecond := lr.ReadU8()
-		third, okThird := lr.ReadU8()
-		var digits [3]byte
-		switch {
-		case okSecond && okThird:
-			switch {
-			case isOctalDigit(second) && isOctalDigit(third):
-				digits = [3]byte{next, second, third}
-			case isOctalDigit(second):
-				lr.Jump(lr.Offset() - 1)
-				digits = [3]byte{'0', next, second}
-			default:
-				lr.Jump(lr.Offset() - 2)
-				digits = [3]byte{'0', '0', next}
+		// A code above 255 keeps its low 8 bits, as the PDF reference
+		// says: high-order overflow is ignored.
+		code := next - '0'
+		for range 2 {
+			digit, ok := lr.Eat(isOctalDigit)
+			if !ok {
+				break
 			}
-		case okSecond:
-			if isOctalDigit(second) {
-				digits = [3]byte{'0', next, second}
-			} else {
-				lr.Jump(lr.Offset() - 1)
-				digits = [3]byte{'0', '0', next}
-			}
-		default:
-			digits = [3]byte{'0', '0', next}
+			code = code*8 + digit - '0'
 		}
-		num := int(digits[0]-'0')*64 + int(digits[1]-'0')*8 + int(digits[2]-'0')
-		// A value above 255 does not fit into u8, so upstream drops it.
-		if num <= 0xFF {
-			result = append(result, byte(num))
-		}
+		result = append(result, code)
 	}
 	return result, true
 }

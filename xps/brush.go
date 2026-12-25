@@ -100,6 +100,10 @@ func parseColor(s string, profile func(uri string) *colorProfile) (okage.Color, 
 		switch len(ch) {
 		case 1:
 			c, _ = okage.ColorFromRGBA(ch[0], ch[0], ch[0], a)
+		case 2:
+			// no profile with 2 channels converts them, and ivy has no
+			// default for them
+			return okage.Color{}, fmt.Errorf("color %q of 2 channels: %w", s, ivy.ErrUnsupported)
 		case 3:
 			c, _ = okage.ColorFromRGBA(ch[0], ch[1], ch[2], a)
 		default:

@@ -155,6 +155,23 @@ func (c *converter) substitute(e *fontEntry) string {
 	return sub
 }
 
+// fontCharset returns the value of -ivy-font-charset of the font f: its
+// \fcharset in the font table, or "" when the table gives none or when
+// Office draws the font in no other font. The layout draws Arial Unicode
+// MS, which neither the program nor the Windows VM of the review has, as
+// Word does: in Arial for the charset 0, and in MS Gothic for the charset
+// 128 (D104).
+func (c *converter) fontCharset(f int) string {
+	e, ok := c.fonts[f]
+	if !ok || e.charset < 0 || e.charset > 255 {
+		return ""
+	}
+	if _, ok := ivyfont.OfficeSubstitute(e.name); !ok {
+		return ""
+	}
+	return strconv.Itoa(e.charset)
+}
+
 // hasFont reports whether the fonts of the program hold the font name.
 func (c *converter) hasFont(name string) bool {
 	key := strings.ToLower(name)
@@ -258,6 +275,7 @@ func (c *converter) runStyle(p charProps) string {
 	} else if family, _ := c.family(p.font); family != "" {
 		s.set("font-family", family)
 	}
+	s.set("-ivy-font-charset", c.fontCharset(p.font))
 	// A run states its font and its size, since its paragraph has those of
 	// its mark.
 	size := float64(p.size) / 2
@@ -322,10 +340,13 @@ func (c *converter) paraStyle(p paraProps, ch charProps, brk string, bx box) str
 	// The paragraph has the font and the size of its mark, which give the
 	// least height of its lines, as in Word, and its runs state theirs.
 	family, name := c.family(ch.font)
+	charset := c.fontCharset(ch.font)
 	if family == "" {
 		family, _ = c.family(c.docFont)
+		charset = c.fontCharset(c.docFont)
 	}
 	s.set("font-family", family)
+	s.set("-ivy-font-charset", charset)
 	size := float64(ch.size) / 2
 	if size <= 0 {
 		size = 12
@@ -861,17 +882,20 @@ func (c *converter) floatsBeforeBreak(t *target, out *bytes.Buffer) bool {
 	if at == 0 || t.marker != "" || t.box.out != nil || t.lastOut != out || t.lastEnd != out.Len() {
 		return false
 	}
-	html := out.String()
-	end := len(html) - len("</p>")
-	if !strings.HasSuffix(html, "</p>") {
+	// Only the end of out changes, so that a file of many such breaks
+	// takes time in proportion to its size.
+	html := out.Bytes()
+	if !bytes.HasSuffix(html, []byte("</p>")) {
 		return false
 	}
-	end -= len("<br/>")
-	if !strings.HasSuffix(html[:end+len("<br/>")], "<br/>") {
-		end += len("<br/>")
+	end := len(html) - len("</p>")
+	if bytes.HasSuffix(html[:end], []byte("<br/>")) {
+		end -= len("<br/>")
 	}
-	out.Reset()
-	out.WriteString(html[:end] + para[:at] + html[end:])
+	tail := string(html[end:])
+	out.Truncate(end)
+	out.WriteString(para[:at])
+	out.WriteString(tail)
 	t.lastEnd = out.Len()
 	t.para.Reset()
 	t.para.WriteString(para[at:])
@@ -1235,11 +1259,20 @@ func (c *converter) writeTable(out *bytes.Buffer, l *tableLevel, float bool) {
 	}
 	switch {
 	case float && first.pos.set && len(grid) > 1:
-		pad := first.gap
-		if len(first.cells) > 0 && first.cells[0].pad[0] >= 0 {
-			pad = first.cells[0].pad[0]
-		} else if first.pad[0] >= 0 {
-			pad = first.pad[0]
+		// the padding to the left of the first cell and to the right
+		// of the last cell
+		var pad [2]int
+		for k := range pad {
+			pad[k] = first.gap
+			cell := 0
+			if k == 1 {
+				cell = len(first.cells) - 1
+			}
+			if len(first.cells) > 0 && first.cells[cell].pad[k] >= 0 {
+				pad[k] = first.cells[cell].pad[k]
+			} else if first.pad[k] >= 0 {
+				pad[k] = first.pad[k]
+			}
 		}
 		c.tableFloatCSS(&st, first.pos, grid[len(grid)-1]-grid[0], pad)
 	case first.align == 'c':

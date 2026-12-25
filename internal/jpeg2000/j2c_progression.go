@@ -17,7 +17,7 @@ import (
 type progressionData struct {
 	layerNum   uint8
 	resolution uint8
-	component  uint8
+	component  uint16
 	precinct   uint64
 }
 
@@ -31,22 +31,22 @@ type iteratorInput struct {
 	layers      [2]uint8
 	tile        *tile
 	resolutions [2]uint8
-	components  [2]uint8
+	components  [2]uint16
 }
 
 // newIteratorInput is IteratorInput::new.
 func newIteratorInput(t *tile) iteratorInput {
-	return newIteratorInputWithCustomBounds(t, [2]uint8{0, 0xff}, [2]uint8{0, 0xff}, [2]uint8{0, 0xff})
+	return newIteratorInputWithCustomBounds(t, [2]uint8{0, 0xff}, [2]uint8{0, 0xff}, [2]uint16{0, 0xffff})
 }
 
 // newIteratorInputWithCustomBounds is IteratorInput::new_with_custom_bounds.
-func newIteratorInputWithCustomBounds(t *tile, resolutions, layers, components [2]uint8) iteratorInput {
+func newIteratorInputWithCustomBounds(t *tile, resolutions, layers [2]uint8, components [2]uint16) iteratorInput {
 	var maxResolution uint8
 	for i := range t.componentInfos {
 		maxResolution = max(maxResolution, t.componentInfos[i].codingStyle.parameters.numResolutionLevels)
 	}
 	maxLayer := t.numLayers
-	maxComponent := uint8(len(t.componentInfos))
+	maxComponent := uint16(len(t.componentInfos))
 
 	resolutions[1] = min(resolutions[1], maxResolution)
 	layers[1] = min(layers[1], maxLayer)
@@ -59,12 +59,12 @@ func (in *iteratorInput) minLayer() uint8           { return in.layers[0] }
 func (in *iteratorInput) maxLayer() uint8           { return in.layers[1] }
 func (in *iteratorInput) minResolution() uint8      { return in.resolutions[0] }
 func (in *iteratorInput) totalMaxResolution() uint8 { return in.resolutions[1] }
-func (in *iteratorInput) minComp() uint8            { return in.components[0] }
-func (in *iteratorInput) maxComp() uint8            { return in.components[1] }
+func (in *iteratorInput) minComp() uint16           { return in.components[0] }
+func (in *iteratorInput) maxComp() uint16           { return in.components[1] }
 
 // maxResolution is IteratorInput::max_resolution. The field resolutions
 // holds the maximum over all components.
-func (in *iteratorInput) maxResolution(componentIdx uint8) uint8 {
+func (in *iteratorInput) maxResolution(componentIdx uint16) uint8 {
 	return min(in.totalMaxResolution(), in.tile.componentInfos[componentIdx].numResolutionLevels())
 }
 
@@ -83,7 +83,7 @@ func (in *iteratorInput) componentTiles() []componentTile {
 }
 
 // numPrecincts is IteratorInput::num_precincts.
-func (in *iteratorInput) numPrecincts(cts []componentTile, componentIdx, resolution uint8) uint64 {
+func (in *iteratorInput) numPrecincts(cts []componentTile, componentIdx uint16, resolution uint8) uint64 {
 	if componentIdx >= in.maxComp() || resolution >= in.maxResolution(componentIdx) {
 		return 0
 	}
@@ -119,7 +119,7 @@ func newProgressionIterator(t *tile, h *header, lim *limits) (progressionIter, e
 			t,
 			[2]uint8{c.resolutionStart, c.resolutionEnd},
 			[2]uint8{0, clamp(c.layerEnd)},
-			[2]uint8{clamp(c.componentStart), clamp(c.componentEnd)},
+			[2]uint16{c.componentStart, c.componentEnd},
 		)
 		it, err := progressionOrderIterator(in, c.progressionOrder, lim)
 		if err != nil {
@@ -285,7 +285,7 @@ type precinctStore struct {
 	resolution   uint8
 	precinctY    uint32
 	precinctX    uint32
-	componentIdx uint8
+	componentIdx uint16
 	precinctIdx  uint64
 }
 

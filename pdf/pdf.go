@@ -444,9 +444,6 @@ func dateTime(dt *syntax.DateTime) time.Time {
 		return time.Time{}
 	}
 	offset := int(dt.UTCOffsetHour)*3600 + int(dt.UTCOffsetMinute)*60
-	if dt.UTCOffsetHour < 0 {
-		offset = int(dt.UTCOffsetHour)*3600 - int(dt.UTCOffsetMinute)*60
-	}
 	return time.Date(int(dt.Year), time.Month(max(dt.Month, 1)), int(max(dt.Day, 1)),
 		int(dt.Hour), int(dt.Minute), int(dt.Second), 0, time.FixedZone("", offset))
 }

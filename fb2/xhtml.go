@@ -175,7 +175,13 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	c := &converter{d: d, done: ctx.Err, images: make(map[string]string), ids: make(map[string]bool)}
 	c.b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 	c.b.WriteString(`<html xmlns="http://www.w3.org/1999/xhtml"`)
-	if lang := d.info.Language; lang != "" {
+	// the language of the book wins over the one of the configuration
+	// (D121)
+	lang := d.info.Language
+	if lang == "" {
+		lang = d.lang
+	}
+	if lang != "" {
 		c.b.WriteString(` lang="`)
 		c.escape(lang, true)
 		c.b.WriteString(`" xml:lang="`)

@@ -989,10 +989,16 @@ func fontCharset(style *Style) int {
 // part of the line gap of the table hhea that they do not cover, and true,
 // for -ivy-font-metrics: win. Word gives a line of several fonts the
 // largest usWinAscent plus the largest usWinDescent of its fonts, so the
-// layout places the text of each font of the line with them. It returns
-// false for a font that the Windows VM of the review does not have, and
-// for a font whose lines Word sets by other rules: a font of East Asia, a
-// font without the code page Latin 1 and Cambria Math (ivyfont.WindowsLine,
+// layout places the text of each font of the line with them. A font of
+// East Asia has a line of 1.3 times usWinAscent plus usWinDescent
+// (ivyfont.WindowsMetrics.EastAsianLine), and Word puts half of the 0.3
+// above the text and half below, without a line gap. So MS Gothic has
+// 1.009 em above the baseline and 0.291 em below, and Malgun Gothic 1.288
+// em and 0.441 em: Word 2024 on the Windows VM gives 1.012 em and 1.292
+// em above the baseline, alone and next to Times New Roman or Segoe UI.
+// It returns false for a font that the Windows VM of the review does not
+// have, and for a font whose lines Word sets by other rules: a font
+// without the code page Latin 1 and Cambria Math (ivyfont.WindowsLine,
 // D111).
 func winExtent(name string) ([3]float64, bool) {
 	line, ok := ivyfont.WindowsLine(name)
@@ -1000,11 +1006,15 @@ func winExtent(name string) ([3]float64, bool) {
 		return [3]float64{}, false
 	}
 	m, _ := ivyfont.WindowsMetricsOf(name)
-	if _, east := m.EastAsianLine(); east || m.UnitsPerEm == 0 {
+	if m.UnitsPerEm == 0 {
 		return [3]float64{}, false
 	}
 	upem := float64(m.UnitsPerEm)
 	ascent, descent := float64(m.WinAscent)/upem, float64(m.WinDescent)/upem
+	if _, east := m.EastAsianLine(); east {
+		half := max(line-ascent-descent, 0) / 2
+		return [3]float64{ascent + half, descent + half, 0}, true
+	}
 	return [3]float64{ascent, descent, max(line-ascent-descent, 0)}, true
 }
 

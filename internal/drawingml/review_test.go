@@ -781,6 +781,9 @@ func TestSymbolBulletAdvance(t *testing.T) {
 		{Bullet{Kind: BulletChar, Char: ""}, "Wingdings", "min-width:19.726pt\">◆</span>"},
 		{Bullet{Kind: BulletChar, Char: "·"}, "Symbol", "min-width:9.2pt\">•</span>"},
 		{Bullet{Kind: BulletChar, Char: "◆", Advance: 0.5}, "", "min-width:10pt\">◆</span>"},
+		// the disc of Wingdings draws larger than ● of Arial, out of the
+		// line
+		{Bullet{Kind: BulletChar, Char: "l"}, "Wingdings", "min-width:14.932pt;font-family:Arial;font-size:26.97"},
 	} {
 		p := Paragraph{Runs: []Run{{Text: "Network", Style: run}}}
 		p.Style.Bullet.Set(tc.bullet)
@@ -1073,5 +1076,41 @@ func TestSpanWithoutMerges(t *testing.T) {
 		if got := mergedAfter(tcs[i+1:]); got != want {
 			t.Errorf("cell %d: expected %d merged cells after it, got %d", i, want, got)
 		}
+	}
+}
+
+// TestLineBaselines checks that a body with WinBaseline and LineBaselines
+// puts the baseline of a line of a spacing in percent where PowerPoint
+// puts it, and that the text of the anchors b and ctr ends at the
+// baseline of its last line plus usWinDescent (ls.pptx and ls.ppt of round
+// 21 of the review).
+func TestLineBaselines(t *testing.T) {
+	p := Paragraph{Runs: []Run{{Text: "a"}}}
+	p.Runs[0].Style.Size.Set(20)
+	p.Style.LineSpacing.Set(Spacing{Pct: 2})
+	tb := &TextBody{WinBaseline: true, LineBaselines: true, Paragraphs: []Paragraph{p}}
+	var sb strings.Builder
+	writeParagraph(&sb, &p, nil, 1, 0, true, true, tb)
+	if s := sb.String(); !strings.Contains(s, "-ivy-line-baseline:win 2;") {
+		t.Errorf("expected the baseline of a double line, got %s", s)
+	}
+	// a line of 2 times 1.2 times 20 points has its baseline 36 points
+	// below its top, and the descent of the font is 4.3 points
+	if got, want := tb.lastDescent(1, 0), 0.25*2*tb.lineFactor()*20-winDescent*20; math.Abs(got-want) > 1e-9 {
+		t.Errorf("lastDescent = %v, want %v", got, want)
+	}
+	tb.LineBaselines = false
+	sb.Reset()
+	writeParagraph(&sb, &p, nil, 1, 0, true, true, tb)
+	if s := sb.String(); strings.Contains(s, "-ivy-line-baseline:win 2") {
+		t.Errorf("expected no baseline of the multiple without LineBaselines, got %s", s)
+	}
+	if got := tb.lastDescent(1, 0); got != 0 {
+		t.Errorf("lastDescent without LineBaselines = %v, want 0", got)
+	}
+	tb.LineBaselines = true
+	tb.Paragraphs[0].Style.LineSpacing.Set(Spacing{Pct: 1})
+	if got := tb.lastDescent(1, 0); got != 0 {
+		t.Errorf("lastDescent of single lines = %v, want 0", got)
 	}
 }

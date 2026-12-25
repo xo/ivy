@@ -8,16 +8,16 @@ import (
 // The tests of this file check the rules of the layout of Word of D77.
 
 // TestWordRules checks that the style sheet gives the line breaks of Word,
-// of Word 97 with \lnbrkrule, and the justification of a line that ends in
-// \line with \expshrtn.
+// of Word 97 with \lnbrkrule, the justification of a line that ends in
+// \line with \expshrtn, and the metrics of the fonts of Windows (D119).
 func TestWordRules(t *testing.T) {
 	for _, tt := range []struct {
 		name, header string
 		want, not    []string
 	}{
-		{"none", ``, []string{"-ivy-line-break: word "}, []string{"-ivy-break-justify"}},
-		{"expshrtn", `\expshrtn`, []string{"-ivy-line-break: word;", "-ivy-break-justify: justify"}, nil},
-		{"lnbrkrule", `\lnbrkrule`, []string{"-ivy-line-break: word97"}, nil},
+		{"none", ``, []string{"-ivy-line-break: word;", "-ivy-font-metrics: win"}, []string{"-ivy-break-justify"}},
+		{"expshrtn", `\expshrtn`, []string{"-ivy-line-break: word;", "-ivy-break-justify: justify", "-ivy-font-metrics: win"}, nil},
+		{"lnbrkrule", `\lnbrkrule`, []string{"-ivy-line-break: word97;", "-ivy-font-metrics: win"}, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, sheet := convertHTML(t, []byte(`{\rtf1\ansi`+tt.header+`\qj Text\line More\par}`))

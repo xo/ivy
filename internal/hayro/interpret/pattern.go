@@ -8,6 +8,8 @@
 package interpret
 
 import (
+	"slices"
+
 	"github.com/xo/okage/kurbo"
 
 	"github.com/xo/ivy/internal/hayro/kurboext"
@@ -165,13 +167,13 @@ type TilingPattern struct {
 	stream syntax.Stream
 	// stencilColor is the color of an uncolored pattern, or nil for a
 	// colored one.
-	stencilColor *Color
-	resources    *syntax.Resources
-	cache        *InterpreterCache
-	settings     InterpreterSettings
-	xref         *syntax.XRef
-	nestingDepth uint32
-	run          *runState
+	stencilColor  *Color
+	resources     *syntax.Resources
+	cache         *InterpreterCache
+	settings      InterpreterSettings
+	xref          *syntax.XRef
+	activeStreams []syntax.ObjectIdentifier
+	run           *runState
 }
 
 // String is the Debug implementation of TilingPattern in hayro-interpret
@@ -221,20 +223,20 @@ func newTilingPattern(stream syntax.Stream, ctx *Context, paint *paintState) (*T
 		resDict = syntax.EmptyDict()
 	}
 	return &TilingPattern{
-		cacheKey:     streamCacheKey(stream),
-		BBox:         bbox,
-		XStep:        xStep,
-		YStep:        yStep,
-		Matrix:       matrix,
-		Opacity:      1,
-		stencilColor: stencilColor,
-		stream:       stream,
-		settings:     ctx.settings,
-		resources:    syntax.NewResources(resDict),
-		cache:        ctx.interpreterCache,
-		xref:         ctx.xref,
-		nestingDepth: nextNestingDepth(ctx.nestingDepth),
-		run:          ctx.run,
+		cacheKey:      streamCacheKey(stream),
+		BBox:          bbox,
+		XStep:         xStep,
+		YStep:         yStep,
+		Matrix:        matrix,
+		Opacity:       1,
+		stencilColor:  stencilColor,
+		stream:        stream,
+		settings:      ctx.settings,
+		resources:     syntax.NewResources(resDict),
+		cache:         ctx.interpreterCache,
+		xref:          ctx.xref,
+		activeStreams: ctx.nestedActiveStreams(),
+		run:           ctx.run,
 	}, true
 }
 
@@ -243,11 +245,11 @@ func newTilingPattern(stream syntax.Stream, ctx *Context, paint *paintState) (*T
 // the cell. It returns false when the content cannot be read.
 func (p *TilingPattern) Interpret(device Device, initialTransform kurbo.Affine) bool {
 	defer recoverInto(p.run)
-	if p.nestingDepth > maxNestedInterpretationDepth {
+	s := newState(initialTransform)
+	ctx := newContextWith(s.ctm, initialTransform.TransformRectBbox(p.BBox), p.cache, p.xref, p.settings, s, slices.Clone(p.activeStreams), p.run)
+	if !ctx.beginNestedInterpretation(p.stream.ObjID()) {
 		return false
 	}
-	s := newState(initialTransform)
-	ctx := newContextWith(s.ctm, initialTransform.TransformRectBbox(p.BBox), p.cache, p.xref, p.settings, s, p.nestingDepth, p.run)
 	decoded, err := p.stream.DecodedData()
 	if err != nil {
 		return false

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -62,15 +63,24 @@ func FuzzOpen(f *testing.F) {
 	f.Add(fixture.Zip(fixture.Entry{Name: "preview.jpg", Data: fixture.JPEG(8, 8, color.White)}))
 	cfg := ivy.Config{Limits: ivy.Limits{MaxMemory: 1 << 20, MaxPixels: 1 << 16}}
 	f.Fuzz(func(t *testing.T, buf []byte) {
+		// a recover turns a panic into an error, and the test fails on it
+		panicked := func(err error) {
+			if err != nil && strings.Contains(err.Error(), "panic") {
+				t.Fatal(err)
+			}
+		}
 		d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
 		if err != nil {
+			panicked(err)
 			return
 		}
 		for p, err := range d.Previews(t.Context()) {
 			if err != nil {
+				panicked(err)
 				return
 			}
-			_, _ = p.Decode(t.Context())
+			_, err = p.Decode(t.Context())
+			panicked(err)
 		}
 	})
 }

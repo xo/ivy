@@ -1020,22 +1020,35 @@ style sheet names each one with the prefix `-ivy-`, such as
     Windows (D111) takes the usWinAscent and the usWinDescent of that font
     as its ascent and its descent. Its line gap is the part of the line
     gap of the table hhea that they do not cover. This also holds when the
-    face is the font itself. A font of East Asia, a font without the code
-    page Latin 1, Cambria Math and a font that the table does not hold keep
-    their metrics. Word gives a line of one font the larger of
-    usWinAscent plus usWinDescent and the ascender, the descender and the
-    line gap of the table hhea. Word gives a line of several fonts the
-    largest usWinAscent plus the extra gap, plus the largest usWinDescent.
-    The extra gap is the line of the table hhea less the line of
-    usWinAscent and usWinDescent, when that is more than 0, and it goes
-    above the text. The layout gives the same line, because each inline
-    box puts its line gap above its text with `-ivy-line-multiple`. The
-    face of a generic family that draws a font of the table that the
-    program lacks, such as Lucida Handwriting, takes the metrics of that
-    font too with `win`, and keeps its own with `auto`. The Calibri text
-    and the Symbol bullets of `libreoffice/doc/floattable-then-table.doc`
-    need it.
-    `msdoc` gives it. The property is inherited. See `winExtent`.
+    face is the font itself. A font without the code page Latin 1, Cambria
+    Math and a font that the table does not hold keep their metrics. Word
+    gives a line of one font the larger of usWinAscent plus usWinDescent
+    and the ascender, the descender and the line gap of the table hhea.
+    Word gives a line of several fonts the largest sum of the usWinAscent
+    and the extra gap of a font, plus the largest usWinDescent. The extra
+    gap is the line of the table hhea less the line of usWinAscent and
+    usWinDescent, when that is more than 0, and it goes above the text.
+    The layout gives the same line, because each inline box puts its line
+    gap above its text with `-ivy-line-multiple`. A font of East Asia has
+    the line of 1.3 times usWinAscent plus usWinDescent, and Word puts
+    half of the 0.3 above the text and half below. So MS Gothic has 1.009
+    em above the baseline and 0.291 em below, without a line gap. With
+    `win`, the strut of an element of `-ivy-line-multiple` with `center`
+    takes the metrics of an East Asian character, and so the metrics of
+    the East Asian font of the element, and not those of the Latin font
+    before it. At a multiple m above 1, Word gives a line of several fonts
+    the single line of these fonts, plus m - 1 times the highest single
+    line of one of the fonts. With `win`, a line takes the lowest bottom
+    of the text of its boxes plus the largest room of the multiple below
+    a text, and not the lowest bottom of a box. A line of Times New Roman
+    and Courier New of 24 pt at 2 lines is then 57.2 pt high, as in Word.
+    A box of white space and the strut of the line keep their own bottom
+    there. See `multipleExtent`. The face of a generic family that draws a font
+    of the table that the program lacks, such as Lucida Handwriting, takes
+    the metrics of that font too with `win`, and keeps its own with
+    `auto`. The Calibri text and the Symbol bullets of
+    `libreoffice/doc/floattable-then-table.doc` need it. `docx`, `msdoc`
+    and `rtf` give it. The property is inherited. See `winExtent`.
 23. `-ivy-line-grid` is `none`, the initial value, or a length that is not
     negative, the pitch of a grid of lines. With a length, each line takes
     as many lines of the grid as its content needs, at least one, and its

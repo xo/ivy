@@ -20,22 +20,11 @@ const tabColSep = 6 * unity // \tabcolsep default (added on each side of a colum
 // instead of collapsing to zero or a negative width.
 const minXColWidth = 10 * unity // 10pt
 
-// booktabs rule weights and spacing (all in sp). booktabs' \heavyrulewidth
-// defaults to 0.08em (≈0.8pt at a 10pt base) and \lightrulewidth to 0.05em; we
-// approximate the heavy rule (\toprule/\bottomrule) at 0.8pt = 2×defaultRule and
-// the light rule (\midrule and \cmidrule) at 0.4pt = defaultRule, so the heavy
-// rule is visibly twice the mid rule. bookRuleSep is the vertical breathing room
-// booktabs adds around every rule (\abovetopsep/\aboverulesep/\belowrulesep are a
-// few tenths of an ex each); a fixed 2pt glue above and below each rule
-// reproduces booktabs' airier look versus \hline's tight rules. cmidTrim is the
-// fixed kern shaved off a \cmidrule's trimmed side — booktabs uses \cmidrulekern
-// = 0.5em, which we lightly honour with a fixed 3pt.
-const (
-	heavyRuleWidth = 2 * defaultRule // 0.8pt: \toprule, \bottomrule
-	lightRuleWidth = defaultRule     // 0.4pt: \midrule, \cmidrule
-	bookRuleSep    = 2 * unity       // 2pt vertical space above and below a rule
-	cmidTrim       = 3 * unity       // 3pt (l)/(r)/(lr) trimming kern
-)
+// cmidTrim is the fixed kern shaved off a trimmed side of a partial rule.
+//
+// ivy: the widths and the spaces of the rules of booktabs, and the trim of
+// \cmidrule, are in ivy_booktabs.go.
+const cmidTrim = 3 * unity // 3pt (l)/(r)/(lr) trimming kern
 
 // tabItem is one item of a tabular body: a full rule (\hline), a partial rule
 // (\cline{from-to}, 1-based inclusive column range), or a data row.
@@ -57,6 +46,7 @@ type tabItem struct {
 	weight int
 	btrimL bool
 	btrimR bool
+	book   bookSpace // ivy: see ivy_booktabs.go
 	// noalign marks a \noalign{…} between two rows, with vmat holding its group's
 	// tokens. tex.web §785 makes that group VERTICAL material contributed to the
 	// enclosing vertical list, and halign.go honours it; this parser did not, so a
@@ -97,6 +87,7 @@ type tabBuilt struct {
 	weight int
 	btrimL bool
 	btrimR bool
+	book   bookSpace // ivy: see ivy_booktabs.go
 	// noalign carries the built vertical material of a \noalign{…} (see tabItem).
 	noalign bool
 	vmat    []node
@@ -207,12 +198,12 @@ func (e *Engine) buildTabularBox(aligns []byte, pwidths []int, vrules []bool, it
 			continue
 		}
 		if it.brule {
-			built = append(built, tabBuilt{brule: true, weight: it.weight})
+			built = append(built, tabBuilt{brule: true, weight: it.weight, book: it.book})
 			continue
 		}
 		if it.bcmid {
 			built = append(built, tabBuilt{bcmid: true, cfrom: it.cfrom, cto: it.cto,
-				weight: it.weight, btrimL: it.btrimL, btrimR: it.btrimR})
+				weight: it.weight, btrimL: it.btrimL, btrimR: it.btrimR, book: it.book})
 			continue
 		}
 		if it.noalign {
@@ -774,23 +765,20 @@ func (e *Engine) collectTabularBody(env string) []tabItem {
 			items = append(items, tabItem{cline: true, cfrom: from, cto: to})
 		case depth == 0 && envDepth == 0 && t.cs_ && (t.cs == "toprule" || t.cs == "midrule" || t.cs == "bottomrule"):
 			endRow()
-			w := heavyRuleWidth
-			if t.cs == "midrule" {
-				w = lightRuleWidth
-			}
+			it := e.bookRule(t.cs) // ivy: see ivy_booktabs.go
 			if d, ok := e.readOptBracketDimen(); ok && d > 0 {
-				w = d // \toprule[<dimen>] weight override
+				it.weight = d // \toprule[<dimen>] weight override
 			}
-			items = append(items, tabItem{brule: true, weight: w})
+			items = append(items, it)
 		case depth == 0 && envDepth == 0 && t.cs_ && t.cs == "cmidrule":
 			endRow()
-			w := lightRuleWidth
+			it := e.bookRule("cmidrule") // ivy: see ivy_booktabs.go
 			if d, ok := e.readOptBracketDimen(); ok && d > 0 {
-				w = d // \cmidrule[<dimen>] weight override
+				it.weight = d // \cmidrule[<dimen>] weight override
 			}
-			tl, tr := e.readCmidTrim() // optional (l)/(r)/(lr) trimming
-			from, to := parseCline(e.readBraceName())
-			items = append(items, tabItem{bcmid: true, cfrom: from, cto: to, weight: w, btrimL: tl, btrimR: tr})
+			it.btrimL, it.btrimR = e.readCmidTrim() // optional (l)/(r)/(lr) trimming
+			it.cfrom, it.cto = parseCline(e.readBraceName())
+			items = append(items, it)
 		case depth == 0 && envDepth == 0 && t.cs_ && t.cs == `\`: // \\ row separator
 			endRow()
 		case depth == 0 && envDepth == 0 && !t.cs_ && t.cat == catAlign: // & cell separator
@@ -1107,14 +1095,14 @@ func (e *Engine) assembleTabular(built []tabBuilt, ncol int, pwidths []int, vrul
 			}
 		case b.brule: // booktabs \toprule/\midrule/\bottomrule: full-width, weighted, airy
 			vlist = append(vlist,
-				glueNode{spec: glueSpec{width: bookRuleSep}},
+				glueNode{spec: glueSpec{width: b.book.above}}, // ivy: see ivy_booktabs.go
 				ruleNode{width: maxW, height: b.weight},
-				glueNode{spec: glueSpec{width: bookRuleSep}})
+				glueNode{spec: glueSpec{width: b.book.below}})
 		case b.bcmid: // booktabs \cmidrule: partial rule with the same breathing room
-			if r := partialColRule(b.cfrom, b.cto, ncol, colw, hasRule, b.weight, b.btrimL, b.btrimR); r != nil {
+			if r := cmidRule(b, ncol, colw, hasRule); r != nil { // ivy: see ivy_booktabs.go
 				vlist = append(vlist,
-					glueNode{spec: glueSpec{width: bookRuleSep}}, r,
-					glueNode{spec: glueSpec{width: bookRuleSep}})
+					glueNode{spec: glueSpec{width: b.book.above}}, r,
+					glueNode{spec: glueSpec{width: b.book.below}})
 			}
 		default:
 			vlist = append(vlist, rowBoxes[i])
@@ -1190,7 +1178,7 @@ func spannedExtent(built []tabBuilt, rowBoxes []*boxNode, start, n int) int {
 				// booktabs rules add their own weight plus the breathing glue
 				// above and below; \hline/\cline are a single defaultRule.
 				if b.brule || b.bcmid {
-					total += b.weight + 2*bookRuleSep
+					total += b.weight + b.book.above + b.book.below // ivy: see ivy_booktabs.go
 				} else {
 					total += defaultRule
 				}

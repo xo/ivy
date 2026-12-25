@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,15 +142,26 @@ func FuzzOpen(f *testing.F) {
 	f.Add(fixture.EncryptedZip(fixture.WinZipAES1, "secret", pages()...))
 	cfg := ivy.Config{Password: "secret", Limits: ivy.Limits{MaxMemory: 1 << 20, MaxPixels: 1 << 16, MaxObjects: 64}}
 	f.Fuzz(func(t *testing.T, buf []byte) {
+		// a recover turns a panic into an error, and the test fails on it
+		panicked := func(err error) {
+			if err != nil && strings.Contains(err.Error(), "panic") {
+				t.Fatal(err)
+			}
+		}
 		d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
 		if err != nil {
+			panicked(err)
 			return
 		}
+		_, err = d.Describe(t.Context())
+		panicked(err)
 		for p, err := range ivy.Pages(t.Context(), d) {
 			if err != nil {
+				panicked(err)
 				return
 			}
-			_, _ = ivy.RenderImage(t.Context(), p, 36, nil)
+			_, err = ivy.RenderImage(t.Context(), p, 36, nil)
+			panicked(err)
 		}
 	})
 }

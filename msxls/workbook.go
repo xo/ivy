@@ -255,7 +255,8 @@ func (w *workbook) readFont(r *reader) sheet.Font {
 		f.Underline = 2
 	}
 	family := r.u8()
-	r.skip(2) // the character set and a reserved byte
+	f.Charset, f.HasCharset = r.u8(), true
+	r.skip(1) // a reserved byte
 	// Windows draws a font of the name of a character set, such as Arial
 	// Cyr, with its font
 	f.Family = ivyfont.WindowsFamily(r.shortString(w.version, w.codePage))
@@ -277,10 +278,13 @@ func (w *workbook) readFont(r *reader) sheet.Font {
 // readSST reads the table of shared strings (MS-XLS 2.4.265).
 func (w *workbook) readSST(ctx context.Context, r *reader, lim ivy.Limits) error {
 	r.u32() // the count of references
-	n := int(r.u32())
-	if n > lim.MaxObjects {
-		return fmt.Errorf("%d shared strings: %w", n, ivy.ErrLimit)
+	// the test is in uint64, because a count of 2^31 or more is negative
+	// as an int of 32 bits
+	count := r.u32()
+	if uint64(count) > uint64(lim.MaxObjects) {
+		return fmt.Errorf("%d shared strings, more than %d: %w", count, lim.MaxObjects, ivy.ErrLimit)
 	}
+	n := int(count)
 	w.sst = make([]richString, 0, min(n, 1<<16))
 	for i := range n {
 		if r.bad {
@@ -520,7 +524,9 @@ func (w *workbook) sheetRecord(sh *rawSheet, rec record, add func(cell), pending
 		}
 	case recLabelSST:
 		row, col, ixfe := int(r.u16()), int(r.u16()), int(r.u16())
-		if i := int(r.u32()); i < len(w.sst) {
+		// the test is in uint64, because an index of 2^31 or more is
+		// negative as an int of 32 bits
+		if i := r.u32(); uint64(i) < uint64(len(w.sst)) {
 			add(cell{row: row, col: col, xf: ixfe, kind: cellText, text: w.sst[i].text, runs: w.sst[i].runs})
 		}
 	case recLabel, recRString:

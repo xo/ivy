@@ -79,7 +79,7 @@ Rust file are in the Go test file of the same name.
 `util.go` also holds the helpers that give Go the arithmetic of Rust, such
 as the casts `as u8` that saturate and `f32::total_cmp`.
 
-`testdata/` holds 69 files of `tests/pdfs/custom` of hayro and 2 files of
+`testdata/` holds 69 files of `tests/pdfs/custom` of hayro and 3 files of
 `tests/pdfs/load`, byte for byte. They cover shadings of each type, tiling
 patterns, soft masks, glyphs of Type 3, annotations, images with JPX, JBIG2,
 CCITT and JPEG, the color spaces, and the fonts that a file does not embed.

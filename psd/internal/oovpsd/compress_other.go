@@ -8,6 +8,7 @@
 package oovpsd
 
 import (
+	"errors"
 	"io"
 	"runtime"
 	"sync"
@@ -27,7 +28,15 @@ func decodePackBits(dest []byte, r io.Reader, width int, lines int, large bool) 
 	ofs := 0
 	if large {
 		for i := range lens {
-			l = int(readUint32(buf, ofs))
+			// ivy: lenInt, and a test of the sum, for a length past an
+			// int of 32 bits.
+			if l, err = lenInt(uint64(readUint32(buf, ofs))); err != nil {
+				return
+			}
+			if l > maxLen-total {
+				err = errors.New("psd: compressed lines of more than " + itoa(maxLen) + " bytes")
+				return
+			}
 			lens[i] = l
 			offsets[i] = total
 			total += l
@@ -36,6 +45,11 @@ func decodePackBits(dest []byte, r io.Reader, width int, lines int, large bool) 
 	} else {
 		for i := range lens {
 			l = int(readUint16(buf, ofs))
+			// ivy: as above, for many lines.
+			if l > maxLen-total {
+				err = errors.New("psd: compressed lines of more than " + itoa(maxLen) + " bytes")
+				return
+			}
 			lens[i] = l
 			offsets[i] = total
 			total += l
@@ -66,13 +80,13 @@ func decodePackBits(dest []byte, r io.Reader, width int, lines int, large bool) 
 	for i := 1; i < n; i++ {
 		go func(index int, dest []byte, buf []byte, lens []int) {
 			defer wg.Done()
-			errs[index] = decodePackBitsPerLine(dest, buf, lens)
+			errs[index] = decodeLines(dest, buf, lens)
 		}(i-1, dest[ofs*width:(ofs+step)*width], buf[offsets[ofs]:offsets[ofs+step]], lens[ofs:ofs+step])
 		ofs += step
 	}
 	go func() {
 		defer wg.Done()
-		errs[n-1] = decodePackBitsPerLine(dest[ofs*width:], buf[offsets[ofs]:], lens[ofs:])
+		errs[n-1] = decodeLines(dest[ofs*width:], buf[offsets[ofs]:], lens[ofs:])
 	}()
 	wg.Wait()
 	for i := 0; i < n; i++ {
@@ -82,6 +96,18 @@ func decodePackBits(dest []byte, r io.Reader, width int, lines int, large bool) 
 		}
 	}
 	return
+}
+
+// ivy: decodeLines runs decodePackBitsPerLine in a goroutine. A recover at
+// the entry points of ivy does not catch a panic in another goroutine, so a
+// panic here is an error of broken data.
+func decodeLines(dest []byte, buf []byte, lens []int) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errBrokenPackBits
+		}
+	}()
+	return decodePackBitsPerLine(dest, buf, lens)
 }
 
 func decodePackBitsPerLine(dest []byte, buf []byte, lens []int) error {

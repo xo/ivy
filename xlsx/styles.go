@@ -257,6 +257,10 @@ func (s *styles) font(n roxmltree.Node) sheet.Font {
 			if v, ok := s.color(c); ok {
 				f.Color = v
 			}
+		case "charset":
+			if v := integer(c, "val", -1); v >= 0 && v <= 255 {
+				f.Charset, f.HasCharset = uint8(v), true
+			}
 		case "family":
 			switch attr(c, "val") {
 			case "1":

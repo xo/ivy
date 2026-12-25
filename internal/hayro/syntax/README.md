@@ -72,7 +72,7 @@ The tests of each Rust file are in the Go test file of the same name. The
 tests of `object/bool.rs` and `object/null.rs` share `object_bool_test.go`.
 The tests of the filters share `filter_test.go`. `port_test.go` holds the
 tests of the port that upstream does not have, and the fuzz test `FuzzNewPdf`.
-`testdata/` holds four small files of `tests/pdfs` of hayro, byte for byte.
+`testdata/` holds six small files of `tests/pdfs` of hayro, byte for byte.
 `testdata/crypto/` holds 16 encrypted files of `tests/pdfs/custom` of hayro,
 byte for byte, which `crypto_mod_test.go` opens.
 
@@ -160,23 +160,21 @@ Each difference is marked with `Port:` in the code.
 2. The parent chain of a `ReaderContext` holds at most 4096 objects. Upstream
    copies the chain on each read, which costs time and memory that grow with
    the square of its length.
-3. The scan after an inline image nests at most 4 levels. Upstream does not
-   bound the nesting, and a crafted stream can take exponential time.
-4. The search for `endstream` remembers its last result. The result does not
+3. The search for `endstream` remembers its last result. The result does not
    change, but many streams without `endstream` no longer take quadratic
    time.
-5. An object stream that fails to decode is not decoded again.
-6. `XRef.objects` breaks a tie of two offsets by the identifier, where
+4. An object stream that fails to decode is not decoded again.
+5. `XRef.objects` breaks a tie of two offsets by the identifier, where
    upstream keeps the order of a hash map.
-7. The filter `CCITTFaxDecode` stops the decoder when its rows pass
+6. The filter `CCITTFaxDecode` stops the decoder when its rows pass
    `MaxMemory`, also when the number of rows is not known. It also leaves
    out a span of black pixels that is empty or past the row, so that a
    fault of the decoder cannot make a panic. Upstream bounds neither.
-8. `image/jpeg` fails on a truncated JPEG, an arithmetic code or a precision
+7. `image/jpeg` fails on a truncated JPEG, an arithmetic code or a precision
    of 12 bits. The conversion of YCbCr to RGB of Go can differ by 1 from
    that of zune-jpeg. For a color space with other than 1, 3 or 4
    components, the port gives the raw components of the decoder of Go.
-9. A zero `Bpc`, `NumComponents` or `TargetDimension` of `ImageDecodeParams`
+8. A zero `Bpc`, `NumComponents` or `TargetDimension` of `ImageDecodeParams`
    stands for `None`.
-10. `Reader.ReadU8` is `read_byte` of upstream, because `go vet` requires
+9. `Reader.ReadU8` is `read_byte` of upstream, because `go vet` requires
     the signature of `io.ByteReader` for a method named `ReadByte`.

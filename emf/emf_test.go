@@ -3,9 +3,11 @@ package emf
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -184,6 +186,29 @@ func TestPartial(t *testing.T) {
 	}
 }
 
+// plusFile returns an EMF file whose comment holds EMF+ records (MS-EMFPLUS):
+// the header of a file of EMF+ only, a fill of a rectangle in a color, and
+// the end of the file.
+func plusFile() []byte {
+	le := binary.LittleEndian
+	plus := func(b []byte, typ, flags uint16, data ...uint32) []byte {
+		b = le.AppendUint16(b, typ)
+		b = le.AppendUint16(b, flags)
+		b = le.AppendUint32(b, uint32(12+4*len(data)))
+		b = le.AppendUint32(b, uint32(4*len(data)))
+		for _, v := range data {
+			b = le.AppendUint32(b, v)
+		}
+		return b
+	}
+	f32 := math.Float32bits
+	records := plus(nil, 0x4001, 0, 0xdbc01002, 1, 96, 96)
+	records = plus(records, 0x400A, 0x8000, 0xffff0000, 1, f32(10), f32(10), f32(50), f32(50))
+	records = plus(records, 0x4002, 0)
+	// EMR_COMMENT, with the identifier "EMF+"
+	return fixture.NewEMF(100, 100).Record(70, uint32(4+len(records)), uint32(0x2B464D45), records).Bytes()
+}
+
 func FuzzOpen(f *testing.F) {
 	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
 	img.SetNRGBA(1, 1, red)
@@ -205,6 +230,7 @@ func FuzzOpen(f *testing.F) {
 		// SRCAND, then R2_XORPEN, which the device draws with blend modes
 		bytes.Replace(square().Image(0, 0, 50, 50, img).Record(20, uint32(7)).Rectangle(10, 10, 60, 60).Bytes(),
 			[]byte{0x20, 0, 0xcc, 0}, []byte{0xc6, 0, 0x88, 0}, 1),
+		plusFile(),
 	} {
 		f.Add(data)
 	}

@@ -1220,6 +1220,9 @@ func (e *Engine) doThe() {
 			case m.kind == mPrim && m.name == "uccode":
 				e.pushString(strconv.Itoa(int(e.caseOf(rune(e.scanInt()), true))))
 				return
+			case m.kind == mPrim && m.name == "mathcode": // ivy: see ivy_mathcode.go
+				e.pushString(strconv.Itoa(e.mathcodeOf(rune(e.scanInt()))))
+				return
 			case m.kind == mPrim && m.name == "catcode":
 				// \the\catcode`\@ — a file that changes a character's category
 				// saves the old value this way and restores it when it is done, so
@@ -2018,9 +2021,9 @@ func (e *Engine) loadMore() {
 	// \baselineskip the caption should have received.
 	e.prim("rule", func(e *Engine) { e.leaveVMode(); e.place(e.doRuleNode()) })
 	e.prim("parbox", func(e *Engine) { e.place(e.doParbox()) })
-	e.prim("fbox", func(e *Engine) { e.place(e.doFbox()) })
+	e.prim("fbox", func(e *Engine) { e.placeTabular(e.doFbox()) }) // ivy: see ivy_tabular.go
 	e.prim("gotex@tightframe", func(e *Engine) { e.place(e.doTightFrame()) })
-	e.prim("framebox", func(e *Engine) { e.place(e.doFramebox()) })
+	e.prim("framebox", func(e *Engine) { e.placeTabular(e.doFramebox()) }) // ivy: see ivy_tabular.go
 	// Text decorations: a rule under (\underline), through (\sout) or over the text.
 	e.prim("underline", func(e *Engine) { e.place(e.makeDeco('u')) })
 	e.prim("sout", func(e *Engine) { e.place(e.makeDeco('s')) })

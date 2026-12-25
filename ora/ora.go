@@ -81,7 +81,8 @@ var (
 
 // Open opens an OpenRaster or a Krita file. It returns an error that wraps
 // ivy.ErrFormat if src is neither.
-func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error) {
+func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err error) {
+	defer recoverTo("opening ora", &err)
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -116,7 +117,8 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error
 	if err := raster.CheckPixels(size, o.cfg.Limits); err != nil {
 		return nil, err
 	}
-	d.page = raster.NewPage(size, func(ctx context.Context) (image.Image, error) {
+	d.page = raster.NewPage(size, func(ctx context.Context) (_ image.Image, err error) {
+		defer recoverTo("decoding mergedimage.png", &err)
 		return archive.Decode(ctx, merged)
 	})
 	return d, nil
@@ -149,15 +151,16 @@ func (d *Document) Page(_ context.Context, n int) (ivy.Page, error) {
 // Previews satisfies the ivy.Previewer interface. It lists the thumbnail of
 // an OpenRaster file, or the preview of a Krita file.
 func (d *Document) Previews(ctx context.Context) iter.Seq2[ivy.Preview, error] {
-	return d.archive.Previews(ctx,
+	return recoverPreviews(d.archive.Previews(ctx,
 		zipdoc.Candidate{Kind: ivy.Thumbnail, Name: "Thumbnails/thumbnail.png"},
 		zipdoc.Candidate{Kind: ivy.Thumbnail, Name: "preview.png"},
-	)
+	))
 }
 
 // Describe satisfies the ivy.Describer interface. It reads the
 // documentinfo.xml of a Krita file. An OpenRaster file has no facts.
-func (d *Document) Describe(ctx context.Context) (ivy.Info, error) {
+func (d *Document) Describe(ctx context.Context) (_ ivy.Info, err error) {
+	defer recoverTo("describing "+d.mime, &err)
 	if err := ctx.Err(); err != nil {
 		return ivy.Info{}, fmt.Errorf("describing %s: %w", d.mime, err)
 	}
@@ -224,6 +227,34 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 	}
 	w, h := d.page.Size()
 	return image.Config{Width: int(w), Height: int(h), ColorModel: color.NRGBAModel}, nil
+}
+
+// recoverTo turns a panic into an error that wraps ivy.ErrFormat, and sets
+// *err to it. An entry point of the package defers it, because a file must
+// never crash ivy (D5). A fuzz test still sees the panic in the text of the
+// error.
+func recoverTo(what string, err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("%s: panic: %v: %w", what, p, ivy.ErrFormat)
+	}
+}
+
+// recoverPreviews returns the previews of seq, whose Decode recovers from a
+// panic.
+func recoverPreviews(seq iter.Seq2[ivy.Preview, error]) iter.Seq2[ivy.Preview, error] {
+	return func(yield func(ivy.Preview, error) bool) {
+		for p, err := range seq {
+			if decode := p.Decode; decode != nil {
+				p.Decode = func(ctx context.Context) (_ image.Image, err error) {
+					defer recoverTo("decoding preview", &err)
+					return decode(ctx)
+				}
+			}
+			if !yield(p, err) {
+				return
+			}
+		}
+	}
 }
 
 // openReader reads r to its end, and opens it.

@@ -403,6 +403,11 @@ const customArrow = 254
 type customEnd struct {
 	fill, line []subpath
 	paint      drawingml.Paint
+	// width is the width in points of the line of the shape of the master.
+	width float64
+	// scaled reports an end that scales with the width of the line and
+	// the size of the arrow.
+	scaled bool
 }
 
 // line returns the line of the shape and its arrows, from the cells
@@ -517,7 +522,11 @@ func (b *builder) customEnd(s *shape, name string) *customEnd {
 		}
 		return out
 	}
-	return &customEnd{fill: move(fill), line: move(line), paint: b.fill(sh, b.quick(sh))}
+	width := 0.72
+	if v, ok := b.value(sh, "LineWeight"); ok && v != themed {
+		width = min(max(parseNum(v, 0.01)*72, 0), 1000)
+	}
+	return &customEnd{fill: move(fill), line: move(line), paint: b.fill(sh, b.quick(sh)), width: width, scaled: b.dr.scaledEnds[id]}
 }
 
 // useName returns the name of the master of the formula USE("name"), and
@@ -575,111 +584,190 @@ func (b *builder) shadow(s *shape) *drawingml.Shadow {
 	return &drawingml.Shadow{Color: c, DX: dx * 72, DY: -dy * 72, SX: 1, SY: 1}
 }
 
-// arrowBase is the size of an arrow of each size from 0 to 6, in points,
-// before the width of its line. Visio draws the triangle of the line end 4
-// as wide as it is long, at this size and twice the width of the line:
-// 6.4, 11 and 42 points on lines of 0.72 and 3 points, at the sizes 2, 2
-// and 6. The other sizes grow in the same way.
-var arrowBase = [...]float64{2.3, 3.4, 5, 6.4, 7.6, 18.1, 36.1}
+// arrowBase is the unit of a line end of each size from 0 to 6, in points,
+// before the width of its line: 0.02, 0.025, 0.035, 0.045, 0.055, 0.125
+// and 0.25 inch. The unit of a line end is this size plus the width of the
+// line. Visio 2016 draws each line end from 1 to 45 in this unit on lines
+// of 0.72, 2 and 6 points, and its export to SVG gives the unit as the
+// scale of each marker.
+var arrowBase = [...]float64{1.44, 1.8, 2.52, 3.24, 3.96, 9, 18}
 
-// arrowSize returns the length and the width in points of the arrow kind
-// of the size on a line of the width w points. Visio draws the triangle of
-// the line end 13 one and a half times as long as wide, and the open arrow
-// of the line end 1 half as long as wide, with a right angle at its tip.
-// The other arrows are 0.8 times as wide as long.
-func arrowSize(kind, size int, w float64) (float64, float64) {
-	a := arrowBase[min(max(size, 0), len(arrowBase)-1)] + 2*w
-	switch kind {
-	case 1:
-		return a / 2, a
-	case 4:
-		return a, a
-	case 13:
-		return a * 1.5, a
-	}
-	return a, a * 0.8
+// arrowUnit returns the unit in points of a line end of the size on a line
+// of the width w points.
+func arrowUnit(size int, w float64) float64 {
+	return arrowBase[min(max(size, 0), len(arrowBase)-1)] + max(w, 0)
 }
 
-// drawArrow draws the arrow kind of the size at the point tip, pointing
+// lineEnd is a line end of Visio. fill is the path that Visio fills and
+// line the path that it strokes with the line, in the unit of the line
+// end, with x going back from the tip along the line and y to the left of
+// it. A path holds the commands M, L, C and Z of SVG, and the command O x
+// r, a circle of the radius r with its center at x on the line. setback is
+// the length, in the same unit, that the line stops before its end. The
+// paths and the setbacks are those of the export to SVG of Visio 2016,
+// which draws the line ends 8 and 35 to 38 only on the page: 8 is the line
+// end 19 filled, and 35 to 38 are 31 to 34 with the circle filled. The
+// export draws the line ends 23 and 42 in another way than the page, and
+// the paths of those two come from the page: 23 is 2 units wide, and 42 is
+// the circle of 41 filled.
+type lineEnd struct {
+	fill, line string
+	setback    float64
+}
+
+// lineEnds are the line ends 1 to 45 of Visio.
+var lineEnds = [...]lineEnd{
+	1:  {line: "M 1 -1 L 0 0 L 1 1"},
+	2:  {fill: "M 1 1 L 0 0 L 1 -1 Z", setback: 1},
+	3:  {line: "M 2 1 L 0 0 L 2 -1"},
+	4:  {fill: "M 2 1 L 0 0 L 2 -1 Z", setback: 2},
+	5:  {fill: "M 2 1 L 0 0 L 1.981 -0.993 C 1.672 -0.365 1.673 0.373 1.985 1 Z", setback: 1.75},
+	6:  {fill: "M 2 1 L 0 0 L 2.012 -1.006 C 2.329 -0.373 2.329 0.373 2.012 1.006 Z", setback: 2.25},
+	7:  {line: "M 1.843 -0.959 C 1.438 -0.381 0.785 -0.026 0.079 -0.001 L 0.079 0.001 C 0.784 0.026 1.438 0.381 1.843 0.959"},
+	8:  {fill: "M 1.951 1.125 C 1.557 0.441 1.549 -0.4 1.932 -1.091 C 1.529 -0.426 0.815 -0.014 0.039 0 C 0.815 0.014 1.529 0.426 1.929 1.091 Z", setback: 1.75},
+	9:  {line: "M 1 -1 L -1 1"},
+	10: {fill: "O 0 0.75", setback: 0.75},
+	11: {fill: "M 0.75 -0.75 L 0.75 0.75 L -0.75 0.75 L -0.75 -0.75 Z", setback: 0.75},
+	12: {line: "M 3 1 L 0 0 L 3 -1"},
+	13: {fill: "M 3 1 L 0 0 L 3 -1 Z", setback: 3},
+	14: {line: "M 3 -1 L 0 0 L 3 1 Z", setback: 3},
+	15: {line: "M 1 -1 L 0 0 L 1 1 Z", setback: 1},
+	16: {line: "M 0 0 L 2 -1 L 2 1 Z", setback: 2},
+	17: {line: "M 2 1 L 0 0 L 1.981 -0.993 C 1.671 -0.362 1.673 0.378 1.988 1.007 Z", setback: 1.75},
+	18: {line: "M 2 1 L 0 0 L 2.012 -1.006 C 2.329 -0.373 2.329 0.373 2.012 1.006 Z", setback: 2.25},
+	19: {line: "M 1.951 1.125 C 1.557 0.441 1.549 -0.4 1.932 -1.091 C 1.529 -0.426 0.815 -0.014 0.039 0 C 0.815 0.014 1.529 0.426 1.929 1.091", setback: 1.65},
+	20: {line: "O 0 0.75", setback: 0.75},
+	21: {line: "M 0.75 -0.75 L 0.75 0.75 L -0.75 0.75 L -0.75 -0.75 Z", setback: 0.75},
+	22: {line: "M 0 0 L 2.25 -1.125 L 4.5 0 L 2.25 1.125 Z", setback: 4.5},
+	23: {line: "M 3 1 L 1 -1"},
+	24: {line: "M 1.5 -0.75 L 1.5 0.75"},
+	25: {line: "M 1.5 -0.75 L 1.5 0.75 M 2.25 -0.75 L 2.25 0.75"},
+	26: {line: "M 1.5 -0.75 L 1.5 0.75 M 2.25 -0.75 L 2.25 0.75 M 3 -0.75 L 3 0.75"},
+	27: {line: "M 0 -0.75 L 1.5 0 L 0 0.75"},
+	28: {line: "M 0 -0.75 L 1.5 0 L 0 0.75 M 2 -0.75 L 2 0.75"},
+	29: {line: "O 2.25 0.75 M 0 -0.75 L 1.5 0 L 0 0.75 M 1.5 0 L 0 0", setback: 3},
+	30: {line: "O 2.25 0.75 M 0.75 -0.75 L 0.75 0.75 M 1.5 0 L 0 0", setback: 3},
+	31: {line: "O 0.75 0.75 M 2.25 -0.75 L 2.25 0.75", setback: 1.5},
+	32: {line: "O 0.75 0.75 M 2.25 -0.75 L 2.25 0.75 M 3 -0.75 L 3 0.75", setback: 1.5},
+	33: {line: "O 0.75 0.75 M 2.25 -0.75 L 2.25 0.75 M 3 -0.75 L 3 0.75 M 3.75 -0.75 L 3.75 0.75", setback: 1.5},
+	34: {line: "O 0.75 0.75 M 1.5 0 L 3.75 -1.15 L 6 0 L 3.75 1.15 Z", setback: 6},
+	35: {fill: "O 0.75 0.75", line: "M 2.25 -0.75 L 2.25 0.75", setback: 1.5},
+	36: {fill: "O 0.75 0.75", line: "M 2.25 -0.75 L 2.25 0.75 M 3 -0.75 L 3 0.75", setback: 1.5},
+	37: {fill: "O 0.75 0.75", line: "M 2.25 -0.75 L 2.25 0.75 M 3 -0.75 L 3 0.75 M 3.75 -0.75 L 3.75 0.75", setback: 1.5},
+	38: {fill: "O 0.75 0.75", line: "M 1.5 0 L 3.75 -1.15 L 6 0 L 3.75 1.15 Z", setback: 6},
+	39: {fill: "M 0 0 L 2 -1 L 2 1 Z M 2 0 L 4 -1 L 4 1 Z", setback: 4},
+	40: {line: "M 0 0 L 2 -1 L 2 1 Z M 2 0 L 4 -1 L 4 1 Z", setback: 4},
+	41: {line: "O 0.75 0.75", setback: 1.5},
+	42: {fill: "O 0.75 0.75", setback: 0.75},
+	43: {line: "M 2 -1 L 0 0 L 2 1 M 4 -1 L 2 0 L 4 1"},
+	44: {line: "M 2 -1 L 0 0 L 2 1 M 3 0.75 L 3 -0.75"},
+	45: {line: "M 2 -1 L 0 0 L 2 1 M 4 -1 L 2 0 L 4 1 M 5 0.75 L 5 -0.75"},
+}
+
+// lineEndOf returns the line end kind, and false for a kind that Visio
+// does not have.
+func lineEndOf(kind int) (lineEnd, bool) {
+	if kind <= 0 || kind >= len(lineEnds) {
+		return lineEnd{}, false
+	}
+	return lineEnds[kind], true
+}
+
+// endPath returns the path of the commands spec of a line end, with at
+// mapping a point of the unit u of the line end onto the page.
+func endPath(spec string, u float64, at func(along, across float64) (float32, float32)) (*okage.Path, bool) {
+	f := strings.Fields(spec)
+	pb := okage.NewPathBuilder()
+	num := func(i int) float64 {
+		if i >= len(f) {
+			return 0
+		}
+		v, _ := strconv.ParseFloat(f[i], 64)
+		return v
+	}
+	for i := 0; i < len(f); {
+		switch f[i] {
+		case "M":
+			pb.MoveTo(at(num(i+1), num(i+2)))
+			i += 3
+		case "L":
+			pb.LineTo(at(num(i+1), num(i+2)))
+			i += 3
+		case "C":
+			x1, y1 := at(num(i+1), num(i+2))
+			x2, y2 := at(num(i+3), num(i+4))
+			x, y := at(num(i+5), num(i+6))
+			pb.CubicTo(x1, y1, x2, y2, x, y)
+			i += 7
+		case "Z":
+			pb.Close()
+			i++
+		case "O":
+			x, y := at(num(i+1), 0)
+			pb.PushCircle(x, y, float32(num(i+2)*u))
+			i += 3
+		default:
+			return nil, false
+		}
+	}
+	return pb.Finish()
+}
+
+// drawArrow draws the line end kind of the size at the point tip, pointing
 // away from the point from, with the shader sh, onto dev. w is the width of
 // the line in points.
 func drawArrow(dev display.Device, kind, size int, tip, from pt, w float64, sh okage.Shader) {
 	d := tip.sub(from)
 	l := math.Hypot(d.x, d.y)
-	if l == 0 || kind <= 0 {
+	le, ok := lineEndOf(kind)
+	if l == 0 || !ok {
 		return
 	}
 	ux, uy := d.x/l, d.y/l
-	al, aw := arrowSize(kind, size, w)
+	u := arrowUnit(size, w)
 	at := func(along, across float64) (float32, float32) {
-		return float32(tip.x - ux*along - uy*across), float32(tip.y - uy*along + ux*across)
+		return float32(tip.x - u*(ux*along-uy*across)), float32(tip.y - u*(uy*along+ux*across))
 	}
-	pb := okage.NewPathBuilder()
-	fill := true
-	switch kind {
-	case 1, 8, 12, 15:
-		// an open arrow of two lines
-		pb.MoveTo(at(al, aw/2))
-		pb.LineTo(at(0, 0))
-		pb.LineTo(at(al, -aw/2))
-		fill = false
-	case 10, 20, 21, 41, 42:
-		r, ok := okage.RectFromXYWH(float32(tip.x-al/3), float32(tip.y-al/3), float32(al*2/3), float32(al*2/3))
-		if !ok {
-			return
-		}
-		if p, ok := okage.PathFromOval(r); ok {
-			dev.FillPath(p, okage.FillRuleWinding, sh)
-		}
-		return
-	case 22, 23, 24, 25:
-		pb.MoveTo(at(0, 0))
-		pb.LineTo(at(al/2, aw/2))
-		pb.LineTo(at(al, 0))
-		pb.LineTo(at(al/2, -aw/2))
-		pb.Close()
-	case 6, 7, 16, 17:
-		// a stealth arrow
-		pb.MoveTo(at(0, 0))
-		pb.LineTo(at(al, aw/2))
-		pb.LineTo(at(al*0.6, 0))
-		pb.LineTo(at(al, -aw/2))
-		pb.Close()
-	default:
-		pb.MoveTo(at(0, 0))
-		pb.LineTo(at(al, aw/2))
-		pb.LineTo(at(al, -aw/2))
-		pb.Close()
-	}
-	p, ok := pb.Finish()
-	if !ok {
-		return
-	}
-	if fill {
+	if p, ok := endPath(le.fill, u, at); ok {
 		dev.FillPath(p, okage.FillRuleWinding, sh)
-		return
 	}
-	st := okage.DefaultStroke()
-	st.Width = float32(max(w, 0.75))
-	st.LineJoin = okage.LineJoinMiter
-	dev.StrokePath(p, st, sh)
+	if p, ok := endPath(le.line, u, at); ok {
+		st := okage.DefaultStroke()
+		st.Width = float32(max(w, 0.75))
+		st.LineJoin = okage.LineJoinRound
+		st.LineCap = okage.LineCapRound
+		dev.StrokePath(p, st, sh)
+	}
 }
 
+// customScale is the scale of a line end of a master that scales with its
+// line, for each size from 0 to 6, for each point of the width of the line.
+// Visio 2016 draws a triangle of 0.1 inch on lines of 0.72 to 6 points,
+// scaled by about 0.14, 0.2, 0.26, 0.65 and 1.36 for each point at the
+// sizes 2 to 6. The scales of the sizes 0 and 1 are not seen, because the
+// line covers the end, and come from the same rule.
+var customScale = [...]float64{0.06, 0.09, 0.14, 0.2, 0.26, 0.65, 1.36}
+
 // draw draws the line end at the point tip, pointing away from the point
-// from, with its fill and with the line of the width w points and the
-// shader sh, onto dev. The master draws the end at its own size, 9 by
-// 11.25 points for the hollow triangle of the generalizations of
-// poi/vsd/44501e.vsd, as Visio does. Visio draws that end at the same size
-// for each size from 0 to 6, so the size of the arrow does not change it.
-// A line wider than 1.5 points scales it.
-func (ce *customEnd) draw(dev display.Device, tip, from pt, w float64, sh okage.Shader) {
+// from, with its fill and its own line, with the shader sh, onto dev. w is
+// the width of the line in points. A master with the flag 0x400 of PatternFlags, and
+// the master of a binary file, whose flags ivy does not read, draws the end
+// at its own size, 9 by 11.25 points for the hollow triangle of the
+// generalizations of poi/vsd/44501e.vsd, for each size and width, as Visio
+// does. Any other master scales it by customScale of the size and by the
+// width of the line. Visio draws the outline of the end with the width of
+// the line of the master, 0.72 points by default, on each line.
+func (ce *customEnd) draw(dev display.Device, size int, tip, from pt, w float64, sh okage.Shader) {
 	d := tip.sub(from)
 	l := math.Hypot(d.x, d.y)
 	if l == 0 {
 		return
 	}
 	ux, uy := d.x/l, d.y/l
-	k := 72 * max(1, w/1.5)
+	k := 72.0
+	if ce.scaled {
+		k *= customScale[min(max(size, 0), len(customScale)-1)] * max(w, 0)
+	}
 	// the x axis of the master goes along the line, and its y axis, which
 	// points up, to the left of it on the page, whose y axis points down
 	m := affine{a: k * ux, b: k * uy, c: k * uy, d: -k * ux, e: tip.x, f: tip.y}
@@ -688,39 +776,27 @@ func (ce *customEnd) draw(dev display.Device, tip, from pt, w float64, sh okage.
 	}
 	if p := path(ce.line, m, func(*subpath) bool { return true }); p != nil {
 		st := okage.DefaultStroke()
-		st.Width = float32(max(w, 0.75))
+		st.Width = float32(max(ce.width, 0.25))
 		st.LineJoin = okage.LineJoinMiter
 		dev.StrokePath(p, st, sh)
 	}
 }
 
-// solidArrow reports an arrow of the kind that drawArrow fills with no
-// hole at its tip, such as a triangle. An open arrow of two lines and a
-// circle are not.
-func solidArrow(kind int) bool {
-	switch kind {
-	case 1, 8, 12, 15, 10, 20, 21, 41, 42:
-		return false
-	}
-	return kind > 0
-}
-
 // trimArrows returns the subpaths subs of a line with the arrows a, with
-// the line cut back from the tip of each solid arrow by half the length of
-// the arrow, as Visio draws it: the line of the width w points does not
-// show past the narrow tip of the arrow, as on the short lines of
-// poi/vsd/44501e.vsd that carry only an arrow. m maps the coordinates of
-// the shape onto points. Only a first or a last segment that is a straight
-// line, and longer than the cut, is cut. subs is not changed.
+// the line cut back from the tip of each line end by its setback, as Visio
+// draws it: the line of the width w points does not show past the narrow
+// tip of the arrow, as on the short lines of poi/vsd/44501e.vsd that carry
+// only an arrow. m maps the coordinates of the shape onto points. Only a
+// first or a last segment that is a straight line is cut. A segment
+// shorter than the cut keeps its end, unless the end is filled with no
+// line. subs is not changed.
 func trimArrows(subs []subpath, a arrows, m affine, w float64) []subpath {
-	cut := func(kind, size int) float64 {
-		if !solidArrow(kind) {
-			return 0
-		}
-		al, _ := arrowSize(kind, size, w)
-		return al / 2
+	cut := func(kind, size int) (float64, bool) {
+		le, _ := lineEndOf(kind)
+		return le.setback * arrowUnit(size, w), le.fill != "" && le.line == ""
 	}
-	begin, end := cut(a.begin, a.beginSize), cut(a.end, a.endSize)
+	begin, beginSolid := cut(a.begin, a.beginSize)
+	end, endSolid := cut(a.end, a.endSize)
 	// a line end of a master covers the end of the line with its fill
 	if a.beginEnd != nil {
 		begin = 0
@@ -745,18 +821,24 @@ func trimArrows(subs []subpath, a arrows, m affine, w float64) []subpath {
 	}
 	out := slices.Clone(subs)
 	// toward returns the point of the line from p to q at the distance d
-	// in points from q, and false when the line is not longer than d
-	toward := func(p, q pt, d float64) (pt, bool) {
+	// in points from q, and false when the line is shorter than d and the
+	// end is not solid. Visio keeps 0.01 of a line as long as d, as for the
+	// line end 13 of the size 6 on a line of 1 inch and 6 points. It keeps
+	// the whole of a shorter line under an open end, such as the line end
+	// 22 of the size 6 on a line of 1 inch and 0.72 points, and hides it
+	// under a solid end, such as the line end 4 of the short lines of
+	// poi/vsd/44501e.vsd.
+	toward := func(p, q pt, d float64, solid bool) (pt, bool) {
 		pp, qq := m.apply(p), m.apply(q)
 		l := math.Hypot(qq.x-pp.x, qq.y-pp.y)
-		if l <= d {
+		if l == 0 || d > l*(1+1e-9) && !solid {
 			return pt{}, false
 		}
-		t := d / l
+		t := min(d/l, 0.99)
 		return pt{q.x + (p.x-q.x)*t, q.y + (p.y-q.y)*t}, true
 	}
 	if sp := &out[first]; begin > 0 && sp.segs[0].op == opLine {
-		if np, ok := toward(sp.segs[0].p[0], sp.start, begin); ok {
+		if np, ok := toward(sp.segs[0].p[0], sp.start, begin, beginSolid); ok {
 			sp.start = np
 		}
 	}
@@ -765,7 +847,7 @@ func trimArrows(subs []subpath, a arrows, m affine, w float64) []subpath {
 		if n := len(sp.segs); n > 1 {
 			from = sp.segs[n-2].end()
 		}
-		if np, ok := toward(from, sp.segs[len(sp.segs)-1].p[0], end); ok {
+		if np, ok := toward(from, sp.segs[len(sp.segs)-1].p[0], end, endSolid); ok {
 			sp.segs = slices.Clone(sp.segs)
 			sp.segs[len(sp.segs)-1].p[0] = np
 		}
@@ -790,13 +872,13 @@ func (b *builder) addArrows(subs []subpath, l drawingml.Line, a arrows, m affine
 		sh := okage.SolidColor(col.Okage())
 		switch {
 		case a.beginEnd != nil:
-			a.beginEnd.draw(dev, m.apply(begin), m.apply(beginFrom), w, sh)
+			a.beginEnd.draw(dev, a.beginSize, m.apply(begin), m.apply(beginFrom), w, sh)
 		case a.begin > 0:
 			drawArrow(dev, a.begin, a.beginSize, m.apply(begin), m.apply(beginFrom), w, sh)
 		}
 		switch {
 		case a.endEnd != nil:
-			a.endEnd.draw(dev, m.apply(end), m.apply(endFrom), w, sh)
+			a.endEnd.draw(dev, a.endSize, m.apply(end), m.apply(endFrom), w, sh)
 		case a.end > 0:
 			drawArrow(dev, a.end, a.endSize, m.apply(end), m.apply(endFrom), w, sh)
 		}

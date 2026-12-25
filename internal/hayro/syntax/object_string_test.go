@@ -59,6 +59,7 @@ func TestString(t *testing.T) {
 		{"(a\\\r\n\r\nb)", []byte("a\nb")},
 		{"(Hi there.)abcde", []byte("Hi there.")},
 		{"(Hi \\778)", []byte("Hi \x3F8")},
+		{"(\\777\\400)", []byte("\xFF\x00")},
 	}
 	for _, test := range tests {
 		got, ok := readStringBytes(test.data)

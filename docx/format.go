@@ -2,6 +2,7 @@ package docx
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -205,6 +206,23 @@ func (c *converter) family(p props) string {
 		return strings.Join(parts, ", ")
 	}
 	return strings.Join(parts, ", ") + ", " + generic
+}
+
+// charset returns the value of -ivy-font-charset of the properties: the
+// charset of Windows of the Latin font in the font table, or "" when the
+// table gives none or when Office draws the font in no other font. The
+// layout draws Arial Unicode MS, which neither the program nor the Windows
+// VM of the review has, as Word does: in Arial for the charset 0, and in
+// MS Gothic for the charset 128 (D104).
+func (c *converter) charset(p props) string {
+	latin := c.font(p["font"])
+	if _, ok := ivyfont.OfficeSubstitute(latin); !ok {
+		return ""
+	}
+	if v, ok := c.charsets[strings.ToLower(latin)]; ok {
+		return strconv.Itoa(v)
+	}
+	return ""
 }
 
 // lineRatio returns the height of a single line of the font of the
@@ -593,6 +611,7 @@ func (c *converter) inherited(p props) []decl {
 	}
 	out := []decl{
 		{"font-family", c.family(p)},
+		{"-ivy-font-charset", c.charset(p)},
 		{"font-size", pt(size)},
 		{"font-weight", map[bool]string{true: "bold", false: "normal"}[bold]},
 		{"font-style", map[bool]string{true: "italic", false: "normal"}[italic]},

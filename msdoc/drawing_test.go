@@ -228,9 +228,11 @@ func TestTextbox(t *testing.T) {
 	var b strings.Builder
 	p.writeParagraph(&b, para)
 	html := b.String()
-	// without a line, the bleed is 1 point, which the padding holds
+	// without a line, the bleed is 1 point, which the padding holds, and
+	// which passes the margin
 	for _, want := range []string{
-		`<div style="float: left; margin-left: 0pt; margin-right: 9pt; -ivy-float-position: page 71pt; -ivy-wrap-flow: both 9pt; width: 146pt; height: 38pt;`,
+		`<div style="float: left; margin-left: -1pt; margin-right: 9pt; -ivy-float-position: page 71pt; -ivy-wrap-flow: both 9pt; width: 146pt; height: 38pt;`,
+		`-ivy-wrap-shape: polygon(1pt 1pt, 145pt 1pt, 145pt 37pt, 1pt 37pt)`,
 		`padding: 4.6pt 8.2pt 4.6pt 8.2pt; background: url(ivy-object:shape1) no-repeat; background-size: 100% 100%">`,
 		"Box text</span></p>",
 	} {
@@ -493,19 +495,25 @@ func TestWrapShape(t *testing.T) {
 		shape *odraw.Shape
 		want  string
 	}{
-		{"square", 2, shape(0, triangle...), ""},
+		// the box of the shape without the bleed
+		{"square", 2, shape(0, triangle...), "-ivy-wrap-shape: polygon(1pt 1pt, 41pt 1pt, 41pt 21pt, 1pt 21pt)"},
 		{"square turned", 2, shape(30), "-ivy-wrap-shape: polygon(-1.32pt -7.66pt, 43.32pt -7.66pt, 43.32pt 29.66pt, -1.32pt 29.66pt)"},
 		// the box of a shape that turns by a quarter is the box of the
 		// shape turned
 		{"square quarter turn", 2, shape(90), "-ivy-wrap-shape: polygon(1pt 1pt, 41pt 1pt, 41pt 21pt, 1pt 21pt)"},
 		{"tight", 4, shape(0, triangle...), "-ivy-wrap-shape: polygon(1pt 1pt, 41pt 1pt, 21pt 21pt)"},
 		{"through turned", 5, shape(180, triangle...), "-ivy-wrap-shape: polygon(41pt 21pt, 1pt 21pt, 21pt 1pt)"},
-		{"tight without polygon", 4, shape(0), ""},
+		{"tight without polygon", 4, shape(0), "-ivy-wrap-shape: polygon(1pt 1pt, 41pt 1pt, 41pt 21pt, 1pt 21pt)"},
 	} {
 		d := &drawn{floating: floating{wr: tt.wr, pic: &picture{width: 40, height: 20}}, shape: tt.shape}
 		if got := wrapShape(d, 1); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
+	}
+	// without a bleed, the text wraps around the border box
+	d := &drawn{floating: floating{wr: 2, pic: &picture{width: 40, height: 20}}, shape: shape(0)}
+	if got := wrapShape(d, 0); got != "" {
+		t.Errorf("without a bleed: got %q, want none", got)
 	}
 }
 

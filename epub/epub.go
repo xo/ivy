@@ -11,7 +11,9 @@
 // (D10, D15). Page lays out the book only as far as the page that a program
 // asks for. As in calibre, the first page shows the cover image, scaled to
 // fit the page. An image of the spine, such as an image of SVG, is on a page
-// of its own.
+// of its own. A book whose package names no language, in dc:language, takes
+// the field Language of ivy.Config for each document whose root element
+// names none (D121).
 //
 // A book of fixed layout, whose rendition:layout is pre-paginated, gives the
 // size of each page in a meta element viewport of its document. Each such
@@ -82,6 +84,8 @@ type Document struct {
 	fonts ebook.Fonts
 	// paper is the paper of the configuration, or zero (D32).
 	paper ivy.Paper
+	// lang is the language of the configuration, or empty (D121).
+	lang string
 	// opf is the path of the package document.
 	opf string
 	pkg *ebook.Package
@@ -148,6 +152,7 @@ func open(src ivy.Source, cfg ivy.Config) (*Document, error) {
 		log:     cfg.Log(),
 		fonts:   ebook.FontsOf(cfg),
 		paper:   cfg.Paper,
+		lang:    ebook.ConfigLanguage(cfg),
 		opf:     name,
 		pkg:     pkg,
 		fsys:    archive.FS(),
@@ -442,6 +447,11 @@ func (d *Document) source() (src layout.Source, err error) {
 	styles := []string{ebook.BookStyleFor(d.paper)}
 	if style := fixed.style(); style != "" {
 		styles = append(styles, style)
+	}
+	if d.pkg.Metadata.Language == "" && d.lang != "" {
+		// the language of the package wins over the one of the
+		// configuration (D121)
+		styles = append(styles, ebook.LanguageStyle(d.lang))
 	}
 	return layout.Source{
 		FS:          fsys,

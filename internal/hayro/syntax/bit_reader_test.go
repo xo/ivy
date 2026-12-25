@@ -129,6 +129,35 @@ func TestBitReaderAlign(t *testing.T) {
 func TestBitReaderVaryingBitSizes(t *testing.T) {
 	r := NewBitReader([]byte{0b10011000, 0b00011111, 0b10101001})
 	readBits(t, r, []uint8{4, 1, 4, 5, 1, 2, 7}, []uint32{0b1001, 0b1, 0b0000, 0b00111, 0b1, 0b11, 0b0101001})
+	readBits(t, NewBitReader(r.Data), []uint8{2, 8}, []uint32{0b10, 0b0110_0000})
+	readBits(t, NewBitReader(r.Data), []uint8{4, 8}, []uint32{0b1001, 0b1000_0001})
+}
+
+func TestBitReaderByteAtEachOffset(t *testing.T) {
+	data := []byte{0b1001_0110, 0b1100_0011}
+	for offset := range 8 {
+		r := NewBitReaderWith(data, offset)
+		want := uint32((uint16(data[0])<<8|uint16(data[1]))>>(8-offset)) & 0xff
+		if got, ok := r.Peak(8); !ok || got != want || r.CurPos() != offset {
+			t.Errorf("offset %d: Peak(8) = %08b, %v at %d, want %08b", offset, got, ok, r.CurPos(), want)
+		}
+		if got, ok := r.Read(8); !ok || got != want || r.CurPos() != offset+8 {
+			t.Errorf("offset %d: Read(8) = %08b, %v at %d, want %08b", offset, got, ok, r.CurPos(), want)
+		}
+	}
+}
+
+func TestBitReaderIncompleteByte(t *testing.T) {
+	for offset := 1; offset < 8; offset++ {
+		r := NewBitReaderWith([]byte{0xff}, offset)
+		if _, ok := r.Read(8); ok || r.CurPos() != offset {
+			t.Errorf("offset %d: Read(8) succeeded or moved to %d", offset, r.CurPos())
+		}
+		remaining := uint8(8 - offset)
+		if got, ok := r.Read(remaining); !ok || got != 1<<remaining-1 || !r.AtEnd() {
+			t.Errorf("offset %d: Read(%d) = %b, %v", offset, remaining, got, ok)
+		}
+	}
 }
 
 func TestBitWriterRejectsInvalidSizes(t *testing.T) {

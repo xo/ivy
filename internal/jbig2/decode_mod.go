@@ -7,6 +7,8 @@ package jbig2
 
 // This file ports hayro-jbig2 src/decode/mod.rs.
 
+import "math"
+
 // regionBitmap is RegionBitmap in hayro-jbig2 src/decode/mod.rs.
 type regionBitmap struct {
 	bitmap              *bitmap
@@ -79,8 +81,8 @@ func (t template) adaptiveTemplatePixels() int {
 type regionSegmentInfo struct {
 	width               uint32
 	height              uint32
-	xLocation           uint32
-	yLocation           uint32
+	xLocation           int32
+	yLocation           int32
 	combinationOperator combinationOperator
 }
 
@@ -91,8 +93,8 @@ func parseRegionSegmentInfo(r *reader) (regionSegmentInfo, error) {
 	var ok1, ok2, ok3, ok4 bool
 	info.width, ok1 = r.readU32()
 	info.height, ok2 = r.readU32()
-	info.xLocation, ok3 = r.readU32()
-	info.yLocation, ok4 = r.readU32()
+	info.xLocation, ok3 = parseRegionLocation(r)
+	info.yLocation, ok4 = parseRegionLocation(r)
 	if !ok1 || !ok2 || !ok3 || !ok4 {
 		return info, ErrUnexpectedEOF
 	}
@@ -113,6 +115,18 @@ func parseRegionSegmentInfo(r *reader) (regionSegmentInfo, error) {
 	}
 
 	return info, nil
+}
+
+// parseRegionLocation is parse_region_location in hayro-jbig2
+// src/decode/mod.rs. It returns false at the end of the data.
+func parseRegionLocation(r *reader) (int32, bool) {
+	location, ok := r.readU32()
+	if !ok {
+		return 0, false
+	}
+	// Pages are at most maxDimension wide and high, so saturated locations
+	// are still outside.
+	return int32(min(location, math.MaxInt32)), true
 }
 
 // adaptiveTemplatePixel is AdaptiveTemplatePixel in hayro-jbig2

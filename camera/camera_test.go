@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -271,14 +272,22 @@ func FuzzOpen(f *testing.F) {
 	f.Add(bytes.Join([][]byte{box("ftyp", []byte("crx ")), box("moov", box(boxThumbnail, fixture.JPEG(8, 8, color.White)))}, nil))
 	cfg := ivy.Config{Limits: ivy.Limits{MaxMemory: 1 << 20, MaxPixels: 1 << 16, MaxObjects: 256, MaxDepth: 8}}
 	f.Fuzz(func(t *testing.T, buf []byte) {
+		// a recover turns a panic into an error, and the test fails on it
+		panicked := func(err error) {
+			if err != nil && strings.Contains(err.Error(), "panic") {
+				t.Fatal(err)
+			}
+		}
 		d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
 		if err != nil {
+			panicked(err)
 			return
 		}
 		for p, err := range d.Previews(t.Context()) {
 			if err == nil {
-				_, _ = p.Decode(t.Context())
+				_, err = p.Decode(t.Context())
 			}
+			panicked(err)
 		}
 	})
 }

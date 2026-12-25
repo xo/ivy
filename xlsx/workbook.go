@@ -32,9 +32,6 @@ type book struct {
 	theme    *drawingml.Theme
 	styles   *styles
 	strings  []richText
-	// bold holds the index of the bold copy of each style that a pivot
-	// table makes bold.
-	bold map[int]int
 	// tableCells holds the index of each style of a cell with the format of
 	// a table style.
 	tableCells map[tableStyleKey]int
@@ -68,11 +65,13 @@ type book struct {
 
 // excelRows returns the heights of the rows of the workbook, whose default
 // font is def, with the fonts of the program. Excel fits again the rows of
-// an xlsx file whose heights are not whole pixels.
+// an xlsx file whose heights are not whole pixels. The indents of the
+// styles take the step of the default font.
 func (b *book) excelRows(def sheet.Font) *sheet.ExcelRows {
 	if b.rows == nil {
 		b.rows = sheet.NewExcelRows(fontdb.Of(b.cfg), def)
 		b.rows.Refit = true
+		b.rows.Indents(b.styles.cells)
 	}
 	return b.rows
 }

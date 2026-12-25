@@ -19,7 +19,9 @@
 //
 // A help file holds no preview. The layout puts the documents on pages of
 // US Letter, one after the other (D10, D21), and Page lays them out only as
-// far as the page that a program asks for.
+// far as the page that a program asks for. A help file whose LCID names no
+// language takes the field Language of ivy.Config for each document whose
+// root element names none (D121).
 package chm
 
 import (
@@ -68,7 +70,9 @@ type Document struct {
 	// fonts are the fonts of the configuration, for the layout.
 	fonts ebook.Fonts
 	// paper is the paper of the configuration, or zero (D32).
-	paper  ivy.Paper
+	paper ivy.Paper
+	// lang is the language of the configuration, or empty (D121).
+	lang   string
 	system system
 	// lcid is the LCID of the help file: the one of #SYSTEM, or else the one
 	// of the ITSF header.
@@ -110,7 +114,7 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 	if err != nil {
 		return nil, err
 	}
-	d = &Document{archive: a, lim: lim, log: o.cfg.Log(), fonts: ebook.FontsOf(o.cfg), paper: o.cfg.Paper, fsys: zipdoc.NewFS(), lower: make(map[string]string)}
+	d = &Document{archive: a, lim: lim, log: o.cfg.Log(), fonts: ebook.FontsOf(o.cfg), paper: o.cfg.Paper, lang: ebook.ConfigLanguage(o.cfg), fsys: zipdoc.NewFS(), lower: make(map[string]string)}
 	d.system = a.readSystem()
 	d.lcid = a.lcid
 	if d.system.hasLCID {
@@ -306,10 +310,16 @@ func (d *Document) source() (src layout.Source, err error) {
 	if len(docs) == 0 {
 		return layout.Source{}, fmt.Errorf("chm without an html document: %w", ivy.ErrFormat)
 	}
+	styles := []string{ebook.PaperStyleFor(d.paper), ebook.CalibreMarginStyle(d.paper), ebook.BrowserStyle, ebook.ClipStyle, ebook.BodyStyle, ebook.PreStyle}
+	if d.lang != "" && ebook.LCIDLanguage(d.lcid) == "" {
+		// the language of the LCID wins over the one of the configuration
+		// (D121)
+		styles = append(styles, ebook.LanguageStyle(d.lang))
+	}
 	return layout.Source{
 		FS:          d.fsys,
 		Documents:   docs,
-		StyleSheets: []string{ebook.PaperStyleFor(d.paper), ebook.CalibreMarginStyle(d.paper), ebook.BrowserStyle, ebook.ClipStyle, ebook.BodyStyle, ebook.PreStyle},
+		StyleSheets: styles,
 		Title:       d.title(),
 		TOC:         toc,
 		MaxShrink:   layout.ShrinkFactor,

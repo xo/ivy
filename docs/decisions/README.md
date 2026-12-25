@@ -141,3 +141,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D119 | [A word processor sets its lines with the metrics of Windows](D119-a-word-processor-sets-its-lines-with-the-metrics-of-windows.md) | Decided. Amends D111 |
 | D120 | [A change can make a page worse when only a font is missing](D120-a-change-can-make-a-page-worse-when-only-a-font-is-missing.md) | Decided |
 | D121 | [The configuration gives the language of a document](D121-the-configuration-gives-the-language-of-a-document.md) | Decided |
+| D122 | [The engine of LaTeX takes its TFM files and go-tex/tfm](D122-the-engine-of-latex-takes-its-tfm-files-and-go-tex-tfm.md) | Decided |
+| D123 | [The module fonts holds Konatu for MS PGothic](D123-the-module-fonts-holds-konatu-for-ms-pgothic.md) | Decided |
+| D124 | [The layout breaks Thai lines with the dictionary of ICU](D124-the-layout-breaks-thai-lines-with-the-dictionary-of-icu.md) | Decided |
+| D125 | [A limit counts each use of an object](D125-a-limit-counts-each-use-of-an-object.md) | Decided |

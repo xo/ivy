@@ -402,12 +402,7 @@ func parseProper(r *Reader, dict Dict) (Stream, bool) {
 	if !ok {
 		return Stream{}, false
 	}
-	r.SkipWhiteSpacesAndComments()
-	if !r.ForwardTag("stream") {
-		return Stream{}, false
-	}
-	skipBlanksBeforeEOL(r)
-	if !r.ForwardTag("\n") && !r.ForwardTag("\r\n") && !r.ForwardTag("\r") {
+	if !skipStreamStart(r) {
 		return Stream{}, false
 	}
 	data, ok := r.ReadBytes(int(length))
@@ -424,14 +419,7 @@ func parseProper(r *Reader, dict Dict) (Stream, bool) {
 // parseFallback is parse_fallback in hayro-syntax src/object/stream.rs. It
 // searches for endstream when the length is wrong.
 func parseFallback(r *Reader, dict Dict) (Stream, bool) {
-	r.SkipWhiteSpacesAndComments()
-	if !r.ForwardTag("stream") {
-		return Stream{}, false
-	}
-	skipBlanksBeforeEOL(r)
-	// A lone carriage return is not allowed, but there is no reason to not
-	// try it.
-	if !r.ForwardTag("\n") && !r.ForwardTag("\r\n") && !r.ForwardTag("\r") {
+	if !skipStreamStart(r) {
 		return Stream{}, false
 	}
 	// Upstream notes that this search can take quadratic time in total, when
@@ -464,17 +452,18 @@ func parseFallback(r *Reader, dict Dict) (Stream, bool) {
 	return newStream(data, dict), true
 }
 
-// skipBlanksBeforeEOL is skip_blanks_before_eol in hayro-syntax
-// src/object/stream.rs. It skips the spaces and tabs between the keyword
-// stream and the end of its line.
-func skipBlanksBeforeEOL(r *Reader) {
-	for {
-		b, ok := r.PeekByte()
-		if !ok || (b != ' ' && b != '\t') {
-			return
-		}
-		r.Forward()
+// skipStreamStart is skip_stream_start in hayro-syntax src/object/stream.rs.
+// It skips the keyword stream, the spaces and tabs after it, and the end of
+// its line.
+func skipStreamStart(r *Reader) bool {
+	r.SkipWhiteSpacesAndComments()
+	if !r.ForwardTag("stream") {
+		return false
 	}
+	r.ForwardWhile(func(b byte) bool { return b == ' ' || b == '\t' })
+	// A lone carriage return is not allowed, but there is no reason to not
+	// try it.
+	return r.ReadEOL()
 }
 
 // trimTrailingASCIIWhitespace is trim_trailing_ascii_whitespace in

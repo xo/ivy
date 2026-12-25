@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"strings"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -310,6 +311,11 @@ func FuzzDecode(f *testing.F) {
 	f.Add(vectorPict())
 	f.Fuzz(func(t *testing.T, data []byte) {
 		img, err := Decode(data, ivy.Limits{MaxPixels: 1 << 20, MaxMemory: 16 << 20, MaxObjects: 1 << 12})
+		// the recover of Decode turns a panic into an error, and the test
+		// fails on it
+		if err != nil && strings.Contains(err.Error(), "panic") {
+			t.Fatal(err)
+		}
 		if err == nil && img.Bounds().Empty() {
 			t.Error("empty image without an error")
 		}

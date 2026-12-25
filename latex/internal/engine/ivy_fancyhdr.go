@@ -18,8 +18,6 @@ package engine
 // fancyStrut gives the box of a field that is not empty the height and the
 // depth of \strut at least: .7 and .3 of \baselineskip, which is that of
 // \normalsize when the engine puts the pages together, as in \@outputpage.
-// \normalbaselineskip is not read: the pages before can leave it at
-// \footskip.
 func (e *Engine) fancyStrut(b *boxNode, toks []tok) {
 	if len(toks) == 0 {
 		return
@@ -63,4 +61,12 @@ func (e *Engine) fancyFootBox(line *boxNode) *boxNode {
 		glueNode{spec: glueSpec{width: skip}},
 		line,
 	}, packNatural, 0)
+}
+
+// fancyEmptyLine is the line of a head or a foot of the style fancy whose
+// fields are all empty. fancyhdr still sets the box of the head with its
+// \headrule, and the box of the foot with its \footrule. The engine drew no
+// rule on such a page, or the head of \@oddhead that the class defined.
+func (e *Engine) fancyEmptyLine() *boxNode {
+	return hpackSP(nil, packTo, e.hsize)
 }

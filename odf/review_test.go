@@ -546,6 +546,24 @@ func TestTextFramePlace(t *testing.T) {
 	}
 }
 
+// TestTextFrameChar checks that a frame with the wrap none at the start of
+// its paragraph, at svg:y from the character, is that far above the
+// baseline of the line, as LibreOffice places the frame of
+// libreoffice/odt/page-remove-fly-table.odt: 9.05 points of the ascent of
+// Liberation Sans at 10 points, less 0.66 cm.
+func TestTextFrameChar(t *testing.T) {
+	const auto = `<style:style style:name="fr1" style:family="graphic"><style:graphic-properties style:wrap="none" ` +
+		`style:vertical-pos="from-top" style:vertical-rel="char" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>` +
+		`<style:style style:name="P1" style:family="paragraph"><style:text-properties fo:font-family="'Liberation Sans'" fo:font-size="10pt"/></style:style>`
+	body := `<text:p text:style-name="P1"><draw:frame draw:style-name="fr1" text:anchor-type="char" svg:y="0.66cm" svg:width="1in" svg:height="1in">` +
+		`<draw:image xlink:href="Pictures/red.png"/></draw:frame>After</text:p>`
+	red := fixture.Entry{Name: "Pictures/red.png", Data: fixture.PNG(40, 20, color.NRGBA{R: 255, A: 255})}
+	html, _ := odtHTML(t, odtWith(body, auto, nil, red))
+	if p := odtParagraph(t, html, "After"); !strings.Contains(p, "margin-top: -9.66pt") {
+		t.Errorf("expected the frame 9.66 points above the paragraph, got: %s", p)
+	}
+}
+
 // TestTextNoteBreak checks that a paragraph of a note does not break the
 // page, as in LibreOffice, and that a long word breaks at the end of its
 // line (libreoffice/odt/tdf148897.odt and tdf145826.odt).

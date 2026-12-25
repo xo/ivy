@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -251,6 +252,41 @@ func TestFloatsAfterPageBreak(t *testing.T) {
 	}
 }
 
+// TestManyFloatsAfterPageBreak checks that a file that repeats a page
+// break before a paragraph of a shape that floats takes work in proportion
+// to its size (hard rule 10). Twice the repeats must take less than three
+// times the memory, where work that grows with the square of the size
+// takes four times.
+func TestManyFloatsAfterPageBreak(t *testing.T) {
+	shape := shapeFile("", 0, 0, 0, `\shpwr2`, "")
+	shape = shape[bytes.Index(shape, []byte(`{\shp{`)):bytes.LastIndex(shape, []byte(`text\par`))]
+	alloc := func(n int) uint64 {
+		var b bytes.Buffer
+		b.WriteString(`{\rtf1\ansi `)
+		for range n {
+			b.WriteString(`\pard Some text of a paragraph before the breaks.\par` + "\n")
+		}
+		for range n {
+			b.WriteString(`\page `)
+			b.Write(shape)
+			b.WriteString(`\par` + "\n")
+		}
+		b.WriteString(`}`)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		html, _ := convertHTML(t, b.Bytes())
+		runtime.ReadMemStats(&after)
+		if got := strings.Count(html, "<img "); got != n {
+			t.Errorf("expected %d pictures, got %d", n, got)
+		}
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	small, large := alloc(2000), alloc(4000)
+	if large > 3*small {
+		t.Errorf("expected work in proportion to the size, got %d bytes for 2000 repeats and %d for 4000", small, large)
+	}
+}
+
 // TestFrames checks the frames of the paragraphs (D60): the paragraphs of
 // the same frame share it, and a frame of a drop cap, of a table, of a
 // section of columns and at its paragraph without a width stays a
@@ -311,6 +347,9 @@ func TestTableFloat(t *testing.T) {
 		{"margin top", "", row(`\tphmrg\tposxl\tpvpg\tposyt`), "float: left; margin: 0pt 0pt 0pt -5.4pt; -ivy-float-position: page top"},
 		// the text of the last cell ends at the margin, with no distance
 		{"margin right", "", row(`\tposxr\tposy720\tdfrmtxtRight360`), "float: right; margin: 0pt -5.4pt 0pt 0pt; -ivy-float-position: margin 36pt"},
+		// the padding of the last cell, not that of the first
+		{"right padding", "", `\trowd\trgaph108\trleft-108\tposxr\tposy720\cellx1332\clpadr288\clpadfr3\cellx2772\pard\intbl A\cell B\cell\row`,
+			"float: right; margin: 0pt -14.4pt 0pt 0pt; -ivy-float-position: margin 36pt"},
 		{"negative", "", row(`\tposnegx-720\tposnegy-360`), "float: left; margin: 0pt 0pt 0pt -41.4pt; -ivy-float-position: margin -18pt"},
 		{"padding", "", row(`\trpaddl288\trpaddfl3\tposx2880\tposy0`), "margin: 0pt 0pt 0pt 129.6pt"},
 		{"inline", "", row(`\tposx2880\tposyil`), "-ivy-float-position: margin 0pt"},

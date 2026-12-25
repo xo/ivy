@@ -214,6 +214,34 @@ func TestWindows(t *testing.T) {
 	}
 }
 
+// TestConfigLanguage checks that a help file whose LCID names no language
+// takes the language of the configuration, and that the LCID wins (D121).
+func TestConfigLanguage(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		lcid uint32
+		want bool
+	}{
+		{"lcid", 0x0409, false},
+		{"no lcid", 0, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := []chmFile{{name: "/a.htm", data: []byte("<title>A</title>")}}
+			d, err := Open(t.Context(), bytes.NewReader(buildCHM(files, chmOptions{lcid: tt.lcid})), WithConfig(ivy.Config{Language: "fr"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, err := d.source()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Contains(src.StyleSheets, ebook.LanguageStyle("fr")); got != tt.want {
+				t.Errorf("expected the style sheet of the language %t, got: %q", tt.want, src.StyleSheets)
+			}
+		})
+	}
+}
+
 func TestWithCharset(t *testing.T) {
 	for _, tt := range []struct {
 		name, doc, charset, want string

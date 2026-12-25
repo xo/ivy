@@ -139,8 +139,10 @@ func handleCodingPasses(start, end uint8, ctx *bitPlaneDecodeContext, decoder bi
 	return true
 }
 
-// bitplaneBitSize is BITPLANE_BIT_SIZE. We only allow 31 bit planes
-// because we need one bit for the sign.
+// bitplaneBitSize is BITPLANE_BIT_SIZE. The standard allows more bit
+// planes (T.800 Equation E-2), but the decoder needs one bit for the sign.
+// More bit planes need a wider coefficient and decodedBitPositionMask, and
+// a higher maxBitplaneCount.
 const bitplaneBitSize = 4*8 - 1
 
 const (
@@ -380,6 +382,10 @@ func (ctx *bitPlaneDecodeContext) reset(cb *codeBlock, sbt subBandType, style *c
 		return errInvalidBitplaneCount
 	default:
 		ctx.bitplanes = 0
+	}
+
+	if uint32(ctx.bitplanes) > bitplaneBitSize {
+		return errTooManyBitplanes
 	}
 
 	ctx.maxCodingPasses = 0

@@ -3,6 +3,7 @@ package smartart
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -628,6 +629,186 @@ func TestBulletIndent(t *testing.T) {
 	for size, want := range map[float64]float64{24: 18, 12: 9, 17: 13.5, 2: 4.5} {
 		if got := bulletIndentOf(size); !near(got, want) {
 			t.Errorf("indent of %v: %v, want %v", size, got, want)
+		}
+	}
+}
+
+// TestNameGroups checks that the texts of one layout node take the same
+// size without a constraint equ, as PowerPoint draws the texts txTwo of the
+// layout hierarchy4 of poi/pptx/custom-geometry.pptx.
+func TestNameGroups(t *testing.T) {
+	body := `<dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="100"/><dgm:constr type="h" for="ch" forName="node" val="40"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="desOrSelf" ptType="node"/>` +
+		`<dgm:constrLst><dgm:constr type="primFontSz" val="65"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach>`
+	d := layOut(t, body, 200, 40, dataItem{"a much longer text", -1}, dataItem{"b", -1})
+	nodes := d.named("node")
+	a, b := d.text[nodes[0]], d.text[nodes[1]]
+	if a == nil || b == nil {
+		t.Fatal("no text")
+	}
+	if !near(a.paras[0].size, b.paras[0].size) || a.paras[0].size >= 65 {
+		t.Errorf("sizes %v and %v, want the same size below 65", a.paras[0].size, b.paras[0].size)
+	}
+}
+
+// TestMissingRef checks that a reference to a layout node that the tree
+// lacks takes the value that the constraint of its owner gives that node,
+// as PowerPoint keeps sibSpaceTwo of the layout hierarchy4 at half of the
+// missing sibSpaceOne of poi/pptx/custom-geometry.pptx.
+func TestMissingRef(t *testing.T) {
+	body := `<dgm:alg type="lin"/><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="node" val="20"/><dgm:constr type="h" for="ch" forName="node" val="20"/>` +
+		`<dgm:constr type="w" for="ch" forName="gone" val="30"/>` +
+		`<dgm:constr type="w" for="ch" forName="space" refType="w" refFor="ch" refForName="gone" fact="0.5"/>` +
+		`</dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:shape type="rect"/></dgm:layoutNode>` +
+		`<dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="space"><dgm:alg type="sp"/></dgm:layoutNode></dgm:forEach></dgm:forEach>`
+	d := layOut(t, body, 100, 20, dataItem{"a", -1}, dataItem{"b", -1})
+	spaces := d.named("space")
+	if len(spaces) == 0 || !near(spaces[0].w, 15) {
+		t.Fatalf("spaces %v", spaces)
+	}
+	checkBox(t, d.named("node")[1], 35, 0, 20, 20)
+}
+
+// TestLinColumn checks that a line inside a line takes the size of its
+// children along its own line, with their custom sizes, as the branches of
+// the layout hierarchy4 of poi/pptx/custom-geometry.pptx do.
+func TestLinColumn(t *testing.T) {
+	body := `<dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="col" val="50"/>` +
+		`<dgm:constr type="w" for="des" forName="node" val="50"/><dgm:constr type="h" for="des" forName="node" val="40"/></dgm:constrLst>` +
+		`<dgm:layoutNode name="col"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:shape type="rect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode>`
+	d := layOut(t, body, 100, 200, dataItem{"a", -1}, dataItem{"b", -1})
+	checkBox(t, d.named("col")[0], 0, 60, 50, 80)
+	data := strings.Replace(dataXML(dataItem{"a", -1}, dataItem{"b", -1}), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pn" type="pres"><dgm:prSet presAssocID="n0" presName="node" custScaleY="50000"/></dgm:pt></dgm:ptLst>`, 1)
+	d = layOutData(t, body, data, 100, 200)
+	checkBox(t, d.named("col")[0], 0, 70, 50, 60)
+}
+
+// TestLinFillContent checks that a line takes the part of a column across
+// it that its nodes of custom sizes fill, as the layout hierarchy4 does.
+func TestLinFillContent(t *testing.T) {
+	body := `<dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="des" forName="node" val="50"/>` +
+		`<dgm:constr type="h" for="des" forName="node" val="40"/></dgm:constrLst>` +
+		`<dgm:layoutNode name="row"><dgm:alg type="lin"/>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="cell"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg>` +
+		`<dgm:layoutNode name="node"><dgm:shape type="rect"/></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>` +
+		`<dgm:layoutNode name="end"><dgm:shape type="rect"/></dgm:layoutNode>`
+	data := strings.Replace(dataXML(dataItem{"a", -1}, dataItem{"b", -1}), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pn" type="pres"><dgm:prSet presAssocID="n0" presName="node" custScaleX="50000"/></dgm:pt></dgm:ptLst>`, 1)
+	d := layOutData(t, body, data, 300, 200)
+	// the first column is as wide as its node, which the user made half
+	// as wide, so the row takes 25 and 50 along the line
+	checkBox(t, d.named("row")[0], 0, 80, 75, 40)
+	checkBox(t, d.named("end")[0], 75, 0, 225, 200)
+}
+
+// TestCustomAngle checks that custAng turns a shape on top of the turn of
+// its layout node, and turns the text that the shape writes apart, as the
+// drawing of PowerPoint of poi/pptx/smartart-rotated-text.pptx does.
+func TestCustomAngle(t *testing.T) {
+	layout := `<dgm:layoutDef ` + dgmNS + `><dgm:layoutNode name="diagram"><dgm:alg type="lin"/>` +
+		`<dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="h"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:alg type="tx"/><dgm:shape type="hexagon" rot="90"/>` +
+		`<dgm:presOf axis="desOrSelf" ptType="node"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>`
+	data := strings.Replace(dataXML(dataItem{"a", -1}), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pn" type="pres"><dgm:prSet presAssocID="n0" presName="node" custAng="19120877"/></dgm:pt></dgm:ptLst>`, 1)
+	out, ok := Drawing(Parts{Data: root(t, data), Layout: root(t, layout)}, Options{Width: 200, Height: 100})
+	if !ok {
+		t.Fatal("no drawing")
+	}
+	for _, s := range []string{`<a:xfrm rot="2920877">`, `<a:xfrm rot="19120877">`} {
+		if !strings.Contains(out, s) {
+			t.Errorf("no %s in %s", s, out)
+		}
+	}
+}
+
+// TestCompositeGrow checks the rows of the layout vList3, as PowerPoint
+// draws them: a row grows to hold the text that the user made taller, and
+// the rows share the room that the space between them leaves. The picture
+// of a row is as tall as the row and as wide as it is tall, and the
+// picture and the text take the middle of the row
+// (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx).
+func TestCompositeGrow(t *testing.T) {
+	body := `<dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="row" refType="w"/><dgm:constr type="h" for="ch" forName="row" refType="h"/>` +
+		`<dgm:constr type="h" for="ch" forName="sp" val="10"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="row"><dgm:alg type="composite"/><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="img" refType="w" fact="0.335"/>` +
+		`<dgm:constr type="h" for="ch" forName="img" refType="w" refFor="ch" refForName="img" op="equ"/>` +
+		`<dgm:constr type="h" for="ch" forName="img" refType="h" op="lte"/>` +
+		`<dgm:constr type="ctrY" for="ch" forName="img" refType="h" fact="0.5"/><dgm:constr type="l" for="ch" forName="img"/>` +
+		`<dgm:constr type="w" for="ch" forName="node" refType="w" op="equ" fact="0.665"/>` +
+		`<dgm:constr type="h" for="ch" forName="node" refType="h" refFor="ch" refForName="img" op="equ"/>` +
+		`<dgm:constr type="ctrY" for="ch" forName="node" refType="h" fact="0.5"/>` +
+		`<dgm:constr type="l" for="ch" forName="node" refType="w" refFor="ch" refForName="img" fact="0.5"/></dgm:constrLst>` +
+		`<dgm:layoutNode name="img"><dgm:alg type="sp"/><dgm:shape type="ellipse"/></dgm:layoutNode>` +
+		`<dgm:layoutNode name="node"><dgm:alg type="tx"/><dgm:shape type="rect"/></dgm:layoutNode></dgm:layoutNode>` +
+		`<dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sp"><dgm:alg type="sp"/></dgm:layoutNode></dgm:forEach></dgm:forEach>`
+	data := strings.Replace(dataXML(dataItem{"a", -1}, dataItem{"b", -1}), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pn" type="pres"><dgm:prSet presAssocID="n0" presName="node" custScaleY="200000"/></dgm:pt></dgm:ptLst>`, 1)
+	d := layOutData(t, body, data, 300, 200)
+	// the line shrinks to 2 rows of 97.56 and a space of 4.88, and then
+	// the rows of 2 and 1 times the size share 195.12
+	rows, imgs, nodes := d.named("row"), d.named("img"), d.named("node")
+	if len(rows) != 2 || len(imgs) != 2 || len(nodes) != 2 {
+		t.Fatalf("%d rows, %d pictures and %d texts, want 2 each", len(rows), len(imgs), len(nodes))
+	}
+	checkBox(t, rows[0], 0, 0, 300, 130.08)
+	checkBox(t, rows[1], 0, 134.96, 300, 65.04)
+	// the picture and the text, 232.02 wide, take the middle of the row
+	checkBox(t, imgs[0], 33.99, 32.52, 65.04, 65.04)
+	checkBox(t, nodes[0], 66.51, 0, 199.5, 130.08)
+	checkBox(t, imgs[1], 33.99, 134.96, 65.04, 65.04)
+	checkBox(t, nodes[1], 66.51, 134.96, 199.5, 65.04)
+}
+
+// TestSplitWords checks the places where a line of text can break.
+func TestSplitWords(t *testing.T) {
+	tests := []struct {
+		s    string
+		want []string
+	}{
+		{"one two", []string{"one ", "two"}},
+		{"Twenty-one", []string{"Twenty-", "one"}},
+		{"-5 and 3-4", []string{"-5 ", "and ", "3-4"}},
+		{"a--b", []string{"a--b"}},
+	}
+	for _, tc := range tests {
+		if got := splitWords(tc.s); !slices.Equal(got, tc.want) {
+			t.Errorf("splitWords(%q) = %q, want %q", tc.s, got, tc.want)
+		}
+	}
+}
+
+// TestGrowText checks that a text of a row of lin whose rule lets its
+// height grow without end grows up from the bottom to hold its text, as
+// the layout BarList does, and keeps its size of text.
+func TestGrowText(t *testing.T) {
+	body := `<dgm:alg type="lin"><dgm:param type="linDir" val="fromL"/><dgm:param type="nodeVertAlign" val="b"/></dgm:alg>` +
+		`<dgm:constrLst><dgm:constr type="w" for="ch" ptType="node" refType="w"/><dgm:constr type="h" for="ch" ptType="node" val="20"/>` +
+		`<dgm:constr type="primFontSz" for="ch" ptType="node" op="equ" val="20"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="t"><dgm:alg type="tx"/><dgm:shape type="rect"/>` +
+		`<dgm:presOf axis="desOrSelf" ptType="node"/>` +
+		`<dgm:ruleLst><dgm:rule type="h" val="INF" fact="NaN" max="NaN"/><dgm:rule type="primFontSz" val="5" fact="NaN" max="NaN"/></dgm:ruleLst>` +
+		`</dgm:layoutNode></dgm:forEach>`
+	d := layOut(t, body, 200, 200, dataItem{"one two three four five", -1}, dataItem{"six", -1})
+	ts := d.named("t")
+	if len(ts) != 2 {
+		t.Fatalf("%d texts", len(ts))
+	}
+	a, b := ts[0], ts[1]
+	if !near(a.y+a.h, 200) || !near(b.y+b.h, 200) {
+		t.Errorf("bottoms %v %v, want 200", a.y+a.h, b.y+b.h)
+	}
+	if !(a.h > b.h && b.h >= 20) {
+		t.Errorf("heights %v %v", a.h, b.h)
+	}
+	for _, n := range ts {
+		if v, _ := d.s.value(n, "primFontSz"); !near(v, 20) {
+			t.Errorf("%s: size %v, want 20", n.name, v)
 		}
 	}
 }

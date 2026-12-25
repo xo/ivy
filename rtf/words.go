@@ -102,10 +102,37 @@ func (c *converter) word(s *state, t token) {
 		c.applyStyle(s, 'c', t.param)
 		return
 	}
-	if c.charWord(s, t) || c.paraWord(s, t) || c.tableWord(t) || c.sectionWord(t) {
+	if c.charWord(s, t) {
+		s.setDirect(t)
+		return
+	}
+	if c.paraWord(s, t) || c.tableWord(t) || c.sectionWord(t) {
 		return
 	}
 	c.special(s, t)
+}
+
+// setDirect records the control word t of the characters in s.direct.
+// \plain clears the list. The words that are not a property of the
+// characters, or that depend on \dbch, stay out of it.
+func (s *state) setDirect(t token) {
+	switch t.word {
+	case "plain":
+		s.direct = nil
+		return
+	case "u", "uc", "dbch", "loch", "hich", "af":
+		return
+	}
+	// Each change makes a new list, so that the group around this one
+	// keeps its own list.
+	d := make([]token, 0, len(s.direct)+1)
+	for _, w := range s.direct {
+		if w.word != t.word {
+			d = append(d, w)
+		}
+	}
+	d = append(d, t)
+	s.direct = d
 }
 
 // destination handles a control word that starts a destination. It
@@ -288,7 +315,11 @@ func (c *converter) styleWord(s *state, t token) {
 // applyStyle applies the formatting of the style num of the kind, 'p' or
 // 'c', to s. A paragraph style sets the properties of the paragraph and of
 // its characters, and a character style the properties of the characters.
-// The control words after \s or \cs override the style.
+// The control words after \s or \cs override the style, and so do the
+// control words of the characters before it, back to the last \plain. In
+// Word the \fs24 of {\fs24 {\pard \s16 xxxxx}} keeps its size against the
+// \fs20 of the style 16, and the \b of the style applies
+// (libreoffice/rtf/tdf158978.rtf).
 //
 // Word writes the whole formatting of each style, and a property that a
 // style leaves out has its default value, whatever the style that it is
@@ -308,6 +339,9 @@ func (c *converter) applyStyle(s *state, kind byte, num int) {
 		if !c.charWord(s, w) && kind == 'p' {
 			c.paraWord(s, w)
 		}
+	}
+	for _, w := range s.direct {
+		c.charWord(s, w)
 	}
 }
 

@@ -834,3 +834,71 @@ func TestTrailingNewline(t *testing.T) {
 		t.Errorf("expected the plain cell without its newline:\n%s", doc)
 	}
 }
+
+func TestHeaderUnderline(t *testing.T) {
+	// the header of poi/xlsx/47737.xlsx, which Excel prints underlined
+	hf := ParseHeaderFooter(`&C&"Arial,bold"&12&USF 132&U&L&R`)
+	if f := hf.Font; f == nil || f.Underline != 1 || !f.Bold || f.Size != 12 {
+		t.Errorf("expected Arial, bold, 12 points, underlined, got: %+v", f)
+	}
+	if f := ParseHeaderFooter(`&C&Ex&E`).Font; f == nil || f.Underline != 2 {
+		t.Errorf("expected a double underline, got: %+v", f)
+	}
+}
+
+func TestFontCharset(t *testing.T) {
+	// the font of the cells of poi/xlsx/54524.xlsx, Arial Unicode MS of
+	// the charset 128 (D104)
+	wb := &Workbook{Styles: []Style{
+		{Font: Font{Family: "Calibri", Size: 11}},
+		{Font: Font{Family: "Arial Unicode MS", Size: 11, Charset: 128, HasCharset: true}},
+	}}
+	wb.Sheets = []*Sheet{{
+		Name: "Charset", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+		Rows: []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "x", Style: 1}}}},
+	}}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := document(t, src, 0)
+	if n := strings.Count(css, "-ivy-font-charset:"); n != 1 || !strings.Contains(css, "-ivy-font-charset:128;") {
+		t.Errorf("expected the charset 128 once, got %d:\n%s", n, css)
+	}
+}
+
+func TestEmptyTextPages(t *testing.T) {
+	// the column B holds only empty texts, past the width of a page: Excel
+	// prints its page without ink, as the sheets of poi/xlsx/56278.xlsx
+	// show
+	sh := &Sheet{Name: "Empty", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage}
+	sh.Cols = []Col{{Min: 0, Max: 1, Width: 400}}
+	sh.Rows = []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "a"}, {Col: 1, EmptyValue: true}}}}
+	src, err := (&Workbook{Excel: true, Sheets: []*Sheet{sh}}).Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := pageCount(t, src); n != 2 {
+		t.Errorf("expected 2 pages, got: %d", n)
+	}
+}
+
+func TestTitlesBand(t *testing.T) {
+	// the last band of columns shows nothing below its print titles:
+	// Excel prints each of its pages, with the titles, as the sheet
+	// "Sheet 2" of poi/xlsx/47737.xlsx shows
+	sh := &Sheet{Name: "Titles", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage}
+	sh.Cols = []Col{{Min: 0, Max: 1, Width: 400}}
+	sh.TitleRows = &Span{First: 0, Last: 0}
+	sh.Rows = []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "a"}, {Col: 1, Text: "b"}}}}
+	for i := 1; i < 80; i++ {
+		sh.Rows = append(sh.Rows, Row{Index: i, Cells: []Cell{{Col: 0, Text: "r" + strconv.Itoa(i)}}})
+	}
+	src, err := (&Workbook{Excel: true, Sheets: []*Sheet{sh}}).Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := pageCount(t, src); n != 4 {
+		t.Errorf("expected 4 pages, got: %d", n)
+	}
+}

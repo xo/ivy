@@ -41,8 +41,8 @@ type bitmap struct {
 	height    uint32
 	stride    uint32
 	data      []word
-	xLocation uint32
-	yLocation uint32
+	xLocation int32
+	yLocation int32
 }
 
 // checkSize is check_size in hayro-jbig2 src/bitmap.rs.
@@ -60,7 +60,7 @@ func newBitmap(width, height uint32, budget *memoryBudget) (*bitmap, error) {
 
 // newBitmapWith is Bitmap::new_with. It charges the memory of the bitmap to
 // the budget before it allocates the memory.
-func newBitmapWith(width, height, xLocation, yLocation uint32, defaultPixel bool, budget *memoryBudget) (*bitmap, error) {
+func newBitmapWith(width, height uint32, xLocation, yLocation int32, defaultPixel bool, budget *memoryBudget) (*bitmap, error) {
 	if err := checkSize(width, height); err != nil {
 		return nil, err
 	}

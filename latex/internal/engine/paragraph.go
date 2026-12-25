@@ -161,14 +161,15 @@ func (e *Engine) layoutSegment(hlist []node) {
 		// The skips go OUTSIDE the margin: \leftskip first, then the hanging
 		// indent, which is the order tex.web sets them in.
 		seg = e.applyLineSkips(seg)
-		e.appendToPage(hpackSP(seg, packTo, e.hsize-ptToSP(lineWidth-indent-lnWidth)))
+		line := hpackSP(seg, packTo, e.hsize-ptToSP(lineWidth-indent-lnWidth))
+		e.appendToPage(line)
 		// ⛔ AND IT GOES IN AFTER THE LINE BOX, not before. §17413-17418 is explicit
 		// about the order: append_to_vlist(just_box) first, THEN the adjustment, then
 		// adjust_tail is cleared. Emitting it first would put a \vadjust's space above
 		// the line it was written on.
 		for _, a := range adjusts {
 			for _, n := range a {
-				e.contribute(n)
+				e.placeAdjust(n, line) // ivy: see ivy_marginpar.go
 			}
 		}
 		// ivy: the penalty between two lines, after the adjustments, as

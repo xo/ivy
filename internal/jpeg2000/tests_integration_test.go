@@ -49,6 +49,9 @@ func TestIntegration(t *testing.T) {
 	t.Run("colr_cielab_16bit", func(t *testing.T) {
 		checkOutput(t, "integration_colr_cielab_16bit", reference(t, "integration_colr_cielab_16bit").withTolerance(2))
 	})
+	t.Run("colr_cielab_31bit", func(t *testing.T) {
+		checkOutput(t, "integration_colr_cielab_31bit", reference(t, "integration_colr_cielab_31bit").withTolerance(2))
+	})
 	t.Run("icc_invalid", func(t *testing.T) {
 		checkOutput(t, "integration_icc_invalid", reference(t, "main_rgb"))
 	})

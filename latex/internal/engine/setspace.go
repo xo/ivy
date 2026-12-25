@@ -230,7 +230,7 @@ func (e *Engine) doSetfontsize() {
 	// document asked for 1.26 line spacing, compounding at every later switch.
 	e.setEngineDimen(saveBaseBaselineskip, &e.baseBaselineskip, base, false)
 	e.setEngineDimen(saveBaselineskip, &e.baselineskip, int(float64(base)*stretch+0.5), false)
-	e.syncNormalBaselineskip()
+	e.syncNormalBaselineskipLocal() // ivy: see ivy_setspace.go
 }
 
 // baselineStretchFactor is the line-spacing factor in force — what \selectfont

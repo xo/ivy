@@ -314,8 +314,9 @@ func (p *tablePos) word(t token) bool {
 }
 
 // tableFloatCSS sets the declarations of a table of the width w that
-// floats at the position p, whose first cell has the padding pad at the
-// left, all in twips, in the current section (D60). It follows the PDF
+// floats at the position p, whose first cell has the padding pad[0] at
+// the left and whose last cell has the padding pad[1] at the right, all in
+// twips, in the current section (D60). It follows the PDF
 // files of LibreOffice 26.8. A position or the left alignment puts the
 // text of the first cell there, so the edge of the table is the padding
 // to the left of it, but not to the left of the page. The right alignment
@@ -329,7 +330,7 @@ func (p *tablePos) word(t token) bool {
 // that leaves half an inch beside it on each side (D63). A table that
 // leaves less than half an inch beside it on both sides has no text beside
 // it.
-func (c *converter) tableFloatCSS(s *css, p tablePos, w, pad int) {
+func (c *converter) tableFloatCSS(s *css, p tablePos, w int, pad [2]int) {
 	sec := c.section
 	col := sec.width - sec.left - sec.right
 	originX, areaW := 0, col
@@ -339,13 +340,13 @@ func (c *converter) tableFloatCSS(s *css, p tablePos, w, pad int) {
 	var x int
 	switch p.xAlign {
 	case 'l', 'i':
-		x = max(originX-pad, -sec.left)
+		x = max(originX-pad[0], -sec.left)
 	case 'c':
 		x = originX + (areaW-w)/2
 	case 'r', 'o':
-		x = originX + areaW - w + pad
+		x = originX + areaW - w + pad[1]
 	default:
-		x = max(originX+p.x-pad, -sec.left)
+		x = max(originX+p.x-pad[0], -sec.left)
 	}
 	x = min(max(x, -maxFrameSize), maxFrameSize)
 	position, top := "", p.dist[0]

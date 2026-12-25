@@ -374,13 +374,14 @@ func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64
 	x := anchorX(attrOf(pp, "horzAnchor"), attrOf(pp, "tblpXSpec"), number(attrOf(pp, "tblpX"), 0)/20, w, colWidth, sec)
 	// Before Word 2013, the text of the first cell lines up with the place
 	// of the table, so the table starts a cell margin to the left, as a
-	// table in the flow. Word 2013 and later put the edge of the table
-	// there. Before Word 2013, the text beside the table does not move with
-	// it: it starts rightFromText after the place of the table and its
-	// width, as Word lays out the test files float-t-*.docx, which name no
-	// compatibility mode.
+	// table in the flow, as in libreoffice/docx/floattable-compat14.docx.
+	// The text beside the table does not move with it: it starts
+	// rightFromText after the place of the table and its width. Word 2013
+	// and later put the edge of the table at its place, and so does Word
+	// for a file that names no compatibility mode, such as the test files
+	// float-t-*.docx.
 	shift := 0.0
-	if c.compatMode < 15 {
+	if c.compatMode > 0 && c.compatMode < 15 {
 		shift = tp.num("mar.left", 108) / 20
 		x -= shift
 	}

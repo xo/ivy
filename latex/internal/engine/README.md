@@ -43,6 +43,11 @@ upstream and keeps them:
 | `ivy_ltxguide.go` | the class ltxguide of the LaTeX guides after article, for a tree that does not hold `ltxguide.cls`: its paragraphs, its contents, its commands and the short verbatim of `\|` |
 | `ivy_verbatim.go` | `\MakeShortVerb` and `\DeleteShortVerb` of shortvrb, and the space of `\@trivlist` around the environment verbatim |
 | `ivy_cleardouble.go` | the blank page of `\cleardoublepage` in a two-sided document, which upstream leaves out. `footnote.go`, `pagebuilder.go`, `twocolumn.go` and `toc.go` call it, and the contents print a page number in the style of its page, such as roman |
+| `ivy_setspace.go` | `\normalbaselineskip`, which a change of the font size sets in the group, as `\selectfont` of LaTeX does. `setspace.go` calls it |
+| `ivy_marginpar.go` | `\marginpar` in the margin beside its line, through `\vadjust`, and the material of `\vadjust` that `paragraph.go` places below a line |
+| `ivy_booktabs.go` | the widths of the rules of booktabs and the spaces around them, in the em and the ex of the font, as `booktabs.sty` gives them. `tabular.go` calls it |
+| `ivy_mathcode.go` | the primitive `\mathcode`, which a file reads and sets |
+| `ivy_dimen.go` | an integer constant with a unit of letters as a dimension, such as `\@m sp`. `engine.go` calls it |
 
 ## The changes
 

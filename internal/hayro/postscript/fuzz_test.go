@@ -33,6 +33,7 @@ c) <48 65 6C> <~87cURDZ~> <~z~>`,
 		"% comment\n42 % another\n/Name",
 		"{(}) <7D> <~Ac~>} {1 % comment with }\n2}",
 		"<<<41>>> }>x",
+		`(\777\400)`,
 	} {
 		f.Add([]byte(seed))
 	}

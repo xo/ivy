@@ -84,15 +84,15 @@ func TestCondPriority(t *testing.T) {
 		CondRule{Kind: "cellIs", Operator: "greaterThan", Operands: []Operand{{Number: 8}}, Diff: first, Priority: 1},
 		CondRule{Kind: "cellIs", Operator: "greaterThan", Operands: []Operand{{Number: 0}}, Diff: third, Priority: 3},
 	).evalCond()
-	st := applyDiffs(DefaultStyle, res[[2]int{9, 0}].diffs, color.NRGBA{})
+	st := applyDiffs(DefaultStyle, res[[2]int{9, 0}].diffs, color.NRGBA{}, false)
 	if st.Fill != first.Fill || !st.Font.Bold || st.Font.Italic {
 		t.Errorf("expected the fill of the first rule, bold and not italic, got: %+v", st)
 	}
-	st = applyDiffs(DefaultStyle, res[[2]int{6, 0}].diffs, color.NRGBA{})
+	st = applyDiffs(DefaultStyle, res[[2]int{6, 0}].diffs, color.NRGBA{}, false)
 	if st.Fill != second.Fill || !st.Font.Bold || st.Font.Italic {
 		t.Errorf("expected the fill of the second rule, bold and not italic, got: %+v", st)
 	}
-	st = applyDiffs(DefaultStyle, res[[2]int{2, 0}].diffs, color.NRGBA{})
+	st = applyDiffs(DefaultStyle, res[[2]int{2, 0}].diffs, color.NRGBA{}, false)
 	if st.Fill.A != 0 || st.Font.Bold || !st.Font.Italic {
 		t.Errorf("expected italic only, got: %+v", st)
 	}

@@ -49,3 +49,15 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     the resource holds its 2 bytes. Upstream reads past the slices.
 11. `picker.go` returns a transparent pixel for an index past the palette,
     or past the data. Upstream reads past the slices.
+12. `psd.go` returns an error for an indexed image whose color mode data
+    holds less than the 768 bytes of a palette. `layer.go` returns an error
+    for a section divider setting of less than 4 bytes. Upstream reads past
+    the slices.
+13. `util.go` has the function `lenInt`, and `psd.go`, `imageres.go` and
+    `compress_other.go` convert a length of the file with it. A length past
+    `math.MaxInt32`, or compressed lines of more bytes, is an error. On a
+    target of 32 bits, upstream converts such a length to a negative int.
+    `readN` and `discard` return an error for a negative length.
+14. `compress_other.go` decodes the lines of each goroutine through
+    `decodeLines`, which turns a panic into an error. The recover of the
+    package `psd` does not catch a panic in another goroutine.

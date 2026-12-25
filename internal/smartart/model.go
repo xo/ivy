@@ -2,6 +2,7 @@ package smartart
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,10 +66,16 @@ func (p *point) hasText() bool {
 type custom struct {
 	// scaleX and scaleY scale the size of the shape, 1 for none.
 	scaleX, scaleY float64
+	// ang turns the shape and its text, in degrees, from custAng.
+	// PowerPoint turns a hexagon of the layout AlternatingHexagons by its
+	// own 90 degrees and the custAng of 318.7 degrees, to 48.7 degrees
+	// (libreoffice/pptx/smartart-rotated-text.pptx).
+	ang float64
 }
 
-// parseCustom reads the custom size of the property set ps. A scale is in
-// thousandths of a percent.
+// parseCustom reads the custom size and angle of the property set ps. A
+// scale is in thousandths of a percent, and an angle in 60000ths of a
+// degree.
 func parseCustom(ps roxmltree.Node) custom {
 	scale := func(name string) float64 {
 		v := parseFloat(attr(ps, name), 100000) / 100000
@@ -77,7 +84,11 @@ func parseCustom(ps roxmltree.Node) custom {
 		}
 		return v
 	}
-	return custom{scaleX: scale("custScaleX"), scaleY: scale("custScaleY")}
+	ang := math.Mod(parseFloat(attr(ps, "custAng"), 0)/60000, 360)
+	if math.IsNaN(ang) || math.IsInf(ang, 0) {
+		ang = 0
+	}
+	return custom{scaleX: scale("custScaleX"), scaleY: scale("custScaleY"), ang: ang}
 }
 
 // connection is a connection of the data model, dgm:cxn.

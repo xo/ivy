@@ -352,7 +352,7 @@ const (
 	denseDiffers   = "a page of small dense text in an embedded font, which Poppler draws lighter than ivy and MuPDF, " +
 		"also at 4 times the resolution"
 	thinStrokes = "the lines of the table are thinner than a pixel at 72 dots for each inch. The layout draws them at " +
-		"their width, and the PDF reader of ivy widens them to a pixel, as hayro does (BACKLOG.md item 49)"
+		"their width, and the PDF reader of ivy widens them to a pixel, as hayro does (D118)"
 	mupdfTurned = "MuPDF 1.28 draws a text that turns by 45 degrees with huge glyphs. It draws the same text right " +
 		"at 30 degrees, and the PDF file of LibreOffice of libreoffice/pptx/tdf128206.pptx in the same way"
 	textDiffers = "small dense text: the glyphs of a PDF file stay paths (D58), and Poppler fills them with another " +

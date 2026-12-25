@@ -6,3 +6,4 @@ commit	date	subject	status
 535b1e847049	2026-11-18	Merge pull request #219 from mertalev/fix/device-to-pcs-interpolation	skipped: a merge, with no change of its own
 c8e17a30f8ca	2026-11-12	fix(lut): apply 3x3 matrix before input tables for PCSXYZ in lut3x3, lut3x4, and katana	ported
 bf407608004a	2026-11-21	Merge pull request #216 from cfelicio/fix-lut16-matrix	skipped: a merge, with no change of its own
+6d49a17088cf	2026-12-24	Refuse a profile that repeats a tag	ported

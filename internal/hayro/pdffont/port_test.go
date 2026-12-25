@@ -248,6 +248,17 @@ func TestWidthsLaterEntryWins(t *testing.T) {
 	}
 }
 
+// TestDifferencesAfterHugeCode is differences_after_huge_code in hayro-font
+// src/simple.rs. A code after the largest code of an int64 does not wrap
+// around to a code of the font.
+func TestDifferencesAfterHugeCode(t *testing.T) {
+	t.Parallel()
+	_, differences := readEncoding(dict(t, "<< /Encoding << /Differences [9223372036854775807 /a /b] >> >>"))
+	if len(differences) != 0 {
+		t.Errorf("differences = %v, want none", differences)
+	}
+}
+
 // TestSelectStandardFont tests the guess of a standard font from its name.
 func TestSelectStandardFont(t *testing.T) {
 	t.Parallel()

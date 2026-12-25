@@ -253,9 +253,13 @@ func parseWord6Fonts(buf []byte, maxFonts int) []font {
 		cb := int(buf[off]) + 1
 		ffn := buf[off:min(off+cb, end)]
 		off += cb
-		f := font{generic: "serif"}
+		f := font{generic: "serif", charset: -1}
 		if len(ffn) > 1 {
 			f.generic = generics[ffn[1]>>4&7]
+		}
+		if len(ffn) > 4 {
+			// the chs of the FFN of Word 6, after its weight
+			f.charset = int(ffn[4])
 		}
 		if len(ffn) > 6 {
 			name := ffn[6:]

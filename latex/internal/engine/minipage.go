@@ -33,7 +33,7 @@ func (e *Engine) doMinipage() {
 
 	// \noindent prefix: like \parbox, the body's first paragraph has no \parindent
 	// box (which would overflow a narrow box and defeat line breaking).
-	content := append([]tok{csTok("noindent")}, body...)
+	content := append([]tok{csTok("noindent")}, trimLeadingSpaceToks(body)...) // ivy: see ivy_tabular.go
 
 	// A minipage is the one place where \textwidth legitimately stops being the page
 	// measure. latex.ltx:11855-11861, \@iiiminipage:

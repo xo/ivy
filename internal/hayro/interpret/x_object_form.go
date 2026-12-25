@@ -16,6 +16,7 @@ import (
 
 // formXObject is FormXObject in hayro-interpret src/x_object/form.rs.
 type formXObject struct {
+	id                  syntax.ObjectIdentifier
 	decoded             []byte
 	matrix              kurbo.Affine
 	bbox                [4]float32
@@ -55,6 +56,7 @@ func newFormXObject(stream syntax.Stream) (*formXObject, bool) {
 		return v
 	}
 	return &formXObject{
+		id:                  stream.ObjID(),
 		decoded:             decoded,
 		matrix:              kurbo.NewAffine(m),
 		isTransparencyGroup: hasGroup,
@@ -78,7 +80,7 @@ func (f *formXObject) draw(resources *syntax.Resources, ctx *Context, device Dev
 	if !ctx.run.step(int64(len(f.decoded)) / 64) {
 		return
 	}
-	if !ctx.beginNestedInterpretation() {
+	if !ctx.beginNestedInterpretation(f.id) {
 		return
 	}
 	hasOC := xobjectOC(f.dict, ctx)

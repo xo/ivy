@@ -238,9 +238,11 @@ Bravo.
 		}
 		return findGlyph(t, drawGlyphs(t, doc, 0), "Z").y
 	}
-	// \intextsep is 12pt, and the \addvspace of \section is 3.5ex
-	if d := heading("h", "Alpha.\n") - heading("H", "Alpha.\n"); !near(d, 12, 0.5) {
-		t.Errorf("expected the heading after a figure[h] 12pt below the one after a figure[H], got %.2f", d)
+	// pdfLaTeX puts the [h] float of a paragraph below the line with no
+	// interline glue, and the heading 9.06pt below the one after an [H]
+	// float. The engine sets the [H] float 1pt higher.
+	if d := heading("h", "Alpha.\n") - heading("H", "Alpha.\n"); !near(d, 9, 1.5) {
+		t.Errorf("expected the heading after a figure[h] 9pt below the one after a figure[H], got %.2f", d)
 	}
 	if d := heading("h", "") - heading("H", ""); !near(d, 0, 0.5) {
 		t.Errorf("expected the heading after a figure[h] at the top of the page where it is after a figure[H], got %.2f", d)
@@ -404,5 +406,94 @@ Alpha.\footnote{Kilo.}
 		if g := findGlyph(t, gs, s); !near(g.x, k.x, 0.5) {
 			t.Errorf("expected the note %s at x %.2f, as the first note, got %.2f", s, k.x, g.x)
 		}
+	}
+}
+
+// TestIvyMathcode makes sure that \mathcode reads and sets a number, that
+// \addto@hook keeps the code of \every@math@size for later, and that an
+// integer constant takes a unit of letters, as the amsmath.sty of TeX Live
+// needs. Each of the three typeset text, and the backquote of the first
+// opened a formula that took the rest of the page.
+func TestIvyMathcode(t *testing.T) {
+	t.Parallel()
+	src := strings.ReplaceAll(`\documentclass{article}\begin{document}
+\makeatletter
+\mathcode Q\(="4028
+\setbox\z@\hbox{\mathchardef\@tempa\mathcode Q\(\relax}%
+\count@\mathcode Q\(\relax
+\addto@hook\every@math@size{Bad}%
+\dimen@1pt\advance\dimen@-\@m sp
+\ifnum\count@="4028 Zed\else Yak\fi
+\end{document}`, "Q", "`")
+	gs := drawGlyphs(t, ivyCompile(t, src, latinModern(t)), 0)
+	findGlyph(t, gs, "Z")
+	for _, s := range []string{"`", "B", "Y", "p"} {
+		if _, ok := find(gs, 0, s); ok {
+			t.Errorf("expected no glyph %q, got: %q", s, glyphText(gs))
+		}
+	}
+}
+
+// TestIvyMarginpar makes sure that a \marginpar note goes in the right
+// margin, beside the line that holds it.
+func TestIvyMarginpar(t *testing.T) {
+	t.Parallel()
+	doc := ivyCompile(t, `\documentclass{article}\begin{document}
+\noindent Alpha\marginpar{Zed} bravo.
+\end{document}`, latinModern(t))
+	gs := drawGlyphs(t, doc, 0)
+	a, z := findGlyph(t, gs, "A"), findGlyph(t, gs, "Z")
+	if !near(z.y, a.y, 0.5) {
+		t.Errorf("expected the note on the line at y %.2f, got %.2f", a.y, z.y)
+	}
+	if hsize := float32(doc.e.hsize) / unity; z.x < a.x+hsize {
+		t.Errorf("expected the note right of the text, at x %.2f or more, got %.2f", a.x+hsize, z.x)
+	}
+}
+
+// TestIvyCenterCR makes sure that a line of a center that \\ ends is set at
+// the middle, as the last line is.
+func TestIvyCenterCR(t *testing.T) {
+	t.Parallel()
+	doc := ivyCompile(t, `\documentclass{article}\begin{document}
+\begin{center}Wq\\
+Wq\end{center}
+\end{document}`, latinModern(t))
+	var xs []float32
+	for _, g := range drawGlyphs(t, doc, 0) {
+		if g.text == "W" {
+			xs = append(xs, g.x)
+		}
+	}
+	if len(xs) != 2 {
+		t.Fatalf("expected 2 lines, got %d", len(xs))
+	}
+	if !near(xs[0], xs[1], 0.5) {
+		t.Errorf("expected both lines at x %.2f, got %.2f", xs[1], xs[0])
+	}
+}
+
+// TestIvyMaxDepth makes sure that RunOptions.MaxDepth stops a file that
+// reads itself.
+func TestIvyMaxDepth(t *testing.T) {
+	t.Parallel()
+	doc, err := Compile(t.Context(), []byte(`\documentclass{article}\begin{document}
+\input{loop}
+\end{document}`), RunOptions{
+		Faces:    latinModern(t),
+		Resolve:  func(name string) ([]byte, bool) { return []byte(`x\input{loop}`), strings.HasPrefix(name, "loop") },
+		MaxDepth: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, g := range drawGlyphs(t, doc, 0) {
+		if g.text == "x" {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("expected 3 files, got %d", n)
 	}
 }

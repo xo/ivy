@@ -252,7 +252,9 @@ func (m measurer) lines(runs []textRun, w float64) (int, bool) {
 
 // splitWords splits s after each space, so that each word keeps the
 // spaces after it. A character of the scripts of Chinese, Japanese and
-// Korean is a word of its own, since a line can break around it.
+// Korean is a word of its own, since a line can break around it. A line
+// can break after a hyphen between two letters too, as PowerPoint breaks
+// "Twenty-one" (libreoffice/pptx/bar-list.pptx).
 func splitWords(s string) []string {
 	var out []string
 	start := 0
@@ -271,10 +273,25 @@ func splitWords(s string) []string {
 		case c == ' ' && next < len(s) && s[next] != ' ':
 			out = append(out, s[start:next])
 			start = next
+		case c == '-' && i > start && next < len(s) && letterAt(s, next) && letterBefore(s, i):
+			out = append(out, s[start:next])
+			start = next
 		}
 	}
 	if start < len(s) {
 		out = append(out, s[start:])
 	}
 	return out
+}
+
+// letterAt reports whether s holds a letter at the byte i.
+func letterAt(s string, i int) bool {
+	c, _ := utf8.DecodeRuneInString(s[i:])
+	return unicode.IsLetter(c)
+}
+
+// letterBefore reports whether s holds a letter just before the byte i.
+func letterBefore(s string, i int) bool {
+	c, _ := utf8.DecodeLastRuneInString(s[:i])
+	return unicode.IsLetter(c)
 }

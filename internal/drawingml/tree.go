@@ -60,6 +60,9 @@ type Tree struct {
 	// Word97Breaks sets TextBody.Word97Breaks of the text of the shapes
 	// and of the cells of the tables, as PowerPoint breaks the lines.
 	Word97Breaks bool
+	// LineBaselines sets TextBody.LineBaselines of the text of the shapes
+	// and of the cells of the tables, as PowerPoint places the lines.
+	LineBaselines bool
 	// Fields gives the text of the fields, such as the slide number.
 	Fields Fields
 	// Chart draws the chart of a graphic frame, and returns false if it
@@ -695,6 +698,7 @@ func (t *Tree) text(n roxmltree.Node, sp *shapeProps, ph *Placeholder, pics Pict
 	}
 	tb := t.Colors.ParseTextBody(body, &list, &run, bs, t.Fields)
 	tb.Word97Breaks = t.Word97Breaks
+	tb.LineBaselines = t.LineBaselines
 	tb.ResolvePictures(pics)
 	return tb
 }

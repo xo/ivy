@@ -350,7 +350,10 @@ func (w *writer) style(i int) *Style {
 }
 
 // usedRange returns the range of the cells that hold data or a visible
-// style, the merged cells and the images.
+// style, the merged cells and the images. A cell of Excel that holds an
+// empty text (Cell.EmptyValue) counts: Excel prints the pages of the
+// column D of the sheets of poi/xlsx/56278.xlsx, whose cells hold only
+// empty texts, without ink.
 func (w *writer) usedRange() (Range, bool) {
 	r := Range{Row0: math.MaxInt, Col0: math.MaxInt, Row1: -1, Col1: -1}
 	add := func(row0, col0, row1, col1 int) {
@@ -359,7 +362,7 @@ func (w *writer) usedRange() (Range, bool) {
 	}
 	for _, row := range w.sh.Rows {
 		for _, c := range row.Cells {
-			if c.Text != "" || len(c.Runs) > 0 || w.style(c.Style).visible() {
+			if c.holds() || w.style(c.Style).visible() {
 				add(row.Index, c.Col, row.Index, c.Col)
 			}
 		}
@@ -689,14 +692,17 @@ func (w *writer) printRange(r Range) error {
 		// Excel prints the 5 bands of the 6 of
 		// libreoffice/xlsx/tdf130959.xlsx down to the last row of the
 		// sheet, although 3 of them show nothing after the row 14, and only
-		// the first page of the last band.
+		// the first page of the last band. Each page of a band whose print
+		// titles show something has ink: Excel prints the second page of
+		// the last band of the sheet "Sheet 2" of poi/xlsx/47737.xlsx,
+		// which holds only the rows of its print titles.
 		br := r
 		if i == len(bands)-1 {
 			own := band
 			if i > 0 && len(titleCols) > 0 {
 				own = slices.DeleteFunc(slices.Clone(band), func(c int) bool { return slices.Contains(titleCols, c) })
 			}
-			if last := w.lastRow(r, own); last >= r.Row0 {
+			if last := w.lastRow(r, own); last >= r.Row0 && !w.titlesShow(own) {
 				br.Row1 = last
 			}
 		}
@@ -820,9 +826,21 @@ func (w *writer) titlesInPlace(row0, row1 int) bool {
 	return t != nil && row0 <= t.First && t.Last <= row1
 }
 
+// titlesShow reports whether the rows of the print titles show something
+// in the columns of band, which are sorted.
+func (w *writer) titlesShow(band []int) bool {
+	t := w.sh.TitleRows
+	if t == nil || len(band) == 0 {
+		return false
+	}
+	r := Range{Row0: max(0, t.First), Row1: min(t.Last, MaxRows-1), Col0: band[0], Col1: band[len(band)-1]}
+	return r.Row0 <= r.Row1 && w.lastRow(r, band) >= r.Row0
+}
+
 // lastRow returns the last row of the range r that shows something in the
-// columns of band, or r.Row0-1 when no row does: a cell with text or with
-// a style that draws, a merged cell, or an image. The columns of band are
+// columns of band, or r.Row0-1 when no row does: a cell with text, with an
+// empty text (usedRange) or with a style that draws, a merged cell, or an
+// image. The columns of band are
 // sorted. A sheet that prints the headings shows each
 // row, with its heading, as the first band of
 // libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx prints.
@@ -858,7 +876,7 @@ func (w *writer) lastRow(r Range, band []int) int {
 			return row.Index
 		}
 		for _, c := range row.Cells {
-			if in(c.Col, c.Col) && (c.Text != "" || len(c.Runs) > 0 || w.style(c.Style).visible()) {
+			if in(c.Col, c.Col) && (c.holds() || w.style(c.Style).visible()) {
 				return row.Index
 			}
 		}
@@ -1121,6 +1139,11 @@ func fontCSS(b *strings.Builder, f, def Font, s float64) {
 	}
 	if f.Color.A != 0 {
 		b.WriteString("color:" + hex(f.Color) + ";")
+	}
+	if f.HasCharset {
+		// the layout draws a font that neither ivy nor Windows has with
+		// the font that Office draws for it in the charset (D104)
+		b.WriteString("-ivy-font-charset:" + strconv.Itoa(int(f.Charset)) + ";")
 	}
 	b.WriteString(vertAlignCSS(f, def, s))
 }
@@ -2445,7 +2468,7 @@ func (w *writer) derive(style int, res *condResult) int {
 	if w.derived == nil {
 		w.derived = map[derivedKey]int{}
 	}
-	w.extra = append(w.extra, applyDiffs(*w.style(style), res.diffs, res.fill))
+	w.extra = append(w.extra, applyDiffs(*w.style(style), res.diffs, res.fill, w.sh.RightToLeft))
 	i := max(1, len(w.wb.Styles)) + len(w.extra) - 1
 	w.derived[k] = i
 	return i
@@ -2455,17 +2478,25 @@ func (w *writer) derive(style int, res *condResult) int {
 // style: Excel draws the right border of its cell at the right, of the
 // style right, and the bottom border of its cell at the bottom, of the
 // style bottom, as poi/xlsx/structured-refs-lots-with-lookups.xlsx shows.
+// In a sheet from right to left, the last column and its right border are
+// at the left.
 // A merged cell keeps a border of its own where those cells have none.
 func (w *writer) mergeStyle(style, right, bottom int) int {
 	st := w.style(style)
-	r, b := w.style(right).Borders[1], w.style(bottom).Borders[2]
+	// the side of the last column: the right, or the left in a sheet from
+	// right to left, whose styles hold the right border at the left
+	side := 1
+	if w.sh.RightToLeft {
+		side = 3
+	}
+	r, b := w.style(right).Borders[side], w.style(bottom).Borders[2]
 	if r.Width <= 0 {
-		r = st.Borders[1]
+		r = st.Borders[side]
 	}
 	if b.Width <= 0 {
 		b = st.Borders[2]
 	}
-	if r == st.Borders[1] && b == st.Borders[2] {
+	if r == st.Borders[side] && b == st.Borders[2] {
 		return style
 	}
 	k := derivedKey{style: style, edges: [2]int{right + 1, bottom + 1}}
@@ -2479,7 +2510,7 @@ func (w *writer) mergeStyle(style, right, bottom int) int {
 		w.derived = map[derivedKey]int{}
 	}
 	merged := *st
-	merged.Borders[1], merged.Borders[2] = r, b
+	merged.Borders[side], merged.Borders[2] = r, b
 	w.extra = append(w.extra, merged)
 	i := max(1, len(w.wb.Styles)) + len(w.extra) - 1
 	w.derived[k] = i
@@ -2550,9 +2581,12 @@ func (w *writer) anchored(cell *Cell, st *Style, m *mergeState) bool {
 // page: the alignment of the style. In a sheet from right to left, a text
 // of the alignment General goes to the right when its first letter with a
 // direction is of a script from right to left, such as Hebrew, as Excel
-// reads the direction of a text from its letters. A text of the alignment
-// General that goes up goes to the right in every sheet of Excel. A number of the
-// alignment General goes to the right in every sheet, as the numbers of
+// reads the direction of a text from its letters. In a sheet from left to
+// right, it goes to the right when it starts with such a letter
+// (leadsRTL). A text of the alignment
+// General that goes up goes to the right in every sheet of Excel. align
+// returns "" or "general" for a number of the alignment General: the class
+// n of the cell puts it at the right in every sheet, as the numbers of
 // libreoffice/xls/forum-mso-en4-368528.xls print.
 func (w *writer) align(cell *Cell, st *Style) string {
 	if cell == nil || cell.Kind != KindText || (st.HAlign != "" && st.HAlign != "general") {
@@ -2564,10 +2598,48 @@ func (w *writer) align(cell *Cell, st *Style) string {
 	if w.wb.Excel && st.Rotation == 90 {
 		return "right"
 	}
+	// and a text that goes down, at -1 to -89 degrees, as the probe
+	// c126-rot.xlsx of round 23 of the review prints
+	if w.wb.Excel && st.Rotation < 0 && st.Rotation > -90 {
+		return "right"
+	}
 	if w.sh.RightToLeft && rtlText(cell) {
 		return "right"
 	}
+	if w.wb.Excel && !w.sh.RightToLeft && leadsRTL(cell) {
+		return "right"
+	}
 	return st.HAlign
+}
+
+// leadsRTL reports whether the first character of the text of a cell after
+// its digits and spaces is a letter of a script from right to left. Excel
+// puts a text of the alignment General that starts so at the right of its
+// cell in a sheet from left to right, whatever its reading order: the
+// probe c126-rtl.xlsx of round 23 of the review prints "שלום abc" and
+// "123 שלום" at the right, and "abc שלום", "(שלום)" and "- مرحبا" at the
+// left.
+func leadsRTL(cell *Cell) bool {
+	text := cell.Text
+	if len(cell.Runs) > 0 {
+		var b strings.Builder
+		for _, r := range cell.Runs {
+			b.WriteString(r.Text)
+		}
+		text = b.String()
+	}
+	for _, r := range text {
+		if unicode.IsSpace(r) || (r >= '0' && r <= '9') {
+			continue
+		}
+		return rtlLetter(r)
+	}
+	return false
+}
+
+// rtlLetter reports whether r is a letter of a script from right to left.
+func rtlLetter(r rune) bool {
+	return unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko)
 }
 
 // flow returns the alignment of the text of a cell of the style st along
@@ -2608,7 +2680,7 @@ func rtlText(cell *Cell) bool {
 func firstStrong(s string) (rtl, ok bool) {
 	for _, r := range s {
 		switch {
-		case unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko):
+		case rtlLetter(r):
 			return true, true
 		case unicode.IsLetter(r):
 			return false, true
@@ -3273,7 +3345,7 @@ func splitAt(c *Cell, at int) (left, right Cell) {
 // whole, in their narrow columns, from the bottom of their cells.
 func (w *writer) rotateCSS(cell *Cell, st *Style) string {
 	css := "transform:rotate(" + strconv.Itoa(-st.Rotation) + "deg)"
-	if (st.Rotation != 90 && st.Rotation != -90) || st.Wrap || st.Shrink || strings.ContainsAny(cell.Text, "\r\n") {
+	if st.Wrap || st.Shrink || strings.ContainsAny(cell.Text, "\r\n") {
 		return css
 	}
 	size := st.Font.Size
@@ -3284,6 +3356,9 @@ func (w *writer) rotateCSS(cell *Cell, st *Style) string {
 		size = 11
 	}
 	long := (w.textWidth(cell, st) - st.Indent - 2*cellPadding) * w.scale
+	if st.Rotation != 90 && st.Rotation != -90 {
+		return w.turnCSS(cell, st, long, size*w.scale*rotatedLine)
+	}
 	d := (long - size*w.scale*rotatedLine) / 2
 	if d <= 0 {
 		return css
@@ -3296,6 +3371,39 @@ func (w *writer) rotateCSS(cell *Cell, st *Style) string {
 		css = "transform:translateY(" + m + ") rotate(" + strconv.Itoa(-st.Rotation) + "deg)"
 	}
 	return "margin-left:" + m + ";margin-right:" + m + ";" + css
+}
+
+// turnCSS returns the style of the span of a text of one line, long points
+// long and line points high, that a sheet of Excel turns by an angle other
+// than 90 and -90 degrees. The layout turns the span around its middle.
+// Excel puts the box around the turned line at the side of the cell of the
+// alignment of the text, and at the top, the middle or the bottom of the
+// cell, as the probe c126-rot.xlsx of round 23 of the review prints at
+// the angles from 1 to 179 of Office Open XML. The span moves by the half
+// of what that box is wider and higher than the span.
+func (w *writer) turnCSS(cell *Cell, st *Style, long, line float64) string {
+	rotate := "rotate(" + strconv.Itoa(-st.Rotation) + "deg)"
+	if !w.wb.Excel || long <= 0 {
+		return "transform:" + rotate
+	}
+	sin, cos := math.Sincos(float64(st.Rotation) * math.Pi / 180)
+	sin, cos = math.Abs(sin), math.Abs(cos)
+	dx := (long*cos + line*sin - long) / 2
+	dy := (long*sin + line*cos - line) / 2
+	switch w.align(cell, st) {
+	case "right":
+		dx = -dx
+	case "center", "centerContinuous":
+		dx = 0
+	}
+	switch st.VAlign {
+	case "top":
+	case "center", "justify", "distributed":
+		dy = 0
+	default:
+		dy = -dy
+	}
+	return "transform:translate(" + pt(dx) + "," + pt(dy) + ") " + rotate
 }
 
 // rotatedLine is the height of a line of text for each point of its font,

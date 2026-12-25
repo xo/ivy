@@ -644,7 +644,7 @@ func cielabToRGB(components []ComponentData, bitDepth uint8, lab *cieLab, c canc
 	ob := lab.ob.unwrapOr(shl32(1, uint32(bitDepth-2)) + shl32(1, uint32(bitDepth-3)))
 
 	divisor := func(prec uint8) float32 {
-		return float32(shlI32(1, uint32(prec)) - 1)
+		return float32(shl32(1, uint32(prec)) - 1)
 	}
 
 	// Copied from OpenJPEG.

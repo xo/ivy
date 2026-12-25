@@ -32,11 +32,21 @@ const (
 	pictureRaster pictureKind = iota
 	pictureMetafile
 	pictureSVG
+	pictureVector
 )
 
+// Vector is a picture that draws itself onto the display list, such as a
+// picture of QuickDraw.
+type Vector interface {
+	// Size returns the size of the picture in points.
+	Size() (width, height float64)
+	// Draw draws the picture into the rectangle dst of the user space of d.
+	Draw(d display.Device, dst okage.Rect)
+}
+
 // Picture is an image that a document embeds: a raster image, such as PNG,
-// JPEG, GIF, BMP, TIFF or WebP, a metafile of Windows, or SVG. It decodes
-// its data once, on the first draw. It is safe for concurrent use.
+// JPEG, GIF, BMP, TIFF or WebP, a metafile of Windows, SVG, or a Vector. It
+// decodes its data once, on the first draw. It is safe for concurrent use.
 type Picture struct {
 	data []byte
 	cfg  ivy.Config
@@ -61,12 +71,23 @@ type Picture struct {
 	meta *metafile.Picture
 	tree *svg.Tree
 	err  error
+
+	// open opens the Vector of a picture of NewVectorPicture, and vec is
+	// the Vector that it opened.
+	open func() (Vector, error)
+	vec  Vector
 }
 
 // NewPicture returns the picture of data. It decodes nothing yet. The
 // picture keeps data, so the caller must not change it.
 func NewPicture(data []byte, cfg ivy.Config) *Picture {
 	return &Picture{data: data, cfg: cfg, lim: cfg.Limits.WithDefaults()}
+}
+
+// NewVectorPicture returns the picture that open opens. It calls open once,
+// on the first draw.
+func NewVectorPicture(open func() (Vector, error), cfg ivy.Config) *Picture {
+	return &Picture{cfg: cfg, lim: cfg.Limits.WithDefaults(), open: open}
 }
 
 // recolorMu guards the recolors of the pictures.
@@ -85,7 +106,7 @@ func (p *Picture) Recolor(r Recolor) *Picture {
 	if q, ok := p.recolors[r]; ok {
 		return q
 	}
-	q := &Picture{data: p.data, cfg: p.cfg, lim: p.lim, base: p, recolor: r}
+	q := &Picture{data: p.data, cfg: p.cfg, lim: p.lim, base: p, recolor: r, open: p.open}
 	if p.recolors == nil {
 		p.recolors = make(map[Recolor]*Picture)
 	}
@@ -101,7 +122,7 @@ func (p *Picture) decode(ctx context.Context) error {
 				return
 			}
 			b := p.base
-			p.kind, p.img, p.meta, p.tree = b.kind, b.img, b.meta, b.tree
+			p.kind, p.img, p.meta, p.tree, p.vec = b.kind, b.img, b.meta, b.tree, b.vec
 			if p.kind == pictureRaster {
 				p.img = p.recolor.Apply(p.img)
 			}
@@ -114,6 +135,14 @@ func (p *Picture) decode(ctx context.Context) error {
 				p.err = fmt.Errorf("decoding picture: panic: %v: %w", r, ivy.ErrFormat)
 			}
 		}()
+		if p.open != nil {
+			p.kind = pictureVector
+			p.vec, p.err = p.open()
+			if p.err == nil && p.vec == nil {
+				p.err = fmt.Errorf("decoding vector picture: %w", ivy.ErrFormat)
+			}
+			return
+		}
 		data := p.data
 		if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
 			// a picture that gzip compresses, such as EMZ, WMZ or SVGZ
@@ -195,6 +224,9 @@ func (p *Picture) Size(ctx context.Context) (float64, float64, bool) {
 	case pictureSVG:
 		s := p.tree.Size()
 		return float64(s.Width()), float64(s.Height()), true
+	case pictureVector:
+		w, h := p.vec.Size()
+		return w, h, true
 	}
 	b := p.img.Bounds()
 	return float64(b.Dx()), float64(b.Dy()), true
@@ -284,6 +316,13 @@ func (p *Picture) Draw(ctx context.Context, dev display.Device, dst okage.Rect, 
 			defer dev.EndGroup()
 		}
 		return p.meta.Draw(ctx, dev, full)
+	case pictureVector:
+		if opacity < 1 {
+			dev.BeginGroup(display.Group{Opacity: float32(unit(opacity)), Isolated: true})
+			defer dev.EndGroup()
+		}
+		p.vec.Draw(dev, full)
+		return nil
 	case pictureSVG:
 		return p.drawSVG(dev, full, opacity, scale)
 	}

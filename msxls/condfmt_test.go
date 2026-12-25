@@ -51,7 +51,7 @@ func frtHeader(typ int) []byte {
 // Excel 2007.
 func condWorkbook() []byte {
 	// a DXFN with a solid fill of the color 10 of the palette in back, red
-	dxfn := append(u32(0xA03BFFFF&^(1<<16|1<<18)|1<<29), u16(0x8000)...)
+	dxfn := append(binary.LittleEndian.AppendUint32(nil, 0xA03BFFFF&^(1<<16|1<<18)|1<<29), u16(0x8000)...)
 	dxfn = append(dxfn, u16(1<<10, 10<<7|64)...)
 	// a rule of a cell value greater than 3: PtgInt
 	cf := biffRec(recCF, []byte{ctCellValue, 5}, u16(3, 0), dxfn, []byte{ptgInt}, u16(3))

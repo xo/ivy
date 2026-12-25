@@ -114,7 +114,8 @@ type region struct {
 // Open opens a RAW file. It returns an error that wraps ivy.ErrFormat if src
 // is not a RAW file that the package reads. A file that holds no JPEG that the
 // package decodes opens, and lists no preview.
-func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error) {
+func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err error) {
+	defer recoverTo("opening camera raw", &err)
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -128,7 +129,6 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error
 		return nil, fmt.Errorf("short camera raw file: %w", ivy.ErrFormat)
 	}
 	var regions []region
-	var err error
 	switch {
 	case bytes.HasPrefix(head, []byte(rafMagic)):
 		regions, err = d.readRAF()
@@ -200,7 +200,8 @@ func (d *Document) preview(p preview) ivy.Preview {
 	return ivy.Preview{
 		Kind: ivy.Thumbnail,
 		Size: p.size,
-		Decode: func(ctx context.Context) (image.Image, error) {
+		Decode: func(ctx context.Context) (_ image.Image, err error) {
+			defer recoverTo("decoding camera raw preview", &err)
 			buf, err := raster.ReadAll(io.NewSectionReader(d.src, p.off, p.n), d.lim.MaxMemory)
 			if err != nil {
 				return nil, err
@@ -232,6 +233,16 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 		return image.Config{}, fmt.Errorf("reading preview: %w: %w", ivy.ErrFormat, err)
 	}
 	return cfg, nil
+}
+
+// recoverTo turns a panic into an error that wraps ivy.ErrFormat, and sets
+// *err to it. An entry point of the package defers it, because a file must
+// never crash ivy (D5). A fuzz test still sees the panic in the text of the
+// error.
+func recoverTo(what string, err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("%s: panic: %v: %w", what, p, ivy.ErrFormat)
+	}
 }
 
 // openReader reads r to its end, and opens it. It returns ivy.ErrNoPreview if

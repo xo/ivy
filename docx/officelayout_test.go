@@ -103,6 +103,12 @@ func TestFloatTableCompat(t *testing.T) {
 	if strings.Contains(html, "66.6pt") || !strings.Contains(html, " 72pt;") {
 		t.Errorf("expected the table at tblpX in mode 15:\n%s", html)
 	}
+	// Word puts the edge of the table of a file that names no mode at
+	// tblpX too (docx/testdata/float-t-*.docx).
+	html, _ = convertHTML(t, fixture.DOCX(body))
+	if strings.Contains(html, "66.6pt") || !strings.Contains(html, " 72pt;") {
+		t.Errorf("expected the table at tblpX without a mode:\n%s", html)
+	}
 }
 
 // TestRunBorderOutline checks that the runs of the same border have one

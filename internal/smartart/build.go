@@ -41,6 +41,11 @@ type node struct {
 	// node of lin fill, when their custom sizes make them smaller than the
 	// node, and 0 when they fill it. lin made the node that much smaller.
 	fill float64
+	// growX and growY are the factors by which lin made a composite larger
+	// along its line, to hold a child that the user made larger, or 0 or
+	// 1 for none. The composite places its children in the middle of the
+	// box without the growth.
+	growX, growY float64
 
 	// pos and cnt place the point of the node in the set of its forEach,
 	// from 1.

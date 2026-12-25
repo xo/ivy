@@ -140,6 +140,9 @@ type odtConverter struct {
 	paraW    *strings.Builder
 	paraMark int
 	paraTop  float64
+	// paraLine holds the properties of the font of the lines of that
+	// paragraph (lineFont). See charTop.
+	paraLine odtProps
 	// atTop holds the frames that the converter wrote at the top of the
 	// paragraph that it writes, which its text leaves out. See topFrame.
 	atTop []roxmltree.Node

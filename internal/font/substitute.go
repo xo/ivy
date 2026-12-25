@@ -94,9 +94,10 @@ var officeCharsetSubstitutes = map[string]map[int]string{
 // does not matter.
 //
 // The layout draws the text of a font with it only when the program does
-// not have the font. fontdb.Find does not use it, so the metafiles, which
-// GDI draws with the font substitutes of Windows, and the measures of the
-// sheets keep their faces.
+// not have the font. The sheets measure the widths of the columns of a font
+// with no face with it too, through OfficeCharsetSubstitute. fontdb.Find
+// does not use it, so the metafiles, which GDI draws with the font
+// substitutes of Windows, keep their faces.
 func OfficeSubstitute(family string) (string, bool) {
 	s, ok := officeSubstitutes[strings.ToLower(strings.TrimSpace(family))]
 	return s, ok

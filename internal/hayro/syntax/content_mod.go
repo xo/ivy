@@ -8,21 +8,13 @@
 package syntax
 
 import (
+	"slices"
 	"strings"
 )
 
 // operandsThreshold is OPERANDS_THRESHOLD in hayro-syntax
 // src/content/mod.rs: scn with 32 DeviceN components and a pattern name.
 const operandsThreshold = 33
-
-// maxInlineImageDepth bounds the nesting of the scans of the content after
-// an inline image.
-//
-// Port: upstream scans the content after each candidate end of an inline
-// image with a new iterator, and that iterator can meet another inline
-// image. Upstream does not bound the nesting, so a crafted stream can take
-// exponential time. Past this depth, the scan takes the data as content.
-const maxInlineImageDepth = 4
 
 // Operator is Operator in hayro-syntax src/content/mod.rs. It is the
 // operator of a content stream.
@@ -72,7 +64,9 @@ type UntypedIter struct {
 	reader   *Reader
 	stack    Stack
 	operator Operator
-	depth    int
+	// inlineImages is the state of the search for the ends of the inline
+	// images of the stream.
+	inlineImages inlineImageState
 }
 
 // NewUntypedIter is UntypedIter::new in hayro-syntax src/content/mod.rs.
@@ -90,7 +84,7 @@ func EmptyUntypedIter() *UntypedIter {
 // the next instruction. The operands stay valid until the next call.
 func (it *UntypedIter) Next() (Instruction, bool) {
 	it.stack.clear()
-	op, ok := readInstruction(it.reader, &it.stack, it.depth)
+	op, ok := readInstruction(it.reader, &it.stack, &it.inlineImages)
 	if !ok {
 		return Instruction{}, false
 	}
@@ -99,7 +93,7 @@ func (it *UntypedIter) Next() (Instruction, bool) {
 }
 
 // readInstruction is read_instruction in hayro-syntax src/content/mod.rs.
-func readInstruction(r *Reader, stack *Stack, depth int) (Operator, bool) {
+func readInstruction(r *Reader, stack *Stack, inlineImages *inlineImageState) (Operator, bool) {
 	cur := r.clone()
 	for {
 		cur.SkipWhiteSpacesAndComments()
@@ -134,7 +128,7 @@ func readInstruction(r *Reader, stack *Stack, depth int) (Operator, bool) {
 			r.JumpToEnd()
 			return "", false
 		}
-		if operator == "BI" && !readInlineImage(r, stack, depth) {
+		if operator == "BI" && !readInlineImage(r, stack, inlineImages) {
 			return "", false
 		}
 		return operator, true
@@ -157,181 +151,194 @@ func readOperand(r *Reader, stack *Stack) bool {
 
 // readInlineImage is read_inline_image in hayro-syntax src/content/mod.rs.
 // It reads the dictionary and the data of an inline image, up to the EI
-// that content follows.
-func readInlineImage(r *Reader, stack *Stack, depth int) bool {
+// that imageEnd finds.
+func readInlineImage(r *Reader, stack *Stack, state *inlineImageState) bool {
 	inlineDict, ok := r.ReadWithoutContext[InlineImageDict]()
 	if !ok {
 		return false
 	}
 	dict := inlineDict.GetDict()
-	if !r.ReadWhiteSpace() {
-		return false
-	}
-	streamData, ok := r.Tail()
+
+	// One whitespace after "ID", which ASCIIHexDecode and ASCII85Decode
+	// don't need.
+	r.ReadWhiteSpace()
+
+	data, ok := r.Tail()
 	if !ok {
 		return false
 	}
-	startOffset := r.Offset()
-outer:
-	for {
-		tail, ok := r.Tail()
-		if !ok {
-			return false
-		}
-		pos, ok := findNeedle(tail, []byte("EI"))
-		if !ok {
-			break
-		}
-		if _, ok := r.ReadBytes(pos); !ok {
-			return false
-		}
-		if !r.PeekTag("EI") {
-			continue
-		}
-		if b, ok := r.PeekBytes(3); ok && !isWhiteSpaceCharacter(b[2]) {
-			r.ReadBytes(3)
-			continue
-		}
-		endOffset := r.Offset() - startOffset
-		imageData := streamData[:endOffset]
-		stream := newStream(imageData, dict)
-		// EI can appear inside the image data, so make sure that content
-		// follows.
-		rest, ok := r.Tail()
-		if !ok {
-			return false
-		}
-		tail = rest[2:]
-		findReader := NewReader(tail)
-		var binary binaryTracker
-		isContent, hasIsContent := false, false
-		nextBi, hasNextBi := findNeedle(tail, []byte("BI"))
-		for !findReader.AtEnd() {
-			offset := findReader.Offset()
-			if hasNextBi && nextBi < offset {
-				var bi int
-				bi, hasNextBi = findNeedle(tail[offset:], []byte("BI"))
-				nextBi = offset + bi
-			}
-			ei, hasEi := findNeedle(tail[offset:], []byte("EI"))
-			ei += offset
-			if !hasEi && !hasNextBi {
-				break
-			}
-			nextPos, isEi := nextBi, false
-			if hasEi && (!hasNextBi || ei <= nextBi) {
-				nextPos, isEi = ei, true
-			}
-			if _, ok := findReader.ReadBytes(nextPos - offset); !ok {
-				return false
-			}
-			if isEi {
-				if binary.foundBefore(tail, nextPos) {
-					if _, ok := r.ReadBytes(2); !ok {
-						return false
-					}
-					continue outer
-				}
-				if !hasIsContent {
-					isContent, hasIsContent = startsWithContent(tail, depth+1), true
-				}
-				if !isContent {
-					if _, ok := r.ReadBytes(2); !ok {
-						return false
-					}
-					continue outer
-				}
-			} else {
-				cloned := findReader.clone()
-				if _, ok := cloned.ReadBytes(2); !ok {
-					return false
-				}
-				if _, ok := cloned.ReadWithoutContext[InlineImageDict](); ok {
-					break
-				}
-			}
-			if _, ok := findReader.ReadU8(); !ok {
-				return false
-			}
-		}
-		if !stack.push(stream) {
-			return false
-		}
-		if _, ok := r.ReadBytes(2); !ok {
-			return false
-		}
-		r.SkipWhiteSpaces()
-		break
+	end, ok := imageEnd(data, state)
+	if !ok {
+		r.JumpToEnd()
+		return false
 	}
+
+	if !stack.push(newStream(data[:end], dict)) {
+		return false
+	}
+	if _, ok := r.ReadBytes(end + 2); !ok {
+		return false
+	}
+	r.SkipWhiteSpaces()
 	return true
 }
 
-// startsWithContent is starts_with_content in hayro-syntax
-// src/content/mod.rs. It reports whether data starts with operators of
-// content, and not with image data.
-func startsWithContent(data []byte, depth int) bool {
-	if depth > maxInlineImageDepth {
-		return true
-	}
-	it := NewTypedIter(data)
-	it.untyped.depth = depth
-	counter := 0
+// inlineImageState is InlineImageState in hayro-syntax src/content/mod.rs.
+type inlineImageState struct {
+	// noEndAhead reports that no later EI is followed by content.
+	noEndAhead bool
+}
+
+// imageEnd is image_end in hayro-syntax src/content/mod.rs. It returns the
+// offset of the EI that ends the inline image in data: the first EI that
+// content follows, or else the first EI after a white space, or else the
+// first EI.
+func imageEnd(data []byte, state *inlineImageState) (int, bool) {
+	first, firstAfterWhiteSpace := -1, -1
+	pos := 0
+
 	for {
-		op, ok := it.Next()
+		found, ok := findNeedle(data[pos:], []byte("EI"))
 		if !ok {
-			return false
+			break
 		}
-		// 20 valid operators in a row are very unlikely in image data.
-		if counter >= 20 {
-			return true
+		ei := pos + found
+		pos = ei + 2
+
+		if !isImageEnd(data, ei) {
+			continue
 		}
-		switch op.(type) {
-		case NextLineAndShowText, ShowText, ShowTexts, ShowTextWithParameters:
-			return true
+
+		if first < 0 {
+			first = ei
 		}
-		counter++
+
+		if ei > 0 && isWhiteSpaceCharacter(data[ei-1]) && firstAfterWhiteSpace < 0 {
+			firstAfterWhiteSpace = ei
+		}
+
+		if state.noEndAhead {
+			break
+		}
+
+		if followsContent(data[ei+2:]) {
+			return ei, true
+		}
 	}
+
+	state.noEndAhead = true
+
+	if firstAfterWhiteSpace >= 0 {
+		return firstAfterWhiteSpace, true
+	}
+	return first, first >= 0
 }
 
-// binaryTracker is BinaryTracker in hayro-syntax src/content/mod.rs. A byte
-// that is not ASCII outside a string means that the data is still image
-// data.
-type binaryTracker struct {
-	pos         int
-	stringDepth int
-	escaped     bool
-	found       bool
+// isImageEnd is is_image_end in hayro-syntax src/content/mod.rs. It reports
+// whether data holds EI at pos, followed by a white space or the end.
+func isImageEnd(data []byte, pos int) bool {
+	if pos+2 > len(data) || data[pos] != 'E' || data[pos+1] != 'I' {
+		return false
+	}
+	return pos+2 == len(data) || isWhiteSpaceCharacter(data[pos+2])
 }
 
-// foundBefore is BinaryTracker::found_before in hayro-syntax
-// src/content/mod.rs.
-func (t *binaryTracker) foundBefore(data []byte, end int) bool {
-	if t.found || end <= t.pos {
-		return t.found
-	}
-	for i, b := range data[t.pos:end] {
+// followsContent is follows_content in hayro-syntax src/content/mod.rs. It
+// reports whether the first 256 bytes of data look like the operands and
+// the operators of a content stream, and not like the data of an image.
+func followsContent(data []byte) bool {
+	const window = 256
+
+	truncated := len(data) > window
+	data = data[:min(len(data), window)]
+	i := 0
+
+	for i < len(data) {
+		b := data[i]
+
 		switch {
-		case t.stringDepth > 0:
-			switch {
-			case t.escaped:
-				t.escaped = false
-			case b == '\\':
-				t.escaped = true
-			case b == '(':
-				t.stringDepth++
-			case b == ')':
-				t.stringDepth--
+		case isWhiteSpaceCharacter(b):
+			i++
+		case b == '%':
+			for i < len(data) && data[i] != '\n' && data[i] != '\r' {
+				i++
 			}
-		case b >= 0x80:
-			t.found = true
-			t.pos += i
-			return true
 		case b == '(':
-			t.stringDepth = 1
+			depth := 0
+			for i < len(data) {
+				switch data[i] {
+				case '\\':
+					i++
+				case '(':
+					depth++
+				case ')':
+					depth--
+				}
+				i++
+				if depth == 0 {
+					break
+				}
+			}
+		case b == '<' && i+1 < len(data) && data[i+1] == '<',
+			b == '>' && i+1 < len(data) && data[i+1] == '>':
+			i += 2
+		case b == '<':
+			i++
+			for i < len(data) && data[i] != '>' {
+				if !isHexDigit(data[i]) && !isWhiteSpaceCharacter(data[i]) {
+					return false
+				}
+				i++
+			}
+			i++
+		case b == '[' || b == ']':
+			i++
+		case b == '/':
+			i++
+			for i < len(data) && isRegularCharacter(data[i]) {
+				i++
+			}
+		case b == ')' || b == '>' || b == '{' || b == '}':
+			return false
+		case b >= 0x80:
+			return false
+		default:
+			start := i
+			for i < len(data) && isRegularCharacter(data[i]) {
+				i++
+			}
+			token := data[start:i]
+			isNumber := !slices.ContainsFunc(token, func(c byte) bool {
+				return !isDigit(c) && c != '.' && c != '+' && c != '-'
+			})
+			isOperator := len(token) <= 3 && !slices.ContainsFunc(token, func(c byte) bool {
+				return !isASCIIAlphanumeric(c) && c != '*' && c != '\'' && c != '"'
+			})
+
+			if truncated && i == len(data) && (isNumber || isOperator || len(token) < 5) {
+				return true
+			}
+
+			switch string(token) {
+			case "BI":
+				return true
+			case "ID", "EI":
+				return false
+			case "true", "false", "null":
+			default:
+				if !isNumber && !isOperator {
+					return false
+				}
+			}
 		}
 	}
-	t.pos = end
-	return false
+
+	return true
+}
+
+// isASCIIAlphanumeric is u8::is_ascii_alphanumeric of Rust.
+func isASCIIAlphanumeric(c byte) bool {
+	return isDigit(c) || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }
 
 // TypedIter is TypedIter in hayro-syntax src/content/mod.rs. It iterates

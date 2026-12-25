@@ -11,7 +11,8 @@
 // Letter for an HTML file, and the page of an ebook, 6 by 9 inches, for an
 // HTMLZ file. Page lays out the document only as far as the page that a
 // program asks for. An HTML file reads the files that it links to from the
-// folder of WithDir (D22).
+// folder of WithDir (D22). A document whose root element and metadata.opf
+// name no language takes the field Language of ivy.Config (D121).
 //
 // The package html of ivy has the same name as the package html of okage
 // and of the standard library. A program that imports two of them renames
@@ -87,6 +88,8 @@ type Document struct {
 	fonts ebook.Fonts
 	// paper is the paper of the configuration, or zero (D32).
 	paper ivy.Paper
+	// lang is the language of the configuration, or empty (D121).
+	lang string
 	// fsys holds the document and its resources. For an HTML file, it holds
 	// the document over the folder of WithDir, or only the document, because
 	// an ivy.Source has no folder.
@@ -123,7 +126,7 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 		return nil, fmt.Errorf("opening html: %w", err)
 	}
 	defer ebook.Recover("opening html", &err)
-	d = &Document{lim: o.cfg.Limits.WithDefaults(), log: o.cfg.Log(), fonts: ebook.FontsOf(o.cfg), paper: o.cfg.Paper}
+	d = &Document{lim: o.cfg.Limits.WithDefaults(), log: o.cfg.Log(), fonts: ebook.FontsOf(o.cfg), paper: o.cfg.Paper, lang: ebook.ConfigLanguage(o.cfg)}
 	var magic [4]byte
 	if n, _ := src.ReadAt(magic[:], 0); n == len(magic) && string(magic[:]) == "PK\x03\x04" {
 		err = d.openHTMLZ(ctx, src, o.cfg)
@@ -308,7 +311,8 @@ func (d *Document) head() (ebook.Head, error) {
 
 // source returns the file as a source for the layout: the document and its
 // resources, and a style sheet. An HTMLZ file is an ebook, and takes the
-// page of an ebook. An HTML file takes a page of US Letter.
+// page of an ebook. An HTML file takes a page of US Letter. A document that
+// names no language takes the language of the configuration (D121).
 func (d *Document) source() (src layout.Source, err error) {
 	defer ebook.Recover("reading html", &err)
 	info, err := d.Describe(context.Background())
@@ -325,6 +329,9 @@ func (d *Document) source() (src layout.Source, err error) {
 		src.StyleSheets = []string{ebook.BookStyleFor(d.paper)}
 		src.MediaType = ebook.BookMediaType
 		src.FontSize = ebook.BookFontSize
+	}
+	if info.Language == "" && d.lang != "" {
+		src.StyleSheets = append(src.StyleSheets, ebook.LanguageStyle(d.lang))
 	}
 	return src, nil
 }

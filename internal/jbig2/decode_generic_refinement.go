@@ -12,8 +12,6 @@ package jbig2
 // refinement_decode_loop!. Go writes it as a function, and passes the
 // gathering of the context as a function value.
 
-import "math"
-
 // decodeGenericRefinementRegion is decode in hayro-jbig2
 // src/decode/generic_refinement.rs.
 func decodeGenericRefinementRegion(header *genericRefinementRegionHeader, reference *bitmap, ctx *decodeState) (regionBitmap, error) {
@@ -39,31 +37,14 @@ func decodeGenericRefinementRegionInto(header *genericRefinementRegionHeader, re
 		return ErrInvalidDimension
 	}
 
-	referenceDX, ok := referenceOffset(reference.xLocation, header.regionInfo.xLocation)
-	if !ok {
-		return ErrOverflowReferenceOffset
-	}
-	referenceDY, ok := referenceOffset(reference.yLocation, header.regionInfo.yLocation)
-	if !ok {
-		return ErrOverflowReferenceOffset
-	}
+	referenceDX := reference.xLocation - header.regionInfo.xLocation
+	referenceDY := reference.yLocation - header.regionInfo.yLocation
 
 	decoder := newArithmeticDecoder(data)
 	ctx.resetContexts(1 << header.template.contextBits())
 
 	return decodeRefinementBitmap(decoder, ctx.contexts, region, reference, referenceDX, referenceDY,
 		header.template, header.adaptiveTemplatePixels, header.tpgron, ctx.cancel)
-}
-
-// referenceOffset is the computation of reference_dx and reference_dy in
-// decode_into in hayro-jbig2 src/decode/generic_refinement.rs. It is r - h,
-// when both values and the result fit in an int32.
-func referenceOffset(r, h uint32) (int32, bool) {
-	if r > math.MaxInt32 || h > math.MaxInt32 {
-		return 0, false
-	}
-	// Two values in 0 to MaxInt32 always have a difference in an int32.
-	return int32(r) - int32(h), true
 }
 
 // genericRefinementRegionHeader is GenericRefinementRegionHeader in

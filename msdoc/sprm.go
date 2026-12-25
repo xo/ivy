@@ -48,6 +48,8 @@ const (
 	sprmPFPageBreak   = 0x2407
 	sprmPFNoLineNumb  = 0x240C
 	sprmPFNoAutoHyph  = 0x242A
+	sprmPFBeforeAuto  = 0x245B
+	sprmPFAfterAuto   = 0x245C
 	sprmPFInTable     = 0x2416
 	sprmPFTtp         = 0x2417
 	sprmPFInnerCell   = 0x244B
@@ -307,6 +309,10 @@ type pap struct {
 	borders            [sideCount]brc
 	left, right, first int // twips
 	before, after      int // twips
+	// autoBefore and autoAfter are set by sprmPFDyaBeforeAuto and
+	// sprmPFDyaAfterAuto for the automatic spacing of HTML, which takes the
+	// place of before and after (autoSpacing).
+	autoBefore, autoAfter bool
 	// lineMult is the spacing of the lines as a multiple of a single
 	// line, lineExact the exact height of a line in twips, and lineAtLeast
 	// the least height of a line in twips. Each is 0 for single lines.
@@ -576,6 +582,10 @@ func applyPap(p *pap, s sprm) {
 		p.keepNext = v != 0
 	case sprmPFNoAutoHyph:
 		p.noAutoHyph = v != 0
+	case sprmPFBeforeAuto:
+		p.autoBefore = v != 0
+	case sprmPFAfterAuto:
+		p.autoAfter = v != 0
 	case sprmPFWidowCtl:
 		p.noWidow = v == 0
 	case sprmPShd80:

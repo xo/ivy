@@ -16,6 +16,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -35,6 +36,45 @@ func TestInlineImage(t *testing.T) {
 		t.Error("Q")
 	}
 	expectEnd(t, it)
+}
+
+// TestInlineImageEnd tests the ends of inline images of the tests
+// inline_image_followed_by_comment and inline_image_end_before_ei_in_comment
+// of hayro (#1979).
+func TestInlineImageEnd(t *testing.T) {
+	ops := func(t *testing.T, content string) []string {
+		t.Helper()
+		var out []string
+		it := NewUntypedIter([]byte(content))
+		for {
+			op, ok := it.Next()
+			if !ok {
+				return out
+			}
+			out = append(out, string(op.Operator))
+		}
+	}
+	for _, c := range []struct {
+		name, content string
+		want          []string
+	}{
+		{
+			"followed by comment",
+			"q BI /W 1 /H 1 /BPC 8 /CS /G ID \x00 EI Q % RECEIVED\nq BI /W 1 /H 1 /BPC 8 /CS /G ID \x01 EI Q % RECEIVED\n",
+			[]string{"q", "BI", "Q", "q", "BI", "Q"},
+		},
+		{
+			"EI in a later comment",
+			"q BI /W 2 /H 2 /BPC 8 /CS /G /F /Fl ID x\x9cSHX\xf0\x00\x00\x03\xc4\x02\x01 EI Q\nq 0 0 1 rg 50 20 100 50 re f Q\n% EI\n",
+			[]string{"q", "BI", "Q", "q", "rg", "re", "f", "Q"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ops(t, c.content); !slices.Equal(got, c.want) {
+				t.Errorf("operators = %q, want %q", got, c.want)
+			}
+		})
+	}
 }
 
 func TestPngPredictor(t *testing.T) {
@@ -207,6 +247,8 @@ func FuzzNewPdf(f *testing.F) {
 		f.Add(data)
 	}
 	f.Add([]byte("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] >> endobj\n3 0 obj << /Contents 4 0 R >> endobj\n4 0 obj << /Length 5 >> stream\n0 0 m\nendstream endobj\n"))
+	f.Add(offsetBeforeHeaderPDF())
+	f.Add([]byte(objectsInStreamDataPDF))
 	f.Fuzz(func(_ *testing.T, data []byte) {
 		fuzzOne(data)
 	})

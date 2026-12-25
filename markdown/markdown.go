@@ -17,9 +17,11 @@
 // (D73).
 //
 // The layout puts the document on pages of US Letter, and Page
-// lays it out only as far as the page that a program asks for. The document
-// takes the East Asian language that the letters of the text show, so that
-// the layout takes the fonts of that language for the CJK characters.
+// lays it out only as far as the page that a program asks for. Markdown
+// names no language, so the document takes the field Language of
+// ivy.Config (D121). Without it, the document takes the East Asian language
+// that the letters of the text show. The layout takes the fonts of that
+// language for the CJK characters.
 //
 // An image of the text is a file next to the Markdown file. An ivy.Source
 // gives no folder, so a program gives it with WithDir (D22). Without it, or
@@ -150,7 +152,10 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 	}
 	text = text[frontMatter(text):]
 	d = &Document{lim: lim, log: o.cfg.Log(), fonts: ebook.FontsOf(o.cfg), paper: o.cfg.Paper, dir: o.dir, highlighter: o.highlight, text: text}
-	d.lang = ebook.TextLanguage(string(text[:min(len(text), maxLangScan)]))
+	d.lang = ebook.ConfigLanguage(o.cfg)
+	if d.lang == "" {
+		d.lang = ebook.TextLanguage(string(text[:min(len(text), maxLangScan)]))
+	}
 	doc := parse(text)
 	if err := checkTree(doc, lim); err != nil {
 		return nil, err

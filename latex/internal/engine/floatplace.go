@@ -77,13 +77,16 @@ const FloatPlacementSubstrate = `
 % above it and the box is \lineskip, and nothing comes between the box and the
 % first line of the float. The caption above a table took \baselineskip, 4pt more
 % than pdfLaTeX.
-\long\def\gotex@inlinefloat#1{\par\addvspace\intextsep\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\addvspace\intextsep}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
+\long\def\gotex@inlinefloat#1{\par\addvspace\intextsep\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\addvspace\intextsep}\gotex@ivyfloatreset\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
+%
+% ivy: a float sets its body with no indent and not centered, with
+% \gotex@ivyfloatreset of ivy_herefloat.go.
 %
 % ivy: a float that LaTeX sets here, such as a figure[h], ends as the output
 % routine ends it: \vskip\intextsep, and \lastskip zero, so the \addvspace
 % of a heading after it adds its space. ivy_herefloat.go marks the two
 % skips, so that a float at the top of a page keeps the old space.
-\long\def\gotex@herefloat#1{\par\addvspace\intextsep\gotex@floatskip0\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\vskip\intextsep\gotex@floatskip1\vskip\z@}\centering\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
+\long\def\gotex@herefloat#1{\par\addvspace\intextsep\gotex@floatskip0\vskip\lineskip\relax\nointerlineskip\begingroup\gotex@singlespace\def\end@float{\par\endgroup\vskip\intextsep\gotex@floatskip1\vskip\z@}\gotex@ivyfloatreset\def\@captype{#1}\@ifnextchar[\@gobbleopt\relax}
 \def\@float#1{\gotex@floatbegin{#1}}
 `
 
@@ -134,6 +137,9 @@ func (e *Engine) doFloatBegin() {
 		helper := "gotex@inlinefloat"
 		if here && !e.inTwoColumnRegion() && isStandardFloatEnv(env) {
 			helper = "gotex@herefloat"
+			if e.hereInParagraph(env, kind) { // ivy: see ivy_herefloat.go
+				return
+			}
 		}
 		e.push(append([]tok{csTok(helper)}, braceNameToks(kind)...))
 		return
@@ -151,7 +157,8 @@ func (e *Engine) doFloatBegin() {
 	// 1439 pages against a reference of 333.
 	e.beginGroup()
 	e.singleSpaceUnderSetspace() // setspace.sty:425-430, \@xfloat
-	box := e.typesetGroupToVbox(append([]tok{csTok("centering")}, body...))
+	// ivy: see ivy_herefloat.go
+	box := e.typesetGroupToVbox(append([]tok{csTok("gotex@ivyfloatreset")}, body...))
 	e.endGroup()
 	box.width = e.hsize
 	e.contribute(&floatNode{box: box, place: place, kind: kind})

@@ -56,8 +56,7 @@ are the differences:
    upstream does.
 
 The port keeps the faults of upstream. For example, a literal string skips
-all the ends of lines that follow an end of line, and an octal escape over
-255 gives no byte.
+all the ends of lines that follow an end of line.
 
 ## Limits
 

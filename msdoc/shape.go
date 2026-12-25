@@ -575,7 +575,9 @@ const (
 // text around the wrap polygon of a shape with tight or through wrap, and
 // around the box of a shape that turns with square wrap, on page 6 of
 // poi/doc/floating-pictures.doc. The polygon and the box turn with the
-// shape, and leave out the bleed.
+// shape, and leave out the bleed. Word wraps the text around the box of a
+// shape that does not turn, without the bleed of its line, as beside the
+// text box of repo/doc/float-f-late.doc.
 func wrapShape(d *drawn, pad float64) string {
 	if d.shape == nil || d.pic == nil {
 		return ""
@@ -584,10 +586,14 @@ func wrapShape(d *drawn, pad float64) string {
 	tight := d.wr == wrTight || d.wr == wrThrough
 	turns := odraw.Fixed(c.Value(odraw.PropRotation, 0)) != 0
 	polygon := tight && c.Complex(odraw.PropWrapPolygon) != nil
-	if !turns && !polygon {
-		return ""
-	}
 	r := odraw.Rect{Left: pad, Top: pad, Right: pad + d.pic.width, Bottom: pad + d.pic.height}
+	if !turns && !polygon {
+		if pad <= 0 {
+			return ""
+		}
+		return "-ivy-wrap-shape: polygon(" + num(r.Left) + "pt " + num(r.Top) + "pt, " + num(r.Right) + "pt " + num(r.Top) + "pt, " +
+			num(r.Right) + "pt " + num(r.Bottom) + "pt, " + num(r.Left) + "pt " + num(r.Bottom) + "pt)"
+	}
 	points := odraw.WrapPolygon(d.shape, c, r, tight)
 	if len(points) > 2*maxWrapPoints {
 		return ""
@@ -624,6 +630,11 @@ func (p *parser) writeTextbox(b *strings.Builder, d *drawn, f *floating) {
 	f.left, f.top = f.left-int(math.Round(pad*20)), f.top-int(math.Round(pad*20))
 	w, h := f.pic.width+2*pad, f.pic.height+2*pad
 	style := p.floatStyle(f, w, h)
+	if slices.ContainsFunc(style, func(v string) bool { return strings.HasPrefix(v, "-ivy-wrap-flow") }) {
+		if shape := wrapShape(d, pad); shape != "" {
+			style = append(style, shape)
+		}
+	}
 	out := p.shapeBuilder(b, f, style)
 	background := func() {
 		if d.obj != "" {

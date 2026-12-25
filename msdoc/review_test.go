@@ -623,6 +623,22 @@ func TestHangulLine(t *testing.T) {
 			t.Errorf("%s: got the line of Malgun Gothic %t, want %t:\n%s", tt.text, got, tt.want, b.String())
 		}
 	}
+	// In a paragraph of the line of Malgun Gothic, the Hangul keeps that
+	// line, and does not take the line of SimSun.
+	p.fonts[0] = font{name: "Malgun Gothic", generic: "sans-serif"}
+	ko := c
+	ko.ftc, ko.ftcEA = 0, 0
+	para := paragraph{runs: []run{{text: "Latin text of the line ", chp: ko}, {text: "가나", chp: c}}, mark: ko}
+	var b strings.Builder
+	p.writeParagraph(&b, para)
+	html := b.String()
+	i := strings.Index(html, "가나")
+	if i < 0 {
+		t.Fatalf("expected the Hangul:\n%s", html)
+	}
+	if span := html[strings.LastIndex(html[:i], "<span"):i]; strings.Contains(span, "line-height") {
+		t.Errorf("expected the line of the paragraph for the Hangul, got:\n%s", html)
+	}
 }
 
 // TestMarkLine checks that the line of the mark after a break at the end of
@@ -682,5 +698,44 @@ func TestCellWordBreak(t *testing.T) {
 	}
 	if css := testParser(nil, nil).css(letter); !strings.Contains(css, "td p, td h1, td h2, td h3, td h4, td h5, td h6 {\n  overflow-wrap: inherit;") {
 		t.Errorf("expected the paragraphs of a cell to inherit overflow-wrap:\n%s", css)
+	}
+}
+
+// TestPictureRaised checks that a picture of sprmCHpsPos goes down from
+// the baseline by its position, as Word lowers the equations of
+// poi/doc/20-force-on-a-current-s00.doc.
+func TestPictureRaised(t *testing.T) {
+	p := testParser(nil, nil)
+	c := defaultChp()
+	c.hpsPos = -8
+	var b strings.Builder
+	p.writeRun(&b, run{pic: &picture{name: "media/1.wmf", width: 62, height: 12}, chp: c})
+	if want := `style="width: 62.00pt; height: 12.00pt; vertical-align: -4pt"`; !strings.Contains(b.String(), want) {
+		t.Errorf("expected %q, got:\n%s", want, b.String())
+	}
+}
+
+// TestAutoSpacing checks the automatic spacing of sprmPFDyaBeforeAuto and
+// sprmPFDyaAfterAuto: 14 points, none before the first paragraph or after
+// the last paragraph of a cell, and none between two paragraphs of lists
+// (poi/doc/bug51890.doc).
+func TestAutoSpacing(t *testing.T) {
+	auto := pap{autoBefore: true, autoAfter: true, before: 100, after: 100}
+	list := auto
+	list.ilfo = 1
+	paras := []paragraph{
+		{pap: auto, end: 13},
+		{pap: auto, end: 13},
+		{pap: list, end: 13},
+		{pap: list, end: 13},
+		{pap: auto, end: 0x07},
+		{pap: pap{before: 100, after: 100}, end: 13},
+	}
+	autoSpacing(paras)
+	want := [][2]int{{0, 280}, {280, 280}, {280, 0}, {0, 280}, {280, 0}, {100, 100}}
+	for i, w := range want {
+		if got := [2]int{paras[i].pap.before, paras[i].pap.after}; got != w {
+			t.Errorf("paragraph %d: expected the spacing %v, got %v", i, w, got)
+		}
 	}
 }

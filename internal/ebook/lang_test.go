@@ -4,7 +4,39 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/xo/ivy"
 )
+
+func TestConfigLanguage(t *testing.T) {
+	for _, tt := range []struct {
+		tag, want string
+	}{
+		{"", ""},
+		{"zh", "zh"},
+		{"zh-Hant-TW", "zh-Hant-TW"},
+		{"en-US", "en-US"},
+		{"es-419", "es-419"},
+		{"x-private1", "x-private1"},
+		{"zh_TW", ""},
+		{"zh-", ""},
+		{"-zh", ""},
+		{"1a", ""},
+		{"verylongsub", ""},
+		{`zh"; color: red`, ""},
+		{"zh-" + strings.Repeat("a-", 40) + "a", ""},
+	} {
+		if got := ConfigLanguage(ivy.Config{Language: tt.tag}); got != tt.want {
+			t.Errorf("%q: expected %q, got: %q", tt.tag, tt.want, got)
+		}
+	}
+	if got := LanguageStyle(""); got != "" {
+		t.Errorf("expected no style sheet, got: %q", got)
+	}
+	if got := LanguageStyle("ja"); !strings.Contains(got, `:root:not([lang])`) || !strings.Contains(got, `-weasy-lang: "ja"`) {
+		t.Errorf("expected the language of the root, got: %q", got)
+	}
+}
 
 func TestTextLanguage(t *testing.T) {
 	const gutenberg = "The Project Gutenberg eBook of A Book\n\nTitle: A Book\n\nLanguage: %s\n\n*** START OF THE PROJECT GUTENBERG EBOOK ***\n\n%s"

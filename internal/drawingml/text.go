@@ -363,6 +363,12 @@ type TextBody struct {
 	// from the Windows ascent and descent of its font, and not where CSS
 	// puts it (D71).
 	WinBaseline bool
+	// LineBaselines moves the baseline of a line of a spacing in percent
+	// as PowerPoint moves it, with the multiple of -ivy-line-baseline of
+	// the layout: at 110% and above, the baseline is at 0.75 of the line
+	// below its top (ls.ppt of round 21 of the review). It applies with
+	// WinBaseline.
+	LineBaselines bool
 	// Word97Breaks breaks the lines as PowerPoint does, with
 	// -ivy-line-break 'word97' of the layout: a line does not break after
 	// "/" before a character that is not a space (page 20 of

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -207,6 +208,106 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+// layeredFile returns a PSD file of 2 by 1 pixels of 8 bits, in the color
+// mode mode, with the color mode data data, the planes of its merged image,
+// and one empty layer that holds the additional layer information key with
+// the bytes info.
+func layeredFile(mode uint16, data []byte, key string, info []byte, planes [][]byte) []byte {
+	be := binary.BigEndian
+	b := append([]byte("8BPS"), 0, 1, 0, 0, 0, 0, 0, 0)
+	b = be.AppendUint16(b, uint16(len(planes)))
+	b = be.AppendUint32(b, 1)
+	b = be.AppendUint32(b, 2)
+	b = be.AppendUint16(b, 8)
+	b = be.AppendUint16(b, mode)
+	b = be.AppendUint32(b, uint32(len(data)))
+	b = append(b, data...)
+	// no image resources
+	b = be.AppendUint32(b, 0)
+	// the extra data of the layer: no mask, no blending ranges, an empty
+	// name padded to 4 bytes, and the additional layer information
+	extra := make([]byte, 12)
+	extra = append(extra, "8BIM"+key...)
+	extra = be.AppendUint32(extra, uint32(len(info)))
+	extra = append(extra, info...)
+	// one layer of no channels
+	layer := be.AppendUint16(nil, 1)
+	layer = append(layer, make([]byte, 18)...)
+	layer = append(layer, "8BIMnorm\xff\x00\x00\x00"...)
+	layer = be.AppendUint32(layer, uint32(len(extra)))
+	layer = append(layer, extra...)
+	b = be.AppendUint32(b, uint32(4+len(layer)))
+	b = be.AppendUint32(b, uint32(len(layer)))
+	b = append(b, layer...)
+	// the merged image, not compressed
+	b = append(b, 0, 0)
+	for _, p := range planes {
+		b = append(b, p...)
+	}
+	return b
+}
+
+// palette returns the color mode data of an indexed image, whose color 1 is
+// red.
+func palette() []byte {
+	p := make([]byte, 768)
+	p[1] = 0xff
+	return p
+}
+
+// divider is a section divider setting of a layer that is not a group, in
+// the normal blend mode.
+var divider = []byte("\x00\x00\x00\x008BIMnorm")
+
+// TestBrokenFiles checks that a file that upstream reads past its slices
+// returns an error, and does not crash ivy (D5).
+func TestBrokenFiles(t *testing.T) {
+	red := [][]byte{{1, 0}}
+	d, err := Open(t.Context(), bytes.NewReader(layeredFile(2, palette(), "luni", nil, red)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := d.Page(t.Context(), 0)
+	img, err := ivy.RenderImage(t.Context(), page, 72, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, b, _ := img.At(0, 0).RGBA(); r>>8 != 0xff || g != 0 || b != 0 {
+		t.Errorf("expected red, got: %v", img.At(0, 0))
+	}
+	// an indexed image whose palette holds 1 color
+	if _, err := Open(t.Context(), bytes.NewReader(layeredFile(2, []byte{1, 2, 3}, "luni", nil, red))); !errors.Is(err, ivy.ErrFormat) {
+		t.Errorf("short palette: expected ErrFormat, got: %v", err)
+	}
+	rgb := [][]byte{{1, 2}, {3, 4}, {5, 6}}
+	// color mode data of 2^32-1 bytes, a negative int of 32 bits
+	huge := layeredFile(3, nil, "luni", nil, rgb)
+	binary.BigEndian.PutUint32(huge[26:], 0xffffffff)
+	if _, err := Open(t.Context(), bytes.NewReader(huge)); !errors.Is(err, ivy.ErrFormat) || !strings.Contains(err.Error(), "limit") {
+		t.Errorf("huge color mode data: expected ErrFormat, got: %v", err)
+	}
+	for _, key := range []string{"lsct", "lsdk"} {
+		for n := range 4 {
+			d, err := Open(t.Context(), bytes.NewReader(layeredFile(3, nil, key, divider[:n], rgb)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, _ := d.Page(t.Context(), 0)
+			if _, err := ivy.RenderImage(t.Context(), page, 72, nil); !errors.Is(err, ivy.ErrFormat) {
+				t.Errorf("%s of %d bytes: expected ErrFormat, got: %v", key, n, err)
+			}
+		}
+		d, err := Open(t.Context(), bytes.NewReader(layeredFile(3, nil, key, divider, rgb)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, _ := d.Page(t.Context(), 0)
+		if _, err := ivy.RenderImage(t.Context(), page, 72, nil); err != nil {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+}
+
 func FuzzOpen(f *testing.F) {
 	for _, name := range []string{"rgba8.psd", "deep16.psd", "rgb8bit.psd"} {
 		f.Add(read(f, name))
@@ -221,21 +322,40 @@ func FuzzOpen(f *testing.F) {
 		),
 		resAltSpotColors: append(alt, colorStruct(spaceLab, 5000, 0xf000, 0x1000)...),
 	}))
+	// an indexed image, a group of layers, and the files of TestBrokenFiles
+	rgb := [][]byte{{1, 2}, {3, 4}, {5, 6}}
+	f.Add(layeredFile(2, palette(), "luni", nil, [][]byte{{1, 0}}))
+	f.Add(layeredFile(2, []byte{1, 2, 3}, "luni", nil, [][]byte{{1, 0}}))
+	f.Add(layeredFile(3, nil, "lsct", divider, rgb))
+	f.Add(layeredFile(3, nil, "lsct", divider[:2], rgb))
+	f.Add(layeredFile(3, nil, "lsdk", nil, rgb))
+	huge := layeredFile(3, nil, "luni", nil, rgb)
+	binary.BigEndian.PutUint32(huge[26:], 0xffffffff)
+	f.Add(huge)
 	cfg := ivy.Config{Limits: ivy.Limits{MaxMemory: 1 << 20, MaxPixels: 1 << 16}}
 	f.Fuzz(func(t *testing.T, buf []byte) {
+		// a recover turns a panic into an error, and the test fails on it
+		panicked := func(err error) {
+			if err != nil && strings.Contains(err.Error(), "panic") {
+				t.Fatal(err)
+			}
+		}
 		d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
 		if err != nil {
+			panicked(err)
 			return
 		}
 		page, err := d.Page(t.Context(), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = ivy.RenderImage(t.Context(), page, 72, nil)
+		_, err = ivy.RenderImage(t.Context(), page, 72, nil)
+		panicked(err)
 		for p, err := range d.Previews(t.Context()) {
 			if err == nil {
-				_, _ = p.Decode(t.Context())
+				_, err = p.Decode(t.Context())
 			}
+			panicked(err)
 		}
 	})
 }

@@ -334,11 +334,10 @@ func (d *Document) touch(p *Page, size int64) {
 // thumbnails lists none.
 func (d *Document) Previews(context.Context) iter.Seq2[ivy.Preview, error] {
 	return func(yield func(ivy.Preview, error) bool) {
-		var thumbs []*iff.Chunk
-		if d.bundle != nil {
-			thumbs = d.bundle.forms(doc.Thumbnails)
-		} else {
-			thumbs = d.doc.Root.All("FORM:THUM")
+		thumbs, err := d.thumbnailForms()
+		if err != nil {
+			yield(ivy.Preview{}, err)
+			return
 		}
 		for _, k := range thumbs {
 			if k.Name() != "FORM:THUM" {
@@ -363,6 +362,17 @@ func (d *Document) Previews(context.Context) iter.Seq2[ivy.Preview, error] {
 			}
 		}
 	}
+}
+
+// thumbnailForms reads the thumbnail components of the document. A recover
+// turns a panic of the parse into an error, because the iterator of
+// Previews has no recover of its own.
+func (d *Document) thumbnailForms() (_ []*iff.Chunk, err error) {
+	defer recoverTo("reading djvu thumbnails", &err)
+	if d.bundle != nil {
+		return d.bundle.forms(doc.Thumbnails), nil
+	}
+	return d.doc.Root.All("FORM:THUM"), nil
 }
 
 // thumbnail decodes the IW44 image of a TH44 chunk.

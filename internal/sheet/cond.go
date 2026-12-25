@@ -602,8 +602,10 @@ func mix(a, b color.NRGBA, f float64) color.NRGBA {
 }
 
 // applyDiffs returns the style st with the changes of the diffs, the one
-// of the highest priority first, and the fill of a color scale.
-func applyDiffs(st Style, diffs []*Diff, fill color.NRGBA) Style {
+// of the highest priority first, and the fill of a color scale. When rtl
+// is set, st is a style of a sheet from right to left, with its left and
+// right borders swapped, and the borders of the diffs swap too.
+func applyDiffs(st Style, diffs []*Diff, fill color.NRGBA, rtl bool) Style {
 	if fill.A != 0 {
 		st.Fill = fill
 	}
@@ -634,6 +636,11 @@ func applyDiffs(st Style, diffs []*Diff, fill color.NRGBA) Style {
 			st.Font.Underline = 0
 		}
 		for k, b := range d.Borders {
+			if rtl && k%2 == 1 {
+				// the left border at the right, as the styles of the
+				// writer of a sheet from right to left hold it
+				k = 4 - k
+			}
 			if b.Width > 0 {
 				st.Borders[k] = b
 			}

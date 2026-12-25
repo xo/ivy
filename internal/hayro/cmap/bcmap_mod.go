@@ -7,6 +7,8 @@
 
 package cmap
 
+import "math"
+
 // This file reads the binary form of a CMap, the form of the predefined
 // CMaps that the package embeds. The format is at
 // https://github.com/LaurenzV/cmap-resources/tree/hayro.
@@ -53,10 +55,10 @@ const msgTruncated = "the binary CMap is truncated"
 // the binary form. It decodes the codes with the Huffman tables of the
 // embedded data.
 //
-// Port: upstream reads the CMap of a usecmap segment at the same depth. If
-// the resolver returns a binary CMap that names itself, upstream recurses
-// without end. Go adds one to the depth, so that maxNestingDepth bounds the
-// recursion, and it counts the CMap against maxNestedParses.
+// It reads the CMap of a usecmap segment one level deeper, so that
+// maxNestingDepth bounds the recursion of a binary CMap that names itself.
+//
+// Port: Go also counts the CMap against maxNestedParses.
 func parseBCMap(data []byte, getCMap Resolver, depth uint32, budget *int) (*CMap, error) {
 	if len(data) < 6 || string(data[:5]) != bcmapMagic || data[5] != bcmapVersion {
 		return nil, errFormat("the binary CMap has no valid header")
@@ -240,6 +242,13 @@ func parseNotdef(payload []byte, ranges *partitionedRanges) bool {
 	return true
 }
 
+// checkedAdd3 is a.checked_add(b)?.checked_add(c) of Rust. It returns false
+// when the sum does not fit in a uint32.
+func checkedAdd3(a, b, c uint32) (uint32, bool) {
+	sum := uint64(a) + uint64(b) + uint64(c)
+	return uint32(sum), sum <= math.MaxUint32
+}
+
 // decodeSymbols decodes n symbols of table from data. Each symbol takes at
 // least one bit, so the capacity is at most eight for each byte of data.
 //
@@ -302,7 +311,6 @@ func parseCIDSegment(payload []byte, ranges *partitionedRanges, byteWidth int, d
 	hasPrev := false
 	var prevRangeLen uint32
 
-	// The arithmetic wraps, as it does in a release build of upstream.
 	for i := range nEntries {
 		rawCID, ok := r.readU16()
 		if !ok {
@@ -312,19 +320,25 @@ func parseCIDSegment(payload []byte, ranges *partitionedRanges, byteWidth int, d
 		// The data holds each delta of a start and each count minus one.
 		start := deltas[i]
 		if hasPrev {
-			start = prevEnd + 1 + deltas[i]
+			if start, ok = checkedAdd3(prevEnd, 1, deltas[i]); !ok {
+				return false
+			}
 		}
 
 		end := start
 		if isRange {
-			end = start + counts[i] + 1
+			if end, ok = checkedAdd3(start, counts[i], 1); !ok {
+				return false
+			}
 		}
 
 		cid := CID(rawCID)
 		if rawCID == 0 {
 			cid = 0
 			if hasPrev {
-				cid = prevCID + prevRangeLen + 1
+				if cid, ok = checkedAdd3(prevCID, prevRangeLen, 1); !ok {
+					return false
+				}
 			}
 		}
 
@@ -388,12 +402,16 @@ func parseBfSegment(payload []byte, entries *[]bfRange, deltaTable, countTable *
 
 		start := deltas[i]
 		if hasPrev {
-			start = prevEnd + 1 + deltas[i]
+			if start, ok = checkedAdd3(prevEnd, 1, deltas[i]); !ok {
+				return false
+			}
 		}
 
 		end := start
 		if isRange {
-			end = start + counts[i] + 1
+			if end, ok = checkedAdd3(start, counts[i], 1); !ok {
+				return false
+			}
 		}
 
 		*entries = append(*entries, bfRange{rng: codeRange{start: start, end: end}, dstBase: dstBase})

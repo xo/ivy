@@ -165,8 +165,8 @@ func quarter(a float64) bool {
 // text in a shape of its own, so that the text stays upright.
 func (w *writer) shape(o shapeOut) {
 	n := o.n
-	rot := n.shape.rot + n.rot
-	textApart := o.geometry && o.text && rot != 0
+	rot := n.shape.rot + n.rot + n.cust.ang
+	textApart := o.geometry && o.text && n.shape.rot+n.rot != 0
 	if o.geometry {
 		w.sb.WriteString(`<dsp:sp modelId="`)
 		w.escape(n.pt.id)
@@ -192,7 +192,7 @@ func (w *writer) shape(o shapeOut) {
 		w.sb.WriteString(`<dsp:sp modelId="`)
 		w.escape(n.pt.id)
 		w.sb.WriteString(`"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr>`)
-		w.xfrm(n.x, n.y, n.w, n.h, 0)
+		w.xfrm(n.x, n.y, n.w, n.h, n.cust.ang)
 		w.sb.WriteString(`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></dsp:spPr>`)
 		st := o.st
 		st.fill, st.ln, st.effect = refStyle{idx: "0"}, refStyle{idx: "0"}, refStyle{idx: "0"}

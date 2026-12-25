@@ -189,6 +189,7 @@ func (d *Document) run(ctx context.Context) (*engine.Doc, error) {
 		Resolve:  res.resolve,
 		JobName:  jobName(d.opts.name),
 		MaxPages: lim.MaxObjects,
+		MaxDepth: lim.MaxDepth,
 	})
 	if err != nil {
 		// a run that its context stopped can run again

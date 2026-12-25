@@ -3,6 +3,8 @@ package ebook
 import (
 	"strings"
 	"unicode"
+
+	"github.com/xo/ivy"
 )
 
 // maxLangScan is the number of bytes at the start of a text that
@@ -71,6 +73,49 @@ func TextLanguage(text string) string {
 		return "zh-Hant"
 	}
 	return "zh-Hans"
+}
+
+// ConfigLanguage returns the language of a document that names none, from
+// the field Language of cfg, or the empty string (D121). It returns the
+// empty string for a tag that is not well formed: a tag of BCP 47 is
+// subtags of 1 to 8 ASCII letters and digits, separated by hyphens, and its
+// first subtag holds 1 to 8 letters.
+func ConfigLanguage(cfg ivy.Config) string {
+	tag := cfg.Language
+	if tag == "" || len(tag) > maxTag {
+		return ""
+	}
+	for i, sub := range strings.Split(tag, "-") {
+		if len(sub) == 0 || len(sub) > 8 {
+			return ""
+		}
+		for _, c := range []byte(sub) {
+			letter := 'a' <= c|0x20 && c|0x20 <= 'z'
+			if !letter && (i == 0 || c < '0' || c > '9') {
+				return ""
+			}
+		}
+	}
+	return tag
+}
+
+// maxTag is the length of the longest tag of BCP 47 that ConfigLanguage
+// takes.
+const maxTag = 64
+
+// LanguageStyle returns a style sheet of the layout that gives lang to the
+// root element of each document that has no attribute lang, or the empty
+// string for an empty lang. The elements inside the root inherit it, and
+// an element with its own attribute lang keeps that one. lang must be well
+// formed, as ConfigLanguage returns it.
+func LanguageStyle(lang string) string {
+	if lang == "" {
+		return ""
+	}
+	return `:root:not([lang]) {
+  -weasy-lang: "` + lang + `";
+}
+`
 }
 
 // gutenbergLanguage returns the language that the header of a Project

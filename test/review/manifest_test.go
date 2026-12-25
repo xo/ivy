@@ -14,7 +14,7 @@ func TestReadManifest(t *testing.T) {
 		"pdf/a.pdf\tPDF\thttps://example.com/a.pdf\t" + strings.ToUpper(sum) + "\t4\tMIT\texample\tpassword=XYZ; two columns\n" +
 		"repo/sample.docx\tdocx\trepo:docx/testdata/sample.docx\n" +
 		"b.txt\ttxt\thttps://example.com/b.txt\t\t\t\t\t\r\n" +
-		"c.txt\ttxt\thttps://example.com/c.txt\t\t\t\t\tpages=100; a long book\n"
+		"c.txt\ttxt\thttps://example.com/c.txt\t\t\t\t\tpages=100; lang=en; a long book\n"
 	entries, err := ReadManifest(strings.NewReader(in))
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +34,12 @@ func TestReadManifest(t *testing.T) {
 	}
 	if got := entries[3].Pages(); got != 100 {
 		t.Errorf("expected 100 first pages, got: %d", got)
+	}
+	if got := entries[3].Language(); got != "en" {
+		t.Errorf("expected the language en, got: %q", got)
+	}
+	if got := a.Language(); got != "" {
+		t.Errorf("expected no language, got: %q", got)
 	}
 	b := entries[1]
 	if p, ok := b.RepoPath(); !ok || p != "docx/testdata/sample.docx" {

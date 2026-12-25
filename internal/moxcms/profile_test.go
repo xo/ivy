@@ -188,3 +188,37 @@ func TestMalformedProfiles(t *testing.T) {
 		}
 	}
 }
+
+// repeatedTagProfile returns an RGB profile with a tag of each signature in
+// sigs. The tags share their data, a tag of the type mluc.
+func repeatedTagProfile(sigs ...string) []byte {
+	text := []byte("mluc\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x0cenUS\x00\x00\x00\x02\x00\x00\x00\x1c\x00A")
+	tags := make([]testTag, len(sigs))
+	for i, s := range sigs {
+		tags[i] = testTag{sig: s}
+	}
+	b := buildProfile(0x04300000, "mntr", "RGB ", "XYZ ", tags...)
+	offset := uint32(len(b))
+	for i := range sigs {
+		e := profileHeaderSize + tagSize*i
+		binary.BigEndian.PutUint32(b[e+4:], offset)
+		binary.BigEndian.PutUint32(b[e+8:], uint32(len(text)))
+	}
+	b = append(b, text...)
+	binary.BigEndian.PutUint32(b, uint32(len(b)))
+	return b
+}
+
+// TestRejectsRepeatedTagAndAcceptsSharedData is
+// rejects_repeated_tag_and_accepts_shared_data in moxcms src/reader.rs.
+func TestRejectsRepeatedTagAndAcceptsSharedData(t *testing.T) {
+	if _, err := NewFromSlice(repeatedTagProfile("desc", "cprt")); err != nil {
+		t.Errorf("shared data: %v", err)
+	}
+	// Port: an unknown tag can repeat, as in upstream.
+	if _, err := NewFromSlice(repeatedTagProfile("zzzz", "zzzz")); err != nil {
+		t.Errorf("unknown tag: %v", err)
+	}
+	_, err := NewFromSlice(repeatedTagProfile("desc", "desc"))
+	wantKind(t, err, InvalidProfile)
+}

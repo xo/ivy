@@ -26,8 +26,9 @@ type DateTime struct {
 	Second uint8
 	// UTCOffsetHour is the offset from UTC in hours.
 	UTCOffsetHour int8
-	// UTCOffsetMinute is the offset from UTC in minutes.
-	UTCOffsetMinute uint8
+	// UTCOffsetMinute is the offset from UTC in minutes, with the same sign
+	// as the hours.
+	UTCOffsetMinute int8
 }
 
 // DateTimeFromBytes is DateTime::from_bytes in hayro-syntax
@@ -65,7 +66,7 @@ func DateTimeFromBytes(b []byte) (DateTime, bool) {
 	minute, _ := readNum(2, 0, 59, 0)
 	second, _ := readNum(2, 0, 59, 0)
 	var offsetHour int8
-	var offsetMinute uint8
+	var offsetMinute int8
 	if !r.AtEnd() {
 		sign, _ := r.ReadU8()
 		multiplier := int8(1)
@@ -76,7 +77,7 @@ func DateTimeFromBytes(b []byte) (DateTime, bool) {
 		offsetHour = multiplier * int8(h)
 		r.ForwardTag("'")
 		m, _ := readNum(2, 0, 59, 0)
-		offsetMinute = uint8(m)
+		offsetMinute = multiplier * int8(m)
 	}
 	return DateTime{
 		Year:            uint16(year),

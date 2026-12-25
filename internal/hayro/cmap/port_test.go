@@ -104,6 +104,33 @@ func TestMalformed(t *testing.T) {
 	}
 }
 
+// TestBCMapSegmentOverflow tests that a segment of a binary CMap whose
+// start, end or CID does not fit in 32 bits is malformed, as the checked
+// arithmetic of upstream makes it. The table decodes each symbol as
+// 0x80000000 without a bit.
+func TestBCMapSegmentOverflow(t *testing.T) {
+	table := &huffmanTable{nodes: []huffmanNode{{leaf: true, symbol: 0x80000000}}}
+	// Two entries, no bytes of deltas and of counts, and two raw CIDs.
+	cid := []byte{0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	var ranges partitionedRanges
+	if parseCIDSegment(cid, &ranges, 4, table, table) {
+		t.Error("parseCIDSegment with ranges succeeded, want false")
+	}
+	// The second start is 0x80000000 + 1 + 0x80000000.
+	if parseCIDSegment(cid, &ranges, 4, table, nil) {
+		t.Error("parseCIDSegment with single codes succeeded, want false")
+	}
+	// Two entries with one unit each.
+	bf := []byte{0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x41, 0, 0x42}
+	var entries []bfRange
+	if parseBfSegment(bf, &entries, table, table, 1) {
+		t.Error("parseBfSegment with ranges succeeded, want false")
+	}
+	if parseBfSegment(bf, &entries, table, nil, 1) {
+		t.Error("parseBfSegment with single codes succeeded, want false")
+	}
+}
+
 // TestBfRangeToMaxCode tests a bfrange array that ends at the largest code,
 // where a counter of 32 bits wraps.
 func TestBfRangeToMaxCode(t *testing.T) {

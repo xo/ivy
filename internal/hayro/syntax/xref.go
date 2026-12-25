@@ -70,6 +70,7 @@ func fallbackXRefMapInner(data []byte, dummyCtx *ReaderContext, recurse bool, pa
 	r := NewReader(data)
 	var lastObjNum ObjectIdentifier
 	hasLastObjNum := false
+	moreStreamEnds := true
 	for {
 		curPos := r.Offset()
 		oldR := r.clone()
@@ -95,7 +96,9 @@ func fallbackXRefMapInner(data []byte, dummyCtx *ReaderContext, recurse bool, pa
 			}
 			if isDict {
 				r = probeReader
-				if probe.hasRoot || probe.hasType {
+				streamData := r.clone()
+				followedByStream := skipStreamStart(streamData)
+				if probe.hasRoot || probe.hasType || followedByStream {
 					if dict, ok := NewReader(probe.data).ReadWithContext[Dict](dummyCtx); ok {
 						if probe.hasRoot && dict.ContainsKey(KeyRoot) {
 							trailerDicts = append(trailerDicts, dict)
@@ -104,8 +107,20 @@ func fallbackXRefMapInner(data []byte, dummyCtx *ReaderContext, recurse bool, pa
 						if hasType && typ.AsStr() == "Catalog" {
 							rootRef, hasRootRef = lastObjNum, hasLastObjNum
 						}
-						if hasType && typ == "ObjStm" {
-							fallbackObjStm(r, oldR, dummyCtx, lastObjNum, hasLastObjNum, m)
+						if followedByStream && hasType && typ == "ObjStm" {
+							fallbackObjStm(oldR, dummyCtx, lastObjNum, hasLastObjNum, m)
+						}
+						// The data of a stream can hold << by chance, which
+						// the scan would probe as a dictionary.
+						if followedByStream {
+							end, ok := streamEndFromLength(streamData, dict)
+							if !ok && moreStreamEnds {
+								end, ok = findStreamEnd(streamData)
+								moreStreamEnds = ok
+							}
+							if ok {
+								r.Jump(end)
+							}
 						}
 					}
 				}
@@ -184,12 +199,7 @@ func fallbackXRefMapInner(data []byte, dummyCtx *ReaderContext, recurse bool, pa
 // fallbackObjStm adds the members of an object stream to the map of the
 // fallback scan. It is a part of fallback_xref_map_inner in hayro-syntax
 // src/xref.rs.
-func fallbackObjStm(r, oldR *Reader, ctx *ReaderContext, lastObjNum ObjectIdentifier, hasLastObjNum bool, m xrefMap) {
-	afterDict := r.clone()
-	afterDict.SkipWhiteSpacesAndComments()
-	if !afterDict.ForwardTag("stream") {
-		return
-	}
+func fallbackObjStm(oldR *Reader, ctx *ReaderContext, lastObjNum ObjectIdentifier, hasLastObjNum bool, m xrefMap) {
 	stream, ok := oldR.ReadIndirect[Stream](ctx)
 	if !ok || !hasLastObjNum {
 		return
@@ -198,7 +208,7 @@ func fallbackObjStm(r, oldR *Reader, ctx *ReaderContext, lastObjNum ObjectIdenti
 	if !ok {
 		return
 	}
-	for idx, o := range objStream.offsets {
+	for idx, o := range objStream.members {
 		if !o.ok {
 			continue
 		}
@@ -206,6 +216,47 @@ func fallbackObjStm(r, oldR *Reader, ctx *ReaderContext, lastObjNum ObjectIdenti
 		if e, ok := m[id]; !ok || e.objStream {
 			m[id] = entryType{objStream: true, objStreamNum: lastObjNum.ObjNumber, index: uint32(idx)}
 		}
+	}
+}
+
+// streamEndFromLength is stream_end_from_length in hayro-syntax
+// src/xref.rs. It returns the offset of endstream after the data of the
+// length that dict states, if endstream is there.
+func streamEndFromLength(data *Reader, dict Dict) (int, bool) {
+	length, ok := dict.Get[uint32](KeyLength)
+	if !ok {
+		return 0, false
+	}
+	r := data.clone()
+	if _, ok := r.ReadBytes(int(length)); !ok {
+		return 0, false
+	}
+	r.ReadEOL()
+	if !r.PeekTag("endstream") {
+		return 0, false
+	}
+	return r.Offset(), true
+}
+
+// findStreamEnd is find_stream_end in hayro-syntax src/xref.rs. It returns
+// the offset of the next endstream or endobj. It also stops at endobj, so that
+// a stream without endstream does not hide the objects after it.
+func findStreamEnd(data *Reader) (int, bool) {
+	r := data.clone()
+	for {
+		tail, ok := r.Tail()
+		if !ok {
+			return 0, false
+		}
+		offset, ok := findNeedle(tail, []byte("end"))
+		if !ok {
+			return 0, false
+		}
+		r.ReadBytes(offset)
+		if r.PeekTag("endstream") || r.PeekTag("endobj") {
+			return r.Offset(), true
+		}
+		r.ForwardTag("end")
 	}
 }
 
@@ -440,6 +491,9 @@ func (x *XRef) getWith[T any](id ObjectIdentifier, ctx *ReaderContext) (T, bool)
 	if !entry.objStream {
 		ctx.setInObjectStream(false)
 		r.Jump(entry.offset)
+		// Some producers point the offset at the end of the line before the
+		// object.
+		r.SkipWhiteSpacesAndComments()
 		if obj, ok := r.ReadWithContext[IndirectObject[T]](ctx); ok {
 			if obj.ID() == id {
 				return obj.Get(), true
@@ -640,9 +694,13 @@ func populateFromXRefTable(data []byte, reader *Reader, m xrefMap, visited map[i
 			return nil, false
 		}
 	}
-	// In hybrid files, the entries of XRefStm override those of Prev.
+	// In hybrid files, the entries of XRefStm override those of Prev. The
+	// Prev of the stream is not followed, so that it cannot select an older
+	// revision of an object.
 	if xrefStm, ok := trailer.Get[int32](KeyXRefStm); ok {
-		if _, ok := populateXRefImplInner(data, int(xrefStm), m, visited, env); !ok {
+		stmReader := NewReaderWith(data, int(xrefStm))
+		stmReader.SkipWhiteSpacesAndComments()
+		if _, ok := populateFromXRefStream(data, stmReader, m, nil, env); !ok {
 			return nil, false
 		}
 	}
@@ -675,7 +733,7 @@ func populateFromXRefTable(data []byte, reader *Reader, m xrefMap, visited map[i
 }
 
 // populateFromXRefStream is populate_from_xref_stream in hayro-syntax
-// src/xref.rs.
+// src/xref.rs. A nil visited does not follow Prev.
 func populateFromXRefStream(data []byte, reader *Reader, m xrefMap, visited map[int]bool, env *decodeEnv) ([]byte, bool) {
 	obj, ok := reader.ReadWithContext[IndirectObject[Stream]](dummyEnvContext(env))
 	if !ok {
@@ -683,7 +741,7 @@ func populateFromXRefStream(data []byte, reader *Reader, m xrefMap, visited map[
 	}
 	stream := obj.Get()
 	dict := stream.Dict()
-	if prev, ok := dict.Get[int32](KeyPrev); ok {
+	if prev, ok := dict.Get[int32](KeyPrev); ok && visited != nil {
 		if _, ok := populateXRefImplInner(data, int(prev), m, visited, env); !ok {
 			return nil, false
 		}
@@ -858,19 +916,20 @@ func getDecryptor(trailer Dict, password []byte) (*decryptor, *xrefError) {
 }
 
 // ObjectStream is ObjectStream in hayro-syntax src/xref.rs. It holds the
-// decoded data of an object stream and the offset of each member.
+// decoded data of an object stream and the range of each member.
 type ObjectStream struct {
 	data    []byte
-	offsets []objectStreamOffset
+	members []objectStreamMember
 }
 
-// objectStreamOffset is one entry of the offsets of ObjectStream in
-// hayro-syntax src/xref.rs. ok is false for a member without a valid
-// offset.
-type objectStreamOffset struct {
-	objNum uint32
-	offset int
-	ok     bool
+// objectStreamMember is one entry of the members of ObjectStream in
+// hayro-syntax src/xref.rs. A member ends where the next member starts, so
+// that a truncated object does not read the bytes of its neighbor. ok is
+// false for a member without a valid range.
+type objectStreamMember struct {
+	objNum     uint32
+	start, end int
+	ok         bool
 }
 
 // newObjectStream is ObjectStream::new in hayro-syntax src/xref.rs.
@@ -879,24 +938,24 @@ func newObjectStream(stream Stream) (*ObjectStream, bool) {
 	if err != nil {
 		return nil, false
 	}
-	offsets, _ := readObjectStreamOffsets(stream, data)
-	return &ObjectStream{data: data, offsets: offsets}, true
+	members, _ := readObjectStreamMembers(stream, data)
+	return &ObjectStream{data: data, members: members}, true
 }
 
-// readObjectStreamOffsets is ObjectStream::read_offsets in hayro-syntax
+// readObjectStreamMembers is ObjectStream::read_members in hayro-syntax
 // src/xref.rs.
-func readObjectStreamOffsets(stream Stream, data []byte) ([]objectStreamOffset, bool) {
+func readObjectStreamMembers(stream Stream, data []byte) ([]objectStreamMember, bool) {
 	numObjects, ok := stream.Dict().Get[int](KeyN)
 	if !ok {
 		return nil, false
 	}
 	firstOffset, ok := stream.Dict().Get[int](KeyFirst)
-	if !ok {
+	if !ok || firstOffset < 0 || firstOffset > len(data) {
 		return nil, false
 	}
-	r := NewReader(data)
-	var offsets []objectStreamOffset
-	lastOffset := -1
+	r := NewReader(data[:firstOffset])
+	var members []objectStreamMember
+	lastStart := -1
 	for range numObjects {
 		r.SkipWhiteSpacesAndComments()
 		objNum, ok := r.ReadWithoutContext[uint32]()
@@ -905,40 +964,55 @@ func readObjectStreamOffsets(stream Stream, data []byte) ([]objectStreamOffset, 
 		}
 		r.SkipWhiteSpacesAndComments()
 		relative, ok := r.ReadWithoutContext[int]()
-		if !ok {
+		if !ok || relative < 0 {
 			return nil, false
 		}
-		// Offsets must increase, or members can overlap.
-		if relative > math.MaxInt-firstOffset || firstOffset+relative >= len(data) || (lastOffset >= 0 && firstOffset+relative <= lastOffset) {
-			offsets = append(offsets, objectStreamOffset{objNum: objNum})
+		// Offsets must strictly increase, or members could overlap.
+		m := objectStreamMember{objNum: objNum}
+		if relative <= math.MaxInt-firstOffset {
+			if start := firstOffset + relative; start < len(data) && start > lastStart {
+				m.start, m.end, m.ok = start, len(data), true
+				lastStart = start
+			}
+		}
+		members = append(members, m)
+	}
+
+	end := len(data)
+	for i := len(members) - 1; i >= 0; i-- {
+		m := &members[i]
+		if !m.ok {
 			continue
 		}
-		member := NewReader(data)
-		member.Jump(firstOffset + relative)
-		member.SkipWhiteSpacesAndComments()
-		lastOffset = member.Offset()
-		offsets = append(offsets, objectStreamOffset{objNum: objNum, offset: member.Offset(), ok: true})
+		start := m.start
+		m.ok = false
+		r := NewReader(data[start:end])
+		r.SkipWhiteSpacesAndComments()
+		if !r.AtEnd() {
+			m.start, m.end, m.ok = start+r.Offset(), end, true
+		}
+		end = start
 	}
-	return offsets, true
+	return members, true
 }
 
 // objNumber is ObjectStream::obj_number in hayro-syntax src/xref.rs.
 func (s *ObjectStream) objNumber(index uint32) (uint32, bool) {
-	if uint64(index) >= uint64(len(s.offsets)) {
+	if uint64(index) >= uint64(len(s.members)) {
 		return 0, false
 	}
-	return s.offsets[index].objNum, true
+	return s.members[index].objNum, true
 }
 
 // objectStreamGet is ObjectStream::get in hayro-syntax src/xref.rs. It reads
 // the member at index as a T.
 func objectStreamGet[T any](s *ObjectStream, index uint32, ctx *ReaderContext) (T, bool) {
 	var zero T
-	if uint64(index) >= uint64(len(s.offsets)) || !s.offsets[index].ok {
+	if uint64(index) >= uint64(len(s.members)) || !s.members[index].ok {
 		return zero, false
 	}
-	r := NewReader(s.data)
-	r.Jump(s.offsets[index].offset)
+	m := s.members[index]
+	r := NewReader(s.data[m.start:m.end])
 	ctx = ctx.clone()
 	ctx.setInObjectStream(true)
 	return r.ReadWithContext[T](ctx)

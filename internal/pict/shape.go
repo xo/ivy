@@ -737,7 +737,9 @@ func (r *reader) regionOp(op int, g region) {
 		})
 		return
 	}
-	if pw <= 0 || ph <= 0 {
+	// a box whose corners are swapped is empty, and its frame paints
+	// nothing
+	if pw <= 0 || ph <= 0 || w <= 0 || h <= 0 {
 		return
 	}
 	inside := make([]bool, w*h)

@@ -39,6 +39,10 @@ func cmapParse(boxes *imageBoxes, data []byte) error {
 		entries = append(entries, e)
 	}
 
+	if len(entries) == 0 {
+		return errInvalidBox
+	}
+
 	boxes.componentMapping = &componentMappingBox{entries: entries}
 	return nil
 }

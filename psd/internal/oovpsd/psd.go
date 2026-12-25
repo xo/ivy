@@ -189,11 +189,21 @@ func DecodeConfig(r io.Reader) (cfg Config, read int, err error) {
 	cfg.ColorMode = ColorMode(readUint16(b, 24))
 
 	if ln := readUint32(b, 26); ln > 0 {
+		// ivy: lenInt, for a length past an int of 32 bits.
+		var n int
+		if n, err = lenInt(uint64(ln)); err != nil {
+			return Config{}, read, err
+		}
 		// ivy: readN, for a length that the file does not hold.
-		if cfg.ColorModeData, l, err = readN(r, int(ln)); err != nil {
+		if cfg.ColorModeData, l, err = readN(r, n); err != nil {
 			return Config{}, read, err
 		}
 		read += l
+	}
+	// ivy: the palette of an indexed image holds 256 colors, as 256 reds,
+	// 256 greens and 256 blues. Upstream reads past shorter data.
+	if cfg.ColorMode == ColorModeIndexed && len(cfg.ColorModeData) < 768 {
+		return Config{}, read, errors.New("psd: indexed color mode data of " + itoa(len(cfg.ColorModeData)) + " bytes, not 768")
 	}
 	if Debug != nil {
 		Debug.Println("start - header")

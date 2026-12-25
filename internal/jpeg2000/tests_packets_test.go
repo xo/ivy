@@ -112,6 +112,12 @@ func TestPackets(t *testing.T) {
 	t.Run("poc_tile_parts", func(t *testing.T) {
 		check(t, "packets_poc_tile_parts", reference(t, "main_rgb"))
 	})
+	t.Run("components_256", func(t *testing.T) {
+		checkCodestreamComponents(t, "packets_components_256", 1, reference(t, "main_rgba_cycled_256_crop_40_30_8_12"))
+	})
+	t.Run("poc_start_256", func(t *testing.T) {
+		checkCodestreamComponents(t, "packets_poc_start_256", 1, reference(t, "main_rgba_cycled_257_crop_40_30_8_12"))
+	})
 	t.Run("mixed_levels_lrcp", func(t *testing.T) {
 		check(t, "packets_mixed_levels_lrcp", reference(t, "main_rgb"))
 	})

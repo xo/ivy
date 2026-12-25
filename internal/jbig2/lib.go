@@ -818,7 +818,7 @@ func decodeSegment(seg *segment, pageBitmap *bitmap, ps *pageState, globals *Glo
 // decode_segment of upstream repeats for each kind of region. It draws the
 // region into the page at its location.
 func combineRegion(pageBitmap *bitmap, region regionBitmap, c cancel) error {
-	return pageBitmap.combine(region.bitmap, int32(region.bitmap.xLocation), int32(region.bitmap.yLocation),
+	return pageBitmap.combine(region.bitmap, region.bitmap.xLocation, region.bitmap.yLocation,
 		region.combinationOperator, c)
 }
 
@@ -1080,17 +1080,9 @@ func pageBitmapArea(page *bitmap, info *regionSegmentInfo, budget *memoryBudget,
 	if err != nil {
 		return nil, err
 	}
-	if err := area.combine(page, negateLocation(info.xLocation), negateLocation(info.yLocation), combinationReplace, c); err != nil {
+	if err := area.combine(page, -info.xLocation, -info.yLocation, combinationReplace, c); err != nil {
 		return nil, err
 	}
 
 	return area, nil
-}
-
-// negateLocation is -i32::try_from(v).unwrap_or(i32::MAX) of upstream.
-func negateLocation(v uint32) int32 {
-	if v > math.MaxInt32 {
-		return -math.MaxInt32
-	}
-	return -int32(v)
 }

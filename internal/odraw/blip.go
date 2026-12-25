@@ -159,13 +159,44 @@ func metafileData(b []byte, maxMemory int64) []byte {
 	return out
 }
 
+// PICTData returns the PICT picture of an OfficeArtBlip record at the start
+// of b, decompressed within maxMemory bytes, or nil for a record of another
+// kind or one that it does not read.
+func PICTData(b []byte, maxMemory int64) []byte {
+	h, ok := ReadHeader(b)
+	if !ok || h.Type != RecBlipPICT || uint64(h.Size) > uint64(len(b)-8) {
+		return nil
+	}
+	body := b[8 : 8+h.Size]
+	// an odd instance has a second identifier of 16 bytes
+	uids := 16
+	if h.Inst&1 == 1 {
+		uids = 32
+	}
+	if len(body) < uids {
+		return nil
+	}
+	return metafileData(body[uids:], maxMemory)
+}
+
 // pictFile returns the PICT picture data as a PNG file, as internal/pict
-// draws it, or nil.
+// draws it with the fonts that internal/fontdb gives without a font of the
+// program, or nil.
 func pictFile(data []byte, maxMemory int64) []byte {
 	if data == nil {
 		return nil
 	}
-	img, err := pict.Decode(data, ivy.Limits{MaxMemory: maxMemory})
+	return pictPNG(data, ivy.Config{Limits: ivy.Limits{MaxMemory: maxMemory}})
+}
+
+// pictPNG returns the PICT picture data as a PNG file, as internal/pict
+// draws it with the fonts of cfg, or nil.
+func pictPNG(data []byte, cfg ivy.Config) []byte {
+	p, err := pict.Open(data, cfg)
+	if err != nil {
+		return nil
+	}
+	img, err := p.Image(cfg.Limits)
 	if err != nil {
 		return nil
 	}

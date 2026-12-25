@@ -73,6 +73,33 @@ func Drawing(p Parts, o Options) (string, bool) {
 	return d.write()
 }
 
+// nameGroups returns the nodes of text of each name of a layout node, as
+// groups of equal sizes of text. PowerPoint gives each text of a layout
+// node the same size, the smallest that fits: the four texts txTwo of the
+// layout hierarchy4 are 30 points, where the shortest of them fits at 35
+// (the diagrams of poi/pptx/custom-geometry.pptx). A text that the user
+// sized keeps its size.
+func nameGroups(root *node) []group {
+	byName := map[string][]*node{}
+	var names []string
+	walk(root, func(n *node) {
+		if n.alg != "tx" || n.name == "" {
+			return
+		}
+		if _, ok := byName[n.name]; !ok {
+			names = append(names, n.name)
+		}
+		byName[n.name] = append(byName[n.name], n)
+	}, 0)
+	var out []group
+	for _, name := range names {
+		if ns := byName[name]; len(ns) > 1 {
+			out = append(out, group{typ: "primFontSz", nodes: ns})
+		}
+	}
+	return out
+}
+
 // diagram is a diagram that the package lays out.
 type diagram struct {
 	m    *model
@@ -84,6 +111,9 @@ type diagram struct {
 	text map[*node]*textBox
 	// fonts are the sizes of the text that the fit gave.
 	fonts map[key]float64
+	// heights are the heights of the texts that grew to hold their text,
+	// before they grew.
+	heights map[*node]float64
 	// styles are the style labels of the style and of the colors.
 	styles *styles
 }
@@ -118,6 +148,7 @@ func (d *diagram) lay() {
 		l.place(d.root, 0, 0, d.o.Width, d.o.Height)
 		l.run(d.root, 0)
 		clear(d.text)
+		d.heights = map[*node]float64{}
 		walk(d.root, func(n *node) {
 			if n.alg != "tx" {
 				return
@@ -169,11 +200,52 @@ func (d *diagram) fit(n *node) *textBox {
 	top, lo, typ := d.fontRange(n)
 	for sz := top; sz > lo; sz-- {
 		if tb, ok := d.compose(n, paras, typ, sz); ok {
+			d.grow(n, tb)
 			return tb
 		}
 	}
 	tb, _ := d.compose(n, paras, typ, lo)
+	d.grow(n, tb)
 	return tb
+}
+
+// room returns the height that a text of a row of the algorithm lin can
+// grow to, when its rule lets its height grow without end, or 0. The
+// texts of the layout BarList grow up from the bottom of the diagram to
+// hold their text, and the size of the text shrinks only for a word that
+// does not fit across (libreoffice/pptx/bar-list.pptx).
+func (d *diagram) room(n *node) float64 {
+	p := n.parent
+	if p == nil || p.alg != "lin" || n.shape.rot != 0 {
+		return 0
+	}
+	if r, ok := d.s.rule(n, "h"); !ok || !math.IsInf(r.val, 1) {
+		return 0
+	}
+	if dir := p.param("linDir", "fromL"); dir != "fromL" && dir != "fromR" {
+		return 0
+	}
+	return max(p.h, n.h)
+}
+
+// grow makes the box of the text n as tall as its text tb, within the
+// room of n, at the place across the line that nodeVertAlign of its
+// parent gives.
+func (d *diagram) grow(n *node, tb *textBox) {
+	base, ok := d.heights[n]
+	if !ok {
+		base = n.h
+	}
+	room := d.room(n)
+	if tb == nil || room <= base {
+		return
+	}
+	d.heights[n] = base
+	th, _ := d.mea.height(tb.paras, n.w-tb.lMarg-tb.rMarg)
+	h := max(min(th+tb.tMarg+tb.bMarg, room), base)
+	p := n.parent
+	n.y = p.y + (p.h-h)*align(p.param("nodeVertAlign", "mid"))
+	n.h = h
 }
 
 // compose sets the size sz of the type typ of n, and returns the text of
@@ -219,6 +291,9 @@ func (d *diagram) compose(n *node, paras []para, typ string, sz float64) (*textB
 	if n.draws() && n.shape.rot == 0 && d.o.TextRect != nil {
 		l, t, r, b := d.o.TextRect(n.shape.typ, adjMap(n), w, h)
 		w, h = w-l-r, h-t-b
+	}
+	if room := d.room(n); room > h {
+		h = room
 	}
 	aw := w - tb.lMarg - tb.rMarg
 	ah := h - tb.tMarg - tb.bMarg
@@ -283,6 +358,7 @@ func (d *diagram) equalize() {
 				}
 				if tb, _ := d.compose(n, paragraphs(n), typ, small); tb != nil {
 					d.text[n] = tb
+					d.grow(n, tb)
 				}
 			}
 		}

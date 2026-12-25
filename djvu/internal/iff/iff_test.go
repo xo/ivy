@@ -75,6 +75,8 @@ func TestParseErrors(t *testing.T) {
 		"exceeds":          good[:len(good)-2],
 		"child exceeds":    form("DJVU", chunk("INFO", []byte("01"))[:9]),
 		"missing type":     chunk("FORM", []byte("DJ")),
+		// a size of 2^31 or more, which is negative as an int of 32 bits
+		"huge size": append([]byte("INFO\xff\xff\xff\xf0"), "0123"...),
 	}
 	for name, b := range cases {
 		if _, err := Parse(b); err == nil {

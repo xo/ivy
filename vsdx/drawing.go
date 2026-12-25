@@ -42,6 +42,10 @@ type drawing struct {
 	// the name and the universal name of each master to its ID.
 	masterParts map[string]string
 	masterNames map[string]string
+	// scaledEnds holds the IDs of the masters of the line ends that scale
+	// with their line: PatternFlags has the flag 0x2 of a line end and not
+	// the flag 0x400. A binary file leaves it empty.
+	scaledEnds map[string]bool
 
 	mu sync.Mutex
 	// masters holds the masters that a page read, by their IDs.
@@ -132,6 +136,7 @@ func readDrawing(ctx context.Context, d *Document) (*drawing, error) {
 		faces:       make(map[string]string),
 		masterParts: make(map[string]string),
 		masterNames: make(map[string]string),
+		scaledEnds:  make(map[string]bool),
 		masters:     make(map[string]*master),
 	}
 	for i, c := range defaultColors {
@@ -349,6 +354,9 @@ func (dr *drawing) readMasters(name string) error {
 			continue
 		}
 		dr.addMasterName(ooxml.Attr(e, "ID"), ooxml.Attr(e, "Name"), ooxml.Attr(e, "NameU"))
+		if f, err := strconv.Atoi(ooxml.Attr(e, "PatternFlags")); err == nil && f&0x402 == 0x2 {
+			dr.scaledEnds[ooxml.Attr(e, "ID")] = true
+		}
 		for c := range elements(e) {
 			if c.TagName().Name() != "Rel" {
 				continue

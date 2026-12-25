@@ -289,17 +289,37 @@ func (l *layout) composite(n *node) {
 	bw, bh := n.w, n.h
 	fx, fy := n.fx, n.fy
 	ox, oy := 0.0, 0.0
+	// gx and gy are the room that the growth of n gives its children
+	// around the box without the growth
+	gx, gy := 0.0, 0.0
+	if n.growX > 1 {
+		bw /= n.growX
+		fx /= n.growX
+		gx = (n.w - bw) / 2
+		ox = gx
+	}
+	if n.growY > 1 {
+		bh /= n.growY
+		fy /= n.growY
+		gy = (n.h - bh) / 2
+		oy = gy
+	}
 	if ar := parseFloat(n.param("ar", "0"), 0); ar > 0 && bw > 0 && bh > 0 {
 		// the children take the box of the ratio ar in the box of n
 		w2 := min(bw, bh*ar)
 		h2 := w2 / ar
-		ox, oy = (bw-w2)/2, (bh-h2)/2
+		ox, oy = ox+(bw-w2)/2, oy+(bh-h2)/2
 		fx, fy = fx*w2/bw, fy*h2/bh
 		bw, bh = w2, h2
 	}
 	type box struct {
 		c          *node
 		x, y, w, h float64
+	}
+	for _, c := range n.children {
+		if !isConn(c) {
+			l.bound(n, c, bw, bh, fx, fy)
+		}
 	}
 	var boxes []box
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
@@ -321,16 +341,71 @@ func (l *layout) composite(n *node) {
 	s, dx, dy := 1.0, 0.0, 0.0
 	if len(boxes) > 0 && maxX > minX && maxY > minY {
 		tol := 1e-3 * max(bw, bh, 1)
-		if minX < -tol || minY < -tol || maxX > bw+tol || maxY > bh+tol {
+		if minX < -gx-tol || minY < -gy-tol || maxX > bw+gx+tol || maxY > bh+gy+tol {
 			// the children do not fit: they shrink, and their box takes
 			// the middle of the box of n
-			s = min(bw/(maxX-minX), bh/(maxY-minY))
+			s = min((bw+2*gx)/(maxX-minX), (bh+2*gy)/(maxY-minY))
 			dx = (bw-(maxX-minX)*s)/2 - minX*s
 			dy = (bh-(maxY-minY)*s)/2 - minY*s
+		} else if n.growX > 0 || n.growY > 0 {
+			// the children of a composite in a line of lin that grew, and
+			// that do not fill its box, take the place of horzAlign and
+			// vertAlign as a group, the middle by default, as PowerPoint
+			// centers the picture and the text of each row of the layout
+			// vList3 (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx).
+			// The pyramid of the layout pyramid2 stays at the left
+			// (poi/pptx/stress022.pptx).
+			if a := n.param("horzAlign", "ctr"); a != "none" {
+				dx = (bw-(maxX-minX))*align(a) - minX
+			}
+			if a := n.param("vertAlign", "mid"); a != "none" {
+				dy = (bh-(maxY-minY))*align(a) - minY
+			}
 		}
 	}
 	for _, b := range boxes {
 		l.place(b.c, n.x+ox+dx+b.x*s, n.y+oy+dy+b.y*s, b.w*s, b.h*s)
+	}
+}
+
+// bound fixes the width and the height of c, a child of the composite n,
+// in the box of n, of the size bw by bh, when an inequality lte of c
+// against n holds them: the inequality holds in the box of n, and a size
+// that a constraint makes equal to the other size of c takes the other
+// one with it. PowerPoint draws the picture of each row of the layout
+// vList3 as tall and as wide as the row, where the constraints give it a
+// third of the width of the diagram
+// (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx).
+func (l *layout) bound(n, c *node, bw, bh, fx, fy float64) {
+	for _, typ := range [...]string{"w", "h"} {
+		v, ok := l.scaledCross(c, typ, fx, fy)
+		if !ok || math.IsInf(v, 0) {
+			continue
+		}
+		limit := math.Inf(1)
+		for _, d := range l.s.ineqs[key{c, typ}] {
+			if d.c.op != "lte" || refOf(d.c, c) != n {
+				continue
+			}
+			switch d.c.refType {
+			case "w":
+				limit = min(limit, d.c.fact*bw)
+			case "h":
+				limit = min(limit, d.c.fact*bh)
+			}
+		}
+		if !(v > limit) || !(limit > 0) {
+			continue
+		}
+		scale, other, oscale := fx, "h", fy
+		if typ == "h" {
+			scale, other, oscale = fy, "w", fx
+		}
+		l.s.set(c, typ, limit/scale)
+		if d, ok := l.s.defs[key{c, typ}]; ok && d.c.op == "equ" && d.c.refType == other &&
+			refOf(d.c, c) == c && d.c.fact > 0 {
+			l.s.set(c, other, limit/d.c.fact/oscale)
+		}
 	}
 }
 
@@ -403,7 +478,7 @@ func (l *layout) lin(n *node) {
 			} else {
 				v *= c.cust.scaleY
 			}
-			if f := l.fill(c, horz); f < 1 {
+			if f := l.s.fill(c, horz); f < 1 {
 				v *= f
 				c.fill = f
 			}
@@ -436,6 +511,7 @@ func (l *layout) lin(n *node) {
 		}
 		total, beg, end = total*scale, beg*scale, end*scale
 	}
+	total = l.grow(kids, ps, total, avail-beg-end, horz)
 	qs := make([]float64, len(kids))
 	for i, c := range kids {
 		q, ok := l.val(n, c, cross)
@@ -488,6 +564,62 @@ func (l *layout) lin(n *node) {
 	}
 }
 
+// grow makes each composite of kids, the nodes of a line of the sizes ps
+// along it, larger along the line by the largest custom scale of its
+// children along the line, and returns the new size of the line. The
+// composites share the room that the other nodes leave, as PowerPoint
+// makes the rows of the layout vList3 as tall as their texts that the
+// user made 1.26 to 2.04 times as tall, and keeps the spaces between them
+// (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx).
+func (l *layout) grow(kids []*node, ps []float64, total, room float64, horz bool) float64 {
+	gs := make([]float64, len(kids))
+	pool, grown, fixed := 0.0, 0.0, 0.0
+	larger := false
+	for i, c := range kids {
+		c.growX, c.growY = 0, 0
+		if c.alg != "composite" {
+			fixed += ps[i]
+			continue
+		}
+		g := 1.0
+		for _, k := range c.children {
+			if isConn(k) {
+				continue
+			}
+			if horz {
+				g = max(g, k.cust.scaleX)
+			} else {
+				g = max(g, k.cust.scaleY)
+			}
+		}
+		gs[i] = g
+		larger = larger || g > 1
+		pool += ps[i]
+		grown += ps[i] * g
+	}
+	if !larger || !(grown > 0) {
+		return total
+	}
+	f := 1.0
+	if left := room - fixed; grown > left {
+		f = max(left, pool) / grown
+	}
+	total = fixed
+	for i, c := range kids {
+		if gs[i] == 0 {
+			continue
+		}
+		ps[i] *= gs[i] * f
+		total += ps[i]
+		if horz {
+			c.growX = gs[i]
+		} else {
+			c.growY = gs[i]
+		}
+	}
+	return total
+}
+
 // fill returns the part of the size of c along a line, horizontal or not,
 // that the children of c fill, when c places them across that line with
 // lin and their custom sizes make all of them smaller than c, or 1. Such a
@@ -495,7 +627,7 @@ func (l *layout) lin(n *node) {
 // row of the layout vList5 as tall as its parent text, which the user made
 // 0.47 to 0.94 times as tall, and the rows then fill the diagram (the
 // diagram of page 5 of poi/pptx/stress022.pptx).
-func (l *layout) fill(c *node, horz bool) float64 {
+func (s *solver) fill(c *node, horz bool) float64 {
 	if c.alg != "lin" || len(c.children) == 0 {
 		return 1
 	}
@@ -507,7 +639,7 @@ func (l *layout) fill(c *node, horz bool) float64 {
 	if horz {
 		size = "w"
 	}
-	full, ok := l.s.value(c, size)
+	full, ok := s.value(c, size)
 	if !ok || !(full > 0) || math.IsInf(full, 0) {
 		return 1
 	}
@@ -521,7 +653,7 @@ func (l *layout) fill(c *node, horz bool) float64 {
 			scale = k.cust.scaleX
 		}
 		custom = custom || scale != 1
-		v, ok := l.s.value(k, size)
+		v, ok := s.value(k, size)
 		if !ok || math.IsInf(v, 0) || v < 0 || v > full {
 			v = full
 		}

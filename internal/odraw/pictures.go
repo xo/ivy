@@ -7,6 +7,7 @@ import (
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/drawingml"
+	"github.com/xo/ivy/internal/pict"
 	"github.com/xo/ivy/internal/raster"
 )
 
@@ -18,6 +19,9 @@ type Pictures struct {
 	cfg   ivy.Config
 	pics  map[int]*drawingml.Picture
 	raw   map[int][]byte
+	// picts holds the data of the PICT pictures, which draw onto the
+	// display list. raw holds their PNG files once Data made them.
+	picts map[int][]byte
 	keyed map[pictureKey]*drawingml.Picture
 	// recolored holds the files of the pictures with their colors
 	// changed, or nil for a picture that Recolored cannot change.
@@ -46,17 +50,25 @@ func NewPictures(store []Entry, delay []byte, cfg ivy.Config) *Pictures {
 		cfg:       cfg,
 		pics:      make(map[int]*drawingml.Picture),
 		raw:       make(map[int][]byte),
+		picts:     make(map[int][]byte),
 		keyed:     make(map[pictureKey]*drawingml.Picture),
 		recolored: make(map[recolorKey][]byte),
 	}
 }
 
 // Data returns the file of the picture of the entry pib, from 1, or nil.
+// A PICT picture gives a PNG file, which it makes once with the fonts of
+// the configuration, for the layout and the changes of the colors.
 func (p *Pictures) Data(pib int) []byte {
 	if p.load(pib) == nil {
 		return nil
 	}
-	return p.raw[pib]
+	if data, ok := p.raw[pib]; ok {
+		return data
+	}
+	data := pictPNG(p.picts[pib], p.cfg)
+	p.raw[pib] = data
+	return data
 }
 
 // load returns the picture of the entry pib, made once, or nil.
@@ -68,7 +80,24 @@ func (p *Pictures) load(pib int) *drawingml.Picture {
 	if pib < 1 || pib > len(p.store) {
 		return nil
 	}
-	data := Data(p.store[pib-1].Record(p.delay), p.cfg.Limits.WithDefaults().MaxMemory)
+	rec := p.store[pib-1].Record(p.delay)
+	maxMemory := p.cfg.Limits.WithDefaults().MaxMemory
+	if data := PICTData(rec, maxMemory); data != nil {
+		// a PICT picture draws its opcodes onto the display list, with the
+		// fonts of the configuration
+		cfg := p.cfg
+		pic := drawingml.NewVectorPicture(func() (drawingml.Vector, error) {
+			v, err := pict.Open(data, cfg)
+			if err != nil {
+				return nil, err
+			}
+			return v, nil
+		}, cfg)
+		p.pics[pib] = pic
+		p.picts[pib] = data
+		return pic
+	}
+	data := Data(rec, maxMemory)
 	if data == nil {
 		return nil
 	}
@@ -91,7 +120,7 @@ func (p *Pictures) Get(ctx context.Context, pib int, key uint32, keyed bool) *dr
 		return q
 	}
 	p.keyed[k] = pic
-	data, ok := ColorKey(ctx, p.raw[pib], uint8(key), uint8(key>>8), uint8(key>>16), p.cfg.Limits)
+	data, ok := ColorKey(ctx, p.Data(pib), uint8(key), uint8(key>>8), uint8(key>>16), p.cfg.Limits)
 	if !ok {
 		return pic
 	}

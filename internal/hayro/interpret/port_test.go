@@ -342,6 +342,33 @@ func TestOperatorLimit(t *testing.T) {
 	}
 }
 
+// TestSelfInvokingStreams interprets self_invoking_streams.pdf of hayro
+// (#2171): a form that draws itself twice, a tiling pattern that paints
+// with itself, and a glyph of Type 3 that shows itself twice. The
+// interpreter skips a stream that already runs, so each one draws its own
+// content once.
+func TestSelfInvokingStreams(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "self_invoking_streams.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{t: t}
+	errs, err := interpretPages(data, rec, DefaultInterpreterSettings(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	// Before the fix, the interpreter drew the content again at each of 50
+	// levels, which took minutes.
+	if n := rec.paths + rec.rects; n > 7 || rec.glyphs > 3 {
+		t.Errorf("%d paths and rectangles and %d glyphs, want at most 7 and 3", n, rec.glyphs)
+	}
+}
+
 // selfPdf returns a PDF file with one page whose content is content, and
 // the objects numbered from 10.
 func selfPdf(content string, objects []string) []byte {

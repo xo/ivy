@@ -81,6 +81,19 @@ func (e Entry) Pages() int {
 	return 0
 }
 
+// Language returns the language that the note gives as lang=TAG, such as
+// lang=en, or an empty string. render gives it to ivy in the field Language
+// of ivy.Config, for a document that names no language (D121).
+func (e Entry) Language() string {
+	for f := range strings.FieldsSeq(e.Note) {
+		f = strings.TrimRight(f, ";,")
+		if lang, ok := strings.CutPrefix(f, "lang="); ok {
+			return lang
+		}
+	}
+	return ""
+}
+
 // Path returns the path of the file of the entry: in the repository repo,
 // or in the cache folder cache.
 func (e Entry) Path(repo, cache string) string {

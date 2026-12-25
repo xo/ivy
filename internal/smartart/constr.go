@@ -176,6 +176,7 @@ func newSolver(root *node) *solver {
 		}
 	}
 	walk(root, 0)
+	s.groups = append(s.groups, nameGroups(root)...)
 	return s
 }
 
@@ -340,7 +341,16 @@ func (s *solver) content(n *node, typ string) (float64, bool) {
 		return 0, false
 	}
 	if along && !grow {
-		return 0, false
+		// a node of lin in the line of another lin takes the size of its
+		// children along its line, when no constraint gives it: the
+		// branch of the layout hierarchy4 is as tall as its text and the
+		// branches under it, with their custom sizes, and the line of
+		// the branches shrinks them all by the same scale (the diagrams
+		// of poi/pptx/custom-geometry.pptx). In a composite, such a node
+		// takes the box that the composite gives it.
+		if _, has := s.defs[key{n, typ}]; has || n.parent == nil || n.parent.alg != "lin" {
+			return 0, false
+		}
 	}
 	total, ok := 0.0, false
 	for _, c := range n.children {
@@ -353,6 +363,18 @@ func (s *solver) content(n *node, typ string) (float64, bool) {
 		}
 		ok = true
 		if along {
+			if typ == "w" {
+				v *= c.cust.scaleX
+			} else {
+				v *= c.cust.scaleY
+			}
+			// a line across the line of n takes the part that its
+			// children of custom sizes fill, as lin places it: the
+			// columns of the layout hierarchy4 are as wide as their texts
+			// that the user made narrower
+			if n.alg == "lin" {
+				v *= s.fill(c, typ == "w")
+			}
 			total += v
 		} else {
 			total = max(total, v)
@@ -367,13 +389,19 @@ func (s *solver) eval(d def) (float64, bool) {
 	if !c.hasRef {
 		return c.val, true
 	}
-	ref := refOf(c, d.target)
-	if ref == nil {
-		return 0, false
-	}
-	r, ok := s.value(ref, c.refType)
-	if !ok {
-		return 0, false
+	var r float64
+	if ref := refOf(c, d.target); ref != nil {
+		v, ok := s.value(ref, c.refType)
+		if !ok {
+			return 0, false
+		}
+		r = v
+	} else {
+		v, ok := s.missing(c, 0)
+		if !ok {
+			return 0, false
+		}
+		r = v
 	}
 	v := r * c.fact
 	if fontSize(c.refType) && !fontSize(c.typ) && !margin(c.typ) {
@@ -389,6 +417,54 @@ func (s *solver) eval(d def) (float64, bool) {
 		return 0, false
 	}
 	return v, true
+}
+
+// missing returns the value that c refers to when the tree has no node
+// of the name refForName: the value that a constraint of the owner of c
+// gives a node of that name. PowerPoint keeps the spaces of the layout
+// hierarchy4 between the children of a single root, sibSpaceTwo, at half
+// of the space sibSpaceOne between the roots, which the diagram lacks
+// (the diagrams of poi/pptx/custom-geometry.pptx). depth counts the
+// missing nodes of a chain of references.
+func (s *solver) missing(c *constraint, depth int) (float64, bool) {
+	if c.refForName == "" || c.owner == nil || depth > 8 || s.steps > maxSteps {
+		return 0, false
+	}
+	s.steps++
+	for i := range c.owner.constrs {
+		o := &c.owner.constrs[i]
+		if o == c || o.forName != c.refForName || o.typ != c.refType ||
+			(o.op != "none" && o.op != "equ") || (!o.hasVal && !o.hasRef) {
+			continue
+		}
+		if !o.hasRef {
+			return o.val, true
+		}
+		if o.refFor == o.forRel && o.refForName == o.forName && o.refPtType == o.ptType {
+			// a value of the missing node from another of its values
+			continue
+		}
+		var r float64
+		if ref := refOf(o, nil); ref != nil {
+			v, ok := s.value(ref, o.refType)
+			if !ok {
+				return 0, false
+			}
+			r = v
+		} else {
+			v, ok := s.missing(o, depth+1)
+			if !ok {
+				return 0, false
+			}
+			r = v
+		}
+		v := r * o.fact
+		if math.IsNaN(v) {
+			return 0, false
+		}
+		return v, true
+	}
+	return 0, false
 }
 
 // pointsPerMM is the number of points in a millimeter.

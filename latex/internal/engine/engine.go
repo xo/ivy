@@ -3239,6 +3239,9 @@ func (e *Engine) scanInt() int {
 				if m.kind == mPrim && m.name == "sfcode" {
 					return sign * e.sfcodeOf(rune(e.scanInt()))
 				}
+				if m.kind == mPrim && m.name == "mathcode" { // ivy: see ivy_mathcode.go
+					return sign * e.mathcodeOf(rune(e.scanInt()))
+				}
 				if m.kind == mPrim && m.name == "spacefactor" {
 					return sign * e.spaceFactor
 				}
@@ -3588,7 +3591,7 @@ func (e *Engine) scanDimenValue(inf bool) (int, int) {
 				e.back(t)
 				mark := e.markInput()
 				n := e.scanInt()
-				if e.upcomingInternalDimen() {
+				if e.upcomingInternalDimen() || e.upcomingUnitKeyword() { // ivy: see ivy_dimen.go
 					return e.applyUnit(n, 0), 0
 				}
 				e.restoreInput(mark)
@@ -3625,7 +3628,7 @@ func (e *Engine) isInternalInteger(t tok) bool {
 		return true
 	case mPrim:
 		switch m.name {
-		case "count", "numexpr", "catcode", "lccode", "uccode":
+		case "count", "numexpr", "catcode", "lccode", "uccode", "mathcode": // ivy: see ivy_mathcode.go
 			return true
 		case "currentgrouplevel", "currentgrouptype":
 			return true

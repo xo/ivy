@@ -97,9 +97,11 @@ type converter struct {
 	autoColor string
 	// generic maps the name of a font to its generic family, from the font
 	// table, and substitutes to the font that Word draws when Windows does
-	// not have it (wordSubstitute).
+	// not have it (wordSubstitute). charsets maps the name of a font to
+	// its charset of Windows, from w:charset of the font table.
 	generic     map[string]string
 	substitutes map[string]string
+	charsets    map[string]int
 	fontCache
 	// defaultTab is the distance of the default tab stops, in points.
 	defaultTab float64
@@ -271,6 +273,7 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		d: d, ctx: ctx, lim: d.lim, log: d.log,
 		generic:     map[string]string{},
 		substitutes: map[string]string{},
+		charsets:    map[string]int{},
 		fontCache:   fontCache{fonts: map[string]bool{}},
 		defaultTab:  36,
 		breakAt:     -1,
@@ -480,11 +483,12 @@ const spaceShrink = "0.0625"
 // a file in the mode of Word 2003 and earlier, or with
 // w:useWord97LineBreakRules, does not break after a slash
 // (libreoffice/docx/table-missing-join.docx). A file without a mode is a
-// file of Word 2007. The spaces and the tabs at the end of a line do not
-// count in its height (libreoffice/docx/tdf153136.docx). Word on the VM
-// of the review leaves them out in the mode of Word 2003 too
-// (poi/docx/illustrative-cases.docx), and no line passes the bottom of the
-// page by its descent (D52).
+// file of Word 2007. The spaces and the tabs of a line do not count in its
+// height, at its end (libreoffice/docx/tdf153136.docx) or in its middle
+// (libreoffice/docx/tdf164499.docx). Word on the VM of the review leaves
+// them out in the mode of Word 2003 too (poi/docx/illustrative-cases.docx),
+// and no line passes the bottom of the page by its descent (D52). The text
+// of each font of Windows takes the metrics that Word gives it (D119).
 func (c *converter) wordRules() string {
 	var s css
 	if c.compatMode >= 15 {
@@ -499,6 +503,7 @@ func (c *converter) wordRules() string {
 		s.set("-ivy-line-break", "word")
 	}
 	s.set("-ivy-trailing-height", "none")
+	s.set("-ivy-font-metrics", "win")
 	return "html { " + s.String() + " }\n" + c.separatorRules()
 }
 
@@ -534,6 +539,9 @@ func (c *converter) fontTable(root roxmltree.Node) {
 				// finds a font of that script
 				v, err := strconv.ParseUint(ooxml.Attr(e, "val"), 16, 8)
 				noSubstitute = noSubstitute || err == nil && v > 1
+				if err == nil {
+					c.charsets[strings.ToLower(name)] = int(v)
+				}
 			case "sig":
 				// a font of Hebrew or Arabic takes no substitute: Word
 				// finds a font of that script

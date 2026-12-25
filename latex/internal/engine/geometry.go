@@ -1210,6 +1210,7 @@ func (e *Engine) headBand() int {
 	// margin accessor must not. Calling it here moved a corpus paper from 55 pages
 	// to 60 — a geometry question answered by running the typesetter.
 	fancy := len(e.fancyHF[fldHL])+len(e.fancyHF[fldHC])+len(e.fancyHF[fldHR]) > 0
+	fancy = fancy || e.pageStyle == "fancy" // ivy: see ivy_fancyhdr.go
 	if !fancy && !e.hasLatexHead() {
 		return 0
 	}

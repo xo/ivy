@@ -7,6 +7,8 @@
 
 package ccitt
 
+import "math"
+
 // decoderContext is DecoderContext in hayro-ccitt src/context.rs. It holds
 // the state of the decoder between the codes. In refChanges and
 // codingChanges, the even indices are changes to black, and the odd indices
@@ -103,7 +105,12 @@ func (c *decoderContext) b2() uint32 {
 func (c *decoderContext) updateB() {
 	var minIdx uint32
 	if a, ok := c.a0(); ok {
-		minIdx = a + 1
+		// The addition saturates, as saturating_add of upstream does, for
+		// a line of math.MaxUint32 columns.
+		minIdx = a
+		if a < math.MaxUint32 {
+			minIdx++
+		}
 	}
 	idx := int(c.refPos)
 

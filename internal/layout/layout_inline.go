@@ -337,6 +337,8 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		bottom, top := lineBoxVerticality(line)
 		// Port: upstream has no -ivy-trailing-height, see trailingExtent.
 		bottom, top = trailingExtent(line, bottom, top)
+		// Port: upstream has no -ivy-font-metrics, see multipleExtent.
+		bottom = multipleExtent(line, bottom)
 		if exactLine(line.Style) {
 			// Port: upstream has no -ivy-line-rule. The line has the height
 			// of the strut of its block, whatever its inline boxes (D77).

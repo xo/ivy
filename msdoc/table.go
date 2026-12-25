@@ -527,7 +527,13 @@ func floatBlock(fromText [4]int, jc, x, width, col, top int) []string {
 	case 2*x+width > col:
 		side = "right"
 	}
-	if max(x, col-x-width) < 720 || width <= 0 || col-width < 720 {
+	// A block wider than the column has the text at its left when it
+	// passes the right side of the column and leaves half an inch at its
+	// left, as Word puts the text beside the table at the right of the
+	// page of libreoffice/doc/tdf80635-page-right-rtl.doc. A block that
+	// passes the left side stays a block (libreoffice/doc/legal-table.doc).
+	wide := col-width < 720 && (x < 720 || x+width <= col)
+	if max(x, col-x-width) < 720 || width <= 0 || wide {
 		return nil
 	}
 	// a table can float into the margin of the page

@@ -59,6 +59,14 @@ type ExcelRows struct {
 	faces map[rowFont]faceEntry
 	// shapes holds the faces that measure the width of a text
 	shapes map[svg.FontKey]*font.Face
+	// subs holds the family of office of each font that has a substitute
+	subs map[officeFont]string
+}
+
+// officeFont is a family, in lower case, and a charset of Windows, or -1.
+type officeFont struct {
+	family  string
+	charset int
 }
 
 // faceEntry is an entry of ExcelRows.faces.
@@ -137,6 +145,13 @@ type rowMetrics struct {
 // bold face is tmHeight + tmExternalLeading + 8 that GDI gives at 75, 83
 // and 92 pixels for each em on Windows. A font that the map holds only
 // without bold takes the measures of the regular face when it is bold.
+//
+// The probe of round 23 of the review, which Excel 2024 opened, fitted and
+// printed on 2026-12-24, gives P and S of MS Gothic of 11 points, 109 dots
+// and 18 pixels: Excel draws the cells of Arial Unicode MS of the charset
+// 128 of poi/xlsx/54524.xlsx with MS Gothic (D104), keeps their rows at
+// 13.5 points when it opens the file and when it fits them, and prints
+// them 109 dots high. The formula gives 15 pixels.
 var measuredRows = map[rowFont]rowMetrics{
 	{family: "dotum", size: 11}:                {121, 19},
 	{family: "돋움", size: 11}:                   {121, 19},
@@ -165,6 +180,8 @@ var measuredRows = map[rowFont]rowMetrics{
 	{family: "courier new", size: 12}:          {115, 21},
 	{family: "ms pgothic", size: 11}:           {102, 18},
 	{family: "ｍｓ ｐゴシック", size: 11}:             {102, 18},
+	{family: "ms gothic", size: 11}:            {109, 18},
+	{family: "ｍｓ ゴシック", size: 11}:              {109, 18},
 	{family: "times new roman", size: 12}:      {126, 21},
 	{family: "verdana", size: 10}:              {108, 17},
 	{family: "verdana", size: 11}:              {119, 19},
@@ -201,6 +218,37 @@ func NewExcelRows(db *svg.FontDatabase, def Font) *ExcelRows {
 	m := e.metrics(def)
 	e.print, e.screen = m.print, m.screen
 	return e
+}
+
+// IndentStep returns the width of a step of the indent that Excel prints,
+// in points: three spaces of the default font at 600 dots per inch, with
+// the space rounded to a dot. The font of a cell does not change it. Excel
+// 2024 prints the steps of a probe of round 23 of the review 57 dots apart
+// in Arial of 8 points, 69 in Arial of 10 points, 63 in Calibri of 11
+// points, 90 in Calibri of 16 points, 75 in Times New Roman of 12 points,
+// 87 in Verdana of 10 points and 150 in Courier New of 10 points, also for
+// the cells in Arial of 20 points. It returns IndentStep when db has no
+// face for the default font.
+func (e *ExcelRows) IndentStep() float64 {
+	w, ok := e.textWidth(e.def, " ", e.def.Size)
+	if !ok || !(w > 0) {
+		return IndentStep
+	}
+	return 3 * math.Round(w*printDPI/72) * 72 / printDPI
+}
+
+// Indents converts the indents of styles from IndentStep to the step of
+// the default font (IndentStep).
+func (e *ExcelRows) Indents(styles []Style) {
+	step := e.IndentStep()
+	if step == IndentStep {
+		return
+	}
+	for i := range styles {
+		if styles[i].Indent > 0 {
+			styles[i].Indent = styles[i].Indent / IndentStep * step
+		}
+	}
 }
 
 // Printed returns the height that Excel prints for a row of ht points on
@@ -404,9 +452,16 @@ func (e *ExcelRows) cellPixels(sh *Sheet, c *Cell, st *Style) float64 {
 		// the letters stand one under the other
 		return line * float64(min(utf8.RuneCountInString(text), maxRowPixels))
 	case st.Rotation != 0:
+		// Excel fits the row to the turned line: its advances rounded to
+		// pixels, and rotatedPadding, by the sine, and the line by the
+		// cosine, rounded up. The rows of "Rot ABC" and an angle of
+		// Calibri of 11 points, from 1 to 89 and from -1 to -89 degrees,
+		// of the probe c126-rot.xlsx of round 23 of the review fit so to
+		// a pixel.
 		sin, cos := math.Sincos(float64(st.Rotation) * math.Pi / 180)
-		w := TextWidth(longestLine(text), f.Size) * screenDPI / 72
-		return math.Abs(sin)*w + math.Abs(cos)*line
+		ppem := math.Round(f.Size * screenDPI / 72)
+		w := pixelWidthFunc(f.Family, f.Bold)(longestLine(text), ppem) + rotatedPadding
+		return math.Ceil(math.Abs(sin)*w + math.Abs(cos)*line - 1e-6)
 	case wraps(st):
 		// Excel wraps the text on the screen: the column in pixels, less
 		// the padding and the indent, and the advances of the font
@@ -417,6 +472,10 @@ func (e *ExcelRows) cellPixels(sh *Sheet, c *Cell, st *Style) float64 {
 	}
 	return line
 }
+
+// rotatedPadding is the length in pixels that Excel adds to a turned line
+// of text when it fits its row (cellPixels).
+const rotatedPadding = 4.5
 
 // wrapPadding is the width of a column of Excel on the screen that the
 // text of a cell that wraps does not take, in pixels. With it, the rows of
@@ -563,6 +622,7 @@ func wrappedLines(s string, size, width float64, measure func(string, float64) f
 // measured reports whether measuredRows holds P and S of the font f, as
 // cellPixels measures it. A size of 0 is the size of the default font.
 func (e *ExcelRows) measured(f Font) bool {
+	f = e.office(f)
 	if !(f.Size > 0) {
 		f.Size = e.def.Size
 	}
@@ -586,6 +646,7 @@ func (e *ExcelRows) hinted(f Font) bool {
 // metrics returns P and S of the font f: the measures of measuredRows, or
 // else P of the face of the font and S of P.
 func (e *ExcelRows) metrics(f Font) rowMetrics {
+	f = e.office(f)
 	key := rowFont{family: strings.ToLower(strings.TrimSpace(f.Family)), size: f.Size}
 	if m, ok := measuredRows[rowFont{family: key.family, size: key.size, bold: f.Bold}]; ok {
 		return m
@@ -609,6 +670,39 @@ func (e *ExcelRows) metrics(f Font) rowMetrics {
 	m := rowMetrics{print: max(p, 1), screen: max(1, int(math.Ceil(float64(p)*screenDPI/printDPI-1e-9)))}
 	e.cache[key] = m
 	return m
+}
+
+// office returns the font f, with the family of the font that Office
+// draws for it when the font database has no face of its family and
+// neither has Windows, such as MS Gothic for Arial Unicode MS of the
+// charset 128 (D104). The layout draws the text of the cell with that
+// font, and Excel measures the row with it.
+func (e *ExcelRows) office(f Font) Font {
+	if e == nil || e.db == nil {
+		return f
+	}
+	charset := -1
+	if f.HasCharset {
+		charset = int(f.Charset)
+	}
+	sub, ok := font.OfficeCharsetSubstitute(f.Family, charset)
+	if !ok {
+		return f
+	}
+	key := officeFont{strings.ToLower(strings.TrimSpace(f.Family)), charset}
+	family, ok := e.subs[key]
+	if !ok {
+		family = f.Family
+		if _, found := fontdb.Find(e.db, f.Family, 400, false); !found {
+			family = sub
+		}
+		if e.subs == nil {
+			e.subs = make(map[officeFont]string)
+		}
+		e.subs[key] = family
+	}
+	f.Family = family
+	return f
 }
 
 // measuredLeads are the dots of leading that Excel gives a font past the
@@ -738,6 +832,7 @@ func (e *ExcelRows) textWidth(f Font, s string, size float64) (float64, bool) {
 	if e == nil {
 		return 0, false
 	}
+	f = e.office(f)
 	id, ok := findFace(e.db, f)
 	if !ok {
 		return 0, false
@@ -775,6 +870,7 @@ type textBox struct {
 // box returns the box of a line of the font f at size points, and false
 // when it does not know the face of the font.
 func (e *ExcelRows) box(f Font, size float64) (textBox, bool) {
+	f = e.office(f)
 	key := rowFont{family: strings.ToLower(strings.TrimSpace(f.Family)), bold: f.Bold, italic: f.Italic}
 	fe, ok := e.faces[key]
 	if !ok {

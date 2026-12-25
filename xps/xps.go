@@ -115,7 +115,8 @@ var (
 // Open opens an XPS or an OpenXPS document. It reads the list of the pages,
 // and reads each page when it is asked for. It returns an error that wraps
 // ivy.ErrFormat if src is not an XPS package.
-func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error) {
+func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err error) {
+	defer recoverTo("opening xps", &err)
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -208,7 +209,8 @@ func (d *Document) PageCount(context.Context) (int, error) {
 
 // Page satisfies the ivy.Pager interface. It reads the FixedPage, for its
 // size.
-func (d *Document) Page(ctx context.Context, n int) (ivy.Page, error) {
+func (d *Document) Page(ctx context.Context, n int) (_ ivy.Page, err error) {
+	defer recoverTo("reading xps page", &err)
 	if n < 0 || n >= len(d.pages) {
 		return nil, ivy.ErrPageRange
 	}
@@ -232,8 +234,8 @@ func (d *Document) Previews(ctx context.Context) iter.Seq2[ivy.Preview, error] {
 // Describe satisfies the ivy.Describer interface. It reads the core
 // properties of the package: its title, its creator, its subject, its
 // language and its dates.
-func (d *Document) Describe(context.Context) (ivy.Info, error) {
-	var info ivy.Info
+func (d *Document) Describe(context.Context) (info ivy.Info, err error) {
+	defer recoverTo("describing xps", &err)
 	name, ok := find(d.rels, relCoreProperties)
 	if !ok {
 		return info, nil
@@ -266,6 +268,15 @@ func (d *Document) Describe(context.Context) (ivy.Info, error) {
 		}
 	}
 	return info, nil
+}
+
+// recoverTo turns a panic into an error that wraps ivy.ErrFormat, and sets
+// *err to it. A public entry point defers it, because a file must never
+// crash ivy (D5). A fuzz test still sees the panic in the text of the error.
+func recoverTo(what string, err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("%s: panic: %v: %w", what, p, ivy.ErrFormat)
+	}
 }
 
 // font returns the font part name, which it loads once. A font part with the
@@ -425,7 +436,8 @@ func (p *Page) Size() (float32, float32) {
 
 // Render satisfies the ivy.Page interface. It returns an *ivy.PartialError
 // if it left out an element of the page.
-func (p *Page) Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform) error {
+func (p *Page) Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform) (err error) {
+	defer recoverTo("rendering xps page", &err)
 	root, err := p.root(ctx)
 	if err != nil {
 		return err
@@ -437,7 +449,8 @@ func (p *Page) Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform)
 
 // Draw satisfies the display.Drawer interface (D58). It walks the page as
 // Render does, onto a target of res pixels for each point.
-func (p *Page) Draw(ctx context.Context, d display.Device, res float32) error {
+func (p *Page) Draw(ctx context.Context, d display.Device, res float32) (err error) {
+	defer recoverTo("drawing xps page", &err)
 	root, err := p.root(ctx)
 	if err != nil {
 		return err

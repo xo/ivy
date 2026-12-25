@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/xo/ivy"
@@ -369,5 +370,60 @@ func TestStrict(t *testing.T) {
 		if got := sh.Rows[2].Height; got != e.printed(62) {
 			t.Errorf("strict %t: expected the third row %v points high, got: %v", strict, e.printed(62), got)
 		}
+	}
+}
+
+// TestRotatedRows checks the heights of the rows of a turned line of
+// Calibri of 11 points that Excel 2024 fits, in pixels, as the probe
+// c126-rot.xlsx of round 23 of the review gives them.
+func TestRotatedRows(t *testing.T) {
+	rows := NewExcelRows(nil, Font{Family: "Calibri", Size: 11})
+	sh := &Sheet{Name: "Rot"}
+	for _, tt := range []struct {
+		angle int
+		px    float64
+	}{
+		{1, 22}, {10, 32}, {30, 53}, {45, 64}, {60, 72}, {75, 74}, {89, 71},
+		{-10, 33}, {-45, 69}, {-89, 78},
+	} {
+		text := "Rot ABC " + strconv.Itoa(tt.angle)
+		if tt.angle < 0 {
+			text = "Rot ABC " + strconv.Itoa(90-tt.angle)
+		}
+		st := &Style{Font: Font{Family: "Calibri", Size: 11}, Rotation: tt.angle}
+		if got := rows.cellPixels(sh, &Cell{Text: text}, st); math.Abs(got-tt.px) > 1 {
+			t.Errorf("%d degrees: expected %v pixels, got %v", tt.angle, tt.px, got)
+		}
+	}
+}
+
+func TestIndentStep(t *testing.T) {
+	if _, err := os.Stat("../../fonts"); err != nil {
+		t.Skip("no fonts module")
+	}
+	db, _ := fontdb.Load(os.DirFS("../../fonts"), false, ivy.Limits{}.WithDefaults(), slog.New(slog.DiscardHandler))
+	// the steps that Excel 2024 prints, in dots of 600 dpi
+	for _, tt := range []struct {
+		font Font
+		dots float64
+	}{
+		{Font{Family: "Arial", Size: 8}, 57},
+		{Font{Family: "Arial", Size: 10}, 69},
+		{Font{Family: "Calibri", Size: 11}, 63},
+		{Font{Family: "Calibri", Size: 16}, 90},
+		{Font{Family: "Times New Roman", Size: 12}, 75},
+		{Font{Family: "Courier New", Size: 10}, 150},
+	} {
+		if got := NewExcelRows(db, tt.font).IndentStep() * 600 / 72; math.Abs(got-tt.dots) > 1e-6 {
+			t.Errorf("%s %g: step %g dots, want %g", tt.font.Family, tt.font.Size, got, tt.dots)
+		}
+	}
+	if got := NewExcelRows(nil, Font{Family: "Arial", Size: 10}).IndentStep(); got != IndentStep {
+		t.Errorf("no fonts: step %g, want %g", got, IndentStep)
+	}
+	styles := []Style{{Indent: 2 * IndentStep}, {}}
+	NewExcelRows(db, Font{Family: "Courier New", Size: 10}).Indents(styles)
+	if math.Abs(styles[0].Indent-36) > 1e-6 || styles[1].Indent != 0 {
+		t.Errorf("indents %g %g, want 36 0", styles[0].Indent, styles[1].Indent)
 	}
 }

@@ -42,6 +42,12 @@ type ivyState struct {
 	// pages, by the place of the page without them, from 1
 	// (logicalPageRefs).
 	places []int
+	// mathcode holds the \mathcode values that a file set
+	// (ivy_mathcode.go).
+	mathcode map[rune]int
+	// maxLevels is RunOptions.MaxDepth, the most input levels under the
+	// file that spliceInputFile reads, or zero.
+	maxLevels int
 }
 
 // stopped reports whether the context of the run is done. The step counter
@@ -94,6 +100,9 @@ type RunOptions struct {
 	// MaxPages is the most pages of a document. Zero is the limit of the
 	// engine.
 	MaxPages int
+	// MaxDepth is the most files that \input and \include read one inside
+	// the other. A file past it is not read. Zero is no limit.
+	MaxDepth int
 }
 
 // Doc is a document that a run put on pages.
@@ -180,8 +189,15 @@ func Compile(ctx context.Context, src []byte, ro RunOptions) (doc *Doc, err erro
 			if err := e.LoadFormat(ivyClearDouble); err != nil {
 				return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
 			}
+			if err := e.LoadFormat(ivyMarginpar); err != nil {
+				return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
+			}
+			if err := e.LoadFormat(ivyFloat); err != nil {
+				return nil, fmt.Errorf("latex: %w: %w", ivy.ErrFormat, err)
+			}
 		}
 		e.ivy.done = ctx.Done()
+		e.ivy.maxLevels = max(ro.MaxDepth, 0)
 		r, err := texmath.New(ro.Faces.Math)
 		if err != nil {
 			return nil, err

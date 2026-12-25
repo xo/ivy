@@ -95,6 +95,13 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 // not have, such as ltxguide, the engine set the mark on a line of its own
 // above the note.
 //
+// The \item of a trivlist with no label, as in center, flushleft and
+// flushright, adds no space before the text, and the spaces and the \relax
+// after it do nothing, as \@item of latex.ltx waits for the paragraph in
+// vertical mode. The engine set a space after the empty label, and a
+// tabular in center was 2 to 5 pixels right of its place in pdfLaTeX
+// (t3/v.tex of the round 22 of the review).
+//
 // \mbox starts a paragraph in vertical mode, as \mbox of latex.ltx does with
 // \leavevmode. The \item of a \list waits in vertical mode for the
 // paragraph, and the engine set the \mbox of \bysame on a line of its own
@@ -112,7 +119,27 @@ const ivyPlain = `\def\newpage{\par\vfil\penalty-10000 }
 // The end of a proof is the open box of amsthm, \openbox, set by \qed as
 // amsthm sets it: a \quad at least from the text, at the right margin. The
 // engine drew a black square of 6pt.
+//
+// \every@math@size is a token register, and \addto@hook adds to one, as in
+// latex.ltx. LaTeX runs the register when a formula changes the math size.
+// The engine has neither, so \addto@hook\every@math@size{...} of the
+// amsmath.sty of TeX Live ran its code at once, in the preamble. The code
+// uses \big@size before amsmath declares it, and "1.2" was typeset at the
+// top of the first page.
+//
+// \centering and \raggedleft let \\ be \@centercr, as in latex.ltx. Then \\
+// ends the paragraph, and each line is centered or set at the right. The
+// \\ of the engine ends the line with \hfil, so the line of a center that \\
+// ended was set at one third of the free space, not at its middle: the
+// title of testmath.tex was 12 pixels left of its place in pdfLaTeX. A
+// tabular finds its rows by the name \\, so this does not change a table.
 const ivyLaTeX = `\catcode64=11
+\ifx\every@math@size\@undefined \newtoks\every@math@size \fi
+\ifx\addto@hook\@undefined \long\def\addto@hook#1#2{#1\expandafter{\the#1#2}}\fi
+\def\centering{\let\\\@centercr\leftskip0pt plus 1fil\rightskip0pt plus 1fil
+  \parindent\z@\parfillskip\z@skip\relax}
+\def\raggedleft{\let\\\@centercr\leftskip0pt plus 1fil\rightskip\z@skip
+  \parindent\z@\parfillskip\z@skip\relax}
 \newcount\@listdepth
 \newskip\gotex@ivyouterparskip
 \def\gotex@ivylist#1{\ifnum\@listdepth>5 \else\global\advance\@listdepth\@ne\fi
@@ -172,6 +199,15 @@ const ivyLaTeX = `\catcode64=11
   \let\quote\gotex@ivyquote \let\endquote\gotex@ivyendlist
   \let\quotation\gotex@ivyquotation \let\endquotation\gotex@ivyendlist
   \let\verse\gotex@ivyverse \let\endverse\gotex@ivyendlist}
+\def\gotex@ivyitemlabel{\@itemlabel}
+\def\@gotexitem[#1]{\par\@iteminterspace\noindent\def\gotex@ivylabel{#1}%
+  \ifx\gotex@ivylabel\gotex@ivyitemlabel\ifx\@itemlabel\@empty
+    \let\gotex@ivylabel\gotex@ivyskip\else\def\gotex@ivylabel{#1\ }\fi
+  \else\def\gotex@ivylabel{#1\ }\fi\gotex@ivylabel}
+\def\gotex@ivyskip{\futurelet\@let@token\gotex@ivyskipi}
+\def\gotex@ivyskipi{\ifx\@let@token\relax\expandafter\gotex@ivyskiprelax
+  \else\expandafter\ignorespaces\fi}
+\def\gotex@ivyskiprelax\relax{\gotex@ivyskip}
 \long\def\mbox#1{\leavevmode\hbox{#1}}
 \protected\def\TeX{T\kern-.1667em\lower.5ex\hbox{E}\kern-.125emX\spacefactor1000 }
 \protected\def\LaTeX{L\kern-.36em{\setbox\z@\hbox{T}\setbox\tw@\hbox{\gotex@ivysfsize A}%
@@ -364,6 +400,8 @@ func (e *Engine) loadIvyPrims() {
 	e.initClearDouble()
 	e.initShortVerb()
 	e.initHereFloat()
+	e.initMarginpar()
+	e.initMathcode()
 	// \babelprovide[options]{language} of babel loads a language from its
 	// .ini file. With the option main, the language is the main language of
 	// the document, as \usepackage[language]{babel} makes it: French takes

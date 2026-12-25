@@ -91,7 +91,8 @@ var (
 // and decodes the image when the page renders. It returns an error that wraps
 // ivy.ErrFormat if src is not a Photoshop file, and ivy.ErrLimit if the image
 // exceeds the limits.
-func Open(ctx context.Context, src ivy.Source, opts ...Option) (*Document, error) {
+func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err error) {
+	defer recoverTo("opening psd", &err)
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -164,7 +165,8 @@ func (d *Document) Previews(context.Context) iter.Seq2[ivy.Preview, error] {
 		yield(ivy.Preview{
 			Kind: ivy.Thumbnail,
 			Size: size,
-			Decode: func(ctx context.Context) (image.Image, error) {
+			Decode: func(ctx context.Context) (_ image.Image, err error) {
+				defer recoverTo("decoding psd thumbnail", &err)
 				return raster.Decode(ctx, jpg, d.lim)
 			},
 		}, nil)
@@ -173,7 +175,8 @@ func (d *Document) Previews(context.Context) iter.Seq2[ivy.Preview, error] {
 
 // Decode reads a PSD or a PSB file from r, and returns its image as an
 // *image.NRGBA. It reads at most ivy.DefaultMaxMemory bytes.
-func Decode(r io.Reader) (image.Image, error) {
+func Decode(r io.Reader) (_ image.Image, err error) {
+	defer recoverTo("decoding psd", &err)
 	buf, err := raster.ReadAll(r, ivy.DefaultMaxMemory)
 	if err != nil {
 		return nil, err
@@ -183,7 +186,8 @@ func Decode(r io.Reader) (image.Image, error) {
 }
 
 // DecodeConfig returns the size of the image of the PSD or PSB file in r.
-func DecodeConfig(r io.Reader) (image.Config, error) {
+func DecodeConfig(r io.Reader) (_ image.Config, err error) {
+	defer recoverTo("reading psd header", &err)
 	cfg, _, err := oovpsd.DecodeConfig(r)
 	if err != nil {
 		return image.Config{}, fmt.Errorf("reading psd header: %w: %w", ivy.ErrFormat, err)
@@ -194,7 +198,8 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 // decode decodes the image of the file that open reads: the merged image, or
 // a composite of the layers if the file holds no merged image. open returns a
 // reader from the start of the file each time.
-func decode(ctx context.Context, open func() io.Reader, lim ivy.Limits) (image.Image, error) {
+func decode(ctx context.Context, open func() io.Reader, lim ivy.Limits) (_ image.Image, err error) {
+	defer recoverTo("decoding psd", &err)
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("decoding psd: %w", err)
 	}
@@ -224,6 +229,16 @@ func decode(ctx context.Context, open func() io.Reader, lim ivy.Limits) (image.I
 		return nil, decodeError(err)
 	}
 	return composite(p), nil
+}
+
+// recoverTo turns a panic into an error that wraps ivy.ErrFormat, and sets
+// *err to it. An entry point of the package defers it, because a file must
+// never crash ivy (D5). A fuzz test still sees the panic in the text of the
+// error.
+func recoverTo(what string, err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("%s: panic: %v: %w", what, p, ivy.ErrFormat)
+	}
 }
 
 // hasMergedImage reports whether the file holds a merged image. The version

@@ -141,6 +141,42 @@ func TestText(t *testing.T) {
 	}
 }
 
+// TestConfigLanguage checks that a text file takes the language of the
+// configuration in place of the language that it guesses, and that a TXTZ
+// file keeps the language of its metadata.opf (D121).
+func TestConfigLanguage(t *testing.T) {
+	gutenberg := "The Project Gutenberg eBook of 紅樓夢\n\nLanguage: Chinese\n\n*** START OF THE PROJECT GUTENBERG EBOOK ***\n\n此開卷第一回也"
+	txtz := fixture.Zip(
+		fixture.Entry{Name: "index.txt", Data: []byte("text")},
+		fixture.Entry{Name: "metadata.opf", Data: []byte(metadata)},
+	)
+	noLang := fixture.Zip(fixture.Entry{Name: "index.txt", Data: []byte("text")})
+	for _, tt := range []struct {
+		name string
+		buf  []byte
+		lang string
+		want string
+	}{
+		{"no language", []byte("text"), "fr", `<html lang="fr">`},
+		{"gutenberg header", []byte(gutenberg), "ja", `<html lang="ja">`},
+		{"chinese letters", []byte("此開卷第一回也"), "en", `<html lang="en">`},
+		{"not well formed", []byte("吾輩は猫である。"), `zh"><x`, `<html lang="ja">`},
+		{"empty", []byte("text"), "", "<html>"},
+		{"txtz metadata wins", txtz, "fr", `<html lang="en">`},
+		{"txtz without metadata", noLang, "fr", `<html lang="fr">`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := Open(t.Context(), bytes.NewReader(tt.buf), WithConfig(ivy.Config{Language: tt.lang}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := document(t, d); !strings.Contains(got, tt.want) {
+				t.Errorf("expected %q in %q", tt.want, got)
+			}
+		})
+	}
+}
+
 // body returns the body of the document of HTML doc.
 func body(doc []byte) string {
 	s := string(doc)

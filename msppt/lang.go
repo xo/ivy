@@ -52,11 +52,13 @@ func readSI(b []byte) (string, int, bool) {
 		r.u32()
 	}
 	if m&siSmartTag != 0 {
-		n := int(r.u32())
-		if n > len(b)/4 {
+		// the test is in uint64, because a count of 2^31 or more is
+		// negative as an int of 32 bits
+		n := r.u32()
+		if uint64(n) > uint64(len(b)/4) {
 			return "", 0, false
 		}
-		r.off += 4 * n
+		r.off += 4 * int(n)
 	}
 	if r.bad || r.off > len(b) {
 		return "", 0, false

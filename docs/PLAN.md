@@ -420,9 +420,9 @@ ivy follows these sources for binary Visio:
 | --- | --- | --- | --- |
 | [MS-VSDX], and the ShapeSheet reference of Visio 2010 and 2013 on Microsoft Learn | open specification and documentation | the meaning of each cell, row and section of a ShapeSheet. A binary file holds the same ShapeSheets | ivy follows them, as `vsdx` does |
 | The DatadiagramML schema of Visio 2002 to 2010 (`.vdx`), on Microsoft Learn | documentation | the XML form of a binary file. Microsoft says that a `.vsd` file saves as a `.vdx` file and loses nothing | the names and the nesting of the objects of a binary file: the document, the styles, the masters, the pages, the shapes and their text |
-| Apache POI HDGF, `org.apache.poi.hdgf` of `poi-scratchpad` | Apache-2.0 (Java) | the stream `VisioDocument`: its header and its trailer, the pointers to the streams, the compression of a stream, the headers of the chunks of Visio 5, 6 and 11, and the text | a port, with the approval of question 34 (D7) |
-| `chunks_parse_cmds.tbl` of POI, from vsdump 0.0.45 | GPLv3 or Apache-2.0, at the choice of the user | the offsets of the cells in about 100 types of chunks, such as XForm, Line, Fill, TextBlock, Char, Para and the rows of Geometry | used under Apache-2.0, as POI uses it, with the approval of question 34 |
-| libvisio | MPL-2.0. Its older releases had three licenses | the only reader of every version | an oracle only (D83). LibreOffice draws the references of the review with it. Question 35 asks about it |
+| Apache POI HDGF, `org.apache.poi.hdgf` of `poi-scratchpad` | Apache-2.0 (Java) | the stream `VisioDocument`: its header and its trailer, the pointers to the streams, the compression of a stream, the headers of the chunks of Visio 5, 6 and 11, and the text | a port, as D94 point 1 allows (D7) |
+| `chunks_parse_cmds.tbl` of POI, from vsdump 0.0.45 | GPLv3 or Apache-2.0, at the choice of the user | the offsets of the cells in about 100 types of chunks, such as XForm, Line, Fill, TextBlock, Char, Para and the rows of Geometry | used under Apache-2.0, as POI uses it and as D94 point 1 allows |
+| libvisio | MPL-2.0. Its older releases had three licenses | the only reader of every version | an oracle only (D83). LibreOffice draws the references of the review with it. D94 point 2 makes it a reference to read, and ivy copies no code of it |
 
 ivy follows these sources for Publisher:
 
@@ -430,8 +430,8 @@ ivy follows these sources for Publisher:
 | --- | --- | --- | --- |
 | [MS-ODRAW] | open specification | the streams `Escher/EscherStm` and `Escher/EscherDelayStm`. In the corpus, `EscherStm` starts with an OfficeArtDggContainer, and `EscherDelayStm` holds the pictures in WMF, EMF and JPEG | `internal/odraw` reads them already for `msppt`, `msxls` and `msdoc` |
 | [MS-DOC] | open specification | the parts STSH, BTEC and BTEP of `Quill/QuillSub/CONTENTS` have the names of the style sheet and of the bin tables of [MS-DOC] | phase 10b first finds how far [MS-DOC] describes them |
-| Apache POI HPBF, `org.apache.poi.hpbf` of `poi-scratchpad`, and its notes "A Guide to the Publisher File Format" | Apache-2.0 (Java) | the streams of a file, the table of the parts of `Quill/QuillSub/CONTENTS` (the header CHNKINK, then TEXT, STSH, FDPC, FDPP, FONT, TCD, PLC and others), the text in UTF-16, and the hyperlinks | a port, with the approval of question 34 (D7) |
-| libmspub | MPL-2.0. The file `ShapeFlags.h` is under MPL-1.1, GPL-2+ or LGPL-2+ | the only reader of every version | an oracle only (D83). Question 35 asks about it |
+| Apache POI HPBF, `org.apache.poi.hpbf` of `poi-scratchpad`, and its notes "A Guide to the Publisher File Format" | Apache-2.0 (Java) | the streams of a file, the table of the parts of `Quill/QuillSub/CONTENTS` (the header CHNKINK, then TEXT, STSH, FDPC, FDPP, FONT, TCD, PLC and others), the text in UTF-16, and the hyperlinks | a port, as D94 point 1 allows (D7) |
+| libmspub | MPL-2.0. The file `ShapeFlags.h` is under MPL-1.1, GPL-2+ or LGPL-2+ | the only reader of every version | an oracle only (D83). D94 point 2 makes it a reference to read, and ivy copies no code of it |
 
 No source that ivy can follow describes the stream `Contents` of
 Publisher. POI says that it cannot read it. The stream holds the pages,
@@ -443,9 +443,10 @@ corpus, against the pages of LibreOffice. It is the largest risk of the
 phase.
 
 The review holds 8 vsd files and 11 pub files, all from Apache POI. The
-review compares them only with LibreOffice, because the Windows VM has no
-Visio and Office 2024 has no Publisher (question 38). The byte at 0x1A of
-the stream `VisioDocument` gives the version of a vsd file:
+review compared them only with LibreOffice on 2026-11-30, because the
+Windows VM had no Visio and Office 2024 has no Publisher. D94 point 5
+installs Visio and Office 2021 with Publisher on the VM. The byte at 0x1A
+of the stream `VisioDocument` gives the version of a vsd file:
 
 | Files | Version | Score on 2026-11-30 |
 | --- | --- | --- |
@@ -461,14 +462,14 @@ measures pub on eleven files, but vsd on only three. The drawing of `vsdx`
 also has only two vsdx files in the review.
 
 Each estimate is for one agent with a maintainer. It assumes the answers
-that questions 34 to 38 propose.
+of D94.
 
 | Phase | What it gives | Estimate |
 | --- | --- | --- |
 | 10a. The binary Visio reader | First, a model of `vsdx` without the nodes of XML: the text of a shape with its marks of characters, paragraphs and fields, the foreign data as bytes with their type, and a theme that a file can lack. Then the stream `VisioDocument` of versions 6 and 11 read into that model: the pointers, the compression, the chunks, the cells with their values, the styles, the masters, the pages and their background pages, the color table, the names of the fonts, the text in UTF-16 or in the code page of its font, and the foreign data (EMF, WMF, bitmaps and the pictures of OLE objects). The limits of `ivy.Config`, `FuzzOpen`, and the tests on files that `internal/fixture` builds | 3 to 5 weeks |
 | 10b. The Publisher reader | The parts of `Quill/QuillSub/CONTENTS`: the text, the styles, the formats of the characters and the paragraphs, the fonts and the text boxes. The shapes and the pictures of the storage `Escher` through `internal/odraw`. The stream `Contents`: the pages, the master pages, the size of the page, the frames, their places, their links to the text and to the shapes, and the colors of the scheme. The limits and `FuzzOpen` | 4 to 7 weeks |
 | 10c. The drawing and the text | vsd: the pages through the drawing of `vsdx`, with the values of the cells where `vsdx` computes a formula (risk 1 below). pub: each page on the display list, with the master page behind it, the shapes through `internal/odraw` and `internal/drawingml` as `msppt` draws a slide, the pictures, the borders of the frames, the tables, and the text frames through the layout with their margins and their columns. The text that does not fit in a frame goes on in the next linked frame, as `link-at10.pub`, `link-at20.pub` and `link-at0-and10.pub` test | 2 to 4 weeks |
-| 10d. The corpus and the oracles | more vsd and pub files under licenses that the review allows, the classes of D80 on each page, `test/review/reference-faults.tsv` for the pages that LibreOffice draws wrong, and the reference of Microsoft if question 38 adds it | 1 to 2 weeks |
+| 10d. The corpus and the oracles | more vsd and pub files under licenses that the review allows, the classes of D80 on each page, `test/review/reference-faults.tsv` for the pages that LibreOffice draws wrong, and the reference of Microsoft that D94 point 5 adds | 1 to 2 weeks |
 
 Phases 10a and 10b do not depend on each other. Phase 10c needs the
 reader of its format, and phase 10d runs beside the other three. The goal
@@ -521,12 +522,6 @@ D60 answers question 24, D62 answers question 25, D63 answers question 26,
 D64 answers question 27, D65 answers question 28, D67 answers question 29,
 D71 answers question 30, D74 answers question 31, and D75 answers question
 32, D76 answers question 33, and D94 answers questions 34 to 38. D107
-answers question 39. The next question is question 41.
-
-40. D78 point 2 lets the port of hayro change only when PDFium and pdf.js
-    agree. MuPDF and PDFium smooth an image that a page enlarges by about
-    1.2 times, and ivy and pdf.js take the nearest pixel. This gives
-    `perf-images-inline.pdf` 5.66 and `perf-images-repeated.pdf` 5.43 in
-    the review. Can ivy smooth such an enlargement as MuPDF and PDFium do,
-    when pdf.js does not? Source: round 22 of the review, 2026-12-24.
+answers question 39, and a note of D78 answers question 40. No question is
+open. The next question is question 41.
 

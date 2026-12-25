@@ -20,3 +20,22 @@ e6a419cbe205	2026-11-28	hayro-syntax: Ignore crypt filter dictionaries named `Id
 0fa4a3e6abe0	2026-11-28	hayro-syntax: Don't decrypt the document metadata stream if `EncryptMetadata` is false (#1915)	ported
 b7c0d52546a0	2026-11-28	hayro-interpret: Enforce nesting depth in TilingPattern and Type 3 glyphs (#1908)	ported
 188635417e4b	2026-11-28	hayro-syntax: Simplify decryption (#1917)	ported
+25d206cc4bcc	2026-12-06	hayro-syntax: End object stream members at the next member's offset (#1895)	ported
+63595fcb3c8c	2026-12-12	hayro-syntax: Fix unaligned 8-bit reads in `BitReader::read` (#1955)	ported
+71bc790fde4b	2026-12-12	hayro-interpret: Fix signed integers in Type 4 `bitshift` (#1919)	ported
+0c37a8960061	2026-12-13	hayro-syntax: Find the end of inline images in linear time (#1979)	ported
+56c88f54e94a	2026-12-15	hayro-jpeg2000: Preserve `u16` component bounds in packet traversal (#1903)	ported
+baf819bfa66c	2026-12-15	hayro-jpeg2000: Fix panics on palettes with an empty cmap or overly deep columns (#1679)	ported
+82b252bc7431	2026-12-15	hayro-syntax: Ignore `/Prev` on hybrid `/XRefStm` cross-reference streams (#1589)	ported
+7f915cc63969	2026-12-19	hayro-ccitt: Avoid an overflow when decoding the maximum column count (#2062)	ported
+52c4993c4f7e	2026-12-19	hayro-cmap: Check arithmetic and nesting depth in the binary CMap parser (#2029)	ported
+cd80a574338a	2026-12-19	hayro-syntax: Ignore high-order overflow in octal string escapes (#2025)	ported
+a9d5d68274f7	2026-12-19	hayro-postscript: Ignore high-order overflow in octal string escapes (#2026)	ported
+08508496f9e6	2026-12-19	hayro-syntax: Apply the UTC offset sign to the minutes of a date (#2040)	ported
+6010815a62ca	2026-12-20	hayro-jpeg2000: Fix overflow in CIELab conversion with 31-bit components (#1992)	ported
+e1edc5ba3d05	2026-12-20	hayro-font: Avoid an overflow after huge codes in `/Differences` (#2095)	ported
+f3d0f1204f05	2026-12-21	hayro-syntax: Skip stream data in xref repair (#1998)	ported
+6e41e23cafd3	2026-12-22	hayro-jbig2: Treat region locations as unsigned (#2153)	ported
+77ebc12ba8bc	2026-12-22	hayro-interpret: Skip content streams that invoke themselves (#2171)	ported
+28c0eb6a3779	2026-12-22	hayro-syntax: Skip whitespace before an object at its xref offset (#2002)	ported
+2d9c177825d0	2026-12-24	hayro-jpeg2000: Reject code blocks with more than 31 bitplanes (#2209)	ported

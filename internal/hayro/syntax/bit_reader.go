@@ -44,12 +44,11 @@ func (r *BitReader) Read(bitSize uint8) (uint32, bool) {
 	if bytePos >= len(r.Data) {
 		return 0, false
 	}
-	if bitSize == 8 {
-		item := uint32(r.Data[bytePos])
-		r.curPos += 8
-		return item, true
-	}
 	bitPos := r.BitPos()
+	if bitSize == 8 && bitPos == 0 {
+		r.curPos += 8
+		return uint32(r.Data[bytePos]), true
+	}
 	endBytePos := (bitPos + int(bitSize) - 1) / 8
 	var read uint64
 	for i := range 8 {

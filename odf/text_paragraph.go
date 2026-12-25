@@ -653,6 +653,7 @@ func (c *odtConverter) paragraph(n roxmltree.Node) {
 	mark := c.w.Len()
 	c.paraW, c.paraMark = c.w, mark
 	c.paraTop, _ = odtLength(p["margin-top"])
+	c.paraLine = line
 	paraLeft, paraRight := c.paraLeft, c.paraRight
 	defer func() { c.paraLeft, c.paraRight = paraLeft, paraRight }()
 	c.paraLeft = left
@@ -2191,6 +2192,30 @@ func (c *odtConverter) leavesCell(n roxmltree.Node, anchor string, g odtProps) b
 	return false
 }
 
+// charTop returns the top of a frame anchored to a character at the start
+// of its paragraph, with the graphic properties g and at svg:y y from the
+// character, from the top of the paragraph, and true. LibreOffice measures
+// the svg:y of style:vertical-pos from-top and style:vertical-rel char up
+// from the baseline of the line, so the frame of
+// libreoffice/odt/page-remove-fly-table.odt at 0.66 cm is above its
+// paragraph. It reports false for another frame, or for a font whose
+// ascent the converter does not know (odtFontMetrics).
+func (c *odtConverter) charTop(anchor string, g odtProps, y float64) (float64, bool) {
+	if anchor != "char" || g["vertical-pos"] != "from-top" || g["vertical-rel"] != "char" ||
+		c.w != c.paraW || c.w.Len() != c.paraMark {
+		return 0, false
+	}
+	family, _ := c.st.font(c.paraLine)
+	m, ok := odtFontMetrics[strings.ToLower(family)]
+	size := odtFontSize(c.paraLine)
+	if !ok || size <= 0 || size >= 1638 {
+		return 0, false
+	}
+	// LibreOffice rounds the ascent to twips, see odtLineRatio.
+	ascent := math.Round(m[0]/2048*size*20) / 20
+	return min(max(ascent-y, -14400), 14400), true
+}
+
 // belowTop reports whether a frame or a shape anchored by anchor, with the
 // graphic properties g, is at svg:y y below the top of its paragraph or of
 // the content of its paragraph.
@@ -2293,6 +2318,9 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 		if anchor == "paragraph" && g["vertical-pos"] == "top" && g["vertical-rel"] == "paragraph" &&
 			c.w == c.paraW && c.w.Len() == c.paraMark && c.paraTop > 0 {
 			s.set("margin-top", odtPt(-c.paraTop))
+		}
+		if top, ok := c.charTop(anchor, g, y); ok {
+			s.set("margin-top", odtPt(top))
 		}
 		switch g["horizontal-pos"] {
 		case "center":

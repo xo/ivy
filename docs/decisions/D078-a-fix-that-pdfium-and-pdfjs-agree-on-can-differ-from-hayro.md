@@ -40,3 +40,11 @@ pdf.js 0.209 lighter. Chrome draws it 0.392 darker and MuPDF 0.517 darker. No
 reference draws no seam, and Chrome and pdf.js do not agree. On 2026-12-24
 the maintainers decided that ivy keeps the edges of the images as pdf.js
 draws them, so the seam of `a1-plans.pdf` does not change.
+
+Round 22 of the review found that MuPDF and PDFium smooth an image that a
+page enlarges by about 1.2 times, and ivy and pdf.js take the nearest
+pixel. This gives `perf-images-inline.pdf` 5.66 and
+`perf-images-repeated.pdf` 5.43 in the review. On 2026-12-25 the
+maintainers answered question 40: ivy keeps drawing a small enlargement of
+an image as pdf.js does, with the nearest pixel. MuPDF and PDFium alone do
+not change point 2 of this decision.

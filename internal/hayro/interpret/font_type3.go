@@ -8,6 +8,8 @@
 package interpret
 
 import (
+	"slices"
+
 	"github.com/xo/okage/kurbo"
 
 	"github.com/xo/ivy/internal/hayro/kurboext"
@@ -19,9 +21,6 @@ import (
 // runs the content stream of the glyph. A glyph that starts with d1 is a
 // shape, and the paint of the text paints it.
 func renderType3Glyph(glyph *Type3Glyph, transform, glyphTransform kurbo.Affine, paint Paint, device Device) {
-	if glyph.nestingDepth > maxNestedInterpretationDepth {
-		return
-	}
 	s := glyph.state
 	font := glyph.glyph.Font()
 	rootTransform := transform.Mul(glyphTransform).Mul(font.Matrix()).Mul(kurbo.AffineScale(float64(pdffont.UnitsPerEm)))
@@ -32,6 +31,10 @@ func renderType3Glyph(glyph *Type3Glyph, transform, glyphTransform kurbo.Affine,
 
 	program, ok := glyph.glyph.Program()
 	if !ok {
+		return
+	}
+	ctx := newContextWith(s.ctm, glyph.bbox, glyph.cache, glyph.xref, glyph.settings, s, slices.Clone(glyph.activeStreams), glyph.run)
+	if !ctx.beginNestedInterpretation(program.ObjID()) {
 		return
 	}
 	decoded, err := program.DecodedData()
@@ -56,8 +59,6 @@ func renderType3Glyph(glyph *Type3Glyph, transform, glyphTransform kurbo.Affine,
 			break
 		}
 	}
-
-	ctx := newContextWith(s.ctm, glyph.bbox, glyph.cache, glyph.xref, glyph.settings, s, glyph.nestingDepth, glyph.run)
 
 	resources := glyph.parentResources
 	if d, ok := program.Dict().Get[syntax.Dict](syntax.KeyResources); ok {

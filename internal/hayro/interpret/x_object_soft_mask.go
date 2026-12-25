@@ -9,6 +9,7 @@ package interpret
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/xo/okage/kurbo"
 
@@ -46,7 +47,7 @@ type SoftMask struct {
 	settings              InterpreterSettings
 	background            Color
 	xref                  *syntax.XRef
-	nestingDepth          uint32
+	activeStreams         []syntax.ObjectIdentifier
 	run                   *runState
 }
 
@@ -135,7 +136,7 @@ func newSoftMask(dict syntax.Dict, ctx *Context, parentResources *syntax.Resourc
 		xref:             ctx.xref,
 		background:       background,
 		parentResources:  parentResources,
-		nestingDepth:     nextNestingDepth(ctx.nestingDepth),
+		activeStreams:    ctx.nestedActiveStreams(),
 		run:              ctx.run,
 	}
 	if group.resources == nil {
@@ -150,7 +151,7 @@ func newSoftMask(dict syntax.Dict, ctx *Context, parentResources *syntax.Resourc
 func (m *SoftMask) Interpret(device Device) {
 	defer recoverInto(m.run)
 	s := newState(m.rootTransform)
-	ctx := newContextWith(m.rootTransform, m.bbox, m.interpreterCache, m.xref, m.settings, s, m.nestingDepth, m.run)
+	ctx := newContextWith(m.rootTransform, m.bbox, m.interpreterCache, m.xref, m.settings, s, slices.Clone(m.activeStreams), m.run)
 	m.group.draw(m.parentResources, ctx, device)
 }
 

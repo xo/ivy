@@ -451,6 +451,42 @@ func TestStyleSheet(t *testing.T) {
 	}
 }
 
+// TestStyleKeepsGroup checks that \s does not override the formatting of
+// the characters that the group set before it, back to \plain, as in
+// libreoffice/rtf/tdf158978.rtf: the text keeps the \fs24 of its group
+// and takes the bold of the style.
+func TestStyleKeepsGroup(t *testing.T) {
+	doc := `{\rtf1\ansi\deff0{\fonttbl{\f0\froman Times New Roman;}}` +
+		`{\stylesheet{\fs20 Normal;}{\s16\qr\b\fs20 Right;}}` +
+		`\pard\plain\fs20 {\fs24 Big {\pard\s16 kept}\par}` +
+		`\pard\plain\s16 styled\par}`
+	html, _ := convertHTML(t, []byte(doc))
+	for _, want := range []string{
+		`font-size: 12pt; font-weight: bold">kept</span>`,
+		`font-size: 10pt; font-weight: bold">styled</span>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q in the xhtml:\n%s", want, html)
+		}
+	}
+}
+
+// TestFontCharset checks that a font of the font table that Office draws
+// in another font, such as Arial Unicode MS, gives the layout its charset
+// (D104), and that another font does not.
+func TestFontCharset(t *testing.T) {
+	doc := `{\rtf1\ansi\deff0{\fonttbl{\f0\froman\fcharset0 Times New Roman;}` +
+		`{\f1\fswiss\fcharset128 Arial Unicode MS;}}` +
+		`\pard\plain\f1 wide\par}`
+	html, _ := convertHTML(t, []byte(doc))
+	if !strings.Contains(html, `&quot;Arial Unicode MS&quot;, sans-serif; -ivy-font-charset: 128`) {
+		t.Errorf("expected the charset 128 of Arial Unicode MS:\n%s", html)
+	}
+	if strings.Count(html, "-ivy-font-charset") != 2 {
+		t.Errorf("expected the charset only on the paragraph and the run of Arial Unicode MS:\n%s", html)
+	}
+}
+
 // TestWatermark checks that the WordArt of a header, such as the watermark
 // of libreoffice/rtf/watermark.rtf, shows once on each page, turned and
 // centered on the margins, with its text, its fill and its opacity.

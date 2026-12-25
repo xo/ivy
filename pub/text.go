@@ -464,7 +464,8 @@ func textColors(b []byte) []uint32 {
 	at := 12
 	for i := 0; i < n && at+4 <= len(b); i++ {
 		size := int(le.Uint32(b[at:]))
-		if size < 4 || at+size > len(b) {
+		// size > len(b)-at, because the sum can overflow an int of 32 bits
+		if size < 4 || size > len(b)-at {
 			break
 		}
 		v, _ := contents.ReadProps(b[at+4 : at+size]).Value(0x01)

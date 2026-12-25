@@ -98,9 +98,8 @@
 //   - -ivy-orphans-widows breaks a block that cannot satisfy both orphans
 //     and widows after the lines that orphans needs, as Chromium does,
 //     see widowsBrowser.
-//   - -ivy-trailing-height leaves the spaces and the tabs at the end of a
-//     line out of the height of the line, as Word sets the line, see
-//     trailingExtent.
+//   - -ivy-trailing-height leaves the spaces and the tabs of a line out of
+//     the height of the line, as Word sets the line, see trailingExtent.
 //   - -ivy-border-top-lines, -ivy-border-right-lines,
 //     -ivy-border-bottom-lines and -ivy-border-left-lines give a double
 //     border two or three lines of their own widths, and the gaps between
@@ -114,7 +113,9 @@
 //     of perspective, see shadowTransform (D99).
 //   - -ivy-font-metrics gives a face of a font of the table of the fonts
 //     of Windows its usWinAscent and usWinDescent, as Word sets a line of
-//     several fonts, see FontConfiguration.winExtent (D111).
+//     several fonts, see winExtent (D111). It also gives a line of
+//     several fonts at a multiple the room of the highest font, see
+//     multipleExtent.
 //   - -ivy-line-grid gives each line as many lines of a grid as its
 //     content needs, as Word sets the lines of a section with a grid of
 //     lines, see layout_word_rules.go.
@@ -819,9 +820,10 @@ var validateBreakJustify = singleKeyword(func(keyword string) bool {
 })
 
 // validateTrailingHeight validates -ivy-trailing-height: 'auto' or 'none'.
-// With 'none', the boxes at the end of a line that hold only spaces, tabs,
-// en spaces, em spaces or four-per-em spaces do not count in the height of
-// the line, as Word sets the line. The property is inherited.
+// With 'none', the boxes of a line that hold only spaces, tabs, en spaces,
+// em spaces or four-per-em spaces do not count in the height of the line,
+// at its end, at its start or in its middle, as Word sets the line. The
+// property is inherited.
 var validateTrailingHeight = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "none"
 })

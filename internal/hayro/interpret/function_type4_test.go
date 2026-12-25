@@ -237,6 +237,14 @@ func TestOpAnd(t *testing.T) {
 func TestOpBitshift(t *testing.T) {
 	opImpl(t, "7 3 bitshift", []float32{56.0})
 	opImpl(t, "142 -3 bitshift", []float32{17.0})
+	opImpl(t, "1 31 bitshift 0 lt", []float32{1.0})
+	opImpl(t, "1 31 bitshift -31 bitshift", []float32{1.0})
+	opImpl(t, "-2 1 bitshift", []float32{-4.0})
+	opImpl(t, "-1 -24 bitshift", []float32{255.0})
+	opImpl(t, "-2 -1 bitshift 1 and", []float32{1.0})
+	opImpl(t, "1 32 bitshift", []float32{0.0})
+	opImpl(t, "1 -32 bitshift", []float32{0.0})
+	opImpl(t, "-1 -32 bitshift", []float32{0.0})
 }
 
 func TestOpEq(t *testing.T) {

@@ -24,6 +24,7 @@ func FuzzNewFromSlice(f *testing.F) {
 	}
 	f.Add(cmykMabProfile(curv(), para(0, 2.0), curv()))
 	f.Add(cmykMabProfile(curv(0, 30000, 65535), para(3, 2.4, 0.9, 0.1, 0.07, 0.04), para(1, 1.8, 1, 0.1)))
+	f.Add(repeatedTagProfile("desc", "desc"))
 
 	srgb := NewSrgb()
 	luma := NewGrayWithGamma(1.0)

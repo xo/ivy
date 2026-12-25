@@ -385,6 +385,10 @@ func (cv *canvas) outline(s *series) color.NRGBA {
 	return color.NRGBA{}
 }
 
+// legendRowPad is the space in points that Office adds to the line of an
+// entry of a legend on a side.
+const legendRowPad = 6
+
 // legendLayout is the layout of the legend: its box, and the place of each
 // entry.
 type legendLayout struct {
@@ -429,7 +433,12 @@ func (cv *canvas) legend(area box) box {
 	l := legendLayout{entries: es, symW: symW}
 	vertical := c.legend == "right" || c.legend == "left" || c.legend == "top-right"
 	if vertical {
-		rowH := em * 1.35
+		// Office puts the entries a line and 6 points apart: 18 points
+		// for the text of 10 points of libreoffice/docx/chart-prop.docx in
+		// Word, and 30 points for the text of 20 points of page 8 of
+		// poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx in
+		// PowerPoint.
+		rowH := em*lineHeight + legendRowPad
 		maxW = min(maxW, cv.w*0.45)
 		n := max(1, min(len(es), int((area.h())/rowH)))
 		lh := float64(n) * rowH
@@ -437,7 +446,10 @@ func (cv *canvas) legend(area box) box {
 		if c.legend == "left" {
 			x = area.x0
 		}
-		y := (cv.h - lh) / 2
+		// the legend is in the middle of the space under the title, as
+		// PowerPoint draws page 8 of
+		// poi/pptx/aascu-org-workarea-downloadasset-aspx-id-5864.pptx
+		y := (area.y0 + area.y1 - lh) / 2
 		if c.legend == "top-right" {
 			y = area.y0
 		}

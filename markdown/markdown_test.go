@@ -121,21 +121,31 @@ func TestSource(t *testing.T) {
 	}
 }
 
+// TestLanguage checks that the document takes the language of the
+// configuration, and else the language that the letters show (D121).
 func TestLanguage(t *testing.T) {
-	d, err := Open(t.Context(), strings.NewReader("# 标题\n\n这是中国的文字。"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	src, err := d.source(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	buf, err := fs.ReadFile(src.FS, src.Documents[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(buf), `<html lang="zh-Hans">`) {
-		t.Errorf("expected the language of the text, got:\n%s", buf)
+	for _, tt := range []struct {
+		lang, want string
+	}{
+		{"", `<html lang="zh-Hans">`},
+		{"ja", `<html lang="ja">`},
+		{"zh TW", `<html lang="zh-Hans">`},
+	} {
+		d, err := Open(t.Context(), strings.NewReader("# 标题\n\n这是中国的文字。"), WithConfig(ivy.Config{Language: tt.lang}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, err := d.source(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf, err := fs.ReadFile(src.FS, src.Documents[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(buf), tt.want) {
+			t.Errorf("%q: expected %s, got:\n%s", tt.lang, tt.want, buf)
+		}
 	}
 }
 

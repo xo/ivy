@@ -663,10 +663,10 @@ func (jb docJob) name() string {
 	return jb.e.Name + " [" + jb.paper.Name + "]"
 }
 
-// ivyConfig returns the configuration of ivy for a document with the
-// password password and the paper paper.
-func ivyConfig(opts RenderOptions, fonts fs.FS, password string, paper *Paper) ivy.Config {
-	cfg := ivy.Config{Password: password, Fonts: fonts, SystemFonts: opts.SystemFonts, TeX: opts.TeX, ArtBorders: opts.ArtBorders}
+// ivyConfig returns the configuration of ivy for the document of e with the
+// paper paper: the password and the language of the note of e.
+func ivyConfig(opts RenderOptions, fonts fs.FS, e Entry, paper *Paper) ivy.Config {
+	cfg := ivy.Config{Password: e.Password(), Language: e.Language(), Fonts: fonts, SystemFonts: opts.SystemFonts, TeX: opts.TeX, ArtBorders: opts.ArtBorders}
 	if paper != nil {
 		cfg.Paper = paper.Size()
 	}
@@ -720,7 +720,7 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 	// ivy opens the document
 	ivyCtx, cancelIvy := context.WithTimeout(ctx, opts.Timeout)
 	defer cancelIvy()
-	cfg := ivyConfig(opts, fonts, e.Password(), jb.paper)
+	cfg := ivyConfig(opts, fonts, e, jb.paper)
 	// the fields of the file name print the name of the file, as on the VM
 	cfg.Name = filepath.Base(e.Name)
 	doc, openTime, err := openIvy(ivyCtx, path, e.Kind, cfg)
@@ -819,7 +819,7 @@ func renderDoc(ctx context.Context, jb docJob, i, slot int, env *refEnv, home st
 	if r.ivyPDF {
 		pdfDoc = &ivyPDF{}
 		if prep != nil && d.RefError == "" {
-			pdfDoc.open(pdfCtx, d, prep.in, ivyConfig(opts, fonts, "", nil))
+			pdfDoc.open(pdfCtx, d, prep.in, ivyConfig(opts, fonts, Entry{}, nil))
 		}
 		defer pdfDoc.close(d)
 	}

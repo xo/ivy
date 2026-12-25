@@ -164,6 +164,11 @@ func decodeStream(t *testing.T, stream string, settings DecodeSettings) (testDec
 	if err != nil {
 		return testDecoded{}, err
 	}
+	return decodeImage(img)
+}
+
+// decodeImage is decode_image in hayro-jpeg2000 tests/main.rs.
+func decodeImage(img *Image) (testDecoded, error) {
 	width, height := img.Width(), img.Height()
 	var ctx DecoderContext
 	decoded, err := img.Decode(&ctx)
@@ -261,6 +266,29 @@ func checkComponents(t *testing.T, stream string, expected testReference) {
 	if err != nil {
 		t.Fatalf("%s: decoding failed: %v", stream, err)
 	}
+	compareComponents(t, stream, actual, expected)
+}
+
+// checkCodestreamComponents is check_codestream_components in
+// hayro-jpeg2000 tests/main.rs.
+func checkCodestreamComponents(t *testing.T, stream string, colorChannels uint8, expected testReference) {
+	t.Helper()
+	settings := DefaultDecodeSettings()
+	img, err := FromCodestream(readStream(t, stream), colorChannels, &settings)
+	if err != nil {
+		t.Fatalf("%s: decoding failed: %v", stream, err)
+	}
+	actual, err := decodeImage(img)
+	if err != nil {
+		t.Fatalf("%s: decoding failed: %v", stream, err)
+	}
+	compareComponents(t, stream, actual, expected)
+}
+
+// compareComponents is compare_components in hayro-jpeg2000 tests/main.rs.
+// It compares the components side by side, as one gray image.
+func compareComponents(t *testing.T, stream string, actual testDecoded, expected testReference) {
+	t.Helper()
 	width, channels := int(actual.width), actual.channels
 	var samples []byte
 	for row := 0; (row+1)*width*channels <= len(actual.samples); row++ {

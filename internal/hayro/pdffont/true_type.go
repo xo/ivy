@@ -8,6 +8,7 @@
 package pdffont
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -437,7 +438,11 @@ func readEncoding(dict syntax.Dict) (encoding, map[uint8]string) {
 				if code >= 0 && code <= 255 {
 					m[uint8(code)] = o.AsStr()
 				}
-				code++
+				// The addition saturates, as saturating_add of upstream
+				// does.
+				if code < math.MaxInt64 {
+					code++
+				}
 			}
 		}
 	}

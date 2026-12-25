@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Result is a value formatted with a code.
@@ -62,6 +63,32 @@ type Pad struct {
 	At int
 	// Width is the text whose width the space takes, such as "0".
 	Width string
+}
+
+// blank returns the spaces of the width of the characters of the literal
+// text s, which Excel shows in the place of a fraction of zero. A space
+// of a width or a digit, and the fill, stay as they are: the literal _)
+// of a format is already the space of the width of ")".
+func blank(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case fillMark[0], digitMark[0]:
+			b.WriteByte(s[i])
+			i++
+			continue
+		case widthMark[0]:
+			// the mark and the character after it
+			_, n := utf8.DecodeRuneInString(s[i+1:])
+			b.WriteString(s[i : i+1+n])
+			i += 1 + n
+			continue
+		}
+		_, n := utf8.DecodeRuneInString(s[i:])
+		b.WriteString(widthMark + s[i:i+n])
+		i += n
+	}
+	return b.String()
 }
 
 // The marks of a formatted text, until finish takes them out: fillMark
@@ -1111,9 +1138,7 @@ func (sec *section) fraction(v float64) string {
 					b.WriteString(digitMark)
 					continue
 				}
-				for _, r := range t.text {
-					b.WriteString(widthMark + string(r))
-				}
+				b.WriteString(blank(t.text))
 			}
 			b.WriteString(widthMark + "/")
 			n := denDigits

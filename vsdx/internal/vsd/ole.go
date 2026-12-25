@@ -74,11 +74,12 @@ func presentation(b []byte) []byte {
 		return nil
 	}
 	if devSize >= 4 {
-		n := int(devSize - 4)
-		if n > len(b) {
+		// the test is in uint64, because a size of 2^31 or more is
+		// negative as an int of 32 bits
+		if uint64(devSize-4) > uint64(len(b)) {
 			return nil
 		}
-		b = b[n:]
+		b = b[devSize-4:]
 	}
 	for range 6 {
 		// the aspect, the index, the flags, 4 bytes, the width and the
