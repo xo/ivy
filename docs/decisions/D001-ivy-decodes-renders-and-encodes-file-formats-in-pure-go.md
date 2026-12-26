@@ -13,7 +13,7 @@ imports ivy needs the Go toolchain and nothing else.
    ports or copies the rest, as D7 says.
 3. ivy draws with okage, and the type of a file comes from magic (D8).
 
-The first program that uses ivy is [iv](https://github.com/kenshaw/iv), an
+The first program that uses ivy is [iv](https://github.com/xo/iv), an
 image viewer for the terminal. iv runs outside programs today for many of
 these formats: `ebook-convert` of calibre, `xpstopng` of libgxps, `soffice` of
 LibreOffice, and `pdftoppm` of poppler. It renders PDF files with libvips and

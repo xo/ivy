@@ -22,7 +22,7 @@ formats is in
 
 [okage]: https://github.com/xo/okage
 [magic]: https://github.com/xo/magic
-[iv]: https://github.com/kenshaw/iv
+[iv]: https://github.com/xo/iv
 
 ## Standing rules
 
@@ -124,8 +124,8 @@ question 41.
     decision first (D11).
 13. Posts to GitHub follow three rules:
     - A post to `github.com/xo/ivy` is allowed.
-    - An issue or a discussion in another `github.com/xo` repository, or in
-      `github.com/kenshaw/iv`, is allowed only after a maintainer approves
+    - An issue or a discussion in another `github.com/xo` repository, such
+      as `github.com/xo/iv`, is allowed only after a maintainer approves
       that post. Do not open a pull request or write a comment there.
     - Do not post anything to a third party repository, such as hayro,
       webrender or a project that ivy copies: no issue, comment, pull

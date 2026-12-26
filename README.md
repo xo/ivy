@@ -430,7 +430,7 @@ Rust to pure Go. Each one is a separate repository:
 | [ox](https://github.com/xo/ox) | Parses the flags and arguments of a command line |
 | [usql](https://github.com/xo/usql) | A command line client for SQL and NoSQL databases |
 
-[iv](https://github.com/kenshaw/iv), an image viewer for the terminal, is the
+[iv](https://github.com/xo/iv), an image viewer for the terminal, is the
 first program that uses ivy. ivy replaces the outside programs and the
 libraries that iv uses through cgo for ebooks, XPS, Office documents, PDF and
 HTML.
