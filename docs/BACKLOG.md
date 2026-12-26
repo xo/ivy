@@ -1857,4 +1857,16 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
 
 ## Work for magic
 
-Each item is a request to magic (D8). No item is open on 2026-11-19.
+Each item is a request to magic (D8).
+
+1. A decoder of 7z, for CB7 files in `comic` (D128). bodgit/sevenzip,
+   under the BSD-3-Clause license, is a reader of 7z in Go. Source: the
+   package `comic`, 2026-12-26.
+2. A decoder of ACE, for CBA files in `comic` (D128). acefile, under the
+   BSD-2-Clause license, is a reader of ACE 1.0 and 2.0 in Python, with
+   passwords and every mode of ACE 2.0. Its author wrote it from the
+   technical note of 1998 on ACE 1.2, not from the code of UnACE. It can be
+   the source of a port. Source: the package `comic`, 2026-12-26.
+3. The package `container` can name a RAR archive of images as CBR, as it
+   names a zip archive of images as CBZ (magic D65). Source: the package
+   `comic`, 2026-12-26.

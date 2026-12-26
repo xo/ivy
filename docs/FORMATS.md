@@ -110,7 +110,7 @@ and CSS, and the layout puts it on pages (D10).
 | AZW4 | `azw4` | none | A PDF inside a PalmDB file | the PDF reader | 0.1 |
 | KFX | `kfx` | none | Almost every KFX file holds DRM. Its decoding goes in the module of DRM (D12) | none | later |
 | HTMLZ, TXTZ, HTML, text and Markdown | `htmlz`, `txtz`, `html`, `htm`, `txt`, `md` | `blitz`, through cgo, for HTML, Markdown and text | Into the layout. Markdown goes through a parser into HTML | [yuin/goldmark][goldmark] (MIT, pure Go) for Markdown | 0.5 |
-| Comic book archives | `cbz`, `cbr`, `cb7`, `cbt`, `cbc` | the `archives` decoder of iv | The first image in the order of the names. CBR needs RAR, CB7 needs 7z | `archive/zip`, [nwaples/rardecode][rardecode] (BSD-2-Clause), [bodgit/sevenzip][sevenzip] (BSD-3-Clause) | 0.25 |
+| Comic book archives | `cbz`, `cbr`, `cb7`, `cbt`, `cbc`, `cba` | the `archives` decoder of iv | The first image in the order of the names. `comic` reads CBZ, CBT and CBR (D128). CB7 needs 7z, and CBA needs ACE | `archive/zip`, `archive/tar`, `compress/rar` of magic, [bodgit/sevenzip][sevenzip] (BSD-3-Clause) | 0.25 |
 | CHM | `chm` | none | The ITSF container and LZX, then HTML into the layout | the specification of LZX. LZX goes to magic (D8) | 1 |
 | Microsoft Reader | `lit` | none | The LZX of CHM, then HTML. A file with DRM goes to the module of DRM (D12) | none permissive | 1 to 1.5, later |
 | Sony BBeB | `lrf` | none | The records into the layout | none permissive | 1, later |
@@ -247,7 +247,6 @@ step builds a layer that a later step needs:
 [psd-tools]: https://github.com/psd-tools/psd-tools
 [leotaku-mobi]: https://github.com/leotaku/mobi
 [goldmark]: https://github.com/yuin/goldmark
-[rardecode]: https://github.com/nwaples/rardecode
 [sevenzip]: https://github.com/bodgit/sevenzip
 [poi]: https://github.com/apache/poi
 [go-apfs]: https://github.com/blacktop/go-apfs

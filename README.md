@@ -373,7 +373,7 @@ These packages open a file and give its previews, its pages or both:
 | `github.com/xo/ivy/ora` | OpenRaster and Krita: the image and the thumbnail |
 | `github.com/xo/ivy/ps` | PostScript and EPS: the pages, through an interpreter of PostScript (D29), the TIFF and EPSI previews of EPS, and the title and the creator |
 | `github.com/xo/ivy/camera` | The RAW files of cameras: the JPEG images, the camera and the date |
-| `github.com/xo/ivy/comic` | CBZ and CBT: the pages and the cover |
+| `github.com/xo/ivy/comic` | CBZ, CBT and CBR: the pages and the cover |
 | `github.com/xo/ivy/psd` | Photoshop: the image and the thumbnail |
 | `github.com/xo/ivy/xps` | XPS and OpenXPS: the pages, the thumbnail, and the title and the authors |
 | `github.com/xo/ivy/pdf` | PDF, with its password, and Illustrator compatible with PDF: the pages, the thumbnails, and the document information |

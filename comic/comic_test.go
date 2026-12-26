@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xo/magic/compress/rar"
+
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/fixture"
 )
@@ -29,10 +31,16 @@ func pages() []fixture.Entry {
 
 func TestOpen(t *testing.T) {
 	for name, buf := range map[string][]byte{
-		"cbz":           fixture.Zip(pages()...),
-		"cbt":           fixture.Tar(pages()...),
-		"cbz zipcrypto": fixture.EncryptedZip(fixture.ZipCrypto, "secret", pages()...),
-		"cbz aes":       fixture.EncryptedZip(fixture.WinZipAES2, "secret", pages()...),
+		"cbz":                      fixture.Zip(pages()...),
+		"cbt":                      fixture.Tar(pages()...),
+		"cbz zipcrypto":            fixture.EncryptedZip(fixture.ZipCrypto, "secret", pages()...),
+		"cbz aes":                  fixture.EncryptedZip(fixture.WinZipAES2, "secret", pages()...),
+		"cbr":                      fixture.Rar(nil, pages()...),
+		"cbr rar4 solid":           fixture.Rar(&rar.WriterOptions{Format: rar.RAR29, Solid: true}, pages()...),
+		"cbr rar15":                fixture.Rar(&rar.WriterOptions{Format: rar.RAR15}, pages()...),
+		"cbr encrypted":            fixture.Rar(&rar.WriterOptions{Password: "secret"}, pages()...),
+		"cbr encrypted headers":    fixture.Rar(&rar.WriterOptions{Password: "secret", EncryptHeaders: true}, pages()...),
+		"cbr rar4 encrypted solid": fixture.Rar(&rar.WriterOptions{Format: rar.RAR29, Solid: true, Password: "secret"}, pages()...),
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, err := Format.Open(t.Context(), bytes.NewReader(buf), ivy.Config{Password: "secret"})
@@ -90,7 +98,7 @@ func TestEmptyAndErrors(t *testing.T) {
 	if _, err := ivy.BestPreview(t.Context(), d, image.Point{}); !errors.Is(err, ivy.ErrNoPreview) {
 		t.Errorf("expected ErrNoPreview, got: %v", err)
 	}
-	if _, err := Open(t.Context(), bytes.NewReader([]byte("neither zip nor tar"))); !errors.Is(err, ivy.ErrFormat) {
+	if _, err := Open(t.Context(), bytes.NewReader([]byte("neither zip nor tar nor rar"))); !errors.Is(err, ivy.ErrFormat) {
 		t.Errorf("expected ErrFormat, got: %v", err)
 	}
 	broken := fixture.Zip(fixture.Entry{Name: "1.png", Data: []byte("not a png")})
@@ -121,17 +129,63 @@ func TestNaturalCompare(t *testing.T) {
 }
 
 func TestPassword(t *testing.T) {
-	buf := fixture.EncryptedZip(fixture.WinZipAES1, "secret", pages()...)
-	if _, err := Open(t.Context(), bytes.NewReader(buf)); !errors.Is(err, ivy.ErrPassword) {
-		t.Errorf("expected ErrPassword without a password, got: %v", err)
+	for name, buf := range map[string][]byte{
+		"cbz aes":               fixture.EncryptedZip(fixture.WinZipAES1, "secret", pages()...),
+		"cbr":                   fixture.Rar(&rar.WriterOptions{Password: "secret"}, pages()...),
+		"cbr encrypted headers": fixture.Rar(&rar.WriterOptions{Password: "secret", EncryptHeaders: true}, pages()...),
+		"cbr rar4":              fixture.Rar(&rar.WriterOptions{Format: rar.RAR29, Password: "secret"}, pages()...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Open(t.Context(), bytes.NewReader(buf)); !errors.Is(err, ivy.ErrPassword) {
+				t.Errorf("expected ErrPassword without a password, got: %v", err)
+			}
+			wrong := WithConfig(ivy.Config{Password: "wrong"})
+			if _, err := Open(t.Context(), bytes.NewReader(buf), wrong); !errors.Is(err, ivy.ErrPassword) {
+				t.Errorf("expected ErrPassword with a wrong password, got: %v", err)
+			}
+			var attempts int
+			cfg := ivy.Config{Password: "wrong", PasswordFunc: func(_ context.Context, attempt int) (string, error) {
+				attempts = attempt
+				return "secret", nil
+			}}
+			d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if attempts != 1 {
+				t.Errorf("expected one call of PasswordFunc, got: %d", attempts)
+			}
+			if n, _ := d.PageCount(t.Context()); n != 3 {
+				t.Errorf("expected three pages, got: %d", n)
+			}
+		})
 	}
-	cfg := ivy.Config{PasswordFunc: func(context.Context, int) (string, error) { return "secret", nil }}
-	d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(cfg))
+}
+
+// TestRarLimits tests that a CBR file keeps within the limits of
+// ivy.Config, and that a solid archive gives its pages in any order.
+func TestRarLimits(t *testing.T) {
+	big := fixture.Rar(nil, fixture.Entry{Name: "1.png", Data: fixture.PNG(100, 100, color.White)})
+	if _, err := Open(t.Context(), bytes.NewReader(big), WithConfig(ivy.Config{Limits: ivy.Limits{MaxMemory: 64}})); !errors.Is(err, ivy.ErrLimit) {
+		t.Errorf("expected ErrLimit for a large entry, got: %v", err)
+	}
+	many := fixture.Rar(nil, pages()...)
+	if _, err := Open(t.Context(), bytes.NewReader(many), WithConfig(ivy.Config{Limits: ivy.Limits{MaxObjects: 2}})); !errors.Is(err, ivy.ErrLimit) {
+		t.Errorf("expected ErrLimit for many entries, got: %v", err)
+	}
+	solid := fixture.Rar(&rar.WriterOptions{Solid: true}, pages()...)
+	d, err := Open(t.Context(), bytes.NewReader(solid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := d.PageCount(t.Context()); n != 3 {
-		t.Errorf("expected three pages, got: %d", n)
+	for _, n := range []int{2, 0, 1, 2} {
+		page, err := d.Page(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ivy.RenderImage(t.Context(), page, 72, nil); err != nil {
+			t.Errorf("page %d: %v", n, err)
+		}
 	}
 }
 
@@ -140,6 +194,9 @@ func FuzzOpen(f *testing.F) {
 	f.Add(fixture.Tar(pages()...))
 	f.Add(fixture.EncryptedZip(fixture.ZipCrypto, "secret", pages()...))
 	f.Add(fixture.EncryptedZip(fixture.WinZipAES1, "secret", pages()...))
+	f.Add(fixture.Rar(nil, pages()...))
+	f.Add(fixture.Rar(&rar.WriterOptions{Format: rar.RAR29, Solid: true, Password: "secret"}, pages()...))
+	f.Add(fixture.Rar(&rar.WriterOptions{Format: rar.RAR15}, pages()...))
 	cfg := ivy.Config{Password: "secret", Limits: ivy.Limits{MaxMemory: 1 << 20, MaxPixels: 1 << 16, MaxObjects: 64}}
 	f.Fuzz(func(t *testing.T, buf []byte) {
 		// a recover turns a panic into an error, and the test fails on it
@@ -184,6 +241,7 @@ func TestDescribe(t *testing.T) {
 		"cbz":           fixture.Zip(entries...),
 		"cbt":           fixture.Tar(entries...),
 		"cbz zipcrypto": fixture.EncryptedZip(fixture.ZipCrypto, "secret", entries...),
+		"cbr":           fixture.Rar(nil, entries...),
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, err := Open(t.Context(), bytes.NewReader(buf), WithConfig(ivy.Config{Password: "secret"}))

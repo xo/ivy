@@ -183,7 +183,7 @@ Phase 1 delivered these packages, on 2026-11-16:
 | `ora` | the merged image of OpenRaster and Krita as one page, the thumbnail, and `image.Decode` |
 | `ps` | the TIFF preview of DOS EPS, the EPSI preview, and the DSC comments |
 | `camera` | the JPEG images of CR2, CR3, NEF, ARW, DNG, ORF, RW2, PEF, SRW and RAF, the make, the model and the date, and `image.Decode` for the formats with a magic of their own |
-| `comic` | each image of a CBZ or a CBT file as a page, and the first page as the cover |
+| `comic` | each image of a CBZ, a CBT or a CBR file as a page, and the first page as the cover |
 | `psd` | the image of PSD and PSB as one page, the layers of a file without a merged image, the thumbnail, and `image.Decode` |
 
 The test module compares `psd` with ImageMagick. iv can now drop `oov/psd`.

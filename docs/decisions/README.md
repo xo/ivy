@@ -147,3 +147,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D125 | [A limit counts each use of an object](D125-a-limit-counts-each-use-of-an-object.md) | Decided |
 | D126 | [The package icc reads the profile that an image embeds](D126-the-package-icc-reads-the-profile-that-an-image-embeds.md) | Decided. Amends D61 |
 | D127 | [The ebooks keep a line feed between CJK characters as a space](D127-the-ebooks-keep-a-line-feed-between-cjk-characters-as-a-space.md) | Decided. Amends D68 |
+| D128 | [The package comic reads CBR with the RAR reader of magic](D128-the-package-comic-reads-cbr-with-the-rar-reader-of-magic.md) | Decided |

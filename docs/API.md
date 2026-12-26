@@ -39,9 +39,7 @@ github.com/xo/ivy                the root package: the document API (D11)
 ├── psd/  ora/                   the images with layers. ora also opens Krita
 ├── epub/  mobi/  fb2/  chm/     the ebooks. mobi holds MOBI, PRC, AZW, AZW3, AZW4
 ├── html/  text/  markdown/      HTML and HTMLZ, text and TXTZ, Markdown
-├── comic/                       CBZ and CBT, with the standard library
-│   ├── cbr/                     a module of its own, for RAR (D6)
-│   └── cb7/                     a module of its own, for 7z (D6)
+├── comic/                       CBZ and CBT, with the standard library, and CBR, with the RAR reader of magic (D128)
 ├── docx/  xlsx/  pptx/          Office Open XML
 ├── odf/  rtf/                   OpenDocument, RTF
 ├── csv/                         CSV, TSV and TAB, as one table on pages

@@ -1,13 +1,13 @@
-// Package comic opens comic book archives: CBZ, a zip archive of images, and
-// CBT, a tar archive of images.
+// Package comic opens comic book archives: CBZ, a zip archive of images, CBT,
+// a tar archive of images, and CBR, a RAR archive of images.
 //
 // Each image is a page, in the natural order of the names, so that page2.jpg
 // comes before page10.jpg. The first page is the cover (D11). A CBZ file whose
-// images ZipCrypto or the AES of WinZip encrypts opens with the password of
-// ivy.Config, or with its function PasswordFunc (D12). A document describes
-// the comic from its ComicInfo.xml. CBR and CB7 need
-// outside packages for RAR and 7z, and they come as modules of their own after
-// the maintainers approve the packages (D6, D7).
+// images ZipCrypto or the AES of WinZip encrypts, and a CBR file that encrypts
+// its images or its headers, open with the password of ivy.Config, or with its
+// function PasswordFunc (D12). A document describes the comic from its
+// ComicInfo.xml. CBR reads every version of RAR from 1.3 to 7 with the package
+// compress/rar of magic (D8). CB7 needs a decoder of 7z in magic.
 package comic
 
 import (
@@ -36,9 +36,12 @@ import (
 
 // Format describes the package for the registry of a program.
 var Format = ivy.Format{
-	Name:  "comic",
-	Mimes: []string{"application/vnd.comicbook+zip", "application/x-cbz", "application/x-cbt"},
-	Exts:  []string{"cbz", "cbt"},
+	Name: "comic",
+	Mimes: []string{
+		"application/vnd.comicbook+zip", "application/x-cbz", "application/x-cbt",
+		"application/vnd.comicbook-rar", "application/x-cbr",
+	},
+	Exts: []string{"cbz", "cbt", "cbr"},
 	Open: func(ctx context.Context, src ivy.Source, cfg ivy.Config) (ivy.Document, error) {
 		return Open(ctx, src, WithConfig(cfg))
 	},
@@ -87,8 +90,8 @@ type entry struct {
 	open func() (io.ReadCloser, error)
 }
 
-// Open opens a CBZ or a CBT file. It returns an error that wraps ivy.ErrFormat
-// if src is neither a zip nor a tar archive.
+// Open opens a CBZ, a CBT or a CBR file. It returns an error that wraps
+// ivy.ErrFormat if src is not a zip, a tar or a RAR archive.
 func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err error) {
 	defer recoverTo("opening comic book archive", &err)
 	var o options
@@ -100,7 +103,9 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (_ *Document, err
 	}
 	d := &Document{lim: o.cfg.Limits.WithDefaults(), pages: make(map[int]*raster.Page)}
 	if d.entries, err = zipEntries(ctx, src, o.cfg); errors.Is(err, ivy.ErrFormat) {
-		d.entries, err = tarEntries(src, d.lim)
+		if d.entries, err = tarEntries(src, d.lim); errors.Is(err, ivy.ErrFormat) {
+			d.entries, err = rarEntries(ctx, src, o.cfg, d.lim)
+		}
 	}
 	if err != nil {
 		return nil, err

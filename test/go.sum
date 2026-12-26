@@ -4,8 +4,8 @@ github.com/chromedp/chromedp v0.24.8 h1:4G5nbRfAwyd77xBn9W0xstMOBUlWjzeE6q6APQDm
 github.com/chromedp/chromedp v0.24.8/go.mod h1:hbK42YeL5ZGITwaX49ro9A1DEWaE3wIPkcHvkKv9Kfo=
 github.com/go-json-experiment/json v1.27.2 h1:rZIyqYh+Qq+nEa+Y5iwohr8h7G/MfLJqu2CD4/ZONqM=
 github.com/go-json-experiment/json v1.27.2/go.mod h1:tphK2c80bpPhMOI4v6bIc2xWywPfbqi1Z06+RcrMkDg=
-github.com/xo/magic v0.10.5 h1:rGIC6f58JLu9VeltKxAI7njTiIiJ12IQqXktl6A2Glw=
-github.com/xo/magic v0.10.5/go.mod h1:kMMI9TJd1/WU7yMDVYZVmcVC9yEm8Pc2AlxPbED1+r8=
+github.com/xo/magic v0.13.0 h1:8/vyOB7A9R82Th/SgYVGEaRDnulv6HoVFh7JAyC92Kk=
+github.com/xo/magic v0.13.0/go.mod h1:kMMI9TJd1/WU7yMDVYZVmcVC9yEm8Pc2AlxPbED1+r8=
 github.com/xo/okage v0.27.1 h1:m/7bfv+7CNaWTXzUctN1vP2Owrnw6FpFeRGkt9T71pU=
 github.com/xo/okage v0.27.1/go.mod h1:pte/3aqjk2ElZwxYex0erXC3kT2tqxOwWuIHA8fhKOM=
 github.com/xo/transit v0.13.1 h1:ed1DBA+plPDWfmTNWEVbOElWkupkUMMJXdQLbVrOjJ0=

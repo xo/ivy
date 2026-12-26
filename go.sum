@@ -1,5 +1,5 @@
-github.com/xo/magic v0.10.5 h1:rGIC6f58JLu9VeltKxAI7njTiIiJ12IQqXktl6A2Glw=
-github.com/xo/magic v0.10.5/go.mod h1:kMMI9TJd1/WU7yMDVYZVmcVC9yEm8Pc2AlxPbED1+r8=
+github.com/xo/magic v0.13.0 h1:8/vyOB7A9R82Th/SgYVGEaRDnulv6HoVFh7JAyC92Kk=
+github.com/xo/magic v0.13.0/go.mod h1:kMMI9TJd1/WU7yMDVYZVmcVC9yEm8Pc2AlxPbED1+r8=
 github.com/xo/okage v0.27.1 h1:m/7bfv+7CNaWTXzUctN1vP2Owrnw6FpFeRGkt9T71pU=
 github.com/xo/okage v0.27.1/go.mod h1:pte/3aqjk2ElZwxYex0erXC3kT2tqxOwWuIHA8fhKOM=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
