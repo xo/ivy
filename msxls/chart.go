@@ -56,6 +56,7 @@ const (
 	recCatSerRange    = 0x1020
 	recAxcExt         = 0x1062
 	recAxisLine       = 0x1021
+	recPos            = 0x104F
 	recDefaultText    = 0x1024
 	recText           = 0x1025
 	recFontX          = 0x1026
@@ -287,6 +288,11 @@ type biffChart struct {
 	blanks  int
 	visOnly bool
 	table   *datFmt
+	// axisPos is the box of the primary axis group, with the labels of
+	// its axes, in 1/4000 of the chart, from its record Pos, and hasPos
+	// says that the chart has it
+	axisPos [4]float64
+	hasPos  bool
 }
 
 // chartLookup gives a chart the cells of the sheets of the workbook.
@@ -515,6 +521,15 @@ func readChart(recs []record, w *workbook) *biffChart {
 		case recAxisParent:
 			if len(b) >= 2 {
 				parent = min(int(le.Uint16(b)), 1)
+			}
+		case recPos:
+			// MS-XLS 2.4.200: the box of an axis group, in SPRC
+			if t.typ == recAxisParent && parent == 0 && len(b) >= 20 && le.Uint16(b) == 2 && le.Uint16(b[2:]) == 2 {
+				x, y := int32(le.Uint32(b[4:])), int32(le.Uint32(b[8:]))
+				dx, dy := int32(le.Uint32(b[12:])), int32(le.Uint32(b[16:]))
+				if x >= 0 && y >= 0 && dx > 0 && dy > 0 && x+dx <= 4000 && y+dy <= 4000 {
+					c.axisPos, c.hasPos = [4]float64{float64(x) / 4000, float64(y) / 4000, float64(dx) / 4000, float64(dy) / 4000}, true
+				}
 			}
 		case recAxis:
 			if len(b) >= 2 {
@@ -750,7 +765,9 @@ func (f *chartFmt) read(typ uint16, b []byte) {
 			}
 		}
 	case recMarkerFormat:
-		if len(b) >= 20 {
+		// the record of BIFF5 ends after the flags, without the indexes
+		// of the colors and the size
+		if len(b) >= 12 {
 			flags := le.Uint16(b[10:])
 			f.marker = &markerFmt{
 				fore:     color.NRGBA{b[0], b[1], b[2], 255},
@@ -759,7 +776,9 @@ func (f *chartFmt) read(typ uint16, b []byte) {
 				auto:     flags&0x0001 != 0,
 				noFill:   flags&0x0010 != 0,
 				noBorder: flags&0x0020 != 0,
-				size:     float64(le.Uint32(b[16:])) / 20,
+			}
+			if len(b) >= 20 {
+				f.marker.size = float64(le.Uint32(b[16:])) / 20
 			}
 		}
 	case recPieFormat:
@@ -864,6 +883,7 @@ func (c *biffChart) xml(w *workbook, look *chartLookup) string {
 	b.WriteString(`<c:chartSpace xmlns:c="` + nsChart + `" xmlns:a="` + nsMain + `"><c:chart>`)
 	x.title()
 	b.WriteString("<c:plotArea>")
+	c.hideSecondary()
 	used := [2]bool{}
 	for gi, g := range c.groups {
 		if g.kind == "" {
@@ -880,6 +900,13 @@ func (c *biffChart) xml(w *workbook, look *chartLookup) string {
 	if t := c.table; t != nil {
 		b.WriteString(`<c:dTable><c:showHorzBorder val="` + boolStr(t.horz) + `"/><c:showVertBorder val="` + boolStr(t.vert) +
 			`"/><c:showOutline val="` + boolStr(t.outline) + `"/><c:showKeys val="` + boolStr(t.keys) + `"/></c:dTable>`)
+	}
+	if c.hasPos && !c.modern {
+		// Excel 97 keeps the box of the axes that it laid out last, with
+		// their labels
+		p := c.axisPos
+		b.WriteString(`<c:layout><c:manualLayout><c:layoutTarget val="outer"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="` +
+			num(p[0]) + `"/><c:y val="` + num(p[1]) + `"/><c:w val="` + num(p[2]) + `"/><c:h val="` + num(p[3]) + `"/></c:manualLayout></c:layout>`)
 	}
 	if c.hasPlot {
 		b.WriteString(x.spPr(&c.plot, "plot", 0))
@@ -912,6 +939,50 @@ func (c *biffChart) xml(w *workbook, look *chartLookup) string {
 	}
 	b.WriteString("</c:chartSpace>")
 	return b.String()
+}
+
+// hidden reports whether an axis of the secondary axis group is hidden:
+// it has no record Tick, and the record LineFormat of its line draws no
+// line. Excel draws neither its line nor its labels, in the chart of
+// libreoffice/xls/chartx2.xls and in the scatter chart of
+// poi/xls/external-name.xls.
+func (a *chartAxis) hidden() bool {
+	return a != nil && !a.hasTick && a.line != nil && a.line.lns == 5
+}
+
+// hideSecondary removes the hidden axes of the secondary axis group. When
+// its value axis is hidden, the groups of the secondary axis group move to
+// the primary axes, because Excel draws their series on the scale of the
+// primary value axis, as in libreoffice/xls/chartx2.xls.
+func (c *biffChart) hideSecondary() {
+	sec := &c.axes[1]
+	for k := range sec {
+		if sec[k].hidden() {
+			sec[k] = nil
+		}
+	}
+	if sec[1] != nil || c.axes[0][1] == nil {
+		return
+	}
+	// the primary axes must suit the groups: categories or values of a
+	// scatter chart on both
+	kinds := [2]map[bool]bool{{}, {}}
+	for _, g := range c.groups {
+		if g.kind != "" {
+			kinds[g.parent][g.kind == "scatter"] = true
+		}
+	}
+	if len(kinds[0]) != 1 || len(kinds[1]) != 1 || kinds[0][true] != kinds[1][true] {
+		return
+	}
+	for _, g := range c.groups {
+		if g.kind == "pie" {
+			return
+		}
+	}
+	for _, g := range c.groups {
+		g.parent = 0
+	}
 }
 
 // title writes the title of the chart, or says that it has none.

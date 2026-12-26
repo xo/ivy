@@ -142,9 +142,9 @@ func (b *book) condRule(sh *sheet.Sheet, index int, n roxmltree.Node, row, col i
 			}
 			r.Operands = append(r.Operands, o)
 		}
-		return r, len(r.Operands) > 0 && r.Diff != nil
+		return r, len(r.Operands) > 0 && (r.Diff != nil || r.StopIfTrue)
 	case "expression":
-		if r.Diff == nil {
+		if r.Diff == nil && !r.StopIfTrue {
 			return r, false
 		}
 		fn, ok := child(n, "formula")
@@ -155,7 +155,7 @@ func (b *book) condRule(sh *sheet.Sheet, index int, n roxmltree.Node, row, col i
 		return r, ok
 	case "top10", "aboveAverage", "duplicateValues", "uniqueValues", "containsText", "notContainsText",
 		"beginsWith", "endsWith", "containsBlanks", "notContainsBlanks", "containsErrors", "notContainsErrors":
-		return r, r.Diff != nil
+		return r, r.Diff != nil || r.StopIfTrue
 	case "colorScale":
 		cs, ok := child(n, "colorScale")
 		if !ok {

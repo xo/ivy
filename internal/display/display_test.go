@@ -534,6 +534,26 @@ func TestGroupKnockout(t *testing.T) {
 	}
 }
 
+func TestGroupInKnockoutGroup(t *testing.T) {
+	// in an isolated knockout group on white, a group with the blue at half
+	// alpha knocks out the red with its shape, which is 1, not with its
+	// alpha. So the white shows through the blue: (127.5, 127.5, 255).
+	dst, d := newDevice(t, 20, 10, okage.IdentityTransform())
+	d.FillPath(rect(0, 0, 20, 10), okage.FillRuleWinding, solid(255, 255, 255, 255))
+	d.BeginGroup(Group{Opacity: 1, Isolated: true, Knockout: true})
+	d.FillPath(rect(0, 0, 20, 10), okage.FillRuleWinding, solid(255, 0, 0, 255))
+	d.BeginGroup(Group{Opacity: 1, Isolated: true})
+	d.FillPath(rect(0, 0, 10, 10), okage.FillRuleWinding, solid(0, 0, 255, 128))
+	d.EndGroup()
+	d.EndGroup()
+	if c := at(dst, 5, 5); !near(c, color.NRGBA{127, 127, 255, 255}) {
+		t.Errorf("expected the blue over white, got: %v", c)
+	}
+	if c := at(dst, 15, 5); !near(c, color.NRGBA{255, 0, 0, 255}) {
+		t.Errorf("expected red, got: %v", c)
+	}
+}
+
 func TestGroupKnockoutNotIsolated(t *testing.T) {
 	// in a knockout group that is not isolated, the magenta multiplies with
 	// the yellow of the backdrop into red, not with the green that the

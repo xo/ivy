@@ -100,3 +100,8 @@ has its baseline at the bottom of the object. LibreOffice draws it there,
 because such a line has no descent. `odf` puts the object at the top of
 its line for that reason, which moves the baseline of the line to the
 top. `odf` always gives the keyword.
+
+On 2026-12-26 the maintainers allowed the layout to number the lines of a
+float when the format asks for it. LibreOffice numbers the lines of each
+frame from 1, apart from the count of the body, when an OpenDocument file
+has `text:count-in-text-boxes`. Point 1 holds for every other float.

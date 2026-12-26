@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -576,5 +577,40 @@ func TestFileNameField(t *testing.T) {
 				t.Errorf("name %q: expected %q in the xhtml:\n%s", tt.name, want, data)
 			}
 		}
+	}
+}
+
+// TestHiddenMarkJoins checks that a paragraph whose \par is hidden joins
+// the next paragraph, with the properties of the first paragraph that
+// shows text, as in Word (libreoffice/rtf/hidden-para-separator.rtf).
+func TestHiddenMarkJoins(t *testing.T) {
+	tests := []struct {
+		name, body, text, align string
+	}{
+		{"visible", `\pard\qc abc{\v\par}\pard def\par`, "abcdef", "center"},
+		{"hidden text", `\pard\qc {\v abc\par}\pard def\par`, "def", ""},
+		{"empty", `\pard C {\v\par}{\v\par}\pard\qr E\par`, "C E", ""},
+	}
+	para := regexp.MustCompile(`<p[^>]*>(.*?)</p>`)
+	tag := regexp.MustCompile(`<[^>]*>`)
+	align := regexp.MustCompile(`text-align: (\w+)`)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, []byte(`{\rtf1\ansi `+tt.body+`}`))
+			ps := para.FindAllStringSubmatch(html, -1)
+			if len(ps) != 1 {
+				t.Fatalf("expected one paragraph, got %d: %s", len(ps), html)
+			}
+			if got := tag.ReplaceAllString(ps[0][1], ""); got != tt.text {
+				t.Errorf("expected the text %q, got %q", tt.text, got)
+			}
+			got := ""
+			if m := align.FindStringSubmatch(ps[0][0]); m != nil && m[1] != "left" && m[1] != "start" && m[1] != "justify" {
+				got = m[1]
+			}
+			if got != tt.align {
+				t.Errorf("expected the alignment %q, got %q: %s", tt.align, got, ps[0][0])
+			}
+		})
 	}
 }

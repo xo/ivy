@@ -268,3 +268,29 @@ func TestChartAutoLine(t *testing.T) {
 		t.Errorf("expected a line of 1 point, got %s", got)
 	}
 }
+
+// TestChartHiddenSecondary checks that a line group on secondary axes
+// without ticks and without lines draws on the primary axes, as Excel
+// draws libreoffice/xls/chartx2.xls, and that the marker of BIFF5 keeps its
+// red color.
+func TestChartHiddenSecondary(t *testing.T) {
+	none := &lineFmt{lns: 5}
+	c := &biffChart{
+		groups: []*chartGroup{{kind: "bar", icrt: 0}, {kind: "line", parent: 1, icrt: 1}},
+		series: []*chartSeries{{group: 0}, {group: 1, order: 1}},
+	}
+	c.axes[0] = [3]*chartAxis{{kind: 0, ifmt: -1}, {kind: 1, ifmt: -1}}
+	c.axes[1] = [3]*chartAxis{{kind: 0, ifmt: -1, line: none}, {kind: 1, ifmt: -1, line: none}}
+	// MarkerFormat of BIFF5: two colors, the diamond and no flags
+	c.series[1].format.read(recMarkerFormat, []byte{0xFF, 0, 0, 0, 0xFF, 0, 0, 0, 2, 0, 0, 0})
+	w := &workbook{version: biff5, palette: defaultPalette, formats: map[int]string{}}
+	xml := c.xml(w, nil)
+	if strings.Contains(xml, `<c:axId val="201"/>`) {
+		t.Errorf("expected no secondary axes:\n%s", xml)
+	}
+	for _, want := range []string{`<c:symbol val="diamond"/>`, `<a:ln w="9525"><a:solidFill><a:srgbClr val="FF0000"/>`} {
+		if !strings.Contains(xml, want) {
+			t.Errorf("expected %q in the chart:\n%s", want, xml)
+		}
+	}
+}

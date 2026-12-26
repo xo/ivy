@@ -24,8 +24,12 @@ func (c *converter) nestedBlocks(n roxmltree.Node, part string, w *strings.Build
 		c.w, c.part, c.para, c.open, c.fields = saved, savedPart, para, open, fields
 		c.nested--
 	}()
+	var group []roxmltree.Node
 	for e := range n.Children() {
-		if e.IsElement() {
+		if !e.IsElement() {
+			continue
+		}
+		if e, ok := c.nextBlock(e, nil, &group, 0, false); ok {
 			c.block(e, nil)
 		}
 	}

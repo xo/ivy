@@ -336,6 +336,7 @@ var InitialValues = map[string]Value{
 
 	"hyphenate_limit_lines": String("no-limit"),
 	"hyphenate_caps":        String("auto"),
+	"text_turn":             String("none"),
 
 	"border_top_lines":    String("none"),
 	"border_right_lines":  String("none"),

@@ -716,6 +716,31 @@ func (e *geometry) textRect() (okage.Rect, bool) {
 		float32((max(l, r)-e.vx)*sx), float32((max(t, bt)-e.vy)*sy))
 }
 
+// shades holds the fill modes of the subpaths of the types of shapes that
+// LibreOffice draws lighter or darker than their fill, such as the top of a
+// can, by the index of the subpath. They are the fill modes of the same
+// preset shapes of DrawingML, which LibreOffice draws with the same colors
+// (libreoffice/odp/preset-shapes.odp).
+var shades = map[string][]drawingml.Fill{
+	"can":               {drawingml.FillNorm, drawingml.FillLighten},
+	"cube":              {drawingml.FillNorm, drawingml.FillLightenLess, drawingml.FillDarkenLess},
+	"quad-bevel":        {drawingml.FillNorm, drawingml.FillLightenLess, drawingml.FillDarken, drawingml.FillDarkenLess, drawingml.FillLighten},
+	"paper":             {drawingml.FillNorm, drawingml.FillDarkenLess},
+	"smiley":            {drawingml.FillNorm, drawingml.FillDarkenLess, drawingml.FillDarkenLess},
+	"vertical-scroll":   {drawingml.FillNorm, drawingml.FillDarkenLess, drawingml.FillDarkenLess},
+	"horizontal-scroll": {drawingml.FillNorm, drawingml.FillDarkenLess, drawingml.FillDarkenLess},
+}
+
+// shade sets the fill modes of shades for the type typ on the paths of an
+// enhanced geometry that are filled.
+func shade(typ string, paths []drawingml.Path) {
+	for i, f := range shades[typ] {
+		if i < len(paths) && paths[i].Fill == drawingml.FillNorm {
+			paths[i].Fill = f
+		}
+	}
+}
+
 // presetTypes maps the types of the shapes of LibreOffice to the preset
 // shapes of DrawingML that look the same, for a geometry without an enhanced
 // path.

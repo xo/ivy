@@ -1,9 +1,11 @@
 package odf
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
+	"image"
 	"log/slog"
 	"path"
 	"strconv"
@@ -83,6 +85,9 @@ type odtConverter struct {
 	// entry that cannot be read.
 	files   map[string]string
 	objects int
+	// pixels maps the path of an image in fs to its size in pixels, when
+	// Go reads its header.
+	pixels map[string]image.Point
 	// charts are the charts that the layout draws, by name.
 	charts map[string]layout.Object
 	// typesetter lays out the formulas, and is nil before the first
@@ -860,6 +865,12 @@ func (c *odtConverter) addFile(name string, buf []byte) string {
 	p := "media/" + strconv.Itoa(c.objects) + strings.ToLower(path.Ext(name))
 	c.fs.Add(p, buf)
 	c.files[name] = p
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(buf)); err == nil {
+		if c.pixels == nil {
+			c.pixels = map[string]image.Point{}
+		}
+		c.pixels[p] = image.Pt(cfg.Width, cfg.Height)
+	}
 	return p
 }
 

@@ -54,7 +54,9 @@ type CondRule struct {
 	// Expr is the formula of an expression, which matches a cell when it
 	// is true for the cell (ParseExpr).
 	Expr *Expr
-	// Diff is the change of the style of a cell that the rule matches.
+	// Diff is the change of the style of a cell that the rule matches. A
+	// rule without a Diff changes nothing, but it stops the rules after it
+	// when StopIfTrue is set.
 	Diff *Diff
 	// Scale holds the two or three points of a colorScale.
 	Scale []ScalePoint
@@ -537,10 +539,14 @@ func (r *CondRule) apply(c condCell, match func(condCell) bool, limits []float64
 		res.icon = &iconDraw{set: r.Icons, index: index, count: count, hide: r.Icons.HideValue}
 		return true
 	}
-	if r.Diff == nil || !match(c) {
+	if !match(c) {
 		return false
 	}
-	res.diffs = append(res.diffs, r.Diff)
+	// a rule without a format of its own changes nothing, but it can stop
+	// the rules after it, as the rule of Stop If True of Excel does
+	if r.Diff != nil {
+		res.diffs = append(res.diffs, r.Diff)
+	}
 	return true
 }
 

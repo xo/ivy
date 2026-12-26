@@ -57,14 +57,224 @@ func (c *converter) blocks(n roxmltree.Node, tc *cellStyle) {
 	defer c.leave()
 	last, skip := cellEnd(n)
 	frame := ""
+	var group []roxmltree.Node
 	for e := range n.Children() {
 		if !e.IsElement() || skip && e.ID() == last {
+			continue
+		}
+		e, ok := c.nextBlock(e, tc, &group, last, skip)
+		if !ok {
 			continue
 		}
 		c.openFrame(e, tc, &frame)
 		c.block(e, tc)
 	}
 	c.closeFrame(&frame)
+}
+
+// nextBlock takes the block e of a sequence of blocks, and returns the
+// block to convert. It is not ok when e waits in group for the next
+// block, because Word joins them, see joinsNext. The returned block is
+// then the paragraph of joinGroup, and joinBefore and joinAfter hold the
+// paragraphs of group around it. last is the block of a cell that the
+// conversion leaves out when skip is set.
+func (c *converter) nextBlock(e roxmltree.Node, tc *cellStyle, group *[]roxmltree.Node, last roxmltree.NodeID, skip bool) (roxmltree.Node, bool) {
+	c.joinBefore, c.joinAfter = nil, nil
+	if c.joinsNext(e, tc, last, skip) {
+		*group = append(*group, e)
+		return roxmltree.Node{}, false
+	}
+	if len(*group) == 0 {
+		return e, true
+	}
+	*group = append(*group, e)
+	e, c.joinBefore, c.joinAfter = c.joinGroup(*group, tc)
+	*group = nil
+	return e, true
+}
+
+// markJoin returns how Word joins the paragraph p with the next paragraph:
+// "deleted" when the mark of p is deleted, "hidden" when its mark is
+// hidden, or "" when Word does not join them. Word shows the final text,
+// with the deleted text left out, and leaves out the hidden text.
+func (c *converter) markJoin(p roxmltree.Node, tc *cellStyle) string {
+	ppr, ok := child(p, "pPr")
+	if !ok {
+		return ""
+	}
+	mark := props{}
+	if r, ok := child(ppr, "rPr"); ok {
+		if _, ok := child(r, "del"); ok {
+			return "deleted"
+		}
+		if _, ok := child(r, "moveFrom"); ok {
+			return "deleted"
+		}
+		mark = parseRPr(r)
+	}
+	if c.runBase(p, tc).over(mark).on("vanish") {
+		return "hidden"
+	}
+	return ""
+}
+
+// runBase returns the properties of the runs of the paragraph p, from
+// the defaults of the document, the cell tc and the style of p.
+func (c *converter) runBase(p roxmltree.Node, tc *cellStyle) props {
+	rpr := c.styles.rDefault
+	if tc != nil {
+		rpr = rpr.over(tc.rpr)
+	}
+	style := ""
+	if ppr, ok := child(p, "pPr"); ok {
+		style = parsePPr(ppr)["pStyle"]
+	}
+	if st := c.styles.get(style, "paragraph"); st != nil {
+		rpr = rpr.over(st.rpr)
+	}
+	return rpr
+}
+
+// joinsNext reports whether Word joins the block e with the next block, as
+// one paragraph: e and the next block are paragraphs, the mark of e is
+// deleted or hidden, and neither ends a section or is in a frame. last is
+// the block of a cell that the conversion leaves out when skip is set.
+func (c *converter) joinsNext(e roxmltree.Node, tc *cellStyle, last roxmltree.NodeID, skip bool) bool {
+	if e.TagName().Name() != "p" || hasSectPr(e) || hasFrame(e) || c.markJoin(e, tc) == "" {
+		return false
+	}
+	next, ok := e.NextSiblingElement()
+	return ok && next.TagName().Name() == "p" && !hasSectPr(next) && !hasFrame(next) && (!skip || next.ID() != last)
+}
+
+// joined returns the paragraphs that Word joins with the block e, with e,
+// in their order, see joinsNext. The cell style does not count.
+func (c *converter) joined(e roxmltree.Node) []roxmltree.Node {
+	start := e
+	for i := 0; i < maxJoined; i++ {
+		prev, ok := start.PrevSiblingElement()
+		if !ok || !c.joinsNext(prev, nil, 0, false) {
+			break
+		}
+		start = prev
+	}
+	group := []roxmltree.Node{start}
+	for n := start; len(group) < 2*maxJoined && c.joinsNext(n, nil, 0, false); {
+		n, _ = n.NextSiblingElement()
+		group = append(group, n)
+	}
+	return group
+}
+
+// maxJoined bounds the paragraphs that joined looks at on each side.
+const maxJoined = 64
+
+// shown returns the block that Word shows for the block e: the paragraph
+// of joinGroup when e is joined with other paragraphs, else e.
+func (c *converter) shown(e roxmltree.Node) roxmltree.Node {
+	group := c.joined(e)
+	if len(group) == 1 {
+		return e
+	}
+	p, _, _ := c.joinGroup(group, nil)
+	return p
+}
+
+// prevBlock returns the block before the block p, as Word shows them:
+// the paragraphs that Word joins count as one.
+func (c *converter) prevBlock(p roxmltree.Node) (roxmltree.Node, bool) {
+	prev, ok := c.joined(p)[0].PrevSiblingElement()
+	if !ok {
+		return roxmltree.Node{}, false
+	}
+	return c.shown(prev), true
+}
+
+// nextBlockOf returns the block after the block p, as Word shows them: the
+// paragraphs that Word joins count as one.
+func (c *converter) nextBlockOf(p roxmltree.Node) (roxmltree.Node, bool) {
+	group := c.joined(p)
+	next, ok := group[len(group)-1].NextSiblingElement()
+	if !ok {
+		return roxmltree.Node{}, false
+	}
+	return c.shown(next), true
+}
+
+// hasFrame reports whether the paragraph p has a w:framePr.
+func hasFrame(p roxmltree.Node) bool {
+	ppr, ok := child(p, "pPr")
+	if !ok {
+		return false
+	}
+	_, ok = child(ppr, "framePr")
+	return ok
+}
+
+// joinGroup returns the paragraph whose properties the paragraphs of group
+// take when Word joins them into one, with the paragraphs before it and
+// after it. Each paragraph of group but the last has a mark that is
+// deleted or hidden, see markJoin.
+//
+// A paragraph whose mark is deleted joins the next paragraph, and takes
+// its properties, as when the mark is deleted in Word. Word shows a
+// paragraph whose mark is hidden on one line with the next paragraph,
+// and the line has the properties of the first of them that shows text.
+// When none shows text, it has the properties of the last
+// (libreoffice/docx/merge-hidden-redline.docx and
+// libreoffice/docx/hidden-para-separator.docx).
+func (c *converter) joinGroup(group []roxmltree.Node, tc *cellStyle) (p roxmltree.Node, before, after []roxmltree.Node) {
+	at, start := len(group)-1, 0
+	for i, e := range group {
+		if i < len(group)-1 && c.markJoin(e, tc) == "deleted" {
+			continue
+		}
+		// group[start:i+1] is one paragraph, with the properties of e
+		if c.showsText(group[start:i+1], tc) {
+			at = i
+			break
+		}
+		start = i + 1
+	}
+	return group[at], group[:at], group[at+1:]
+}
+
+// showsText reports whether one of the paragraphs ps shows a character or
+// an object that is not hidden and not deleted.
+func (c *converter) showsText(ps []roxmltree.Node, tc *cellStyle) bool {
+	for _, p := range ps {
+		base := c.runBase(p, tc)
+		for d := range p.Descendants() {
+			if !d.IsElement() || !contentNames[d.TagName().Name()] {
+				continue
+			}
+			if c.visibleContent(d, p, base) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// visibleContent reports whether the content d of the paragraph p, whose
+// runs have the properties base, is neither deleted nor hidden.
+func (c *converter) visibleContent(d, p roxmltree.Node, base props) bool {
+	for a := d; a.ID() != p.ID(); {
+		switch a.TagName().Name() {
+		case "del", "moveFrom", "pPr":
+			return false
+		case "r":
+			if c.runProps(a, base).on("vanish") {
+				return false
+			}
+		}
+		parent, ok := a.ParentElement()
+		if !ok {
+			return false
+		}
+		a = parent
+	}
+	return true
 }
 
 // openFrame opens the frame of the block e, and closes the frame of the
@@ -479,12 +689,12 @@ func (c *converter) boxJoins(p roxmltree.Node) (prev, next bool, prevAfter float
 	if !ok {
 		return false, false, 0
 	}
-	if n, ok := p.PrevSiblingElement(); ok && !pp.on("pageBreakBefore") {
+	if n, ok := c.prevBlock(p); ok && !pp.on("pageBreakBefore") {
 		if np, k, ok := c.boxKey(n); ok && k == key {
 			prev, prevAfter = true, np.num("spacing.after", 0)/20
 		}
 	}
-	if n, ok := p.NextSiblingElement(); ok {
+	if n, ok := c.nextBlockOf(p); ok {
 		if np, k, ok := c.boxKey(n); ok && k == key && !np.on("pageBreakBefore") {
 			next = true
 		}
@@ -494,7 +704,12 @@ func (c *converter) boxJoins(p roxmltree.Node) (prev, next bool, prevAfter float
 
 // paragraph converts a w:p element.
 func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
-	if c.endsBeforePage(p) {
+	// The paragraphs that Word joins with p, see joinGroup. The paragraphs
+	// of a text box in p are not joined with them.
+	joinBefore, joinAfter := c.joinBefore, c.joinAfter
+	c.joinBefore, c.joinAfter = nil, nil
+	joined := len(joinBefore)+len(joinAfter) > 0
+	if !joined && c.endsBeforePage(p) {
 		return
 	}
 	if t, ok := c.hf.tops[p.ID()]; ok && c.margin != "" {
@@ -535,7 +750,10 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	ppr = ppr.over(direct)
 	rpr := c.styles.rDefault.over(tblR).over(srpr)
 	isEmpty := empty(p)
-	if isEmpty || floatsOnly(p) {
+	for _, j := range slices.Concat(joinBefore, joinAfter) {
+		isEmpty = isEmpty && empty(j)
+	}
+	if isEmpty || !joined && floatsOnly(p) {
 		// The line of a paragraph that shows only its mark, or only
 		// drawings that float, has the font of the mark, as in Word
 		// (tdf158349-sd-tstream-state-stack.docx of LibreOffice).
@@ -550,7 +768,7 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	// take their properties from rpr, and write the font of their own when
 	// it is not the font of the paragraph.
 	line := c.lineFont(p, rpr)
-	if !isEmpty && spacesOnly(p) {
+	if !isEmpty && !joined && spacesOnly(p) {
 		// Word gives a paragraph of only spaces and tabs the height of
 		// its mark, as an empty paragraph (D52).
 		line = c.lineFont(p, rpr.over(mark))
@@ -577,7 +795,7 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	c.paraLang = c.textLang(rpr["lang"])
 	defer func() { c.paraLang = paraLang }()
 	start := `<p` + lang + ` style="` + attrText(style) + `">`
-	pictures := pictureOnly(p)
+	pictures := !joined && pictureOnly(p)
 	if pictures {
 		start = `<p class="pictures"` + lang + ` style="` + attrText(style) + `">`
 	}
@@ -639,7 +857,13 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 		}
 		c.marker(marker, lvl, ppr, mr, rpr, height)
 	}
+	for _, j := range joinBefore {
+		c.inlines(j, c.runBase(j, tc))
+	}
 	c.inlines(p, rpr)
+	for _, j := range joinAfter {
+		c.inlines(j, c.runBase(j, tc))
+	}
 	for i := len(c.open) - 1; i >= 0; i-- {
 		c.w.WriteString("</" + c.open[i].name + ">")
 	}
@@ -651,7 +875,7 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	case c.w.Len() == mark0:
 		// An empty paragraph takes the height of one line, as in Word.
 		c.w.WriteString("<br/>")
-	case (lvl == nil || marker == "") && floatsOnly(p):
+	case (lvl == nil || marker == "") && !joined && floatsOnly(p):
 		// A paragraph of floats has no line in HTML. In Word, its mark
 		// is on a line.
 		c.w.WriteString("<br/>")
@@ -1027,23 +1251,23 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 	autoBefore := ppr.on("spacing.beforeAutospacing")
 	if autoBefore {
 		before = 14
-		if prev, ok := p.PrevSiblingElement(); !ok && (inCell(p) || inBody(p)) || ok && prev.TagName().Name() == "tcPr" ||
+		if prev, ok := c.prevBlock(p); !ok && (inCell(p) || inBody(p)) || ok && prev.TagName().Name() == "tcPr" ||
 			ok && c.numbered(prev) && c.numbered(p) {
 			before = 0
 		}
 	}
 	if ppr.on("spacing.afterAutospacing") {
 		after = 14
-		if next, ok := p.NextSiblingElement(); !ok && inCell(p) || ok && c.numbered(next) && c.numbered(p) {
+		if next, ok := c.nextBlockOf(p); !ok && inCell(p) || ok && c.numbered(next) && c.numbered(p) {
 			after = 0
 		}
 	}
 	if ppr.on("contextualSpacing") {
 		id := styleID(p)
-		if prev, ok := p.PrevSiblingElement(); ok && prev.TagName().Name() == "p" && styleID(prev) == id {
+		if prev, ok := c.prevBlock(p); ok && prev.TagName().Name() == "p" && styleID(prev) == id {
 			before = 0
 		}
-		if next, ok := p.NextSiblingElement(); ok && next.TagName().Name() == "p" && styleID(next) == id {
+		if next, ok := c.nextBlockOf(p); ok && next.TagName().Name() == "p" && styleID(next) == id {
 			after = 0
 		}
 	}
@@ -1131,12 +1355,12 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 	// A paragraph in a group of the same shading holds the space to the
 	// next one of the group in its shading, and the next one adds none
 	if _, ok := c.shadeGroup(p, ppr["shd"]); ok {
-		if prev, ok := p.PrevSiblingElement(); ok {
+		if prev, ok := c.prevBlock(p); ok {
 			if _, ok := c.shadeGroup(prev, ppr["shd"]); ok {
 				before = 0
 			}
 		}
-		if next, ok := p.NextSiblingElement(); ok {
+		if next, ok := c.nextBlockOf(p); ok {
 			if np, ok := c.shadeGroup(next, ppr["shd"]); ok {
 				// The next paragraph of the same style with
 				// w:contextualSpacing adds no spacing before it

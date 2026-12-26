@@ -406,6 +406,9 @@ type tableAttrs struct {
 	// get_cells that table_layout sets on the columns. It is nil before the
 	// layout.
 	getCells func() []*Box
+	// turn is the layout of the content of a cell whose text
+	// -ivy-text-turn turns, or nil. Upstream has no such field.
+	turn *cellTurn
 }
 
 // ColumnCells is get_cells of TableColumnBox in
@@ -635,6 +638,14 @@ func tableLayout(lc *layoutContext, table *Box, bottomSpace float64, skip skipSt
 					}
 				}
 
+				// Port: upstream has no -ivy-text-turn. The text of a
+				// turned cell does not break across pages, and the part of
+				// the cell after a break stays empty, see turnCell.
+				if turn := cell.Style.Get("text_turn"); !isStr(turn, "none") && len(cellSkip) == 0 {
+					newRowChildren = append(newRowChildren, turnCell(lc, cell, str(turn)))
+					continue
+				}
+
 				// First try to render content as if there was already
 				// something on the page to avoid hitting
 				// block_level_layout’s TODO. Then force to render
@@ -742,9 +753,14 @@ func tableLayout(lc *layoutContext, table *Box, bottomSpace float64, skip skipSt
 			var baselineCells []*Box
 			for _, cell := range row.Children {
 				verticalAlign := cell.Style.Get("vertical_align")
-				if isStrIn(verticalAlign, "top", "middle", "bottom") {
+				switch {
+				case cell.table().turn != nil:
+					// Port: the vertical-align of a turned cell places its
+					// text across the cell, see finishTurn.
+					cell.ownTable().verticalAlign = "top"
+				case isStrIn(verticalAlign, "top", "middle", "bottom"):
 					cell.ownTable().verticalAlign = str(verticalAlign)
-				} else {
+				default:
 					// Assume 'baseline' for any other value
 					cell.ownTable().verticalAlign = "baseline"
 					cell.Baseline = cellBaseline(cell)
@@ -863,6 +879,9 @@ func tableLayout(lc *layoutContext, table *Box, bottomSpace float64, skip skipSt
 						}
 						keepAbsolute(cell, verticalAlignShift)
 					}
+				}
+				if cell.table().turn != nil {
+					finishTurn(lc, cell, absoluteBoxes, fixedBoxes)
 				}
 			}
 

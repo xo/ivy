@@ -98,6 +98,26 @@ func TestCondPriority(t *testing.T) {
 	}
 }
 
+func TestCondStopWithoutFormat(t *testing.T) {
+	// a rule without a format stops the icon set after it, as the sheet
+	// Regional sales of poi/xlsx/conditional-formatting-samples.xlsx shows
+	// in Excel
+	res := condSheet(
+		CondRule{Kind: "cellIs", Operator: "greaterThanOrEqual", Operands: []Operand{{Number: 6}}, Priority: 1, StopIfTrue: true},
+		CondRule{Kind: "iconSet", Priority: 2, Icons: &IconSet{Name: "3TrafficLights1", Thresholds: []Threshold{
+			{Kind: "percent"}, {Kind: "num", Value: 0}, {Kind: "num", Value: 6}}}},
+	).evalCond()
+	for i := range 10 {
+		r := res[[2]int{i, 0}]
+		if got, exp := r != nil && r.icon != nil, i < 5; got != exp {
+			t.Errorf("row %d: expected an icon %t, got: %t", i, exp, got)
+		}
+		if r != nil && len(r.diffs) != 0 {
+			t.Errorf("row %d: expected no change of the style, got: %d", i, len(r.diffs))
+		}
+	}
+}
+
 func TestCondScales(t *testing.T) {
 	white, green := color.NRGBA{255, 255, 255, 255}, color.NRGBA{0, 200, 0, 255}
 	res := condSheet(CondRule{Kind: "colorScale", Scale: []ScalePoint{
@@ -177,5 +197,31 @@ func TestCondMerged(t *testing.T) {
 	want := `colspan="2" rowspan="2"><div class="db" style="left:1.5pt;top:1.5pt;width:46.5pt;height:27pt;background-color:#00ff00"></div></td>`
 	if !strings.Contains(doc, want) {
 		t.Errorf("expected %q in the document:\n%s", want, doc)
+	}
+}
+
+// TestSplitMerge checks that the centered text of a merged cell that
+// spans two pages of columns shows on both pages, moved to the middle of
+// the whole merge, as Excel prints the sheet Home of
+// poi/xlsx/conditional-formatting-samples.xlsx.
+func TestSplitMerge(t *testing.T) {
+	center := DefaultStyle
+	center.HAlign = "center"
+	sh := &Sheet{Name: "Split", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage,
+		Cols:   []Col{{Min: 0, Max: 1, Width: 300}},
+		Rows:   []Row{{Index: 0, Cells: []Cell{{Col: 0, Text: "A title over two pages", Style: 1}}}},
+		Merges: []Range{{Row0: 0, Col0: 0, Row1: 0, Col1: 1}},
+	}
+	src, err := (&Workbook{Sheets: []*Sheet{sh}, Styles: []Style{DefaultStyle, center}, Excel: true}).Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := document(t, src, 0)
+	// the first column moves the text right by half of the second, and
+	// the second moves it left by half of the first
+	for _, want := range []string{`<span class="sb"><span style="margin-left:150pt">`, `<span class="sb"><span style="margin-left:-150pt">`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("expected %q in the document:\n%s", want, doc)
+		}
 	}
 }

@@ -411,6 +411,9 @@ type target struct {
 	// target and the end of that paragraph in it.
 	lastOut *bytes.Buffer
 	lastEnd int
+	// join holds the properties of the paragraph that the next paragraph
+	// joins, when a hidden mark joined them, or nil. See joinNext.
+	join *paraProps
 }
 
 // converter converts RTF into XHTML.

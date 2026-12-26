@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -742,7 +744,9 @@ func TestTextAutoColor(t *testing.T) {
 	html, _ := odtHTML(t, odtStyledFile(styles, body))
 	for _, want := range []string{
 		`<span style="color: #ffffff; background-color: #ff4000">dark</span>`,
-		`<span style="background-color: #999999">gray</span>`,
+		// LibreOffice 26.8 draws the text white on #999999, whose
+		// relative luminance is 0.3185 (odtDark).
+		`<span style="color: #ffffff; background-color: #999999">gray</span>`,
 		`<span style="color: #ff0000; background-color: #ff4000">red</span>`,
 		`color: #ffffff; text-transform: none; font-variant: normal; letter-spacing: normal; background-color: #1f497d`,
 	} {
@@ -809,6 +813,90 @@ func TestFileNameField(t *testing.T) {
 		html, _ := odtHTML(t, odtFile(body), WithConfig(ivy.Config{Name: tt.name}))
 		if !strings.Contains(html, tt.want) {
 			t.Errorf("name %q: expected %q in the xhtml:\n%s", tt.name, tt.want, html)
+		}
+	}
+}
+
+// TestTextHeaderFrame checks that a frame in a header covers the text of
+// the header, at the center of its paragraph, as LibreOffice 26.8 draws
+// odf/testdata/float-center.odt. The text does not wrap around it.
+func TestTextHeaderFrame(t *testing.T) {
+	buf, err := os.ReadFile(filepath.Join("testdata", "float-center.odt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, _ := odtHTML(t, buf)
+	_, header, _ := strings.Cut(html, "running(hf1)")
+	header, _, _ = strings.Cut(header, "</div>")
+	// The page area is 468pt wide, and the frame 72.03pt.
+	if want := `<span style="position: absolute; margin-left: 197.99pt; text-indent: 0; width: 72.03pt">`; !strings.Contains(header, want) {
+		t.Errorf("expected %q in the header, got:\n%s", want, header)
+	}
+	if strings.Contains(header, "float:") {
+		t.Errorf("expected no float in the header, got:\n%s", header)
+	}
+}
+
+// TestTextTableMargins checks that a table with table:align margins takes
+// the width between its margins, and not its style:width, and that its
+// columns keep their share of that width, as in LibreOffice 26.8.
+func TestTextTableMargins(t *testing.T) {
+	const auto = `<style:style style:name="T" style:family="table"><style:table-properties style:width="4in" fo:margin-left="0.5in" fo:margin-right="1in" table:align="margins"/></style:style>` +
+		`<style:style style:name="T.A" style:family="table-column"><style:table-column-properties style:column-width="1in"/></style:style>` +
+		`<style:style style:name="T.B" style:family="table-column"><style:table-column-properties style:column-width="3in"/></style:style>`
+	body := `<table:table table:style-name="T"><table:table-column table:style-name="T.A"/><table:table-column table:style-name="T.B"/>` +
+		`<table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>`
+	html, _ := odtHTML(t, odtWith(body, auto, nil))
+	for _, want := range []string{
+		`<table style="width: calc(100% - 108pt); table-layout: fixed; margin-left: 36pt">`,
+		`<col style="width: 25%"/><col style="width: 75%"/>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q, got:\n%s", want, html)
+		}
+	}
+}
+
+// TestTextSmallPicture checks that a picture of less than 24 pixels to the
+// inch has its pixels drawn as squares, as in the PDF file of LibreOffice
+// (libreoffice/odt/tdf148897.odt), and that a larger one does not.
+func TestTextSmallPicture(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		w, h  int
+		sharp bool
+	}{
+		{"small", 4, 2, true},
+		{"large", 40, 20, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			red := fixture.Entry{Name: "Pictures/red.png", Data: fixture.PNG(tt.w, tt.h, color.NRGBA{R: 255, A: 255})}
+			body := `<text:p><draw:frame text:anchor-type="as-char" svg:width="1in" svg:height="0.5in"><draw:image xlink:href="Pictures/red.png"/></draw:frame></text:p>`
+			html, _ := odtHTML(t, odtWith(body, "", nil, red))
+			if got := strings.Contains(html, "image-rendering: pixelated"); got != tt.sharp {
+				t.Errorf("expected pixelated %t, got:\n%s", tt.sharp, html)
+			}
+		})
+	}
+}
+
+// TestODTDark checks the colors of the test file of LibreOffice 26.8 that
+// gave the rule of odtDark.
+func TestODTDark(t *testing.T) {
+	for v, want := range map[string]bool{
+		"#9e9e9e": true,
+		"#9f9f9f": false,
+		"#999999": true,
+		"#ff7c00": false,
+		"#ff7480": false,
+		"#a084ff": true,
+		"#c88c80": true,
+		"#ff4000": true,
+		"#ffffff": false,
+		"":        false,
+	} {
+		if got := odtDark(v); got != want {
+			t.Errorf("odtDark(%q): expected %t, got %t", v, want, got)
 		}
 	}
 }

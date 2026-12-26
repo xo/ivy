@@ -811,6 +811,16 @@ func (c *converter) endParagraph(s *state) {
 	c.flushBytes(s)
 	t := s.target
 	c.flushRun(t)
+	if t.join != nil {
+		// the paragraph takes the properties of the paragraph that it
+		// joins, when both are at the same level of tables
+		if paraLevel(*t.join) == paraLevel(s.par) {
+			par := s.par
+			s.par = *t.join
+			defer func() { s.par = par }()
+		}
+		t.join = nil
+	}
 	s.par.grid = t == c.body
 	c.listMarker(s)
 	lvl := paraLevel(s.par)
@@ -887,6 +897,26 @@ func (c *converter) endParagraph(s *state) {
 			break
 		}
 	}
+}
+
+// joinNext reports whether the paragraph of the target of s goes on in the
+// next paragraph, because \par is hidden. Word shows a paragraph whose mark
+// is hidden on one line with the next paragraph. The line has the
+// properties of the first of them that shows text, or of the last when
+// none shows text (libreoffice/rtf/hidden-para-separator.rtf). A
+// paragraph of a list keeps its mark.
+func (c *converter) joinNext(s *state) bool {
+	t := s.target
+	if !s.chr.hidden || t.marker != "" {
+		return false
+	}
+	c.flushBytes(s)
+	c.flushRun(t)
+	if t.join == nil && t.para.Len() > 0 {
+		par := s.par
+		t.join = &par
+	}
+	return true
 }
 
 // floatsBeforeBreak moves the shapes that float at the start of the

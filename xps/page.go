@@ -303,6 +303,9 @@ func strokeOf(n roxmltree.Node) okage.Stroke {
 	case "Square", "Triangle":
 		s.LineCap = okage.LineCapSquare
 	}
+	// A miter join that passes the miter limit is clipped at the limit, as
+	// WPF clips it. It does not become a bevel, as in PDF.
+	s.LineJoin = okage.LineJoinMiterClip
 	switch attr(n, "StrokeLineJoin") {
 	case "Round":
 		s.LineJoin = okage.LineJoinRound

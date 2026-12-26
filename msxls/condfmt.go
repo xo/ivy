@@ -498,7 +498,7 @@ func (w *workbook) condRule(sh *sheet.Sheet, rec condRec, order, row, col int) (
 	}
 	switch rec.ct {
 	case ctCellValue:
-		if rec.cp <= 0 || rec.cp >= len(operators) || rec.diff == nil {
+		if rec.cp <= 0 || rec.cp >= len(operators) || (rec.diff == nil && !rec.stop) {
 			return r, false
 		}
 		r.Kind, r.Operator = "cellIs", operators[rec.cp]
@@ -514,7 +514,7 @@ func (w *workbook) condRule(sh *sheet.Sheet, rec condRec, order, row, col int) (
 		}
 		return r, true
 	case ctFormula:
-		if rec.diff == nil {
+		if rec.diff == nil && !rec.stop {
 			return r, false
 		}
 		switch rec.template {
@@ -566,7 +566,7 @@ func (w *workbook) condRule(sh *sheet.Sheet, rec condRec, order, row, col int) (
 		return r, true
 	case ctFilter:
 		// CFFilter: its size, a reserved byte, the flags and the rank
-		if len(rec.ext) < 6 || rec.diff == nil {
+		if len(rec.ext) < 6 || (rec.diff == nil && !rec.stop) {
 			return r, false
 		}
 		r.Kind = "top10"

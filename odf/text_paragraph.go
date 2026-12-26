@@ -160,12 +160,16 @@ func (c *odtConverter) inherited(p odtProps) []odtDecl {
 }
 
 // autoColor returns the automatic color of the text with the properties
-// p: white on a dark background of the text, of its paragraph or of its
-// table cell, and black on another background.
+// p: white on a dark background of the text, of its paragraph, of its
+// table cell, of its frame or of its page, and black on another
+// background.
 func (c *odtConverter) autoColor(p odtProps) string {
 	back := odtColor(p["text-background-color"])
 	if back == "" {
 		back = c.back
+	}
+	if back == "" && c.layout != nil {
+		back = c.layout.color
 	}
 	if odtDark(back) {
 		return "#ffffff"
@@ -174,11 +178,13 @@ func (c *odtConverter) autoColor(p odtProps) string {
 }
 
 // odtDark reports whether LibreOffice draws the text of the automatic
-// color white on the background color v, such as "#ff4000": when its luma
-// is below one half. In the corpus, LibreOffice 26.8 draws white text on
-// #ff4000 (luma 113.8, libreoffice/odt/tdf148897.odt) and on #ff0000
-// (76.2, i94666.odt), and black text on #999999 (153,
-// split-table-merged-border.odt).
+// color white on the background color v, such as "#ff4000": when the
+// relative luminance of v, in linear light, is below 0.3443. A test file
+// of 254 backgrounds in LibreOffice 26.8 gave this rule. The text is white
+// on the gray #9e9e9e (0.3419) and black on #9f9f9f (0.3467), on a
+// paragraph, a span of text and a table cell. The luma of Rec. 601 does
+// not give the colors of the file: the text is black on #ff7c00 (luma
+// 149) and white on #a084ff (luma 159).
 func odtDark(v string) bool {
 	if v == "" {
 		return false
@@ -187,8 +193,14 @@ func odtDark(v string) bool {
 	if err != nil {
 		return false
 	}
-	r, g, b := n>>16, n>>8&0xff, n&0xff
-	return 299*r+587*g+114*b < 1000*255/2
+	linear := func(c uint64) float64 {
+		f := float64(c&0xff) / 255
+		if f <= 0.04045 {
+			return f / 12.92
+		}
+		return math.Pow((f+0.055)/1.055, 2.4)
+	}
+	return 0.2126*linear(n>>16)+0.7152*linear(n>>8)+0.0722*linear(n) < 0.3443
 }
 
 // odtOwn returns the declarations of the text properties that a child element
@@ -1432,6 +1444,18 @@ func (c *odtConverter) table(n roxmltree.Node) {
 	}
 	w, ok := odtLength(p["width"])
 	ok = ok && w > 0
+	if p["align"] == "margins" {
+		// LibreOffice gives a table with table:align margins the width
+		// between its margins, and ignores its style:width. Its columns
+		// keep their share of the width (odf/testdata/table-relative.odt).
+		ok = false
+		if !rel && total > 0 {
+			for i := range widths {
+				widths[i] *= 100 / total
+			}
+			rel, total = true, 100
+		}
+	}
 	if ok && !rel && total > 0 && math.Abs(total-w) > 0.5 {
 		// LibreOffice gives the columns of a table whose columns are not
 		// as wide as the table their share of the width of the table
@@ -1448,10 +1472,11 @@ func (c *odtConverter) table(n roxmltree.Node) {
 	switch {
 	case ok:
 		s.set("width", odtPt(w))
-	case rel:
+	case rel || p["align"] == "margins":
 		// LibreOffice gives a table without a width and with relative
 		// columns the width between its margins, whatever its
-		// table:align.
+		// table:align, and so it does for a table with table:align
+		// margins.
 		left, _ := odtLength(p["margin-left"])
 		right, _ := odtLength(p["margin-right"])
 		s.set("width", odtCalc(100, -min(max(left+right, -14400), 14400)))
@@ -1723,6 +1748,12 @@ func (c *odtConverter) cell(n roxmltree.Node, width float64) {
 	case "bottom":
 		s.set("vertical-align", "bottom")
 	}
+	// LibreOffice turns the text of a cell of the writing mode tb-rl, or
+	// of bt-lr, which it writes as loext:writing-mode.
+	turn := map[string]string{"bt-lr": "left", "tb-rl": "right", "tb": "right"}[p["writing-mode"]]
+	if turn != "" {
+		s.set("-ivy-text-turn", turn)
+	}
 	c.w.WriteString("<td")
 	for _, a := range [...][2]string{{"number-columns-spanned", "colspan"}, {"number-rows-spanned", "rowspan"}} {
 		if v, err := strconv.Atoi(odtAttr(n, a[0])); err == nil && v > 1 {
@@ -1733,7 +1764,7 @@ func (c *odtConverter) cell(n roxmltree.Node, width float64) {
 	// LibreOffice cuts the content of a cell at the bottom of a row of a
 	// fixed height, style:row-height, which holds the padding and the
 	// borders of the cell (libreoffice/odt/tdf152106.odt).
-	clip := c.rowHeight > 0 && odtAttr(n, "number-rows-spanned") == ""
+	clip := c.rowHeight > 0 && odtAttr(n, "number-rows-spanned") == "" && turn == ""
 	if clip {
 		h := c.rowHeight
 		for _, side := range [...]string{"top", "bottom"} {
@@ -2268,6 +2299,21 @@ func (c *odtConverter) place(n roxmltree.Node, x, y, w float64, g odtProps, cont
 			s.set("-ivy-float-page", strconv.Itoa(page))
 		}
 	case onPage:
+	case c.part && anchor != "page" && anchor != "frame" && g["wrap"] != "run-through" && c.cells == 0 && c.nested == 1:
+		// LibreOffice 26.8 wraps no text around a frame in a header or a
+		// footer. The frame covers the text, at its place from its
+		// paragraph (odf/testdata/float-center.odt). The content of the
+		// header is as wide as the page area, see headerFooter.
+		s.set("position", "absolute")
+		if y != 0 {
+			s.set("margin-top", odtPt(y))
+		}
+		c.part, c.nested = false, 0
+		if left, _, ok := c.floatLeft(anchor, g, x, w); ok {
+			x = left
+		}
+		c.part, c.nested = true, 1
+		s.set("margin-left", odtPt(x))
 	case anchor == "page" || anchor == "frame" || g["wrap"] == "run-through" || c.leavesCell(n, anchor, g):
 		s.set("position", "absolute")
 		if anchor == "page" && c.layout != nil {
@@ -2661,6 +2707,14 @@ func (c *odtConverter) frameContent(n roxmltree.Node, w, h float64, g odtProps) 
 			if odtAttr(n, "anchor-type") != "as-char" {
 				style = "display: block; "
 			}
+			if px, ok := c.pixels[src]; ok && px.X > 0 && px.Y > 0 && float64(px.X)*3 < w && float64(px.Y)*3 < h {
+				// LibreOffice enlarges a small picture without smoothing,
+				// so its pixels are squares in its PDF file. The picture
+				// of 19 by 19 pixels of libreoffice/odt/tdf148897.odt
+				// takes 5.5 inches. A picture here has less than 24 pixels
+				// to the inch.
+				style += "image-rendering: pixelated; "
+			}
 			c.w.WriteString(`<img src="` + odtAttrText(src) + `" alt="" style="` + style + `width: ` + odtPt(w) + `; height: ` + odtPt(h) + `"/>`)
 			return
 		case "text-box":
@@ -2690,9 +2744,16 @@ func (c *odtConverter) frameContent(n roxmltree.Node, w, h float64, g odtProps) 
 				// the paragraph of the frame. See place.
 				s.set("text-indent", "0")
 			}
-			odtBox(&s, odtFrameFill(g))
+			fill := odtFrameFill(g)
+			odtBox(&s, fill)
 			c.frameGradient(&s, n, w, h, g)
 			c.w.WriteString(`<span style="` + odtAttrText(s.String()) + `">`)
+			// The automatic color of the text of the frame takes the
+			// background of the frame.
+			defer func(back string) { c.back = back }(c.back)
+			if v := odtColor(fill["background-color"]); v != "" {
+				c.back = v
+			}
 			list, last := c.list, c.lastBottom
 			c.list = nil
 			c.nested++

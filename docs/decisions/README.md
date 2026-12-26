@@ -87,7 +87,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D65 | [A program gives LaTeX its TeX files and its folder](D065-a-program-gives-latex-its-tex-files-and-its-folder.md) | Decided |
 | D66 | [A program gives LaTeX the job name of a document](D066-a-program-gives-latex-the-job-name-of-a-document.md) | Decided |
 | D67 | [A rule line of a text file stands alone](D067-a-rule-line-of-a-text-file-stands-alone.md) | Decided. Amends D34 |
-| D68 | [Chinese and Japanese text keeps its lines](D068-chinese-and-japanese-text-keeps-its-lines.md) | Decided. Amends D34. Amended by D84. Amended by D113 |
+| D68 | [Chinese and Japanese text keeps its lines](D068-chinese-and-japanese-text-keeps-its-lines.md) | Decided. Amends D34. Amended by D84. Amended by D113. Amended by D127 |
 | D69 | [The review shows one or two oracles for each kind](D069-the-review-shows-one-or-two-oracles-for-each-kind.md) | Decided. Amends D13. Amended by D70. Amended by D80. Amended by D109 |
 | D70 | [markdown-it in Chrome is the reference of Markdown](D070-markdown-it-in-chrome-is-the-reference-of-markdown.md) | Decided. Amends D69 |
 | D71 | [The layout puts the baseline of a slide where PowerPoint does](D071-the-layout-puts-the-baseline-of-a-slide-where-powerpoint-does.md) | Decided |
@@ -146,3 +146,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D124 | [The layout breaks Thai lines with the dictionary of ICU](D124-the-layout-breaks-thai-lines-with-the-dictionary-of-icu.md) | Decided |
 | D125 | [A limit counts each use of an object](D125-a-limit-counts-each-use-of-an-object.md) | Decided |
 | D126 | [The package icc reads the profile that an image embeds](D126-the-package-icc-reads-the-profile-that-an-image-embeds.md) | Decided. Amends D61 |
+| D127 | [The ebooks keep a line feed between CJK characters as a space](D127-the-ebooks-keep-a-line-feed-between-cjk-characters-as-a-space.md) | Decided. Amends D68 |

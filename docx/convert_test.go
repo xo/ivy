@@ -543,3 +543,50 @@ func TestBidiVisualTable(t *testing.T) {
 		}
 	}
 }
+
+// TestHiddenMarkJoins checks that a paragraph whose mark is hidden or
+// deleted joins the next paragraph, as in Word. The cases come from
+// libreoffice/docx/merge-hidden-redline.docx: a hidden mark takes the
+// properties of the first paragraph that shows text, and a deleted mark
+// takes those of the next paragraph.
+func TestHiddenMarkJoins(t *testing.T) {
+	const (
+		center  = `<w:pPr><w:jc w:val="center"/><w:rPr><w:vanish/></w:rPr></w:pPr>`
+		right   = `<w:pPr><w:jc w:val="right"/><w:rPr><w:vanish/></w:rPr></w:pPr>`
+		delMark = `<w:pPr><w:jc w:val="center"/><w:rPr><w:del w:id="1" w:author="a" w:date="2025-01-01T00:00:00Z"/></w:rPr></w:pPr>`
+		hidden  = `<w:rPr><w:vanish/></w:rPr>`
+	)
+	tests := []struct {
+		name, body, text, align string
+	}{
+		{"visible", `<w:p>` + center + `<w:r><w:t>abc</w:t></w:r></w:p><w:p><w:r><w:t>def</w:t></w:r></w:p>`, "abcdef", "center"},
+		{"hidden text", `<w:p>` + center + `<w:r>` + hidden + `<w:t>abc</w:t></w:r></w:p><w:p><w:r><w:t>def</w:t></w:r></w:p>`, "def", ""},
+		{"deleted", `<w:p>` + delMark + `<w:r><w:t>abc</w:t></w:r></w:p><w:p><w:r><w:t>ghi</w:t></w:r></w:p>`, "abcghi", ""},
+		{"hidden after deleted", `<w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:del w:id="1" w:author="a" w:date="2025-01-01T00:00:00Z"/></w:rPr></w:pPr><w:r><w:t>abc</w:t></w:r></w:p><w:p>` + center + `<w:r><w:t>def</w:t></w:r></w:p><w:p><w:r><w:t>ghi</w:t></w:r></w:p>`, "abcdefghi", "center"},
+		{"deleted after hidden", `<w:p>` + right + `<w:r><w:t>abc</w:t></w:r></w:p><w:p>` + delMark + `<w:r><w:t>def</w:t></w:r></w:p><w:p><w:r><w:t>ghi</w:t></w:r></w:p>`, "abcdefghi", "right"},
+	}
+	para := regexp.MustCompile(`<p[^>]*>(.*?)</p>`)
+	tag := regexp.MustCompile(`<[^>]*>`)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			html, _ := convertHTML(t, fixture.DOCX(tt.body))
+			ps := para.FindAllStringSubmatch(html, -1)
+			if len(ps) != 1 {
+				t.Fatalf("expected one paragraph, got %d: %s", len(ps), html)
+			}
+			if got := tag.ReplaceAllString(ps[0][1], ""); got != tt.text {
+				t.Errorf("expected the text %q, got %q", tt.text, got)
+			}
+			align := ""
+			if m := regexp.MustCompile(`text-align: (\w+)`).FindStringSubmatch(ps[0][0]); m != nil {
+				align = m[1]
+			}
+			if align == "left" || align == "start" {
+				align = ""
+			}
+			if align != tt.align {
+				t.Errorf("expected the alignment %q, got %q: %s", tt.align, align, ps[0][0])
+			}
+		})
+	}
+}

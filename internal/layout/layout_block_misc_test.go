@@ -349,3 +349,22 @@ func TestLogical(t *testing.T) {
 		})
 	}
 }
+
+// TestBackgroundSeams tests closeBackgroundSeams. It is not a test of
+// upstream. The background of the first block reaches 1px under the second
+// block, which has the same color and starts at its bottom. The third
+// block has another color, so the second keeps its area.
+func TestBackgroundSeams(t *testing.T) {
+	pages := renderPages(t, `
+      <style>@page { size: 100px } body { margin: 0 } div { height: 10.3px }</style>
+      <div style="background: blue"></div><div style="background: blue"></div><div style="background: red"></div>`)
+	_, body := pageBody(t, pages[0])
+	heights := make([]float64, 0, 2*len(body.Children))
+	for _, child := range body.Children {
+		layers := child.Background.Layers
+		heights = append(heights, layers[len(layers)-1].PaintingArea[3], layers[len(layers)-1].ClippedBoxes[0].Height)
+	}
+	for i, want := range []float64{11.3, 11.3, 10.3, 10.3, 10.3, 10.3} {
+		assertApprox(t, fmt.Sprintf("height %d", i), heights[i], want)
+	}
+}

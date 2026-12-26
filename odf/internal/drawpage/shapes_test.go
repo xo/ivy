@@ -222,3 +222,15 @@ func TestColumns(t *testing.T) {
 		t.Errorf("expected a gap of 0.7cm, 19.84pt, got: %g", gap)
 	}
 }
+
+// TestHolds checks the test of the path of a connector of LibreOffice,
+// which is on the page when its box holds the two ends.
+func TestHolds(t *testing.T) {
+	r, _ := okage.RectFromXYWH(10, 20, 30, 40)
+	if !holds(r, 10, 20, 40.3, 60) {
+		t.Error("expected the box to hold its corners")
+	}
+	if holds(r, 0, 0, 40, 60) {
+		t.Error("expected the box not to hold (0, 0)")
+	}
+}

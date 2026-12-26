@@ -268,11 +268,16 @@ func (c *converter) convertBody(body roxmltree.Node) {
 	c.startSection(0)
 	i := 0
 	frame := ""
+	var group []roxmltree.Node
 	for n := range body.Children() {
 		if c.check() != nil {
 			return
 		}
 		if !n.IsElement() {
+			continue
+		}
+		n, ok := c.nextBlock(n, nil, &group, 0, false)
+		if !ok {
 			continue
 		}
 		c.openFrame(n, nil, &frame)
@@ -472,8 +477,12 @@ func (c *converter) headerFooter(id, margin string) (string, bool) {
 	w := c.w
 	c.w = &body
 	frame := ""
+	var group []roxmltree.Node
 	for n := range doc.RootElement().Children() {
-		if n.IsElement() {
+		if !n.IsElement() {
+			continue
+		}
+		if n, ok := c.nextBlock(n, nil, &group, 0, false); ok {
 			c.openFrame(n, nil, &frame)
 			c.block(n, nil)
 		}

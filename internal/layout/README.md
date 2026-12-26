@@ -90,7 +90,7 @@ one of its functions.
 | none | | `book_shrink.go` | 105 | The shrink of a document wider than its page (D92). See "The book" |
 | none | | `part.go` | 254 | The pages of a part of a long document. See "The document" |
 | none | | `objects.go` | 232 | The metafiles of Windows, the objects of a `Source`, and the boxes of display lists. See "The metafiles and the objects" |
-| none | | `css_ivy.go`, `layout_tabs.go`, `layout_page_fit.go`, `text_autospace.go`, `layout_word.go` | 907 | The properties that ivy adds for the word processors. See "The properties of ivy" |
+| none | | `css_ivy.go`, `layout_tabs.go`, `layout_page_fit.go`, `text_autospace.go`, `layout_word.go`, `layout_turn.go` | 907 | The properties that ivy adds for the word processors. See "The properties of ivy" |
 | `tests/testing_utils.py` | | `testing_utils_test.go` | 641 | Ported, without `tree_position` |
 | `tests/test_boxes.py` | 1280 | `formatting_structure_build_test.go` | 649 | Ported. The tests that need the layout are in `layout_page_test.go` |
 | `tests/test_text.py` | 1671 | `text_line_break_test.go`, `layout_text_test.go` | 1533 | The tests that split lines and the tests of `text-transform`, then the tests that need the layout |
@@ -1099,6 +1099,19 @@ style sheet names each one with the prefix `-ivy-`, such as
     next word of the line. `docx` gives `none` to a document that sets
     `w:autoHyphenation` and `w:doNotHyphenateCaps` (D112). The property is
     inherited. See `allCaps`.
+28. `-ivy-text-turn` is `none`, the initial value, `left` or `right`. It
+    applies to a table cell and is not inherited. With `left`, the lines of
+    the cell go up from its bottom, as the text direction btLr of Word
+    sets them. With `right`, they go down from its top, as tbRl sets them.
+    The lines are as long as the longest paragraph of the cell, up to the
+    height of the page area, and the cell is that high. When the row is
+    higher, the layout sets the lines again with the height of the row,
+    so that `text-align` places them along the whole cell. The
+    `vertical-align` of the cell places the lines across the cell: `top`
+    puts the first line at the left for `left` and at the right for
+    `right`. The text of such a cell does not break across pages. `docx`,
+    `msdoc` and `odf` give the property to the cells whose text turns.
+    See `layout_turn.go`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the
@@ -1425,6 +1438,12 @@ Each guard is marked with `Port:` in the code.
     min-content width of 0, as CSS Sizing 3 and the browsers say, so that
     a table of images fits its page. Upstream does this only for a width
     of `auto`.
+44. The background color of a static block reaches 1px under the next
+    block, when the next block starts at its bottom and has the same
+    opaque color. The two blocks then leave no seam between them, as
+    between the shaded paragraphs of `libreoffice/docx/tdf161718.docx`.
+    Upstream leaves a seam of anti-aliased pixels. See
+    `closeBackgroundSeams`.
 
 ## What the port leaves out
 

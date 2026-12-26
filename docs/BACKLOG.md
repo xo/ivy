@@ -47,8 +47,8 @@ found these faults. Each item names a file of the corpus.
    wraps to the next line. Source: `odf` and the layout, 2026-11-27.
 10. Number the lines of the frames of `odf` with `text:count-in-text-boxes`.
     LibreOffice numbers the lines of each frame from 1, apart from the count
-    of the body. D56 gives no number to the lines of a float. Source: `odf`
-    and D56, 2026-11-27.
+    of the body. A note of 2026-12-26 in D56 allows it. Source: `odf` and
+    D56, 2026-11-27.
 12. Measure in Word how it draws the borders of a row that a page break
     splits. `odf` gives `box-decoration-break: clone` to its tables and its
     cells, so the layout draws the borders of a split cell on both pages, as
@@ -98,14 +98,6 @@ found these faults. Each item names a file of the corpus.
 28. Measure in Word a drawing of `wp:wrapTopAndBottom` from its paragraph in a
     section with columns. It is still a block at its anchor. Source: `docx`
     and D60, 2026-11-27.
-31. Wrap no text around a frame in a header or a footer of `odf`, as
-    LibreOffice 26.8 does. ivy wraps the text of the header around the frame
-    of `odf/testdata/float-center.odt`. Source: `odf`, 2026-11-27.
-32. Give a table of `odf` with `table:align` margins the width between its
-    margins, also when it has `style:width`, as LibreOffice 26.8 does. In
-    `odf/testdata/table-relative.odt`, LibreOffice ignored a `style:width` of
-    4 inches on such a table and wrote the table without it. ivy uses
-    `style:width`. Source: `odf`, 2026-11-27.
 38. Measure the shapes of Office Drawing whose geometry follows
     LibreOffice with a file of PowerPoint 97 to 2003: an arc (type 19) with
     other angles, whose box holds the arc and the center of its circle, the
@@ -279,15 +271,6 @@ found these faults. Each item names a file of the corpus.
       15 of the review" lists what is left.
 
     Source: the review, 2026-11-29.
-
-60. Lay out OpenDocument as LibreOffice does in these cases:
-    - Measure the threshold of the automatic color of the text with a file
-      of grays between the lumas 114 and 153 (ivy takes 127.5), and take
-      the backgrounds of frames and pages into account.
-    - LibreOffice draws small pictures that it enlarges without smoothing,
-      and ivy blurs them (`tdf148897.odt`).
-
-    Source: the review, 2026-11-29 to 2026-12-09.
 
 61. Lay out Word documents as Word does in these cases:
     - A floating table whose only row holds a nested table cannot split
@@ -549,6 +532,116 @@ The maintainers also decided on 2026-12-25:
   page on A4 worse, from 17.63 to 22.44, and page 1 better, from 8.35 to
   2.16.
 
+## Decided on 2026-12-26
+
+The maintainers answered the questions of round 26 on 2026-12-26. These
+answers are not built yet:
+
+1. Build D127 in the book style and the layout. The patches of points 2
+   and 3 of D127 are `c152-line-height.patch` and `c152-all.patch` in
+   `~/.cache/ivy-ci/patches/` on the machine of the review. They apply to
+   6bb3867 and change only `internal/layout`. Measure
+   `gutenberg/epub/pg24264-images-3.epub` and the other CJK books before
+   and after. Source: round 26, c152.
+2. The PostScript interpreter reports the resolution of the rendering, as
+   Ghostscript does, not a fixed 300 dots per inch
+   (`ps/internal/graphics/machine.go`). `ghostscript/ps/waterfal.ps` then
+   prints "96 DPI" in the review. Source: round 26, c153.
+3. The layout numbers the lines of a float when the format asks for it,
+   and `odf` asks for it with `text:count-in-text-boxes` (D56, item 10 of
+   the visual review). Source: round 26, c148.
+
+The maintainers installed djvulibre and libgxps on arch-qdbp on
+2026-12-26, so the oracles of the test module run there.
+
+## Left by round 26 of the review
+
+Round 26 of the review, on 2026-12-26, worked on seven lanes on the machine
+arch-qdbp. No unit used an Office program, so the items that need Word,
+Excel or Visio wait for the Windows VM. The items name the documents that
+show them.
+
+1. The layout:
+   - ivy does not turn the text of a text box or a frame. With
+     `wps:bodyPr vert="vert"` and `a:spAutoFit`, Word keeps the height of
+     the box and fits its width to the turned text (`tdf124754.docx`,
+     `tdf127825.docx`). The VML box of `tbrl-frame-vml.docx` with
+     `layout-flow:vertical` has a fixed size. The layout needs
+     `-ivy-text-turn` on a block of a definite height. (round 26, c147)
+   - A turned cell gives an automatic table layout the widths of its text
+     before the turn, not after it (`tableCellMinMaxContentWidth`). (round
+     26, c147)
+   - `style:direction="ttb"` on a cell of `odf`, which stacks the letters,
+     is not built. (round 26, c147)
+   - Measure in Word whether the text of a turned cell breaks across pages,
+     and whether a row of exact height limits the line of a turned cell.
+     (round 26, c147)
+   - A line that holds only inline objects needs no descent, as in
+     LibreOffice. `odf` cannot know where the lines break. The caption
+     "Figure 2" of `libreoffice/odt/tdf146272.odt` needs this rule (item 9
+     of the visual review). (round 26, c148)
+   - A frame of `odf` in a table cell or in a frame, with
+     `style:horizontal-rel` set to an area of the page, takes its place
+     across from the page and down from its line. This needs a keyword of
+     the layout (item 26 of the visual review). (round 26, c148)
+   - With `-ivy-line-normal: browser`, justify CJK text between its
+     characters, as Chromium does in `minihelp.zh.fb2`, `minihelp.ja.fb2`
+     and `pg24264-images-3.epub`. (round 26, c152)
+2. Word and RTF:
+   - `docx` gives joined paragraphs no list numbers of their own. When a
+     joined paragraph has another style, its runs take the style of the
+     paragraph that Word shows. (round 26, c148)
+3. The sheets and their charts:
+   - Excel fills the plot area of `libreoffice/xls/chartx2.xls` with
+     c0c0c0, but its BIFF5 AreaFormat gives e3e3e3, which is not
+     automatic (`msxls`). (round 26, c149)
+   - Excel prints the gridlines of page 22 of
+     `poi/xls/conditional-formatting-samples.xls` as black lines, with a
+     frame around the printed range. ivy draws #cccccc and no frame
+     (`internal/sheet`). (round 26, c149)
+   - A merged cell that spans two pages and holds a picture, such as row 6
+     of the sheet "Home" of `poi/xlsx/conditional-formatting-samples.xlsx`,
+     prints its text on the first page only (`internal/sheet`). (round 26,
+     c149)
+   - The plot area of a BIFF8 chart with the records of Excel 2007, such
+     as `poi/xls/simple-scatter-chart.xls`, is about 8 points taller in ivy
+     than in Excel (`msxls`, `internal/chart`). (round 26, c149)
+4. OpenDocument presentations and drawings:
+   - The gradient of a table cell of Impress goes the other way from the
+     gradient of a shape with the same angle (`table-cell-fill.odp`). One
+     sample cannot tell a mirrored angle from an angle plus 180 degrees.
+     (round 26, c150)
+   - LibreOffice draws text with an automatic color in white over a dark
+     picture. The footer of `slide-tile-background.odp` is white there,
+     and ivy draws it black. (round 26, c150)
+   - The date field of `slide-tile-background.odp` is left out. (round 26,
+     c150)
+   - The smiley of `preset-shapes.odp` has the modifier 14510, and its
+     equations give a frown. LibreOffice draws a smile. (round 26, c150)
+   - LibreOffice shades the octagon and diamond bevels of
+     `preset-shapes.odp`, of the types `col-60da8460` and `col-502ad400`.
+     ivy does not match on these names. (round 26, c150)
+5. Visio:
+   - Visio draws the connectors 115, 123 and 131 of `poi/vsdx/60489.vsdx`
+     in black, and ivy draws them in blue. Measure in Visio which cell
+     gives the color. (round 26, c151)
+   - `poi/vsd/v5-connection-types.vsd` is a Visio 5 file, so it shows
+     only its thumbnail, which has no text. It is the worst vsd page, at
+     4.46. On 2026-12-26 the maintainers kept the thumbnail (D94). (round
+     26, c151)
+6. The ebooks:
+   - With `lang=ja`, a character of `gutenberg/txt/pg24264.txt` that MS
+     Gothic does not draw takes Yu Gothic, which is higher. calibre takes
+     Microsoft YaHei, and its lines are 28px apart. ivy gives 28 to 34px.
+     (round 26, c152)
+7. PostScript and XPS:
+   - The PostScript interpreter reports a device of 300 dots per inch, so
+     `ghostscript/ps/waterfal.ps` prints "300 DPI" where Ghostscript
+     prints "96 DPI" (`ps/internal/graphics`). (round 26, c153)
+   - MuPDF draws the VisualBrush path of `microsoft/xps/mb02.xps` as ivy
+     does, and WPF draws nothing. If the cause in WPF can be shown, add a
+     row to `test/review/reference-faults.tsv`. (round 26, c153)
+
 ## Left by round 25 of the review
 
 Round 25 of the review, on 2026-12-25, worked on seven lanes. The Windows
@@ -564,8 +657,6 @@ the documents that show them.
      wrap, Word moves the lines above the anchor paragraph that `distT`
      and the effects cover. The layout keeps these lines in place.
      (round 25, c141)
-   - The layout leaves seams of 1 pixel between shaded paragraphs
-     (`libreoffice/docx/tdf161718.docx`). (round 25, c141)
    - An absolutely placed box with `translateY` near the bottom of the
      page loses the lines past the end of the page. The wm cell of
      `poi/xls/landscape-a4-drawing.xls` shows one line, and Excel shows
@@ -583,20 +674,10 @@ the documents that show them.
    - Probe whether Word ignores `wp:effectExtent` for every drawing that
      is not a picture. Only `libreoffice/docx/tdf147485-forcepoint.docx`
      shows it. (round 25, c141)
-   - Word joins a paragraph whose mark is hidden with the next paragraph,
-     and ivy does not. `libreoffice/docx/hidden-para-separator.docx`,
-     `libreoffice/rtf/hidden-para-separator.rtf`,
-     `libreoffice/docx/merge-hidden-redline.docx` and
-     `libreoffice/rtf/section-break-hidden-paragraphs.rtf` show it.
-     (round 25, c145)
 3. The sheets:
    - The LibreOffice of the review draws the Arabic fields of
      `datasets/csv/country-codes.csv` narrower than DejaVu Sans, but it
      makes the columns as wide as DejaVu Sans does. (round 25, c142)
-   - The charts of `libreoffice/xls/chartx2.xls` differ from Excel in the
-     values of the stacked scatter chart, the color of the markers, the
-     gray plot area and the fourth bar (`internal/chart`). (round 25,
-     c142)
 4. The charts:
    - Word bends the leader line of a pie at the line of the label that is
      nearest to the pie, not at the middle of the label. Word also draws
@@ -649,10 +730,6 @@ the documents that show them.
      floattable-compat14 files -body, -header, -rowsplit, -move-master,
      -widow, -overlap, -vertoffset and -multi-col, float-t-loop2.docx and
      float-f-late.doc show it. (round 25, c145)
-   - ivy does not turn vertical text (btLr and tbRl). tdf124754,
-     tdf128399, tdf127825, tbrl-frame-vml.docx, btlr-cell.doc,
-     btlr-cell.odt, btlr-nested-cell.odt and btlr-table-row-span.odt show
-     it. (round 25, c145)
    - ivy anchors or aligns text boxes and shapes in the wrong place.
      tdf131922, tdf131775, anchor-id, wps-char-color, fdo74401, n758883,
      tdf168777, tdf115094 and tdf173671-textline-top.doc show it. (round
@@ -666,8 +743,8 @@ the documents that show them.
      test-footnote, inline-endnote-and-footnote.doc, tdf54465.odt and
      tdf130817.rtf show it. (round 25, c145)
    - ivy does not draw some VML, WordArt, shapes and images. fdo43641,
-     fdo78300, sorted-objs-insert, tdf135653, tdf95707.rtf,
-     math-mso2007.rtf and table-cell-fill.odp show it. (round 25, c145)
+     fdo78300, sorted-objs-insert, tdf135653, tdf95707.rtf
+     and math-mso2007.rtf show it. (round 25, c145)
    - Thin borders are too light, and some border styles are missing.
      table-extrusion1.odt, table-extrusion2.odt, bug45269.doc,
      tdf106390.odt, border-types.odt and the double borders of
@@ -677,9 +754,6 @@ the documents that show them.
      number-portion-format.odt, tdf77747.ppt, spellout-numbering.odt and
      starbats-bullet show it too. (round 25, c145)
 8. PDF, PostScript and LaTeX:
-   - A group in a knockout group loses the backdrop on pages 2 and 3 of
-     `pdfjs/pdf/knockout-groups.pdf` (`internal/display/okage.go`).
-     (round 25, c145)
    - A link underline of 0.67 pixel in `pdfjs/pdf/bug1978317.pdf` is
      lighter than in MuPDF (`internal/hayro/render`). Its worst page went
      from 0.82 to 1.21. (round 25, c146)
@@ -1437,25 +1511,11 @@ Each item names a file of the corpus.
    automatic with Excel. `msxls` draws it as a thin black line, and Excel was
    not measured. Source: `msxls`, 2026-11-25.
 
-## Left by the CJK fonts of the system
-
-On 2026-11-17 the layout and `internal/fontdb` came to take the East Asian
-fonts of the system, by their local names too, and a system face of the
-language of the text for a CJK character, when `Config.SystemFonts` is on.
-The formats give the layout their East Asian fonts and languages.
-
-1. Check the synthetic bold of the layout on
-   `fbreaderj/fb2/minihelp.zh.fb2`, with SimSun. Source: the layout.
-
 ## Left by the pages of Visio
 
 The pages of Visio came on 2026-11-17 (D30).
 
-1. `vsdx`: compute THEMEVAL with arguments, and LUM and LUMDIFF, for the
-   formulas of colors. `vsdx/eval.go` leaves such a formula out, and the
-   package uses the V value of the cell. The frame of `poi/vsdx/test.vsdx`
-   stays gray where Visio draws it blue.
-2. `vsdx`: draw an OLE object that has no picture, and the theme effects
+1. `vsdx`: draw an OLE object that has no picture, and the theme effects
    other than the shadow: the bevel, the glow and the reflection. No sample
    is in the corpus.
 

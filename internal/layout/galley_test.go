@@ -113,9 +113,13 @@ func diffGalley(t *testing.T, want, got string) {
 // checkGalley lays out the HTML source without the galley and with a
 // galley of one block in each part, and fails the test when the pages are
 // not the same. When take is set, the pages must take some lines from the
-// galley.
+// galley. The galley needs two workers, so the test sets GOMAXPROCS to 2
+// at least.
 func checkGalley(t *testing.T, source string, take bool) {
 	t.Helper()
+	if runtime.GOMAXPROCS(0) < 2 {
+		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
+	}
 	want, _ := galleyPagesOf(t, source, GalleyOptions{Off: true})
 	got, taken := galleyPagesOf(t, source, GalleyOptions{OneBlock: true, Wait: true})
 	diffGalley(t, want, got)

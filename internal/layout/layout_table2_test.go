@@ -1668,3 +1668,57 @@ func TestTableInlineAtomicNowrap(t *testing.T) {
 	tableEq(t, "div.width", div.Width, 0)
 	tableEq(t, "table_wrapper.width", tableWrapper.Width, 6)
 }
+
+// TestTableTextTurn tests -ivy-text-turn. It is not a test of upstream.
+// The cell is as high as its line is long, 50px, and its content goes in a
+// block with the matrix that turns it. The cell of the row span is higher
+// than its line, so the line takes the height of the cell, and the
+// vertical-align of the cell centers the line across the cell.
+func TestTableTextTurn(t *testing.T) {
+	for _, tt := range []struct {
+		turn, align string
+		matrix      [6]float64
+	}{
+		{"left", "top", [6]float64{0, -1, 1, 0, 0, 50}},
+		{"right", "top", [6]float64{0, 1, -1, 0, 40, 0}},
+		{"left", "middle", [6]float64{0, -1, 1, 0, 15, 50}},
+	} {
+		t.Run(tt.turn+"-"+tt.align, func(t *testing.T) {
+			_, table := tableRender(t, `
+      <table style="font: 10px/1 weasyprint; border-spacing: 0; table-layout: fixed; width: 80px">
+        <tr><td style="width: 40px; padding: 0; vertical-align: `+tt.align+`; -ivy-text-turn: `+tt.turn+`">ab cd</td>
+            <td style="padding: 0">x</td></tr>
+      </table>
+    `)
+			row := table.Children[0].Children[0]
+			tableEq(t, "row.height", row.Height, 50)
+			cell := row.Children[0]
+			tableEq(t, "cell.height", cell.Height, 50)
+			if len(cell.Children) != 1 {
+				t.Fatalf("got %d children of the cell, want 1", len(cell.Children))
+			}
+			block := cell.Children[0]
+			tableEq(t, "block.width", block.Width, 50)
+			tableEq(t, "block.height", block.Height, 10)
+			transform, _ := block.Style.Get("transform").(Tuple)
+			if len(transform) != 1 {
+				t.Fatalf("got transform %v, want one matrix", transform)
+			}
+			args, _ := transform[0].(Tuple)[1].(Tuple)
+			for i, want := range tt.matrix {
+				tableEq(t, fmt.Sprintf("matrix[%d]", i), num(args[i]), want)
+			}
+		})
+	}
+	_, table := tableRender(t, `
+      <table style="font: 10px/1 weasyprint; border-spacing: 0; table-layout: fixed; width: 80px">
+        <tr><td rowspan="2" style="width: 40px; padding: 0; text-align: center; -ivy-text-turn: left">ab</td>
+            <td style="padding: 0; height: 30px">x</td></tr>
+        <tr><td style="padding: 0; height: 30px">x</td></tr>
+      </table>
+    `)
+	block := table.Children[0].Children[0].Children[0].Children[0]
+	tableEq(t, "row span: block.width", block.Width, 60)
+	line := block.Children[0]
+	tableEq(t, "row span: text x", line.Children[0].PositionX-block.PositionX, 20)
+}

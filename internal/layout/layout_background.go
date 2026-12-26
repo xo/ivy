@@ -96,6 +96,7 @@ func layoutBoxBackgrounds(page, box *Box, getImageFromURI func(url string, orien
 		for _, child := range box.AllChildren() {
 			layoutBoxBackgrounds(page, child, getImageFromURI, true, nil)
 		}
+		closeBackgroundSeams(box.Children)
 	}
 
 	if style == nil {
@@ -379,4 +380,61 @@ func layoutBackgrounds(page *Box, getImageFromURI func(url string, orientation V
 	page.ownExtra().CanvasBackground = &canvas
 	page.Background = originalBackground
 	chosenBox.Background = nil
+}
+
+// seamOverlap is the length in pixels by which closeBackgroundSeams makes
+// a background reach under the next block. A longer overlap paints the
+// anti-aliased pixels at the sides of the blocks twice, which then cover
+// more of a border below them, as the borders of the cells of
+// poi/docx/stress001.docx.
+const seamOverlap = 1
+
+// closeBackgroundSeams makes the background color of each block of blocks
+// reach under the next block by seamOverlap, when the next block starts at
+// the bottom of the block and has the same opaque color. The two areas
+// then overlap, and the anti-aliased edges between them leave no seam of
+// the color behind them, as between the shaded paragraphs of
+// libreoffice/docx/tdf161718.docx. The next block paints over the overlap
+// with the same color, and the text of both blocks comes later.
+//
+// Port: upstream has no such rule, and leaves the seams.
+func closeBackgroundSeams(blocks []*Box) {
+	for i := 1; i < len(blocks); i++ {
+		a, b := blocks[i-1], blocks[i]
+		top, ok := plainBackground(a)
+		if !ok {
+			continue
+		}
+		next, ok := plainBackground(b)
+		if !ok || !sameColor(a.Background.Color, b.Background.Color) {
+			continue
+		}
+		pa, pb := top.PaintingArea, next.PaintingArea
+		if math.Abs(pa[0]-pb[0]) > 0.01 || math.Abs(pa[2]-pb[2]) > 0.01 || math.Abs(pa[1]+pa[3]-pb[1]) > 0.01 {
+			continue
+		}
+		top.PaintingArea[3] += min(pb[3], seamOverlap)
+		top.ClippedBoxes[0].Height = top.PaintingArea[3] + top.PaintingArea[1] - top.ClippedBoxes[0].Y
+	}
+}
+
+// plainBackground returns the layer of the background of a static block
+// in the normal flow that only has an opaque color, without an image, a
+// shadow or round corners, which its border box clips. The block has no
+// opacity and no transform, so that it paints the whole color.
+func plainBackground(box *Box) (*BackgroundLayer, bool) {
+	bg := box.Background
+	if bg == nil || !box.IsBlockLevel() || !box.IsInNormalFlow() || bg.Color.Alpha < 1 ||
+		num(box.Style.Get("opacity")) < 1 || hasTransform(box.Style) || !isStr(box.Style.Get("position"), "static") ||
+		len(bg.Layers) != 1 || bg.Layers[0].Image != nil || len(bg.Layers[0].ClippedBoxes) != 1 ||
+		truthy(bg.Style.Get("box_shadow")) {
+		return nil, false
+	}
+	layer := &bg.Layers[0]
+	c := layer.ClippedBoxes[0]
+	if c.TopLeft != [2]float64{} || c.TopRight != [2]float64{} || c.BottomRight != [2]float64{} || c.BottomLeft != [2]float64{} ||
+		math.Abs(c.Y+c.Height-layer.PaintingArea[1]-layer.PaintingArea[3]) > 0.01 {
+		return nil, false
+	}
+	return layer, true
 }

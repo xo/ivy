@@ -388,6 +388,31 @@ func (b *builder) textBackground(s *shape) (drawingml.RGBA, bool) {
 	return c, c.A > 0
 }
 
+// textWidthLeft reports a shape whose cell TxtWidth has the formula
+// TEXTWIDTH and no value, as the files of Lucidchart give it. Visio then
+// measures the text.
+func (b *builder) textWidthLeft(s *shape) bool {
+	c, _, ok := b.chain(s, catOther).cell("TxtWidth")
+	return ok && strings.TrimSpace(c.v) == "" && strings.Contains(strings.ToUpper(c.f), "TEXTWIDTH")
+}
+
+// ownFormula returns the result of the formula of the cell of the shape
+// with the name, or def when the cell has no formula or eval cannot
+// compute it.
+func (b *builder) ownFormula(s *shape, name string, def float64) float64 {
+	c, i, ok := b.chain(s, category(name)).cell(name)
+	if !ok || c.f == "" || b.evalDepth >= maxEvalDepth {
+		return def
+	}
+	b.evalDepth++
+	defer func() { b.evalDepth-- }()
+	v, ok := evalWith(c.f, b.lookup(s, b.owner(s, b.chain(s, category(name))[i])), b.evalEnv(s, name))
+	if !ok {
+		return def
+	}
+	return v
+}
+
 // rowsByKey maps the key of each row to the row.
 func rowsByKey(rows []*rowView) map[string]*rowView {
 	m := make(map[string]*rowView, len(rows))
@@ -413,6 +438,15 @@ func (b *builder) textFrame(s *shape, m affine, w, h float64) (okage.Transform, 
 	}
 	px, py := b.num(s, "TxtPinX", w/2), b.num(s, "TxtPinY", h/2)
 	lx, ly := b.num(s, "TxtLocPinX", tw/2), b.num(s, "TxtLocPinY", th/2)
+	if b.textWidthLeft(s) {
+		// Visio measures the text and computes the cells that depend on
+		// its width again, so the values of the file are not used
+		lx = b.ownFormula(s, "TxtLocPinX", lx)
+		ly = b.ownFormula(s, "TxtLocPinY", ly)
+		if lx > 0 {
+			tw = 2 * lx
+		}
+	}
 	angle := b.num(s, "TxtAngle", 0)
 	k := b.k
 	t := m.mul(translate(px, py)).mul(rotate(angle)).mul(translate(-lx, -ly)).mul(affine{a: 1 / k, d: -1 / k, f: th})

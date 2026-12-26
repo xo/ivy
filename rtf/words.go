@@ -950,7 +950,9 @@ func (c *converter) special(s *state, t token) {
 	}
 	switch t.word {
 	case "par":
-		c.endParagraph(s)
+		if !c.joinNext(s) {
+			c.endParagraph(s)
+		}
 	case "line":
 		c.inline(s, "<br/>")
 	case "page":

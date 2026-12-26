@@ -734,8 +734,14 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 	// height, as the empty paragraphs of 15 points in the rows of
 	// poi/docx/stress001.docx show. The height holds the margins and the
 	// borders of the cell.
+	// Word turns the text of a cell of the text direction btLr or tbRl
+	// (ECMA-376 Part 1, 17.4.72).
+	turn := map[string]string{"btLr": "left", "tbRl": "right", "tbRlV": "right", "tb": "right", "tbV": "right"}[tc["textDirection"]]
+	if turn != "" {
+		s.set("-ivy-text-turn", turn)
+	}
 	clip := ""
-	if h := number(rows[r].tr["height"], 0) / 20; h > 0 && rows[r].tr["hRule"] == "exact" && cell.rowSpan == 1 {
+	if h := number(rows[r].tr["height"], 0) / 20; h > 0 && rows[r].tr["hRule"] == "exact" && cell.rowSpan == 1 && turn == "" {
 		bt, _ := borderLine(sides["top"])
 		bb, _ := borderLine(sides["bottom"])
 		clip = pt(max(h-pad-(bt+bb)/2, 0))

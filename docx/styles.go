@@ -498,7 +498,7 @@ func parseTcPr(n roxmltree.Node) props {
 			continue
 		}
 		switch name := c.TagName().Name(); name {
-		case "gridSpan", "vAlign":
+		case "gridSpan", "vAlign", "textDirection":
 			p[name] = ooxml.Attr(c, "val")
 		case "vMerge":
 			v := ooxml.Attr(c, "val")

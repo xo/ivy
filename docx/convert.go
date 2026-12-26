@@ -123,6 +123,10 @@ type converter struct {
 	// word97Breaks is set by w:useWord97LineBreakRules of the compatibility
 	// settings.
 	word97Breaks bool
+	// joinBefore and joinAfter are the paragraphs that Word joins with
+	// the paragraph that the conversion writes next, before it and after
+	// it, see joinGroup.
+	joinBefore, joinAfter []roxmltree.Node
 	// joinBorder is set for the run that the conversion writes when the run
 	// before it, at 0, or the run after it, at 1, has the same border.
 	joinBorder [2]bool

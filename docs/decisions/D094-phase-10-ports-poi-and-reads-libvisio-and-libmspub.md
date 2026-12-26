@@ -35,3 +35,7 @@ with its 2 pages. On 2026-12-17 the maintainers changed point 4: a file of
 Publisher 98 shows its pages. The pictures, the custom shapes, the
 rotation, the merged cells and the master pages of Publisher 98 are not
 read yet.
+
+On 2026-12-26 the maintainers kept point 4. A Visio file older than Visio
+2000 keeps its thumbnail. `poi/vsd/v5-connection-types.vsd`, a Visio 5
+file, is the only such file in the corpus.

@@ -1260,7 +1260,7 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("div.db,img.ic{position:absolute}\nspan.t{position:relative}\n")
 	b.WriteString("span.lc{display:inline-block;overflow:hidden;vertical-align:top}\n")
 	b.WriteString("span.r{display:inline-block}\nspan.cr{display:inline-block}\nspan.fl{float:left;position:relative}\nspan.pd{visibility:hidden}\n")
-	b.WriteString("span.sl,span.sb{display:inline-block;width:0}\nspan.sl>span,span.sb>span{display:inline-block}\n")
+	b.WriteString("span.sl,span.sb,span.sr{display:inline-block;width:0}\nspan.sl>span,span.sb>span,span.sr>span{display:inline-block}\n")
 	b.WriteString("span.sl>span{transform:translateX(-100%)}\nspan.sb>span{transform:translateX(-50%)}\n")
 	b.WriteString("div.ph{position:absolute;z-index:1;border:0.75pt solid #808080;background:#f2f2f2;color:#404040;font-size:9pt;white-space:normal;text-align:center;overflow:hidden}\ndiv.pl{border-color:transparent;background:none}\n")
 	b.WriteString("p.note{margin:6pt 0 0;font-family:sans-serif;font-size:9pt;color:#606060}\n")
@@ -2212,7 +2212,10 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		}
 		imgs := w.imagesAt(i, k, band, m)
 		hasText := cell != nil && (cell.Text != "" || len(cell.Runs) > 0)
-		if m != nil && w.firstCol(m.m) != c {
+		before, after, split := w.splitMerge(cell, w.style(style), m, band)
+		// a cell with a picture does not cut its text
+		split = split && len(imgs) == 0
+		if m != nil && w.firstCol(m.m) != c && !split {
 			// the text of a merge that spans bands shows in its first band
 			hasText = false
 		}
@@ -2425,6 +2428,8 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 			switch {
 			case hashes != "":
 				b.WriteString(hashes)
+			case split && !marks:
+				w.splitText(cell, st, before, after, wrap)
 			case w.anchored(cell, st, m) && w.mayOverflow(cell, st, band[k:k+colspan]):
 				// an inline block of no width takes the place of the end
 				// or the middle of the text, and its text moves back by
@@ -2525,6 +2530,47 @@ func (w *writer) derive(style int, res *condResult) int {
 	return i
 }
 
+// splitMerge reports whether the text of a merged cell of Excel that spans
+// bands shows in each band, as Excel prints the title of the sheet Home of
+// poi/xlsx/conditional-formatting-samples.xlsx: the text takes its place
+// in the whole merge, and each page shows the part of it over its columns.
+// before and after are the widths of the columns of the merge before and
+// after the band, in points. A text that wraps, shrinks or turns shows in
+// the first band only.
+func (w *writer) splitMerge(cell *Cell, st *Style, m *mergeState, band []int) (before, after float64, split bool) {
+	if !w.wb.Excel || m == nil || m.lo >= m.hi || cell == nil || cell.Kind != KindText ||
+		(cell.Text == "" && len(cell.Runs) == 0) || wraps(st) || st.Shrink || st.Rotation != 0 {
+		return 0, 0, false
+	}
+	for c := m.m.Col0; c < band[m.lo] && c < MaxCols; c++ {
+		before += w.colWidth(c)
+	}
+	for c := band[m.hi-1] + 1; c <= m.m.Col1 && c < MaxCols; c++ {
+		after += w.colWidth(c)
+	}
+	return before, after, before+after > 0
+}
+
+// splitText writes the text of a merged cell that spans bands
+// (splitMerge). An inline block of no width takes the place of the start,
+// the middle or the end of the text, as for anchored, and the margin of
+// the text in it moves the text by the columns of the merge before and
+// after the band. The cell cuts the text. The block keeps the line
+// narrower than the cell, so the cell aligns the block, not the text.
+func (w *writer) splitText(cell *Cell, st *Style, before, after float64, wrap bool) {
+	b := &w.body
+	side, shift := "r", -before
+	switch w.align(cell, st) {
+	case "right":
+		side, shift = "l", after
+	case "center", "centerContinuous":
+		side, shift = "b", (after-before)/2
+	}
+	b.WriteString(`<span class="s` + side + `"><span style="margin-left:` + pt(round2(shift*w.scale)) + `">`)
+	w.content(cell, st, wrap)
+	b.WriteString("</span></span>")
+}
+
 // mergeStyle returns the style of a merged cell of Excel of the style
 // style: Excel draws the right border of its cell at the right, of the
 // style right, and the bottom border of its cell at the bottom, of the
@@ -2608,7 +2654,9 @@ func (w *writer) marks(res *condResult, h float64, cols []int) bool {
 		length := (width - 3) * (0.1 + 0.8*min(max(bar.frac, 0), 1))
 		fill := "background-color:" + hex(bar.bar.Color)
 		if bar.bar.Gradient {
-			fill = "background-image:linear-gradient(to right," + hex(bar.bar.Color) + ",#ffffff)"
+			// the gradient does not repeat: a box of a part of a pixel
+			// would show the start of a second gradient at its end
+			fill = "background-image:linear-gradient(to right," + hex(bar.bar.Color) + ",#ffffff);background-repeat:no-repeat"
 		}
 		b.WriteString(`<div class="db" style="left:` + pt(1.5*s) + ";top:" + pt(1.5*s) + ";width:" + pt(max(0, length)*s) +
 			";height:" + pt(max(0, h-3)*s) + ";" + fill + `"></div>`)

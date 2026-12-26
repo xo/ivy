@@ -281,7 +281,10 @@ type tableCell struct {
 	vertMerge byte
 	// vertAlign is 0 for the top, 1 for the middle and 2 for the bottom.
 	vertAlign byte
-	shading   shd
+	// textFlow is the direction of the text: 1 and 5 for tbRl and 3 for
+	// btLr (MS-DOC 2.9.328).
+	textFlow byte
+	shading  shd
 	// padding is the padding of the cell at the top, the left, the bottom
 	// and the right in twips, where hasPadding is set, over the padding
 	// of the row.
@@ -389,6 +392,7 @@ func applyTap(t *tap, s sprm) {
 			c := &t.cells[i]
 			c.horzMerge = byte(grf & 3)
 			c.vertMerge = byte(grf >> 5 & 3)
+			c.textFlow = byte(grf >> 2 & 7)
 			c.vertAlign = byte(grf >> 7 & 3)
 			for k := range 4 {
 				c.borders[k] = brc80(tc[4+4*k:])
@@ -1106,6 +1110,12 @@ func cellStyle(t *tap, c tableCell, i int, top, bottom bool) string {
 		}
 	}
 	style = append(style, "padding: "+num(padPt[0])+"pt "+num(padPt[3])+"pt "+num(padPt[2])+"pt "+num(padPt[1])+"pt")
+	switch c.textFlow {
+	case 1, 5:
+		style = append(style, "-ivy-text-turn: right")
+	case 3:
+		style = append(style, "-ivy-text-turn: left")
+	}
 	switch c.vertAlign {
 	case 1:
 		style = append(style, "vertical-align: middle")

@@ -2,6 +2,7 @@ package drawingml
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/xo/okage"
@@ -459,12 +460,14 @@ func (s *Scene) AddTable(tab *Table, w, h float64, m okage.Transform, theme *The
 	if len(tab.Cols) == 0 || len(tab.Rows) == 0 {
 		return
 	}
-	if tab.Fill.Visible() && tab.Fill.Kind != PaintSolid {
+	cells := cellRects(tab)
+	if tab.Fill.Visible() && (tab.Fill.Kind != PaintSolid || len(cells) > 0) {
 		// PowerPoint draws a background of the table that is not one
 		// color, such as the gradient of the fill of the theme of Themed
 		// Style 1, over the whole grid, under the cells
 		// (libreoffice/pptx/bnc480256.pptx). The document of the table
-		// then has no background.
+		// then has no background, so that it does not hide the cells that
+		// are not one color either.
 		var tw, th float64
 		for _, c := range tab.Cols {
 			tw += c
@@ -479,8 +482,85 @@ func (s *Scene) AddTable(tab *Table, w, h float64, m okage.Transform, theme *The
 		bg.Fill = Paint{}
 		tab = &bg
 	}
+	if len(cells) > 0 {
+		// a cell that is not one color, such as a gradient or a picture,
+		// draws its fill in its own box under the text, as LibreOffice and
+		// PowerPoint draw it (libreoffice/odp/table-cell-fill.odp). The
+		// document of the table then has no background for the cell.
+		cp := *tab
+		cp.Rows = slices.Clone(tab.Rows)
+		cloned := make([]bool, len(cp.Rows))
+		for _, c := range cells {
+			row := &cp.Rows[c.row]
+			if !cloned[c.row] {
+				row.Cells = slices.Clone(row.Cells)
+				cloned[c.row] = true
+			}
+			if r, ok := okage.RectFromXYWH(0, 0, float32(c.w), float32(c.h)); ok {
+				s.AddFigure(&Figure{Transform: m.PreTranslate(float32(c.x), float32(c.y)), W: c.w, H: c.h, Paths: []Path{{Path: okage.PathFromRect(r)}}, Fill: row.Cells[c.cell].Fill})
+			}
+			row.Cells[c.cell].Fill = Paint{}
+		}
+		tab = &cp
+	}
 	doc, pageW, page := tab.html(w, h, theme)
 	s.AddHTML(doc, pageW, page, m)
+}
+
+// cellBox is the box of a cell of a table whose fill is not one color: the
+// index of its row and of the cell in the row, and its box in the grid.
+type cellBox struct {
+	row, cell  int
+	x, y, w, h float64
+}
+
+// cellRects returns the boxes of the cells of tab whose fill is visible and
+// is not one color, in the grid of the columns and of the heights of
+// rowHeights. The columns go from the right when the table is RTL.
+func cellRects(tab *Table) []cellBox {
+	var list []cellBox
+	heights := rowHeights(tab)
+	var tableW float64
+	for _, c := range tab.Cols {
+		tableW += c
+	}
+	// busy holds, for each column, the first row that a cell above with a
+	// span of rows leaves free, as in html
+	busy := make([]int, len(tab.Cols))
+	y := 0.0
+	for ri, r := range tab.Rows {
+		col := 0
+		for ci := range r.Cells {
+			c := &r.Cells[ci]
+			for col < len(busy) && busy[col] > ri {
+				col++
+			}
+			span := min(max(c.ColSpan, 1), len(busy)-min(col, len(busy)))
+			rows := min(max(c.RowSpan, 1), len(tab.Rows)-ri)
+			x, w := 0.0, 0.0
+			for j := range col {
+				x += tab.Cols[j]
+			}
+			for j := col; j < col+span; j++ {
+				w += tab.Cols[j]
+				busy[j] = ri + rows
+			}
+			col += span
+			if !c.Fill.Visible() || c.Fill.Kind == PaintSolid {
+				continue
+			}
+			h := 0.0
+			for _, v := range heights[ri : ri+rows] {
+				h += v
+			}
+			if tab.RTL {
+				x = tableW - x - w
+			}
+			list = append(list, cellBox{row: ri, cell: ci, x: x, y: y, w: w, h: h})
+		}
+		y += heights[ri]
+	}
+	return list
 }
 
 // html returns the table as a document of HTML for a box of w by h points,

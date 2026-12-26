@@ -849,3 +849,41 @@ func TestTrimArrows(t *testing.T) {
 		t.Errorf("expected the line to end at 0.0704, got: %+v", got)
 	}
 }
+
+func TestTextWidthLeft(t *testing.T) {
+	// a file of Lucidchart gives TxtWidth the formula TEXTWIDTH and no
+	// value, and stale values to TxtLocPinX and TxtLocPinY. Visio centers
+	// the block on TxtPinX and TxtPinY, as the formulas say, here at
+	// (1, 2) in a shape of a negative width.
+	v := onePage(`<Shape ID="1" Type="Shape">` + box(2, 2, -2, 1) +
+		`<Cell N="TxtWidth" F="TEXTWIDTH(TheText)"/>` +
+		cells("TxtPinX", "1", "TxtPinY", "0.5", "TxtHeight", "0.2") +
+		`<Cell N="TxtLocPinX" V="0.3" F="TxtWidth*0.5"/><Cell N="TxtLocPinY" V="0.3" F="TxtHeight*0.5"/>` +
+		`<Text>MMM</Text></Shape>`)
+	d, err := Open(t.Context(), bytes.NewReader(v.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dr, err := d.drawing(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapes, err := dr.pageContents(dr.pages[0].part, &counter{max: 1000})
+	if err != nil || len(shapes) != 1 {
+		t.Fatalf("expected one shape, got: %d, %v", len(shapes), err)
+	}
+	b := dr.newBuilder(t.Context(), 0)
+	tr, r, ok := b.textFrame(shapes[0], affine{a: 1, d: 1}, -2, 1)
+	if !ok {
+		t.Fatal("expected a text block")
+	}
+	k := float32(b.k)
+	if w := r.Width() / k; math.Abs(float64(w-0.6)) > 1e-3 {
+		t.Errorf("expected the width 0.6, got: %g", w)
+	}
+	c := okage.Point{X: r.Width() / 2, Y: r.Height() / 2}
+	tr.MapPoint(&c)
+	if math.Abs(float64(c.X-1)) > 1e-3 || math.Abs(float64(c.Y-0.5)) > 1e-3 {
+		t.Errorf("expected the center (1, 0.5), got: (%g, %g)", c.X, c.Y)
+	}
+}

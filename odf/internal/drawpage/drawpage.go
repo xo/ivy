@@ -462,6 +462,12 @@ func (b *builder) shapeStyle(n roxmltree.Node) []roxmltree.Node {
 		chain = b.st.chain("graphic", name)
 	}
 	if name := at(n, nsPresentation, "style-name"); name != "" {
+		// the default graphic style holds the defaults of every shape, so
+		// it is under a presentation style too, as LibreOffice gives it,
+		// such as the serif font of a footer whose style names no font
+		if d, ok := b.st.defaults["graphic"]; ok && len(chain) == 0 {
+			chain = append(chain, d)
+		}
 		chain = append(chain, b.st.chain("presentation", name)...)
 	}
 	if len(chain) == 0 {
@@ -498,9 +504,30 @@ func (b *builder) figure(n roxmltree.Node, w, h float64, m okage.Transform, fram
 		Fill:          b.fill(gp, !frame),
 		Line:          b.stroke(gp, !frame),
 		Shadow:        b.shadow(gp),
+		Glow:          glow(gp),
 		TextTransform: m,
 	}
+	if v, ok := length(gp.get("loext:softedge-radius")); ok && v > 0 {
+		f.SoftEdge = min(v, 1000)
+	}
 	return f, chain, gp
+}
+
+// glow returns the glow of a shape from its graphic properties, or nil.
+// LibreOffice gives its radius, its color and its transparency.
+func glow(gp props) *drawingml.Glow {
+	r, ok := length(gp.get("loext:glow-radius"))
+	if !ok || !(r > 0) {
+		return nil
+	}
+	c, ok := color(gp.get("loext:glow-color"))
+	if !ok {
+		return nil
+	}
+	if v, ok := percent(gp.get("loext:glow-transparency")); ok {
+		c = c.WithAlpha(1 - min(max(v, 0), 1))
+	}
+	return &drawingml.Glow{Color: c, Rad: min(r, 1000)}
 }
 
 // textOf returns the text of the shape n, with the style chain and the
@@ -691,6 +718,7 @@ func (b *builder) custom(n roxmltree.Node) {
 	box, _ := okage.RectFromXYWH(0, 0, float32(max(w, 1e-3)), float32(max(h, 1e-3)))
 	f.TextRect = box
 	if paths, ok := e.paths(); ok {
+		shade(at(g, nsDraw, "type"), paths)
 		f.Paths = paths
 		if r, ok := e.textRect(); ok {
 			f.TextRect = r
@@ -795,16 +823,18 @@ func (b *builder) line(n roxmltree.Node) {
 	var p *okage.Path
 	ok := false
 	if d := at(n, nsSVG, "d"); d != "" {
-		// the path of a connector is in its viewBox, which is in 1/100 mm
-		// of the page
+		// LibreOffice writes the path of a connector in 1/100 mm of the
+		// page, and its viewBox gives only its size. Another program can
+		// write the path in its viewBox, mapped onto the box of the ends.
 		if q, found := svgPath(d); found {
-			if v := numbers(at(n, nsSVG, "viewBox")); len(v) == 4 && v[2] > 0 && v[3] > 0 {
-				t := okage.TransformFromTranslate(float32(x0), float32(y0)).
-					PreScale(float32(w/v[2]), float32(h/v[3])).PreTranslate(float32(-v[0]), float32(-v[1]))
-				if w == 0 || h == 0 {
-					t = okage.TransformFromScale(72/2540.0, 72/2540.0)
+			p, ok = q.Transform(okage.TransformFromScale(72/2540.0, 72/2540.0))
+			if ok && !holds(p.Bounds(), x1, y1, x2, y2) {
+				ok = false
+				if v := numbers(at(n, nsSVG, "viewBox")); len(v) == 4 && v[2] > 0 && v[3] > 0 && w > 0 && h > 0 {
+					t := okage.TransformFromTranslate(float32(x0), float32(y0)).
+						PreScale(float32(w/v[2]), float32(h/v[3])).PreTranslate(float32(-v[0]), float32(-v[1]))
+					p, ok = q.Transform(t)
 				}
-				p, ok = q.Transform(t)
 			}
 		}
 	}
@@ -821,9 +851,24 @@ func (b *builder) line(n roxmltree.Node) {
 	f.W, f.H = max(x0+w, 1e-3), max(y0+h, 1e-3)
 	f.Text = b.textOf(n, n, chain, gp)
 	if f.Text != nil {
-		f.TextRect, _ = okage.RectFromXYWH(float32(x0), float32(y0), float32(max(w, 1)), float32(max(h, 1)))
+		// the text of a line does not wrap, and it is in the middle of
+		// the box of the path, as LibreOffice draws it
+		// (libreoffice/odg/rhbz1870501.odg)
+		r := p.Bounds()
+		f.TextRect, _ = okage.RectFromXYWH(r.Left(), r.Top(), max(r.Width(), 1), max(r.Height(), 1))
+		f.Text.Body.Wrap.Set(false)
 	}
 	b.scene.AddFigure(f)
+}
+
+// holds reports whether the box r holds the points (x1, y1) and (x2, y2),
+// within half a point.
+func holds(r okage.Rect, x1, y1, x2, y2 float64) bool {
+	in := func(x, y float64) bool {
+		return x >= float64(r.Left())-0.5 && x <= float64(r.Right())+0.5 &&
+			y >= float64(r.Top())-0.5 && y <= float64(r.Bottom())+0.5
+	}
+	return in(x1, y1) && in(x2, y2)
 }
 
 // frame adds draw:frame: a text box, a picture, a table or an object.
@@ -901,10 +946,17 @@ func (b *builder) image(n, img roxmltree.Node, w, h float64, m okage.Transform) 
 	if !ok {
 		return false
 	}
-	f, _, gp := b.figure(n, w, h, m, true)
+	f, chain, gp := b.figure(n, w, h, m, true)
 	box, _ := okage.RectFromXYWH(0, 0, float32(max(w, 1e-3)), float32(max(h, 1e-3)))
 	f.Paths = []drawingml.Path{{Path: okage.PathFromRect(box), Stroke: true}}
 	f.Fill = drawingml.Paint{Kind: drawingml.PaintPicture, Picture: p.pic, Opacity: 1}
+	// the text of a picture draws over it, as the text of a shape, and it
+	// does not wrap when fo:wrap-option says so, which the default graphic
+	// style of LibreOffice says (libreoffice/odg/rhbz1870501.odg)
+	f.Text = b.textOf(n, img, chain, gp)
+	if f.Text != nil && gp.get("fo:wrap-option") == "no-wrap" {
+		f.Text.Body.Wrap.Set(false)
+	}
 	if o, ok := percent(gp.get("draw:image-opacity")); ok {
 		f.Fill.Opacity = min(max(o, 0), 1)
 	}

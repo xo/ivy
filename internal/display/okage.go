@@ -166,7 +166,13 @@ type group struct {
 	// alpha is the alpha of the group alone, or nil. A group that is not
 	// isolated gets it when an object of the group blends with the
 	// backdrop, and the layer then holds the backdrop too.
-	alpha  *okage.Pixmap
+	alpha *okage.Pixmap
+	// shape is the shape of the group, or nil: the union of the coverage
+	// of its objects, without their opacity (ISO 32000-2, 11.6.6). A group
+	// with a layer gets it when it is an object of a knockout group, or
+	// when it is inside a group that has a shape. When it is nil, the
+	// shape of the group is the alpha of its layer.
+	shape  *okage.Pixmap
 	g      Group
 	bounds image.Rectangle
 	// drawn holds each pixel of the layer that the group alone can cover:
@@ -266,6 +272,9 @@ func (d *OkageDevice) draw(bounds func() image.Rectangle, paint func(dst *okage.
 		if g.g.Knockout {
 			d.knockout(g, b, paint)
 			return
+		}
+		if g.shape != nil {
+			paint(g.shape, true)
 		}
 	}
 	paint(d.dst, false)
@@ -788,12 +797,16 @@ func (d *OkageDevice) needsLayer(g Group) bool {
 // its own when needsLayer says so. The layer of a group starts transparent.
 // A group that is not isolated gets its backdrop only when an object of
 // the group blends with it, in blend. A knockout group that is not
-// isolated gets its backdrop at once. EndGroup draws the soft mask of the
-// group.
+// isolated gets its backdrop at once. A group in a knockout group gets a
+// pixmap for its shape, which it knocks out the earlier objects with.
+// EndGroup draws the soft mask of the group.
 func (d *OkageDevice) BeginGroup(g Group) {
 	gr := group{parent: d.dst, g: g, bounds: d.state.bounds, depth: len(d.stack)}
 	if d.needsLayer(g) && !gr.bounds.Empty() {
 		gr.layer = d.layer()
+	}
+	if i := d.top(); gr.layer != nil && i >= 0 && (d.groups[i].g.Knockout || d.groups[i].shape != nil) {
+		gr.shape = d.layer()
 	}
 	if gr.layer != nil && g.Knockout && !g.Isolated {
 		if i := d.top(); i >= 0 {
@@ -972,14 +985,17 @@ func (d *OkageDevice) EndGroup() {
 		}
 		d.draw(func() image.Rectangle { return r }, func(dst *okage.Pixmap, shape bool) {
 			// The paint of DrawPixmap of okage, which fills the whole
-			// layer. The shape of a group in a knockout group is the alpha
-			// of its layer.
-			opacity, blend, m := g.g.Opacity, blend, mask
+			// layer. The shape of a group in a knockout group is its
+			// shape, or the alpha of its layer when it has none.
+			src, opacity, blend, m := g.layer, g.g.Opacity, blend, mask
 			if shape {
 				opacity, blend, m = 1, okage.BlendModeSourceOver, d.state.clip.mask()
+				if g.shape != nil {
+					src = g.shape
+				}
 			}
 			pt := okage.Paint{
-				Shader:     okage.NewPattern(g.layer.AsRef(), okage.SpreadModePad, okage.FilterQualityNearest, opacity, okage.IdentityTransform()),
+				Shader:     okage.NewPattern(src.AsRef(), okage.SpreadModePad, okage.FilterQualityNearest, opacity, okage.IdentityTransform()),
 				BlendMode:  blend,
 				Colorspace: okage.ColorSpaceLinear,
 			}
@@ -988,6 +1004,7 @@ func (d *OkageDevice) EndGroup() {
 	}
 	d.release(g.layer, cleared.Union(r))
 	d.release(g.alpha, cleared.Union(r))
+	d.release(g.shape, cleared.Union(r))
 }
 
 // keepsParent reports whether a transparent pixel drawn with the blend mode
@@ -1040,6 +1057,9 @@ func (d *OkageDevice) knockout(g *group, r image.Rectangle, paint func(dst *okag
 	}
 	paint(elem, false)
 	paint(shape, true)
+	if g.shape != nil {
+		paint(g.shape, true)
+	}
 	d.knockoutRegion(g.layer, elem, backdrop, shape, r)
 	if g.alpha != nil {
 		clearRect(elem, r)

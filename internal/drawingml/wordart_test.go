@@ -257,6 +257,35 @@ func TestTableGradient(t *testing.T) {
 	}
 }
 
+// TestCellGradient checks that a cell whose fill is a gradient draws it in
+// its own box, under a table background of one color, and that the input
+// keeps its fill (table-cell-fill.odp of LibreOffice).
+func TestCellGradient(t *testing.T) {
+	red, blue, green := RGBA{R: 1, A: 1}, RGBA{B: 1, A: 1}, RGBA{G: 1, A: 1}
+	grad := Paint{Kind: PaintGradient, Gradient: Gradient{Stops: []Stop{{Pos: 0, Color: red}, {Pos: 1, Color: blue}}, Angle: 0}}
+	tab := &Table{
+		Cols: []float64{50, 50},
+		Rows: []TableRow{{Height: 100, Cells: []TableCell{{Fill: grad}, {}}}},
+		Fill: Solid(green),
+	}
+	s := NewScene(ivy.Config{})
+	s.AddTable(tab, 100, 100, okage.IdentityTransform(), testTheme)
+	if tab.Rows[0].Cells[0].Fill.Kind != PaintGradient {
+		t.Fatal("expected the table to keep the fill of its cell")
+	}
+	pix, _ := okage.NewPixmap(100, 100)
+	pix.Fill(okage.ColorWhite)
+	if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := pix.Pixel(3, 50)
+	right, _ := pix.Pixel(46, 50)
+	other, _ := pix.Pixel(75, 50)
+	if left.Red() < 200 || right.Blue() < 200 || right.Red() > 60 || other.Green() < 200 || other.Red() > 60 {
+		t.Errorf("expected red to blue in the first cell and green in the second, got %v, %v and %v", left, right, other)
+	}
+}
+
 // TestNearestGeometry checks that the custom geometry of a layout wins over
 // the preset geometry of its master, so that a placeholder of the slide
 // takes the paths of the layout (custgeom-nofill-path.pptx of LibreOffice).

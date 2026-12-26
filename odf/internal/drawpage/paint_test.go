@@ -60,3 +60,36 @@ func TestAxialGradient(t *testing.T) {
 		}
 	}
 }
+
+// TestGlow checks that the glow of LibreOffice takes its radius, its color
+// and its transparency, and that a shape without a radius has none.
+func TestGlow(t *testing.T) {
+	g := glow(props{"loext:glow-radius": "0.5cm", "loext:glow-color": "#ff0000", "loext:glow-transparency": "60%"})
+	if g == nil {
+		t.Fatal("expected a glow")
+	}
+	if want := 0.5 / 2.54 * 72; g.Rad < want-0.01 || g.Rad > want+0.01 {
+		t.Errorf("expected the radius %g, got %g", want, g.Rad)
+	}
+	if g.Color.R != 1 || g.Color.A < 0.39 || g.Color.A > 0.41 {
+		t.Errorf("expected red at 40%% opacity, got %+v", g.Color)
+	}
+	if g := glow(props{"loext:glow-color": "#ff0000"}); g != nil {
+		t.Errorf("expected no glow without a radius, got %+v", g)
+	}
+}
+
+// TestShade checks that the top of a can is lighter, and that a path
+// without a fill keeps it.
+func TestShade(t *testing.T) {
+	paths := []drawingml.Path{{Fill: drawingml.FillNorm}, {Fill: drawingml.FillNorm}}
+	shade("can", paths)
+	if paths[0].Fill != drawingml.FillNorm || paths[1].Fill != drawingml.FillLighten {
+		t.Errorf("expected norm and lighten, got %v and %v", paths[0].Fill, paths[1].Fill)
+	}
+	paths = []drawingml.Path{{Fill: drawingml.FillNorm}, {Fill: drawingml.FillNone}}
+	shade("smiley", paths)
+	if paths[1].Fill != drawingml.FillNone {
+		t.Errorf("expected a path without a fill to keep it, got %v", paths[1].Fill)
+	}
+}

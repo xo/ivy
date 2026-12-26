@@ -133,6 +133,9 @@
 //     validateHyphenateLimitLines (D112).
 //   - -ivy-hyphenate-caps keeps a word of capital letters whole, as
 //     w:doNotHyphenateCaps of Word does, see validateHyphenateCaps (D112).
+//   - -ivy-text-turn turns the text of a table cell by 90 degrees, as
+//     Word and LibreOffice turn the text of a cell with the text direction
+//     btLr or tbRl, see layout_turn.go.
 //
 // It also adds the keyword -ivy-internal-center of text-align, which
 // centers a th as Chromium does, see computeTextAlign.
@@ -199,6 +202,7 @@ var ivyProperties = map[string]bool{
 
 	"hyphenate-limit-lines": true,
 	"hyphenate-caps":        true,
+	"text-turn":             true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -568,6 +572,16 @@ var validateFloatScope = singleKeyword(func(keyword string) bool {
 // inherited (D102).
 var validateFloatBreak = singleKeyword(func(keyword string) bool {
 	return keyword == "area" || keyword == "anchor" || keyword == "anchor-overflow"
+})
+
+// validateTextTurn validates -ivy-text-turn: 'none', 'left' or 'right'.
+// With 'left', the lines of a table cell go up from the bottom of the
+// cell, as the text direction btLr of Word sets them. With 'right', they
+// go down from the top, as tbRl sets them. The cell is as high as its
+// longest line, and the property only applies to a table cell. The
+// property is not inherited.
+var validateTextTurn = singleKeyword(func(keyword string) bool {
+	return keyword == "none" || keyword == "left" || keyword == "right"
 })
 
 // validateRowSplit validates -ivy-row-split: 'auto' or 'height'. With
