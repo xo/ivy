@@ -583,14 +583,19 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 	// The exceptions of the row replace the properties of the table.
 	tp = tp.over(row.ex)
 	var s css
+	exact := 0.0
 	if h := number(row.tr["height"], 0) / 20; h > 0 {
 		if row.tr["hRule"] != "exact" {
 			// Word gives a row of a least height the top and the bottom
 			// margins and borders of its cells on top of that height.
-			h += min(rowMargins(tp, row)+rowBorders(st, table, rows, r, cols), 1584)
+			above, below := rowBorders(st, table, rows, r, cols)
+			h += min(rowMargins(tp, row)+above+below, 1584)
 			// Word gives the part of a split row on the next page the
 			// whole height of the row too.
 			s.set("-ivy-row-split", "height")
+		} else {
+			h = exactRowHeight(st, table, tp, rows, r, cols, h)
+			exact = h
 		}
 		s.set("height", pt(h))
 	}
@@ -620,9 +625,30 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 		if cell.rowSpan == 0 {
 			continue
 		}
-		c.cell(st, tp, rows, r, cols, cell)
+		c.cell(st, tp, rows, r, cols, cell, exact)
 	}
 	c.w.WriteString("</tr>")
+}
+
+// exactRowHeight returns the height in the layout of row r of a table, of
+// the exact height h in points, from the style st, the properties table of
+// the table and the properties tp of the row. Word holds the top border
+// and the top margin of the cells of the row in h, and adds the bottom
+// margin of the cells below h. The border below the row belongs to the
+// next row, and the border below the last row is added below it. Tables
+// with exact rows in Word 2024 on the Windows VM show it: 6 rows of 36
+// points with a bottom margin of 14.4 points are 50.4 points apart, and
+// with a top margin, a top border or a border between the rows they are
+// 36 points apart. The layout collapses the borders, and puts half of
+// each border between two rows in each row, so the row takes half of the
+// border below it and gives back half of the border above it.
+func exactRowHeight(st *style, table, tp props, rows []*tableRow, r, cols int, h float64) float64 {
+	bottom := 0.0
+	for _, cell := range rows[r].cells {
+		bottom = max(bottom, cell.tc.num("mar.bottom", tp.num("mar.bottom", 0))/20)
+	}
+	above, below := rowBorders(st, table, rows, r, cols)
+	return min(max(h+min(bottom, 1584)+below-above, 0.05), 3168)
 }
 
 // rowMargins returns the largest sum of the top and the bottom margins of
@@ -644,7 +670,7 @@ func rowMargins(tp props, row *tableRow) float64 {
 // that height between the borders, as on page 1 of
 // poi/docx/form-footnotes.docx. The layout collapses the borders of the
 // cells, and puts half of each border between two rows in each row.
-func rowBorders(st *style, table props, rows []*tableRow, r, cols int) float64 {
+func rowBorders(st *style, table props, rows []*tableRow, r, cols int) (above, below float64) {
 	// edge returns the widest border at the top or at the bottom, by
 	// side, of the cells of row i that start or end in that row.
 	edge := func(i int, side string) float64 {
@@ -665,7 +691,7 @@ func rowBorders(st *style, table props, rows []*tableRow, r, cols int) float64 {
 	}
 	top := max(edge(r, "top"), edge(r-1, "bottom"))
 	bottom := max(edge(r, "bottom"), edge(r+1, "top"))
-	return (top + bottom) / 2
+	return top / 2, bottom / 2
 }
 
 // cellProps returns the style of the text of a cell of row r of a table,
@@ -702,8 +728,9 @@ func cellBorders(tp, tc props, rows []*tableRow, r, cols int, cell *tableCell) m
 	return sides
 }
 
-// cell converts a cell of row r of a table.
-func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cell *tableCell) {
+// cell converts a cell of row r of a table. exact is the height of a row
+// of an exact height in the layout, or 0.
+func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cell *tableCell, exact float64) {
 	cs, tc := cellProps(st, tp, rows, r, cols, cell)
 	var s css
 	sides := cellBorders(tp, tc, rows, r, cols, cell)
@@ -732,8 +759,9 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 	}
 	// Word cuts the content of a cell at the bottom of a row of an exact
 	// height, as the empty paragraphs of 15 points in the rows of
-	// poi/docx/stress001.docx show. The height holds the margins and the
-	// borders of the cell.
+	// poi/docx/stress001.docx show. exact is the height of the row in the
+	// layout, which holds the margins and the borders of the cell, see
+	// exactRowHeight.
 	// Word turns the text of a cell of the text direction btLr or tbRl
 	// (ECMA-376 Part 1, 17.4.72).
 	turn := map[string]string{"btLr": "left", "tbRl": "right", "tbRlV": "right", "tb": "right", "tbV": "right"}[tc["textDirection"]]
@@ -741,10 +769,10 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 		s.set("-ivy-text-turn", turn)
 	}
 	clip := ""
-	if h := number(rows[r].tr["height"], 0) / 20; h > 0 && rows[r].tr["hRule"] == "exact" && cell.rowSpan == 1 && turn == "" {
+	if exact > 0 && cell.rowSpan == 1 && turn == "" {
 		bt, _ := borderLine(sides["top"])
 		bb, _ := borderLine(sides["bottom"])
-		clip = pt(max(h-pad-(bt+bb)/2, 0))
+		clip = pt(max(exact-pad-(bt+bb)/2, 0))
 	}
 	autoColor := c.autoColor
 	defer func() { c.autoColor = autoColor }()

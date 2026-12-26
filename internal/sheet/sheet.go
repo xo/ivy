@@ -142,7 +142,8 @@ type Sheet struct {
 	// CondFormats are the conditional formats of the cells.
 	CondFormats []CondFormat
 	// Comments are the comments of the cells, which the pages show after
-	// the cells when Page.CommentsAtEnd is set, as Excel prints them.
+	// the cells when Page.CommentsAtEnd is set, as Excel prints them, or
+	// as LibreOffice prints them when the workbook is not of Excel.
 	Comments []Comment
 }
 

@@ -59,7 +59,7 @@ func render(t *testing.T, p Page) pixmap {
 		t.Fatalf("pixmap of %dx%d", w, h)
 	}
 	pix.Fill(okage.ColorFromRGBA8(255, 255, 255, 255))
-	s := float32(1 / resolutionScale)
+	s := float32(1 / p.Scale)
 	dev := display.NewOkage(pix, okage.TransformFromScale(s, s))
 	p.List.Replay(dev)
 	return pixmap{pix: pix}

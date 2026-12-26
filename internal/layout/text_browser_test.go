@@ -36,8 +36,8 @@ func TestBrowserLineNormal(t *testing.T) {
 
 // TestBrowserTextExtents checks that a line of a fallback font with a
 // larger ascent or descent than the first font is higher with
-// -ivy-line-normal: browser, as in Chromium, and that it keeps the strut
-// of the first font otherwise.
+// -ivy-line-normal: browser and a normal line height, as in Chromium, and
+// that it keeps the strut of the first font otherwise.
 func TestBrowserTextExtents(t *testing.T) {
 	fc := eastAsianConfig(t, false)
 	style := eastAsianStyleOf(fc, "", "Liberation Serif")
@@ -56,9 +56,14 @@ func TestBrowserTextExtents(t *testing.T) {
 	if !ok || !closeTo(top, 13) || !closeTo(bottom, 4) {
 		t.Errorf("small font: expected 13 and 4, got %v and %v (%t)", top, bottom, ok)
 	}
-	style.Set("line_height", Float(1.5))
-	if _, _, ok := browserTextExtents(style, lineHeight, m); ok {
-		t.Error("a line height that is not normal takes the extents of the fonts")
+	// A line height of 1.4 keeps the strut of the first font, 21px with
+	// its baseline 2px below 13px, also for the tall fallback font.
+	style.Set("line_height", Float(1.4))
+	lineHeight, _ = fc.Strut(style)
+	m = FirstLineMetrics{Height: 22, Baseline: 16}
+	top, bottom, ok = browserTextExtents(style, lineHeight, m)
+	if !ok || !closeTo(top, 15) || !closeTo(bottom, 6) {
+		t.Errorf("line height 1.4: expected 15 and 6, got %v and %v (%t)", top, bottom, ok)
 	}
 	style.Set("line_height", String("normal"))
 	style.Set("line_normal", String("auto"))
@@ -136,7 +141,7 @@ func TestBrowserFallback(t *testing.T) {
 	}{
 		{'漢', "ja", "auto", "MS Mincho"},
 		{'漢', "ja", "browser", "MS Gothic"},
-		{'漢', "", "browser", "Yu Gothic"},
+		{'漢', "", "browser", "MS Gothic"},
 		{'漢', "zh-CN", "browser", "Microsoft YaHei"},
 		{'가', "ko", "browser", "Malgun Gothic"},
 		{'ب', "ar", "auto", "Noto Naskh Arabic"},

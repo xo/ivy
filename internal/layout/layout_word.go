@@ -38,15 +38,17 @@ type lineNumbers struct {
 	// noEmpty is set when the empty lines do not count, and reset when
 	// the first line of the box takes the number first, in the section
 	// around the box. objectBottom is set when the number of a line that
-	// holds only atomic boxes goes at the bottom of those boxes.
-	noEmpty, reset, objectBottom bool
+	// holds only atomic boxes goes at the bottom of those boxes. own is
+	// set when a float, an inline block or an absolutely positioned box
+	// numbers its lines apart from the other lines, see numberOwn.
+	noEmpty, reset, objectBottom, own bool
 }
 
 // lineNumbersOf returns the value of -ivy-line-numbers of a style, and false
 // for 'none'.
 func lineNumbersOf(style *Style) (lineNumbers, bool) {
 	t, ok := style.Get("line_numbers").(Tuple)
-	if !ok || len(t) != 8 {
+	if !ok || len(t) != 9 {
 		return lineNumbers{}, false
 	}
 	distance, ok1 := t[0].(Float)
@@ -57,12 +59,14 @@ func lineNumbersOf(style *Style) (lineNumbers, bool) {
 	empty, ok6 := t[5].(String)
 	reset, ok7 := t[6].(String)
 	object, ok8 := t[7].(String)
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || step < 1 {
+	own, ok9 := t[8].(String)
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || !ok9 || step < 1 {
 		return lineNumbers{}, false
 	}
 	return lineNumbers{
 		distance: float64(distance), step: int(step), first: int(first), restart: string(restart),
 		side: string(side), noEmpty: empty != "", reset: reset != "", objectBottom: object != "",
+		own: own != "",
 	}, true
 }
 
@@ -96,9 +100,14 @@ type lineNumberState struct {
 // that declares the numbers. On the right, it starts at the distance after
 // the end of that content. rightPage is set on a right page, where 'inner'
 // is the left and 'outer' the right. The numbers are text boxes in a block
-// that is the last child of root.
+// that is the last child of root. A float, an inline block or an
+// absolutely positioned box with 'own' numbers its lines apart, see
+// numberOwn.
 func numberLines(lc *layoutContext, root *Box, state lineNumberState, rightPage bool) lineNumberState {
 	var lines []*Box
+	own := func(box *Box) {
+		lines = numberOwn(lc, box, lines, rightPage)
+	}
 	// pageStart is set before the first numbered line of the page, and
 	// reset while a box with 'reset' waits for its first line.
 	pageStart, reset := true, false
@@ -119,6 +128,7 @@ func numberLines(lc *layoutContext, root *Box, state lineNumberState, rightPage 
 		for _, child := range box.Children {
 			switch {
 			case child.Kind == KindLine:
+				findOwn(child, own)
 				// a row next to a float of -ivy-wrap-flow has one number,
 				// on its first part (D63)
 				if !on || child.Height <= 0 || child.extra().rowPart || value.noEmpty && emptyLine(child) {
@@ -141,6 +151,8 @@ func numberLines(lc *layoutContext, root *Box, state lineNumberState, rightPage 
 						lines = append(lines, line)
 					}
 				}
+			case ownsNumbers(child):
+				own(child)
 			case child.Kind == KindBlock && child.IsInNormalFlow() && !child.IsTableWrapper && !child.IsRunning():
 				walk(child, section, value, on)
 			}
@@ -153,6 +165,76 @@ func numberLines(lc *layoutContext, root *Box, state lineNumberState, rightPage 
 		root.Children = append(root.Children, block)
 	}
 	return state
+}
+
+// ownsNumbers reports whether the box is a float, an inline block or an
+// absolutely positioned box whose value of -ivy-line-numbers has 'own'.
+func ownsNumbers(box *Box) bool {
+	if !box.IsFloated() && !box.IsAbsolutelyPositioned() && box.Kind != KindInlineBlock {
+		return false
+	}
+	value, on := lineNumbersOf(box.Style)
+	return on && value.own
+}
+
+// findOwn calls own for each box of the line box line, and of its inline
+// boxes, that numbers its lines apart, see ownsNumbers.
+func findOwn(line *Box, own func(*Box)) {
+	for _, child := range line.Children {
+		switch {
+		case ownsNumbers(child):
+			own(child)
+		case child.Kind == KindInline:
+			findOwn(child, own)
+		}
+	}
+}
+
+// numberOwn numbers the lines of the box, a float, an inline block or an
+// absolutely positioned box with 'own', apart from the other lines, and
+// returns lines with the line boxes of its numbers. The first line of each
+// part of the box takes the first number of its value, and the numbers
+// go on through its in-flow blocks, as LibreOffice numbers the lines of a
+// frame as a character with text:count-in-text-boxes. A block of the box
+// with 'none' does not count, and a block with 'reset' gives its first
+// line the first number of its value. The numbers are at the distance from
+// the content of the box, in its style. The box itself is the section of
+// its numbers: the restart and the step are those of its value.
+func numberOwn(lc *layoutContext, box *Box, lines []*Box, rightPage bool) []*Box {
+	top, _ := lineNumbersOf(box.Style)
+	n := top.first - 1
+	own := func(child *Box) {
+		lines = numberOwn(lc, child, lines, rightPage)
+	}
+	var walk func(b *Box, parent lineNumbers, parentOn bool)
+	walk = func(b *Box, parent lineNumbers, parentOn bool) {
+		value, on := lineNumbersOf(b.Style)
+		if on && b != box && value.reset && (!parentOn || value != parent) {
+			n = value.first - 1
+		}
+		for _, child := range b.Children {
+			switch {
+			case child.Kind == KindLine:
+				findOwn(child, own)
+				if !on || child.Height <= 0 || child.extra().rowPart || value.noEmpty && emptyLine(child) {
+					continue
+				}
+				lc.spend(1)
+				n++
+				if n%top.step == 0 {
+					if line := numberLine(child, box, top, n, rightPage); line != nil {
+						lines = append(lines, line)
+					}
+				}
+			case ownsNumbers(child):
+				own(child)
+			case child.Kind == KindBlock && child.IsInNormalFlow() && !child.IsTableWrapper && !child.IsRunning():
+				walk(child, value, on)
+			}
+		}
+	}
+	walk(box, lineNumbers{}, false)
+	return lines
 }
 
 // emptyLine reports whether the line box line holds no text other than

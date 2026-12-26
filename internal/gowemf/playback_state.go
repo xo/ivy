@@ -161,9 +161,19 @@ func newPen(v Pen, extended bool) *gdiPen {
 		// MS-WMF 3.1.4.2: a zero-width pen is one pixel wide at every scale.
 		// LogPen widths are geometric with round caps and joins.
 		w := math.Abs(v.Width)
-		if w > 0 {
+		// ivy: a styled pen of CreatePen is a pen of one pixel when its
+		// width is 1 or less, with the dashes of a pixel of the device, as
+		// GDI draws emf/testdata/emf-rop2-dash.emf. A wider styled pen is
+		// solid, as the reference of CreatePen says (change 28).
+		styled := g.style >= 1 && g.style <= 4
+		switch {
+		case styled && w <= 1:
+		case w > 0:
 			g.geometric = true
 			g.width = w
+			if styled {
+				g.style = 0
+			}
 		}
 	}
 	if g.style > 8 {

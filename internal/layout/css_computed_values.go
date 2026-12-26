@@ -360,6 +360,7 @@ func init() {
 	registerComputer(computeTabSize, "tab-size")
 	registerComputer(computeTabStops, "tab-stops")
 	registerComputer(computeLineNumbers, "line-numbers")
+	registerComputer(computeBackgroundSize, "later-background-size")
 	registerComputer(computePageTopSpace, "page-top-space")
 	registerComputer(computeFloatPosition, "float-position")
 	registerComputer(computeWrapFlow, "wrap-flow")

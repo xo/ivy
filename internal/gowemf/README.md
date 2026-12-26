@@ -147,9 +147,11 @@ Each change is marked in the code with a comment that starts with `ivy:`.
 18. `playback_records.go` passes a stroke with a mix mode (ROP2) that
     combines the pen with the destination to a `RasterBackend`, in the
     field `Stroke` of `RasterDraw`. `playback_nested.go` places the pen of
-    such a stroke in a nested metafile. A styled pen with an opaque
-    background is still reported, because its gaps take the background
-    color without the mix mode.
+    such a stroke in a nested metafile. With an opaque background, the
+    gaps of a styled pen stay as they are, as GDI+ draws
+    `emf/testdata/emf-rop2-dash.emf`. GDI fills them with the background
+    color through the mix mode. Before round 27 of the review, ivy
+    reported such a stroke.
 19. `playback_glyph_text.go` finds the text of a record that names its
     glyphs by index, and the player draws that text in place of the
     indexes (ivy D53). The indexes belong to the font that the metafile
@@ -200,8 +202,8 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     no seam shows between them. The square
     anchor is larger than the square of the width of the line that
     MS-EMFPLUS gives it, as LibreOffice also draws it. The cap goes
-    through the code of the custom caps, so a dashed, compound or
-    translucent pen with such a cap is still reported. Upstream reports
+    through the code of the custom caps, so change 26 also covers it.
+    Upstream reports
     the triangle and the round, diamond and arrow anchors, and draws the
     square anchor as a square cap.
 24. `playback_plus.go` draws an EMF+ metafile image whose source
@@ -217,3 +219,31 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     base cap is the triangle ends the line flat and adds the triangle of
     change 23. Before this change, ivy outlined the whole arrow, and
     reported the cap with the triangle.
+26. `playback_plus.go`, `playback_plus_caps.go`, `playback_bitmap.go` and
+    `playback_nested.go` draw the custom line caps of a dashed, a compound
+    and a translucent pen, as GDI+ draws them in round 27 of the review.
+    The caps of a dashed or a compound pen are solid. With a solid pen,
+    the part of the line under a filled path cap is a hole in the cap
+    when the path of the cap turns clockwise, because GDI+ fills the line
+    and the cap together with the nonzero winding rule. A translucent pen with a solid color draws the line and its caps
+    opaque onto a layer with the opacity of the color, through the new
+    interface `GroupBackend`, so that they do not blend with each other
+    where they overlap. Upstream reports these pens. ivy still reports a
+    custom cap on a pen of zero width, a translucent pen that is not a
+    solid color, and a backend without `GroupBackend`.
+27. `playback_plus_string.go` lays out EMF+ DrawString closer to GDI+, as
+    GDI+ draws `emf/testdata/emfplus-strings.emf` in round 27 of the
+    review. The lines of a vertical format go from left to right, and
+    from right to left with RightToLeft. The characters of a line take
+    the order of the Unicode Bidirectional Algorithm, with the paragraph
+    level of RightToLeft. A line wider than its rectangle is trimmed by
+    characters or by words, as the Trimming of the format asks, and the
+    default format trims by characters. Before this change, the first
+    line of a vertical format was at the right, the characters kept their
+    logical order, and the rectangle clipped a long line.
+28. `playback_state.go` makes a styled pen of CreatePen (dash, dot, dash
+    dot and dash dot dot) a pen of one pixel when its width is 1 or less,
+    with the dashes of a pixel of the device, as GDI and GDI+ draw
+    `emf/testdata/emf-rop2-dash.emf`. A wider styled pen is solid, as the
+    reference of CreatePen says. Before this change, a styled pen of width
+    1 took dashes of one unit, which looked solid.

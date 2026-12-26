@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 
@@ -22,42 +23,95 @@ import (
 
 // run is the result of a run of the program of a document.
 type run struct {
+	// dpi is the resolution of the device of the run, in pixels for each
+	// inch.
+	dpi   float64
 	pages []graphics.Page
+	// readsDevice is true when the program read a value that depends on
+	// the resolution, so that a rendering at another resolution needs a
+	// run of its own.
+	readsDevice bool
 }
 
-// pages runs the program on the first call, and returns its pages. A run
-// that the context ends is not kept, so that a later call runs again.
+// maxRuns bounds the runs at other resolutions than the default that a
+// document keeps.
+const maxRuns = 3
+
+// pages runs the program at the default resolution on the first call, and
+// returns its pages. A run that the context ends is not kept, so that a
+// later call runs again.
 func (d *Document) pages(ctx context.Context) ([]graphics.Page, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.run != nil {
-		return d.run.pages, nil
-	}
-	pages, err := d.interpret(ctx)
+	r, err := d.defaultRun(ctx)
 	if err != nil {
 		return nil, err
 	}
-	d.run = &run{pages: pages}
-	return pages, nil
+	return r.pages, nil
 }
 
-// setup returns the page device at the start of the program.
-func (d *Document) setup() graphics.Setup {
+// defaultRun returns the run at the default resolution. The caller holds
+// d.mu.
+func (d *Document) defaultRun(ctx context.Context) (*run, error) {
+	if d.run != nil {
+		return d.run, nil
+	}
+	r, err := d.interpret(ctx, graphics.DefaultResolution)
+	if err != nil {
+		return nil, err
+	}
+	d.run = r
+	return r, nil
+}
+
+// pagesAt returns the pages of the program at dpi pixels for each inch, as
+// Ghostscript gives a program the resolution of its device. A program that
+// does not read the resolution runs once, and its pages draw at any
+// resolution.
+func (d *Document) pagesAt(ctx context.Context, dpi float64) ([]graphics.Page, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	def, err := d.defaultRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !def.readsDevice || dpi == def.dpi {
+		return def.pages, nil
+	}
+	for _, r := range d.runs {
+		if r.dpi == dpi {
+			return r.pages, nil
+		}
+	}
+	r, err := d.interpret(ctx, dpi)
+	if err != nil {
+		return nil, err
+	}
+	if len(d.runs) >= maxRuns {
+		d.runs = d.runs[1:]
+	}
+	d.runs = append(d.runs, r)
+	return r.pages, nil
+}
+
+// setup returns the page device at the start of the program, with a
+// device of dpi pixels for each inch.
+func (d *Document) setup(dpi float64) graphics.Setup {
 	if d.eps && d.hasBBox {
 		b := d.bbox
-		return graphics.Setup{Width: b[2] - b[0], Height: b[3] - b[1], X: b[0], Y: b[1], FirstPageOnly: true}
+		return graphics.Setup{Width: b[2] - b[0], Height: b[3] - b[1], X: b[0], Y: b[1], FirstPageOnly: true, Resolution: dpi}
 	}
-	s := graphics.Setup{Width: 612, Height: 792, FirstPageOnly: d.eps}
+	s := graphics.Setup{Width: 612, Height: 792, FirstPageOnly: d.eps, Resolution: dpi}
 	if d.media[0] > 0 {
 		s.Width, s.Height = d.media[0], d.media[1]
 	}
 	return s
 }
 
-// interpret runs the program and returns its pages. It returns an error
-// only when the context ends it. Another error ends the last page, which
-// keeps the error.
-func (d *Document) interpret(ctx context.Context) (pages []graphics.Page, err error) {
+// interpret runs the program on a device of dpi pixels for each inch. It
+// returns an error only when the context ends it. Another error ends the
+// last page, which keeps the error.
+func (d *Document) interpret(ctx context.Context, dpi float64) (res *run, err error) {
 	if d.ps.Size() > d.lim.MaxMemory {
 		return nil, fmt.Errorf("postscript of %d bytes: %w", d.ps.Size(), ivy.ErrLimit)
 	}
@@ -67,13 +121,12 @@ func (d *Document) interpret(ctx context.Context) (pages []graphics.Page, err er
 	}
 	log := d.cfg.Log()
 	in := interp.New(interp.Config{Limits: d.lim, Log: log})
-	m := graphics.New(in, graphics.Config{Setup: d.setup(), Fonts: d.fonts.find, Log: log})
+	m := graphics.New(in, graphics.Config{Setup: d.setup(dpi), Fonts: d.fonts.find, Log: log})
 	in.Finish()
 	defer func() {
 		if r := recover(); r != nil {
-			err = nil
 			m.Finish(fmt.Errorf("postscript: panic: %v: %w", r, ivy.ErrFormat))
-			pages = m.Pages()
+			res, err = &run{dpi: dpi, pages: m.Pages(), readsDevice: m.ReadsDevice()}, nil
 		}
 	}()
 	runErr := in.Run(ctx, interp.NewFile("program", text))
@@ -84,7 +137,7 @@ func (d *Document) interpret(ctx context.Context) (pages []graphics.Page, err er
 		log.Debug("postscript: the program ended with an error", "error", runErr)
 	}
 	m.Finish(runErr)
-	return m.Pages(), nil
+	return &run{dpi: dpi, pages: m.Pages(), readsDevice: m.ReadsDevice()}, nil
 }
 
 // PageCount satisfies the ivy.Pager interface. It runs the whole program
@@ -106,11 +159,15 @@ func (d *Document) Page(ctx context.Context, n int) (ivy.Page, error) {
 	if n < 0 || n >= len(pages) {
 		return nil, ivy.ErrPageRange
 	}
-	return &page{p: pages[n]}, nil
+	return &page{d: d, n: n, p: pages[n]}, nil
 }
 
 // page is a page of a document.
 type page struct {
+	d *Document
+	// n is the index of the page, and p the page of the run at the
+	// default resolution.
+	n int
 	p graphics.Page
 }
 
@@ -125,20 +182,47 @@ var (
 	_ display.Drawer = (*page)(nil)
 )
 
-// Render satisfies the ivy.Page interface. It returns a *ivy.PartialError
-// for a page that an error of the program ended early.
+// Render satisfies the ivy.Page interface. The program runs on a device of
+// the resolution of t. Render returns a *ivy.PartialError for a page that
+// an error of the program ended early.
 func (p *page) Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform) error {
-	return p.draw(ctx, display.NewOkage(dst, t))
+	pg := p.p
+	if dpi := renderDPI(t); dpi > 0 {
+		pages, err := p.d.pagesAt(ctx, dpi)
+		if err != nil {
+			return fmt.Errorf("rendering postscript page: %w", err)
+		}
+		if p.n < len(pages) {
+			pg = pages[p.n]
+		}
+	}
+	return draw(ctx, display.NewOkage(dst, t), pg)
 }
 
-// Draw satisfies the display.Drawer interface (D58).
+// renderDPI returns the resolution of t in whole pixels for each inch, or
+// 0 when t has no resolution that a device can have.
+func renderDPI(t okage.Transform) float64 {
+	det := float64(t.SX)*float64(t.SY) - float64(t.KX)*float64(t.KY)
+	dpi := math.Round(72 * math.Sqrt(math.Abs(det)))
+	if !(dpi >= 1 && dpi <= maxDPI) {
+		return 0
+	}
+	return dpi
+}
+
+// maxDPI bounds the resolution of a device that a rendering asks for. A
+// larger one draws the pages of the default resolution.
+const maxDPI = 9600
+
+// Draw satisfies the display.Drawer interface (D58). It draws the pages of
+// the default resolution, which has no pixels to match.
 func (p *page) Draw(ctx context.Context, d display.Device, _ float32) error {
-	return p.draw(ctx, d)
+	return draw(ctx, d, p.p)
 }
 
-// draw replays the page onto dev, whose user space is the space of the
-// page in points.
-func (p *page) draw(ctx context.Context, dev display.Device) (err error) {
+// draw replays pg onto dev, whose user space is the space of the page in
+// points.
+func draw(ctx context.Context, dev display.Device, pg graphics.Page) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = &ivy.PartialError{Err: fmt.Errorf("rendering postscript page: panic: %v: %w", r, ivy.ErrFormat)}
@@ -147,13 +231,13 @@ func (p *page) draw(ctx context.Context, dev display.Device) (err error) {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("rendering postscript page: %w", err)
 	}
-	s := float32(1 / graphics.ResolutionScale)
+	s := float32(1 / pg.Scale)
 	dev.Save()
 	defer dev.Restore()
 	dev.Concat(okage.TransformFromScale(s, s))
-	p.p.List.Replay(dev)
-	if p.p.Err != nil {
-		return &ivy.PartialError{Err: p.p.Err}
+	pg.List.Replay(dev)
+	if pg.Err != nil {
+		return &ivy.PartialError{Err: pg.Err}
 	}
 	return nil
 }

@@ -2474,6 +2474,29 @@ func TestDocumentCancel(t *testing.T) {
 	}
 }
 
+// TestWidowsLineBreakEnd checks that with -ivy-orphans-widows: browser, the
+// empty line after a line break and white space at the end of a paragraph
+// does not count for widows, as Chromium makes no line of it. The page holds 3 lines, and the next page
+// gets 2 lines of text, as without the line break. The KF8 book of
+// gutenberg/mobi/pg11-images-kf8.mobi ends each asterism in this way.
+func TestWidowsLineBreakEnd(t *testing.T) {
+	pages := pageRender(t, `
+      <style>
+        @page { size: 200px }
+        h1 { height: 140px }
+        p { line-height: 20px; width: 1px; orphans: 2; widows: 2;
+            -ivy-orphans-widows: browser }
+      </style>
+      <h1>Tasty test</h1>
+      <p>one two three four<br>
+      </p>
+    `, 2)
+	_, body := pageBody(t, pages[0])
+	if n := len(body.Children[1].Children); n != 2 {
+		t.Errorf("first page: %d lines, want 2", n)
+	}
+}
+
 // TestOrphansWidowsBrowser checks -ivy-orphans-widows. With 'browser', a
 // paragraph whose lines cannot satisfy both orphans and widows keeps the
 // lines that orphans needs on the first page, as Chromium does. With

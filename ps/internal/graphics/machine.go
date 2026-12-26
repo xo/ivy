@@ -4,7 +4,7 @@
 // interpreter of ps/internal/interp, and it draws each page onto the
 // display list of D10.
 //
-// The device space of a page has resolutionScale pixels for each point,
+// The device space of a page has Setup.Resolution pixels for each inch,
 // with y down from the top left corner. A page records its commands in the
 // device space, and a renderer scales them back to points.
 package graphics
@@ -19,18 +19,21 @@ import (
 	"github.com/xo/ivy/ps/internal/interp"
 )
 
-// resolutionScale is the number of the pixels of the device space for each
-// point: the device has 300 pixels for each inch, as many printers do.
-const resolutionScale = 300.0 / 72
+// DefaultResolution is the resolution of the device, in pixels for each
+// inch, when Setup gives none: 300, as many printers have.
+const DefaultResolution = 300
 
-// ResolutionScale is the number of the pixels of the device space for each
-// point, which a renderer of the pages scales back.
-const ResolutionScale = resolutionScale
+// maxResolution bounds the resolution of the device, in pixels for each
+// inch.
+const maxResolution = 9600
 
 // Page is a page that showpage gave.
 type Page struct {
 	// Width and Height are the size of the page in points.
 	Width, Height float64
+	// Scale is the number of the pixels of the device space for each
+	// point, which a renderer of the page scales back.
+	Scale float64
 	// List holds the commands of the page, in the device space.
 	List *Recorder
 	// Err is the error that ended the page early, or nil.
@@ -47,6 +50,10 @@ type Setup struct {
 	// FirstPageOnly stops the program after the first page, as an EPS file
 	// needs.
 	FirstPageOnly bool
+	// Resolution is the resolution of the device in pixels for each inch,
+	// which HWResolution and the default matrix give the program. Zero
+	// means DefaultResolution.
+	Resolution float64
 }
 
 // Config is the configuration of a machine.
@@ -80,6 +87,12 @@ type Machine struct {
 	// originX and originY are the corner of the page in the default user
 	// space.
 	originX, originY float64
+	// scale is the number of the pixels of the device space for each
+	// point.
+	scale float64
+	// readsDevice is true when the program read a value that depends on
+	// the resolution of the device.
+	readsDevice bool
 	// marked is true when the current page holds a mark.
 	marked bool
 	pages  []Page
@@ -116,6 +129,9 @@ func New(in *interp.Interp, cfg Config) *Machine {
 	if s.Width <= 0 || s.Height <= 0 || math.IsNaN(s.Width+s.Height) || s.Width > maxPageSide || s.Height > maxPageSide {
 		s.Width, s.Height = 612, 792
 	}
+	if !(s.Resolution >= 1 && s.Resolution <= maxResolution) {
+		s.Resolution = DefaultResolution
+	}
 	cfg.Setup = s
 	m := &Machine{
 		in:      in,
@@ -126,6 +142,7 @@ func New(in *interp.Interp, cfg Config) *Machine {
 		height:  s.Height,
 		originX: s.X,
 		originY: s.Y,
+		scale:   s.Resolution / 72,
 		dev:     newRecorder(in.Limits()),
 		cmaps:   map[*interp.Dict]*cmapData{},
 	}
@@ -157,6 +174,14 @@ func (m *Machine) Pages() []Page {
 	return m.pages
 }
 
+// ReadsDevice reports whether the program read a value that depends on the
+// resolution of the device, such as the default matrix, the CTM or
+// HWResolution. The pages of a program that did not can draw at any
+// resolution.
+func (m *Machine) ReadsDevice() bool {
+	return m.readsDevice
+}
+
 // Done reports whether the program gave all the pages that the caller
 // wants.
 func (m *Machine) Done() bool {
@@ -178,7 +203,7 @@ func (m *Machine) Finish(err error) {
 // defaultMatrix returns the default matrix of the page: the user space of
 // points, with y up from the bottom left corner, onto the device space.
 func (m *Machine) defaultMatrix() Matrix {
-	s := resolutionScale
+	s := m.scale
 	return Matrix{s, 0, 0, -s, -m.originX * s, (m.height + m.originY) * s}
 }
 

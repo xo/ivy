@@ -583,7 +583,9 @@ func TestSheetForm(t *testing.T) {
 		"Name\nDate",
 		"text-decoration:underline;color:#000080;",
 		"td.s2{font-family:\"Liberation Sans\", sans-serif;font-size:10pt;border-bottom:2.25pt double #000000;}",
-		"<tr><td>Name",
+		// a row without a style has the optimal height of LibreOffice:
+		// two lines of 10 points
+		`<tr style="height:24pt"><td>Name`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("expected %q in the html:\n%s", want, doc)

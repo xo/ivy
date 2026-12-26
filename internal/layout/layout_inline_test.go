@@ -11,6 +11,7 @@ package layout
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 )
@@ -1033,7 +1034,10 @@ func TestRTLLinkLatin(t *testing.T) {
       </style>
       <p>[<a href="#x">1</a>] لمزيد من المعلومات حول هذا الفصل، مراجعة كتاب Les Chemins de l’espoir (دروب الأمل)، باريس.</p>`)
 	lines := unpack(t, only(t, body), 2)
-	first := unpack(t, lines[0], 3)
+	first := lines[0].Children
+	if len(first) < 4 {
+		t.Fatalf("the first line has %d children, want the runs of each level", len(first))
+	}
 	open, link, text := first[0], first[1], first[2]
 	if open.Text != "[" {
 		t.Fatalf("first text is %q, want %q", open.Text, "[")
@@ -1041,7 +1045,29 @@ func TestRTLLinkLatin(t *testing.T) {
 	inlineEqual(t, "open.position_x+width", open.PositionX+open.Width, 400)
 	inlineEqual(t, "link.position_x+width", link.PositionX+link.Width, open.PositionX)
 	inlineEqual(t, "text.position_x+width", text.PositionX+text.Width, link.PositionX)
-	inlineEqual(t, "text.position_x", text.PositionX, 0)
-	last := only(t, lines[1])
-	inlineEqual(t, "last.position_x+width", last.PositionX+last.Width, 400)
+	// The Latin word that ends the line is a run from left to right, which
+	// comes after the Arabic text before it, at its left.
+	var latin *Box
+	left := math.Inf(1)
+	for _, child := range first {
+		left = min(left, child.PositionX)
+		if strings.HasPrefix(child.Text, "Les") {
+			latin = child
+		}
+	}
+	inlineEqual(t, "line.position_x", left, 0)
+	if latin == nil {
+		t.Fatal("no text box holds the Latin words")
+	}
+	if !isStr(latin.Style.Get("direction"), "ltr") {
+		t.Errorf("the Latin words have the direction %v, want ltr", latin.Style.Get("direction"))
+	}
+	if latin.PositionX >= text.PositionX {
+		t.Errorf("the Latin words start at %v, right of the Arabic text before them at %v", latin.PositionX, text.PositionX)
+	}
+	right := 0.0
+	for _, child := range lines[1].Children {
+		right = max(right, child.PositionX+child.Width)
+	}
+	inlineEqual(t, "last.position_x+width", right, 400)
 }

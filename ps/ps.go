@@ -95,8 +95,11 @@ type Document struct {
 	// epsi is the preview of an EPSI file.
 	epsi *epsiPreview
 
-	mu    sync.Mutex
+	mu sync.Mutex
+	// run is the run at the default resolution, and runs the runs at
+	// other resolutions, the oldest first.
 	run   *run
+	runs  []*run
 	fonts *fontSource
 }
 

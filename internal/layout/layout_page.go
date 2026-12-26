@@ -180,6 +180,10 @@ type pageMaker struct {
 	// of the flow takes it, so that it has the size and the margins of the
 	// last page of the flow. Upstream has no pages after the flow.
 	lastName Value
+	// lastBase is the name of the page before without -ivy-later-page,
+	// which upstream has not. A page that holds the rest of a page float
+	// compares the name of the flow with it.
+	lastBase Value
 }
 
 // pageGroup is an item of the page groups of upstream, [name, index,
@@ -966,6 +970,45 @@ func updatePageGroups(pageGroups *[]pageGroup, resumeAt skipStack, next nextPage
 	}
 }
 
+// laterPage returns the value of -ivy-later-page of the box where a page
+// that resumes at resumeAt starts, the deepest box on the path of
+// resumeAt from root, or nil for 'auto' and for the first page. The
+// property is inherited, so the deepest box has the value of the nearest
+// box around it that sets one. A box of a name of -ivy-later-page keeps
+// the name of page of the box around it, so it starts no page, but the
+// pages that start inside it take its name.
+func laterPage(root *Box, resumeAt skipStack) Value {
+	if len(resumeAt) == 0 {
+		return nil
+	}
+	box, skip := root, resumeAt
+	for len(skip) > 0 {
+		index, child := skip.item()
+		if index < 0 || index >= len(box.Children) {
+			break
+		}
+		box, skip = box.Children[index], child
+	}
+	if v := box.Style.Get("later_page"); truthy(v) && !isStr(v, "auto") {
+		return v
+	}
+	return nil
+}
+
+// laterStyle gives the box, a part of a split box after its first part,
+// the background size of -ivy-later-background-size, when the property is
+// not 'none'. The box gets a copy of its style, so that the other parts
+// keep theirs.
+func laterStyle(box *Box) {
+	size, ok := box.Style.Get("later_background_size").(Tuple)
+	if !ok {
+		return
+	}
+	style := box.Style.Copy()
+	style.Set("background_size", size)
+	box.Style = style
+}
+
 // makePageGrown is make_page in weasyprint/layout/page.py: it returns one
 // laid out page without margin boxes, and where the next page resumes.
 //
@@ -1011,14 +1054,22 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 	}
 	pageGroups := clonePageGroups(pageData.pageGroups)
 	name := updatePageGroups(&pageGroups, pageData.resumeAt, pageData.nextPage, rootBox, blank)
+	base := name
 	// Port: upstream has no -ivy-float-position. A page after the end of
 	// the flow, and a page that holds the rest of a page float, take the
 	// name of the page before. When the flow goes on to a page of another
 	// name, the page holds no flow (D60).
 	noFlow := false
 	if index > 0 && (blank && pageData.resumeAt == nil || pageFloatRests(pageData.outOfFlow)) {
-		noFlow = !blank && !Equal(name, pageData.lastName)
-		name = pageData.lastName
+		noFlow = !blank && !Equal(base, pageData.lastBase)
+		name, base = pageData.lastName, pageData.lastBase
+	}
+	// Port: upstream has no -ivy-later-page. A page that starts inside a
+	// box with a name of -ivy-later-page takes that name. That name is not
+	// the name of the flow, so the flow goes on on the page, also when the
+	// page holds the rest of a page float.
+	if later := laterPage(rootBox, pageData.resumeAt); later != nil && !blank {
+		name = later
 	}
 	groups := make([]PageGroup, len(pageGroups))
 	for i, group := range pageGroups {
@@ -1377,6 +1428,7 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 			waitingFloats:  lc.pageFloats.waiting,
 			outOfFlow:      slices.Clone(lc.brokenOutOfFlow),
 			lastName:       name,
+			lastBase:       base,
 		}
 		if newPage {
 			lc.pageMaker = append(lc.pageMaker, data)
@@ -1384,7 +1436,8 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 			lc.pageMaker[index+1] = data
 		}
 	} else if next := lc.pageMaker[index+1]; next.lineNumbers != lineNumbers || !slices.Equal(next.pageFloats, pageFloats) ||
-		!samePageFloats(next.waitingFloats, lc.pageFloats.waiting) || !sameOutOfFlow(next.outOfFlow, lc.brokenOutOfFlow) || !Equal(next.lastName, name) {
+		!samePageFloats(next.waitingFloats, lc.pageFloats.waiting) || !sameOutOfFlow(next.outOfFlow, lc.brokenOutOfFlow) || !Equal(next.lastName, name) ||
+		!Equal(next.lastBase, base) {
 		// Port: the next page starts at the same place, but with other
 		// numbers of its lines, with other page floats before it or with
 		// another rest of a broken float, so it is made again.
@@ -1393,6 +1446,7 @@ func makePageGrown(index int, lc *layoutContext, rootBox *Box, html *HTML, grow 
 		next.waitingFloats = lc.pageFloats.waiting
 		next.outOfFlow = slices.Clone(lc.brokenOutOfFlow)
 		next.lastName = name
+		next.lastBase = base
 		next.contentChanged = true
 	}
 

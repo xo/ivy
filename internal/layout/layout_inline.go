@@ -219,6 +219,7 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 	defer func(state lineFloatState) { lc.lineFloats = state }(lc.lineFloats)
 	lc.lineFloats = lineFloatState{active: true}
 
+	first := skip == nil
 	skip, cont := skipFirstWhitespace(linebox, skip)
 	if cont {
 		return nil, nil
@@ -264,6 +265,13 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		roomStart, roomEnd = positionX, maxX
 		if isStr(containingBlock.Style.Get("direction"), "rtl") {
 			roomStart, roomEnd = positionX-availableWidth, positionX
+		}
+		// A line from right to left is laid out in its logical order from
+		// positionX, at the right edge of the line, and then mirrored. So
+		// its tab stops are measured from the right edge of the margin box
+		// of the block container, mirrored at positionX.
+		if isStr(containingBlock.Style.Get("direction"), "rtl") {
+			lc.tabOrigin = 2*positionX - containingBlock.PositionX - containingBlock.MarginWidth()
 		}
 		positionX += linebox.textIndent
 		lc.wrapStart = math.NaN()
@@ -325,6 +333,10 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		}
 
 		removeLastWhitespace(lc, line)
+		// Port: upstream has no -ivy-first-line-spaces.
+		if first && isStr(line.Style.Get("first_line_spaces"), "keep") {
+			keepFirstLineSpaces(lc, line)
+		}
 
 		// Port: upstream has no -ivy-wrap-flow. Next to such a float, the
 		// line stays in its room, so the room gives the width (D63).
@@ -334,6 +346,9 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		}
 		// Port: upstream has no -ivy-break-justify, see lastLine.
 		offsetX := textAlign(lc, line, newAvailableWidth, lastLine(line, resumeAt, preservedLineBreak))
+		// Port: upstream has the order of the boxes from Pango and from
+		// split_inline_box. See reorderLine.
+		reorderLine(line)
 		if isStr(containingBlock.Style.Get("direction"), "rtl") {
 			offsetX *= -1
 			offsetX -= line.Width
@@ -574,19 +589,17 @@ func removeLastWhitespace(lc *layoutContext, line *Box) {
 		}
 		spaceWidth = box.Width - newBox.Width
 		box.Width = newBox.Width
+		// Port: upstream moves the boxes of a line from right to left by
+		// the width of the space, which the layout of the text draws at
+		// the left of the box. The port takes the layout without the
+		// space, as the line is in its logical order until reorderLine.
+		if box.TextLayout != nil && box.TextLayout.FirstLineDirection%2 != 0 && newBox.TextLayout != nil {
+			box.TextLayout = newBox.TextLayout
+		}
 	} else {
 		spaceWidth = box.Width
 		box.Width = 0
 		box.Text = ""
-	}
-
-	// RTL line, the trailing space is at the left of the box. We have to
-	// translate the box to align the stripped text with the right edge of
-	// the box.
-	if box.TextLayout != nil && box.TextLayout.FirstLineDirection%2 != 0 {
-		for _, child := range line.Children {
-			child.Translate(-spaceWidth, 0, true)
-		}
 	}
 
 	for _, ancestor := range ancestors {
@@ -601,6 +614,61 @@ func removeLastWhitespace(lc *layoutContext, line *Box) {
 
 	// TODO: If spaces (U+0020) or tabs (U+0009) at the end of a line have
 	// 'white-space' set to 'pre-wrap', UAs may visually collapse them.
+}
+
+// keepFirstLineSpaces gives the spaces at the end of the first line of a
+// block of -ivy-first-line-spaces 'keep' their width, where white-space
+// pre-wrap hangs them. It applies when the last text of the line runs from
+// left to right, so that its spaces are at its right. The boxes at their
+// left move to the left by their width. In a paragraph from right to left
+// with a bullet, PowerPoint keeps such spaces between the text and the
+// bullet. A justified line keeps its spaces hanging.
+//
+// Port: upstream has no -ivy-first-line-spaces.
+func keepFirstLineSpaces(lc *layoutContext, line *Box) {
+	if isStr(line.Style.Get("text_align_all"), "justify") {
+		return
+	}
+	var ancestors []*Box
+	box := line
+	for box.Kind == KindLine || box.Kind == KindInline {
+		ancestors = append(ancestors, box)
+		if len(box.Children) == 0 {
+			return
+		}
+		box = box.Children[len(box.Children)-1]
+	}
+	if box.Kind != KindText || box.TextLayout == nil || box.TextLayout.FirstLineDirection%2 != 0 ||
+		!isStr(box.Style.Get("white_space"), "pre-wrap") {
+		return
+	}
+	trimmed := strings.TrimRightFunc(box.Text, isWhite)
+	if len(trimmed) == len(box.Text) {
+		return
+	}
+	// a space at the end of a line hangs, so the spaces take their width
+	// before a letter
+	width := func(text string) float64 {
+		b, _, _, _ := splitTextBoxWidth(lc, box.CopyWithText(text), nil, 0, false)
+		if b == nil {
+			return 0
+		}
+		return b.Width
+	}
+	white := width(box.Text[len(trimmed):]+"x") - width("x")
+	if !(white > 0) {
+		return
+	}
+	right := box.PositionX + box.Width
+	for _, child := range line.Children {
+		if child.PositionX+child.Width <= right+1e-6 {
+			child.Translate(-white, 0, true)
+		}
+	}
+	for _, ancestor := range ancestors[1:] {
+		ancestor.Width += white
+	}
+	box.Width += white
 }
 
 // firstLetterToBox is first_letter_to_box in weasyprint/layout/inline.py:
@@ -1331,23 +1399,10 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 		resumeAt = nil
 	}
 
-	// Reorder inline blocks when direction is right-to-left.
-	if isStr(box.Style.Get("direction"), "rtl") && len(children) > 1 {
-		var inFlowChildren []*Box
-		for _, item := range children {
-			if item.box.IsInNormalFlow() {
-				inFlowChildren = append(inFlowChildren, item.box)
-			}
-		}
-		// Port: upstream fails when no child is in the normal flow.
-		if len(inFlowChildren) > 0 {
-			positionX := inFlowChildren[0].PositionX
-			for _, child := range slices.Backward(inFlowChildren) {
-				child.Translate(positionX-child.PositionX, 0, true)
-				positionX += child.MarginWidth()
-			}
-		}
-	}
+	// Port: upstream reverses the order of the children of a box from
+	// right to left here. The port keeps the logical order, and
+	// reorderLine puts the leaves of the whole line in their visual order
+	// with the bidirectional algorithm.
 
 	// Remove decoration.
 	isEnd := resumeAt == nil
@@ -1378,12 +1433,9 @@ func splitInlineBox(lc *layoutContext, box *Box, positionX, maxX, bottomSpace fl
 
 	// Reset line box width according to its new children.
 	newBox.Width = 0
-	reverse := isStr(newBox.Style.Get("direction"), "ltr")
-	for i := range newBox.Children {
-		child := newBox.Children[i]
-		if reverse {
-			child = newBox.Children[len(newBox.Children)-1-i]
-		}
+	// Port: the children are in their logical order from the left, also
+	// in a box from right to left, so the last child ends the box.
+	for _, child := range slices.Backward(newBox.Children) {
 		if child.IsInNormalFlow() {
 			newBox.Width = child.PositionX + child.MarginWidth() - newBox.ContentBoxX()
 			break
@@ -1978,13 +2030,10 @@ func addWordSpacingFixed(lc *layoutContext, box *Box, justificationSpacing, xAdv
 	case KindLine, KindInline:
 		box.PositionX += xAdvance
 		previousXAdvance := xAdvance
-		children := box.Children
-		rtl := isStr(box.Style.Get("direction"), "rtl")
-		for i := range children {
-			child := children[i]
-			if rtl {
-				child = children[len(children)-1-i]
-			}
+		// Port: upstream takes the children of a box from right to left
+		// in the reverse order. The port justifies the line before
+		// reorderLine, in the logical order.
+		for _, child := range box.Children {
 			if child.IsInNormalFlow() {
 				xAdvance = addWordSpacingFixed(lc, child, justificationSpacing, xAdvance, fixed)
 			}

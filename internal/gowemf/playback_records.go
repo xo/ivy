@@ -748,11 +748,11 @@ func (p *player) render(c Command, path Path, fill, stroke bool) error {
 			return err
 		}
 		if s != nil && readsDst {
-			if s.Gap != nil {
-				// the gaps of a styled pen in OPAQUE mode take the
-				// background color, which the operation must not combine
-				return p.unsupported(c.Source, fmt.Sprintf("ROP2 %d on a styled pen with an opaque background", p.dc.rop2))
-			}
+			// GDI+ leaves the gaps of a styled pen in OPAQUE mode as they
+			// are when the mix mode reads the destination, as it draws
+			// emf/testdata/emf-rop2-dash.emf. GDI combines the background
+			// color with the destination in the gaps.
+			s.Gap = nil
 			return rb.DrawRaster(RasterDraw{Operation: rop2Raster(p.dc.rop2), Area: path, Pattern: &s.Paint, Stroke: s}, clip)
 		}
 		if s != nil {

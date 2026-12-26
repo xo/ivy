@@ -481,7 +481,7 @@ func TestPlayEMFPlusPens(t *testing.T) {
 		// ivy: GDI+ draws the triangle and the anchors, and not the mask
 		// of the anchors (change 23).
 		{plusPen(2|4, 0, 2, dwords(0xf0, 0), red), "anchor mask"},
-		{plusPen(2|32, 0, 2, dwords(3, 1), red), "custom line cap on a dashed"},
+		{plusPen(2|32, 0, 0, dwords(3, 1), red), "custom line cap on a zero-width"},
 		{plusPen(2|4, 0, 2, dwords(0xff, 0), red), "custom line cap"},
 		{plusPen(2|32, 0, 2, dwords(2, 1), red), "dashed pen with non-flat line caps"},
 		{plusPen(8, 0, 2, dwords(3), red), "clipped miter"},
@@ -1207,11 +1207,16 @@ func TestPlayEMFPlusCustomCaps(t *testing.T) {
 		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, pathCapObj(1, 0x11, 0, 1, triangle, nil)), line}, "base cap"},
 		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, pathCapObj(1, 0, 30, 1, triangle, nil)), line}, "inset beyond"},
 		{[][]byte{capPen(1, 0xff000000, 0, 0xff, nil, arrowCapObj(3, 2, 0, 1)), plusRec(PlusDrawBeziersRecord, 1, dwords(4), fl(0, 0, 10, 0, 20, 0, 30, 0))}, "inset beyond"},
-		{[][]byte{plusObj(1, 2, plusPen(4|32|0x1000, 0, 2, cat(dwords(0xff, 1), dwords(uint32(len(arrowCapObj(3, 2, 0, 1)))), arrowCapObj(3, 2, 0, 1)), solidBrush(0xff000000))), line}, "dashed"},
 	} {
 		if _, skipped := play(t, on, c.records...); len(skipped) != 1 || !strings.Contains(skipped[0], c.reason) {
 			t.Errorf("%s: %v", c.reason, skipped)
 		}
+	}
+	// ivy: the cap of a dashed pen is solid, and the line keeps its dashes
+	// (change 26)
+	b, skipped = play(t, on, plusObj(1, 2, plusPen(4|32|0x1000, 0, 2, cat(dwords(0xff, 1), dwords(uint32(len(arrowCapObj(3, 2, 0, 1)))), arrowCapObj(3, 2, 0, 1)), solidBrush(0xff000000))), line)
+	if len(skipped) != 0 || len(b.strokes) != 1 || b.strokes[0].stroke.Dash != DashUser || len(b.fills) != 1 {
+		t.Fatal("dashed pen with a cap", skipped, b.strokes, b.fills)
 	}
 }
 
@@ -1312,5 +1317,77 @@ func TestPlayEMFPlusAnchorCaps(t *testing.T) {
 		if !near(minX, c.box[0]) || !near(minY, c.box[1]) || !near(maxX, c.box[2]) || !near(maxY, c.box[3]) {
 			t.Errorf("%s: cap bounds %v %v %v %v, want %v", c.name, minX, minY, maxX, maxY, c.box)
 		}
+	}
+}
+
+// groupRecorder is a recordingBackend that also keeps the layers of a
+// GroupBackend.
+type groupRecorder struct {
+	recordingBackend
+	groups []float64
+	open   int
+}
+
+func (g *groupRecorder) BeginGroup(opacity float64) error {
+	g.groups = append(g.groups, opacity)
+	g.open++
+	return nil
+}
+
+func (g *groupRecorder) EndGroup() error {
+	g.open--
+	return nil
+}
+
+// ivy: TestPlayEMFPlusCapHole checks the hole of a filled path cap over the
+// end of its line, and the layer of a translucent pen with a cap, as GDI+
+// draws them (change 26).
+func TestPlayEMFPlusCapHole(t *testing.T) {
+	half := plusRec(PlusSetPixelOffsetModeRecord, 4)
+	// the cap reaches one unit back from the end point, under the line.
+	// Its path turns clockwise, as the triangle of caps-pens.emf, which
+	// GDI+ draws with a hole. The same triangle turned the other way, as
+	// in emf/testdata/emfplus-custom-caps.emf, has no hole.
+	arrow := plusPathObj([]float64{-2, -1, 0, 2, 2, -1}, []byte{0, 1, 0x81})
+	line := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, 50, 10))
+	play := func(b Backend, argb uint32) []string {
+		t.Helper()
+		var skipped []string
+		o := PlayOptions{CustomLineCaps: true, Destination: Box{Width: 96, Height: 64}, Unsupported: func(u UnsupportedOperation) error {
+			skipped = append(skipped, u.Reason)
+			return nil
+		}}
+		if _, err := Play(plusScene(96, 64, half, capPen(1, argb, 0, 0xff, nil, pathCapObj(1, 0, 0, 1, arrow, nil)), line), o, b); err != nil {
+			t.Fatal(err)
+		}
+		return skipped
+	}
+	b := &recordingBackend{}
+	if skipped := play(b, 0xff000000); len(skipped) != 0 || len(b.strokes) != 1 || len(b.fills) != 1 {
+		t.Fatal(skipped, b.strokes, b.fills)
+	}
+	// the pen is 2 wide, so the line stops 2 back from its end, and the
+	// part of the line under the cap is a rectangle of the fill
+	if !pointsNear(b.strokes[0].path.Points, Point{10, 10}, Point{48, 10}) {
+		t.Fatal("line", b.strokes[0].path.Points)
+	}
+	if f := b.fills[0]; f.rule != EvenOdd || len(f.path.Points) != 7 || !pointsNear(f.path.Points[3:], Point{48, 11}, Point{48, 9}, Point{50, 9}, Point{50, 11}) {
+		t.Fatal("cap", f.rule, f.path.Points)
+	}
+	arrow = plusPathObj([]float64{-2, -1, 2, -1, 0, 2}, []byte{0, 1, 0x81})
+	b = &recordingBackend{}
+	if skipped := play(b, 0xff000000); len(skipped) != 0 || len(b.strokes) != 1 || len(b.fills) != 1 {
+		t.Fatal(skipped, b.strokes, b.fills)
+	}
+	if !pointsNear(b.strokes[0].path.Points, Point{10, 10}, Point{50, 10}) || len(b.fills[0].path.Points) != 3 {
+		t.Fatal("counterclockwise cap", b.strokes[0].path.Points, b.fills[0].path.Points)
+	}
+	// a translucent pen draws the line and the cap opaque onto a layer
+	g := &groupRecorder{}
+	if skipped := play(g, 0x80000000); len(skipped) != 0 || len(g.groups) != 1 || g.open != 0 {
+		t.Fatal(skipped, g.groups, g.open)
+	}
+	if math.Abs(g.groups[0]-128.0/255) > 1e-9 || g.strokes[0].stroke.Paint.Color.A != 255 || g.fills[0].paint.Color.A != 255 {
+		t.Fatal("layer", g.groups, g.strokes[0].stroke.Paint.Color, g.fills[0].paint.Color)
 	}
 }

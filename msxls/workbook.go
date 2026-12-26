@@ -93,6 +93,7 @@ func readWorkbook(ctx context.Context, wb []byte, cfg ivy.Config) (*workbook, er
 	if le.Uint16(wb[4:]) == biff5 {
 		w.version = biff5
 		w.codePage = 1252
+		w.palette = biff5Palette
 	}
 	if size := int(le.Uint16(wb[2:])); w.version == biff8 && size >= 16 && len(wb) >= 20 {
 		w.other = le.Uint32(wb[12:]) == 0

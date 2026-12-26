@@ -915,15 +915,16 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page, marginTop int) {
 		}
 		b.WriteString("<tr")
 		var rowStyle []string
-		borders := rowBorders(rows, r)
+		above, below := rowBorders(rows, r)
+		exact := exactHeight(t, above, below)
 		switch h := abs(t.rowHeight); {
 		case t.rowHeight > 0 && h < 31680:
 			// Word holds a row of a least height between its borders, and
 			// gives the part of a split row on the next page the whole
 			// height of the row too.
-			rowStyle = append(rowStyle, "height: "+num(float64(h)/20+borders)+"pt", "-ivy-row-split: height")
-		case h > 0 && h < 31680:
-			rowStyle = append(rowStyle, "height: "+pt(h))
+			rowStyle = append(rowStyle, "height: "+num(float64(h)/20+above+below)+"pt", "-ivy-row-split: height")
+		case exact > 0:
+			rowStyle = append(rowStyle, "height: "+num(exact)+"pt")
 		}
 		if t.cantSplit {
 			rowStyle = append(rowStyle, "break-inside: avoid")
@@ -980,16 +981,16 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page, marginTop int) {
 				b.WriteString(` rowspan="` + strconv.Itoa(rowSpan) + `"`)
 			}
 			b.WriteString(` style="` + cellStyle(t, c, i, r == 0, r+rowSpan >= len(rows)) + `">`)
-			if h := exactHeight(t); h > 0 && rowSpan == 1 {
+			if exact > 0 && rowSpan == 1 {
 				// a row of an exact height does not grow with the text of
 				// its cells, such as the empty paragraph after the text of
 				// a cell. The text that does not fit shows, and is not cut,
 				// so that the shapes that the cell anchors show. The block
 				// keeps the space before its first paragraph inside, so
-				// that the space does not make the row taller. The height
-				// of the row in Word holds its borders
-				h = max(h-borders, 0.05)
-				b.WriteString(`<div style="display: flow-root; height: ` + num(h) + `pt">` + html + "</div>")
+				// that the space does not make the row taller. It fills the
+				// row inside the padding and the borders of the cell
+				h := exact - paddingOf(t, c, 0) - paddingOf(t, c, 2) - above - below
+				b.WriteString(`<div style="display: flow-root; height: ` + num(max(h, 0.05)) + `pt">` + html + "</div>")
 			} else {
 				b.WriteString(html)
 			}
@@ -1091,16 +1092,9 @@ func cellStyle(t *tap, c tableCell, i int, top, bottom bool) string {
 			style = append(style, "-ivy-border-"+side+"-lines: "+lines)
 		}
 	}
-	pad := [4]int{0, t.gapHalf, 0, t.gapHalf}
 	var padPt [4]float64
 	for k := range 4 {
-		switch {
-		case c.hasPadding[k]:
-			pad[k] = c.padding[k]
-		case t.hasPadding[k]:
-			pad[k] = t.padding[k]
-		}
-		padPt[k] = float64(max(0, min(pad[k], 1440))) / 20
+		padPt[k] = paddingOf(t, c, k)
 		if k == 1 || k == 3 {
 			// Word draws a border on the line between two cells, and
 			// keeps the whole cell for the padding and the text. The
@@ -1171,9 +1165,9 @@ func cellBorders(t *tap, c tableCell, i int, top, bottom bool) [4]brc {
 // and half of the widest border below it, in points. The layout collapses
 // the borders of the cells, and puts half of each border between two rows
 // in each row. A row of a least height in Word holds that height between
-// its borders, and a row of an exact height holds its borders, as on page
-// 2 of libreoffice/doc/landscape-letter-form.doc.
-func rowBorders(rows []tableRow, r int) float64 {
+// its borders. A row of an exact height holds the border above it, as on
+// page 2 of libreoffice/doc/landscape-letter-form.doc, see exactHeight.
+func rowBorders(rows []tableRow, r int) (above, below float64) {
 	// edge returns the widest border at the top, side 0, or at the bottom,
 	// side 2, of the cells of row k that start or end in that row
 	edge := func(k, side int) float64 {
@@ -1199,23 +1193,46 @@ func rowBorders(rows []tableRow, r int) float64 {
 	}
 	top := max(edge(r, 0), edge(r-1, 2))
 	bottom := max(edge(r, 2), edge(r+1, 0))
-	return (top + bottom) / 2
+	return top / 2, bottom / 2
 }
 
-// exactHeight returns the height of the content of the cells of the row
-// t in points, when the row has an exact height, or 0. The height of the
-// row holds the padding of the cells at the top and the bottom.
-func exactHeight(t *tap) float64 {
+// paddingOf returns the padding of the cell c of the row t at the side
+// k, top, left, bottom or right, in points.
+func paddingOf(t *tap, c tableCell, k int) float64 {
+	pad := [4]int{0, t.gapHalf, 0, t.gapHalf}[k]
+	switch {
+	case c.hasPadding[k]:
+		pad = c.padding[k]
+	case t.hasPadding[k]:
+		pad = t.padding[k]
+	}
+	return float64(max(0, min(pad, 1440))) / 20
+}
+
+// exactHeight returns the height in the layout of the row t in points,
+// when the row has an exact height, or 0. above and below are the halves
+// of the borders above and below the row, see rowBorders. Word holds the
+// top border and the top padding of the cells in the exact height, and
+// adds the bottom padding of the cells below it. The border below the row
+// belongs to the next row, and the border below the last row is added
+// below it. Tables with exact rows in Word 2024 on the Windows VM show it:
+// 6 rows of 36 points with a bottom padding of 14.4 points are 50.4 points
+// apart, and with a top padding, a top border or a border between the rows
+// they are 36 points apart. The layout puts half of each border between
+// two rows in each row, so the row takes half of the border below it and
+// gives back half of the border above it.
+func exactHeight(t *tap, above, below float64) float64 {
 	if t.rowHeight >= 0 || t.rowHeight <= -31680 {
 		return 0
 	}
-	h := -t.rowHeight
-	for _, k := range [...]int{0, 2} {
-		if t.hasPadding[k] {
-			h -= max(0, min(t.padding[k], 1440))
-		}
+	bottom := 0.0
+	for _, c := range t.cells {
+		bottom = max(bottom, paddingOf(t, c, 2))
 	}
-	return max(float64(h)/20, 0.05)
+	if len(t.cells) == 0 {
+		bottom = paddingOf(t, tableCell{}, 2)
+	}
+	return max(float64(-t.rowHeight)/20+bottom+below-above, 0.05)
 }
 
 // pick returns a if ok, else b.

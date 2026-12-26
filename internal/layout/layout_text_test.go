@@ -912,6 +912,19 @@ func TestIdeographicBreak(t *testing.T) {
 	inlineText(t, only(t, only(t, body.Children[0])), "　　此開卷第一回也，作者自云。　　此回中凡用“夢”")
 }
 
+// TestSegmentBreakSpace checks that -ivy-segment-break: space keeps a line
+// feed between two characters of Chinese as a space, as calibre does, and
+// that the spaces around it still collapse (D127).
+func TestSegmentBreakSpace(t *testing.T) {
+	body := inlineBody(t, `
+      <style>body { font-size: 10px; width: 1000px; -ivy-segment-break: space }</style>
+      <body><span>此開卷第一回也，作者 `+"\n"+`  自云。</span>`)
+	if len(body.Children) != 1 {
+		t.Fatalf("%d lines, want 1", len(body.Children))
+	}
+	inlineText(t, only(t, only(t, body.Children[0])), "此開卷第一回也，作者 自云。")
+}
+
 func TestRemoveWideSegmentBreaks(t *testing.T) {
 	for _, tt := range []struct {
 		text, want string

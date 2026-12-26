@@ -569,6 +569,10 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 		x0, y0 := x+t.L*w, y+t.T*h
 		x1, y1 := x+(1-t.R)*w, y+(1-t.B)*h
 		r := math.Hypot(x1-x0, y1-y0) / 2
+		if fv, cv := (vec{x + fx*w, y + fy*h}), (vec{(x0 + x1) / 2, (y0 + y1) / 2}); math.Hypot(fv.x-cv.x, fv.y-cv.y) >= r {
+			sh, ok = circleFan(fv, cv, r, g.Stops)
+			break
+		}
 		f := okage.PointFromXY(float32(x+fx*w), float32(y+fy*h))
 		c := okage.PointFromXY(float32((x0+x1)/2), float32((y0+y1)/2))
 		sh, ok = okage.NewRadialGradient(f, 0, c, float32(r), stops, okage.SpreadModePad, okage.IdentityTransform())
@@ -588,18 +592,23 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 // focusPoint returns the place of the focus of a gradient of the path
 // "circle" on one axis, from 0 to 1 across the box, for the insets lo and
 // hi of a:fillToRect on that axis. A focus that is a point is at that
-// point. A focus with a size takes its end that is farther from the
-// middle of the box: the background of the theme Flow of Office 2007 has
-// the focus l 65% b 98%, and PowerPoint puts it at the top right corner.
+// point. For a focus with a size, it is the point that the box and the
+// focus rectangle share when the box shrinks to the rectangle. The
+// background of the theme Flow of Office 2007 has the focus l 65% b 98%,
+// and PowerPoint puts it at the top right corner. PowerPoint 2024 puts the
+// focus l 20% r 50% at 29%.
 func focusPoint(lo, hi float64) float64 {
 	a, b := lo, 1-hi
 	if math.IsNaN(a) || math.IsNaN(b) {
 		return 0.5
 	}
-	if math.Abs(b-0.5) > math.Abs(a-0.5) {
-		return b
+	// a rectangle whose sides cross, such as l 5% r 120%, is the point at
+	// its left or top inset, as PowerPoint 2024 draws it
+	d := 1 - max(b-a, 0)
+	if d < 1e-9 {
+		return 0.5
 	}
-	return a
+	return a / d
 }
 
 // linearEnds returns the ends of a linear gradient at the angle, in degrees,

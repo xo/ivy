@@ -105,3 +105,16 @@ On 2026-12-26 the maintainers allowed the layout to number the lines of a
 float when the format asks for it. LibreOffice numbers the lines of each
 frame from 1, apart from the count of the body, when an OpenDocument file
 has `text:count-in-text-boxes`. Point 1 holds for every other float.
+
+## The build of 2026-12-26
+
+`-ivy-line-numbers` took a fifth keyword, `own`. With it, a float, an
+inline block or an absolutely positioned box numbers its lines apart from
+the other lines, from the first number of its value. A test file that
+LibreOffice 26 converted to PDF shows the rule of LibreOffice. With
+`text:count-in-text-boxes="true"`, it numbers the lines of a text box in a
+frame as a character from 1, and the lines of the body keep their count.
+It numbers no line of a frame anchored to the paragraph, to the character
+or to the page. Without the attribute, or with false, a frame has no
+numbers. So `odf` gives `own` only to the text box of a frame as a
+character, when the text has the attribute.

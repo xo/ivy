@@ -259,6 +259,9 @@ func createAnonymousBoxes(b *builder, box *Box) *Box {
 	box = gridBoxes(box)
 	box = inlineInBlock(box)
 	box = blockInInline(box)
+	// Port: upstream gets the levels of the bidirectional algorithm from
+	// Pango.
+	splitBidi(box)
 	return box
 }
 

@@ -240,6 +240,66 @@ func TestEPSPage(t *testing.T) {
 	}
 }
 
+func TestRenderResolution(t *testing.T) {
+	// the program reads the resolution of the device as waterfal.ps of
+	// Ghostscript does, and fills a bar of one point for each dot of an
+	// inch, and the bar of HWResolution below it
+	program := "%!PS\n" +
+		"gsave initmatrix 0 72 dtransform abs exch abs exch max grestore round cvi /dpi exch def\n" +
+		"0 10 dpi 10 rectfill\n" +
+		"0 0 currentpagedevice /HWResolution get 0 get 10 rectfill showpage\n"
+	d, err := Open(t.Context(), bytes.NewReader([]byte(program)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := d.Page(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dpi := range []float32{72, 96, 150, 96} {
+		img, err := ivy.RenderImage(t.Context(), p, dpi, color.White)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, y := range []float32{5, 15} {
+			// the end of the bar, in points
+			end := 0
+			py := img.Bounds().Dy() - 1 - int(y*dpi/72)
+			for x := range img.Bounds().Dx() {
+				if r, _, _, _ := img.At(x, py).RGBA(); r>>8 < 128 {
+					end = x + 1
+				}
+			}
+			if got := int(math.Round(float64(float32(end) * 72 / dpi))); got != int(dpi) {
+				t.Errorf("at %g dpi, row %g: expected a bar of %g points, got: %d", dpi, y, dpi, got)
+			}
+		}
+	}
+	if n := len(d.runs); n != 3 {
+		t.Errorf("expected 3 runs at other resolutions, got: %d", n)
+	}
+}
+
+func TestRenderResolutionOnce(t *testing.T) {
+	// a program that does not read the resolution runs once
+	d, err := Open(t.Context(), bytes.NewReader([]byte("%!PS\n0 0 100 100 rectfill\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := d.Page(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dpi := range []float32{72, 96} {
+		if _, err := ivy.RenderImage(t.Context(), p, dpi, color.White); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d.run == nil || d.run.readsDevice || len(d.runs) != 0 {
+		t.Errorf("expected one run that does not read the resolution, got: %+v and %d more", d.run, len(d.runs))
+	}
+}
+
 func TestPartialPage(t *testing.T) {
 	// an error of the program ends the page, which keeps what it drew
 	d, err := Open(t.Context(), bytes.NewReader([]byte("%!PS\n0 0 100 100 rectfill undefinedname\n")))

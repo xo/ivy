@@ -151,7 +151,8 @@ func TestRunBorderDrawing(t *testing.T) {
 // TestRowHeightMargins checks that a row of a least height takes the top
 // and the bottom margins of its cells on top of that height, as Word does
 // in poi/docx/landscape-letter.docx, and that a row of an exact height
-// does not. A row of a least height also gives -ivy-row-split: height.
+// takes only the bottom margin, as Word 2024 on the Windows VM does. A row
+// of a least height also gives -ivy-row-split: height.
 func TestRowHeightMargins(t *testing.T) {
 	row := func(rule string) string {
 		return `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="282"` + rule + `/></w:trPr>` +
@@ -163,16 +164,17 @@ func TestRowHeightMargins(t *testing.T) {
 		t.Errorf("expected a row of 14.1 + 3.9 points:\n%s", html)
 	}
 	html, _ = convertHTML(t, fixture.DOCX(row(` w:hRule="exact"`)))
-	if !strings.Contains(html, `<tr style="height: 14.1pt">`) {
-		t.Errorf("expected a row of 14.1 points:\n%s", html)
+	if !strings.Contains(html, `<tr style="height: 16.05pt">`) {
+		t.Errorf("expected a row of 14.1 + 1.95 points:\n%s", html)
 	}
 }
 
 // TestRowHeightBorders checks that a row of a least height takes the
 // halves of the borders above and below it on top of that height, so that
 // the height is between the borders, as Word does on page 1 of
-// poi/docx/form-footnotes.docx, and that a row of an exact height does
-// not.
+// poi/docx/form-footnotes.docx, and that a row of an exact height holds
+// the border above it and not the border below it, as Word 2024 on the
+// Windows VM does.
 func TestRowHeightBorders(t *testing.T) {
 	table := func(rule string) string {
 		row := `<w:tr><w:trPr><w:trHeight w:val="602"` + rule + `/></w:trPr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr>`
@@ -190,8 +192,13 @@ func TestRowHeightBorders(t *testing.T) {
 		}
 	}
 	html, _ = convertHTML(t, fixture.DOCX(table(` w:hRule="exact"`)))
-	if strings.Count(html, `<tr style="height: 30.1pt">`) != 3 {
-		t.Errorf("expected rows of 30.1 points:\n%s", html)
+	// The layout puts half of each border in each row, so the first row
+	// gives back half of the double border above it and takes half of
+	// the border below it, and the last row has no border below it.
+	for _, want := range []string{`<tr style="height: 29.35pt">`, `<tr style="height: 30.1pt">`, `<tr style="height: 29.73pt">`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q:\n%s", want, html)
+		}
 	}
 }
 

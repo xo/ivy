@@ -277,6 +277,10 @@ type Box struct {
 	// tab stops of -ivy-tab-stops. boxExtra.tab is its stop. Upstream has
 	// no tab stops.
 	isTab bool
+	// bidiLevel is the level of the bidirectional algorithm of a text box
+	// or an atomic inline box plus 1, or 0 when the box has no level. See
+	// splitBidi. Upstream gets the levels from Pango.
+	bidiLevel int8
 
 	// symbolMarker is "disc", "circle" or "square" for the text box of an
 	// outside list marker of that type, with -ivy-font-fallback: browser.
@@ -1565,8 +1569,12 @@ func (b *Box) processTextWhitespace(followingCollapsibleSpace bool) bool {
 		// pass of its own. collapseSpaces does the three in one pass.
 		//
 		// Port: a line feed between two characters of Chinese or
-		// Japanese goes, as CSS Text 3 says (D68, D113).
-		text = collapseSpaces(removeWideSegmentBreaks(text), true)
+		// Japanese goes, as CSS Text 3 says (D68, D113), unless
+		// -ivy-segment-break is space (D127).
+		if !isStr(b.Style.Get("segment_break"), "space") {
+			text = removeWideSegmentBreaks(text)
+		}
+		text = collapseSpaces(text, true)
 	case spaceCollapse:
 		// \r characters were removed/converted earlier.
 		text = collapseSpaces(trimLineFeedBlanks(text), false)

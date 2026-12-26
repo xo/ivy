@@ -698,5 +698,5 @@ func (m *Machine) pathForall(in *interp.Interp) error {
 
 // flatTolerance returns the tolerance of flattening in the device space.
 func (m *Machine) flatTolerance() float64 {
-	return math.Max(0.2, m.gs.flat*resolutionScale/4)
+	return math.Max(0.2, m.gs.flat*m.scale/4)
 }

@@ -650,7 +650,7 @@ func radialParam(s *shading, x, y float64) (float64, bool) {
 // deviceArea returns the rectangle of the device space that a mark can
 // cover: the page, within the bounds of the clip.
 func (m *Machine) deviceArea() [4]float64 {
-	r := [4]float64{0, 0, m.width * resolutionScale, m.height * resolutionScale}
+	r := [4]float64{0, 0, m.width * m.scale, m.height * m.scale}
 	if c := m.gs.clip; c != nil {
 		r = [4]float64{math.Max(r[0], c.bbox[0]), math.Max(r[1], c.bbox[1]), math.Min(r[2], c.bbox[2]), math.Min(r[3], c.bbox[3])}
 	}

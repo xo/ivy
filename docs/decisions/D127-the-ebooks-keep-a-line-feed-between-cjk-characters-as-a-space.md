@@ -48,3 +48,13 @@ The maintainers also decided that `fb2` keeps the language of the book on
 its HTML. calibre gives the HTML of an FB2 book no language, so its CJK
 text takes MS Gothic. The note of 2026-12-17 in D34 chose the font of the
 language over calibre for a text file, and `fb2` follows that note.
+
+On 2026-12-26 round 27 of the review built the three points. Point 1 is
+the property `-ivy-segment-break: space`, which the book style of
+`internal/ebook` sets. Points 2 and 3 are the two patches of round 26.
+With them, `pg24264-images-3.epub` gives 438 pages on Letter, as calibre
+does, in place of 443. The mean score of its pages falls from 32.33 to
+15.03. The worst page is now page 353, at 43.09 in place of 36.62. The
+text of ivy is about two lines ahead of calibre at that page, so a rule of
+dashes at the end of a chapter goes to the end of page 352 in ivy and to
+the top of page 353 in calibre.

@@ -1092,11 +1092,21 @@ func browserLeading(leading float64) float64 {
 // a line the metrics of each font that it draws with, so a fallback font
 // with a larger ascent or descent, such as a font of Georgian, makes the
 // line higher. Pango gives the line the strut of the first font only.
+//
+// With another line height, Chromium places the text by the ascent and
+// the descent of its first font only, and a fallback font does not move
+// the line. The CJK text of gutenberg/epub/pg24264-images-3.epub has a
+// line height of 1.4em, and its lines are 21px apart in calibre, also
+// those with a character of Microsoft YaHei, which is higher than
+// Liberation Serif.
 func browserTextExtents(style *Style, lineHeight float64, m FirstLineMetrics) (top, bottom float64, ok bool) {
-	if !isStr(style.Get("line_normal"), "browser") || !isStr(style.Get("line_height"), "normal") {
+	if !isStr(style.Get("line_normal"), "browser") {
 		return 0, 0, false
 	}
 	_, baseline := strut(style)
+	if !isStr(style.Get("line_height"), "normal") {
+		return baseline, lineHeight - baseline, true
+	}
 	return max(baseline, m.Baseline), max(lineHeight-baseline, m.Height-m.Baseline), true
 }
 

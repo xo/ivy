@@ -317,6 +317,10 @@ func (c *converter) startSection(i int) {
 		s.name = prev.name
 		s.page = prev.page
 		style.set("page", s.name)
+		// The pages that the section starts have its own top and bottom
+		// margins and the distances of its headers and its footers, as
+		// in Word (libreoffice/docx/mixed-orientation.docx).
+		style.set("-ivy-later-page", "s"+strconv.Itoa(i+1))
 		// Word gives the text of a continuous section its own left and
 		// right margins, also on the page of the section before.
 		if d := s.left + s.gutter - s.page.left - s.page.gutter; d != 0 {
@@ -400,14 +404,47 @@ func (c *converter) startSection(i int) {
 		}
 	}
 	s.running = running
-	c.writeRunning(running)
+	indent := ""
+	if prev != nil && s.typ == "continuous" {
+		// the headers and the footers of the pages that the section starts
+		// have the left and the right margins of the section, see
+		// laterPageRules
+		if d := s.left + s.gutter - s.page.left - s.page.gutter; d > 0 {
+			indent += "; margin-left: " + pt(d)
+		}
+		if d := s.right - s.page.right; d > 0 {
+			indent += "; margin-right: " + pt(d)
+		}
+	}
+	c.writeRunning(running, indent)
 	if prev != nil && s.typ == "continuous" {
 		// the section goes on with the page of the section before, and the
 		// pages that it starts show its own headers and footers
+		c.laterPageRules(s, "s"+strconv.Itoa(i+1))
 		return
 	}
 	c.pageBorders(s)
 	c.pageRules(s)
+}
+
+// laterPageRules writes the rules of the page name, of the pages that the
+// continuous section s starts. Word gives such a page the top and the
+// bottom margins of the section, and the distances of its headers and its
+// footers. Its text keeps the left and the right margins of the section
+// on the paper of the page of the section before, as in the Word 2024 PDF
+// of a test file with a continuous section of other margins. The text of
+// the section has those margins in the layout already, as the margins of
+// its element over the page of the section before, so the page keeps the
+// left and the right margins of that page, and the elements of its headers
+// and its footers have the margins of the difference, see writeRunning.
+func (c *converter) laterPageRules(s *section, name string) {
+	page := *s
+	page.name = name
+	page.width, page.height = s.page.width, s.page.height
+	page.left, page.right, page.gutter = s.page.left, s.page.right, s.page.gutter
+	page.bordersName, page.bordersOn = s.page.bordersName, s.page.bordersOn
+	page.titlePg, page.pageRestart = false, false
+	c.pageRules(&page)
 }
 
 // hfKeys are the keys of the headers and the footers of a section.
@@ -431,9 +468,10 @@ func hfSlot(key string) string {
 // shows its own, as Word shows them. Each element is a flow root, so that
 // the space before its first paragraph stays in it. Otherwise a footer
 // that the layout aligns at the bottom of its box moves down by that space.
-func (c *converter) writeRunning(running map[string]string) {
+// indent holds more declarations of the elements, such as their margins.
+func (c *converter) writeRunning(running map[string]string, indent string) {
 	for _, key := range hfKeys {
-		c.w.WriteString(`<div style="position: running(` + hfSlot(key) + `); display: flow-root">`)
+		c.w.WriteString(`<div style="position: running(` + hfSlot(key) + `); display: flow-root` + indent + `">`)
 		if name, ok := running[key]; ok {
 			c.w.WriteString(c.hfHTML[name])
 		}

@@ -42,3 +42,10 @@ Symbol, as `w:sym`. The second paragraph is an item of a list whose bullet
 is the code F094 of Symbol. Symbol does not have the code F094, and Word
 draws it as an empty box. LibreOffice writes each code as a character of
 the private area in a run of the font Symbol.
+
+Word 2024 wrote `split-row.doc` through COM on the Windows VM of the
+review, from a Word file of 10 paragraphs and a table. The table has one
+row of two cells with red borders of 3 points. The first cell holds 70
+lines, so a page breaks the row. Word draws the borders of the cells at the
+break, at the bottom of page 1 and at the top of page 2.
+`split_row_test.go` checks these borders.

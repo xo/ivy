@@ -25,7 +25,7 @@ func (m *Machine) emitPage(err error) {
 		err = m.dev.Err()
 	}
 	if len(m.pages) < maxPages {
-		m.pages = append(m.pages, Page{Width: m.width, Height: m.height, List: m.dev, Err: err})
+		m.pages = append(m.pages, Page{Width: m.width, Height: m.height, Scale: m.scale, List: m.dev, Err: err})
 	}
 	m.dev = newRecorder(m.lim)
 	m.applied = nil
@@ -49,7 +49,8 @@ func (m *Machine) setupPageDevice() {
 	m.pageDevice = d
 	m.updatePageDevice()
 	pd := d.Dict()
-	res, _ := m.in.NewArray([]interp.Object{interp.Int(300), interp.Int(300)})
+	r := interp.Number(m.cfg.Setup.Resolution)
+	res, _ := m.in.NewArray([]interp.Object{r, r})
 	pd.PutName("HWResolution", res)
 	pd.PutName("ImagingBBox", interp.Null)
 	pd.PutName("Policies", m.in.NewDict(4))
@@ -146,6 +147,7 @@ func (m *Machine) opsPage() {
 		return nil
 	})
 	in.Define("currentpagedevice", func(*interp.Interp) error {
+		m.readsDevice = true
 		in.Push(m.pageDevice)
 		return nil
 	})

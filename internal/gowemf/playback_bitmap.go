@@ -112,6 +112,17 @@ type RasterBackend interface {
 	DrawRaster(r RasterDraw, clip Clip) error
 }
 
+// ivy: GroupBackend is a Backend that draws the shapes between BeginGroup
+// and EndGroup onto a layer of their own, and then draws the layer with an
+// opacity, from 0 to 1. The shapes of the layer do not blend with each
+// other where they overlap. GDI+ draws a line and its custom line caps with
+// a translucent pen so, as one shape (change 26).
+type GroupBackend interface {
+	Backend
+	BeginGroup(opacity float64) error
+	EndGroup() error
+}
+
 func (p *player) blit(b blit) error {
 	op := RasterOperation(b.rop >> 16)
 	_, hasRaster := backendAs[RasterBackend](p.backend)

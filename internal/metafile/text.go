@@ -61,16 +61,68 @@ type realFace struct {
 // for.
 type fontSet struct {
 	db *svg.FontDatabase
+	// first is the number of the faces at the start of db that come from
+	// the font files of the program, which fontdb.Covering looks at first.
+	first int
+
+	// mu guards fallbacks.
+	mu sync.Mutex
+	// fallbacks holds the face that draws a character that the face of a
+	// run lacks, or nil when no face draws it.
+	fallbacks map[fallbackKey]*realFace
+}
+
+// fallbackKey identifies the fallback face of a character in a style.
+type fallbackKey struct {
+	r      rune
+	weight uint16
+	italic bool
 }
 
 // newFontSet returns the fonts of a picture: db, or the fonts of the
 // program when db is nil.
 func newFontSet(db *svg.FontDatabase, cfg ivy.Config) *fontSet {
+	first := 0
 	if db == nil {
-		db = fontdb.Of(cfg)
+		db, first = fontdb.Load(cfg.Fonts, cfg.SystemFonts, cfg.Limits.WithDefaults(), cfg.Log())
 	}
-	return &fontSet{db: db}
+	return &fontSet{db: db, first: first}
 }
+
+// fallback returns the face that draws r in the style of req, for a
+// character that the face of a run lacks, or nil when no face draws it.
+// GDI draws such a character with a linked font, so that Arabic text in
+// Carlito shows its letters and not the empty glyph of Carlito.
+func (fs *fontSet) fallback(req gowemf.FontRequest, r rune) *realFace {
+	weight := uint16(400)
+	if req.Weight > 0 {
+		weight = uint16(min(max(req.Weight, 100), 900))
+	}
+	key := fallbackKey{r: r, weight: weight, italic: req.Italic}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if f, ok := fs.fallbacks[key]; ok {
+		return f
+	}
+	var f *realFace
+	if id, ok := fontdb.Covering(fs.db, fs.first, r); ok {
+		if s, ok := fontdb.Styled(fs.db, id, weight, req.Italic); ok && fontdb.Draws(fs.db, s, r) {
+			id = s
+		}
+		f = realize(fs.db, id)
+	}
+	if fs.fallbacks == nil {
+		fs.fallbacks = make(map[fallbackKey]*realFace)
+	}
+	if len(fs.fallbacks) >= maxFallbacks {
+		clear(fs.fallbacks)
+	}
+	fs.fallbacks[key] = f
+	return f
+}
+
+// maxFallbacks is the number of fallback faces that a picture keeps.
+const maxFallbacks = 256
 
 // genericFamily returns the generic family of a font of GDI, from its name or
 // its pitch and family (MS-WMF 2.2.2.14).
@@ -338,6 +390,107 @@ func mirror(r rune) rune {
 	return r
 }
 
+// symbolCharset is SYMBOL_CHARSET of MS-WMF 2.1.1.5. The characters of a
+// symbol font, such as Wingdings, are its own, so they take no fallback.
+const symbolCharset = 2
+
+// part is a range of the elements of a run that one face draws.
+type part struct {
+	tf         textFont
+	start, end int
+}
+
+// neutral reports whether the character r goes with the face of the
+// characters before it: a control or format character, a space or a mark.
+func neutral(r rune) bool {
+	return r <= ' ' || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Mn, unicode.Me, unicode.Zs)
+}
+
+// parts splits a run into the ranges of elements that one face draws: the
+// face of the run, or a fallback face for the characters that the face of
+// the run lacks. A run of glyph indexes, a run of a symbol font, and a
+// character of the private use area take no fallback.
+func (b *backend) parts(tf textFont, run gowemf.TextRun) []part {
+	n := len(run.Text)
+	whole := []part{{tf: tf, start: 0, end: n}}
+	if run.Glyphs || run.Font.CharSet == symbolCharset || n == 0 {
+		return whole
+	}
+	var out []part
+	cur, start := tf.realFace, 0
+	for i := 0; i < n; i++ {
+		r, step := rune(run.Text[i]), 1
+		if utf16.IsSurrogate(r) && i+1 < n {
+			if p := utf16.DecodeRune(r, rune(run.Text[i+1])); p != unicode.ReplacementChar {
+				r, step = p, 2
+			}
+		}
+		face := cur
+		if !neutral(r) {
+			face = tf.realFace
+			if _, ok := tf.face.Glyph(r); !ok && !unicode.Is(unicode.Co, r) {
+				if fb := b.pic.fonts.fallback(run.Font, r); fb != nil {
+					if _, ok := fb.face.Glyph(r); ok {
+						face = fb
+					}
+				}
+			}
+		}
+		if face != cur && i > start {
+			out = append(out, part{tf: tf.with(cur, run.Font), start: start, end: i})
+			start = i
+		}
+		cur = face
+		i += step - 1
+	}
+	if len(out) == 0 && cur == tf.realFace {
+		return whole
+	}
+	return append(out, part{tf: tf.with(cur, run.Font), start: start, end: n})
+}
+
+// with returns the font of a run in the face f: tf itself for its own
+// face, or f at the size of tf. A fallback face takes the width of the
+// request, if it has one, and else its own width.
+func (tf textFont) with(f *realFace, req gowemf.FontRequest) textFont {
+	if f == tf.realFace {
+		return tf
+	}
+	out := textFont{realFace: f, em: tf.em, scaleX: 1}
+	if w := float32(math.Abs(req.Width)); w > 0 && f.avg > 0 {
+		out.scaleX = w / (f.avg * tf.em)
+	}
+	if !(out.scaleX > 0) || math.IsInf(float64(out.scaleX), 0) {
+		out.scaleX = 1
+	}
+	return out
+}
+
+// subRun returns the elements of run from start to end.
+func subRun(run gowemf.TextRun, start, end int) gowemf.TextRun {
+	sub := run
+	sub.Text = run.Text[start:end]
+	if run.Levels != nil {
+		sub.Levels = run.Levels[start:end]
+	}
+	if len(run.Origins) >= end {
+		sub.Origins = run.Origins[start:end]
+	}
+	if len(run.Advances) >= end {
+		sub.Advances = run.Advances[start:end]
+	}
+	return sub
+}
+
+// advances returns the advance of each element of run in the font tf.
+func (tf textFont) advances(run gowemf.TextRun) []float64 {
+	if shaped, ok := tf.shape(run); ok {
+		return shaped.advances
+	}
+	_, adv, _ := tf.glyphs(run)
+	return adv
+}
+
 // MeasureText satisfies the gowemf.TextBackend interface.
 func (b *backend) MeasureText(run gowemf.TextRun) (gowemf.TextMetrics, error) {
 	if err := b.ctx.Err(); err != nil {
@@ -347,11 +500,9 @@ func (b *backend) MeasureText(run gowemf.TextRun) (gowemf.TextMetrics, error) {
 	if !ok {
 		return gowemf.TextMetrics{Advances: make([]float64, len(run.Text))}, nil
 	}
-	adv := []float64(nil)
-	if shaped, ok := tf.shape(run); ok {
-		adv = shaped.advances
-	} else {
-		_, adv, _ = tf.glyphs(run)
+	adv := make([]float64, len(run.Text))
+	for _, p := range b.parts(tf, run) {
+		copy(adv[p.start:p.end], p.tf.advances(subRun(run, p.start, p.end)))
 	}
 	return gowemf.TextMetrics{
 		Ascent:   float64(tf.ascent * tf.em),
@@ -384,61 +535,14 @@ func (b *backend) DrawText(run gowemf.TextRun, clip gowemf.Clip) error {
 	if !run.Glyphs {
 		text, offsets = runText(run.Text)
 	}
-	// rangeOf returns the bytes of text from the element i to the element
-	// end
-	rangeOf := func(i, end int) (int, int) {
-		if offsets == nil {
-			return 0, 0
-		}
-		return offsets[i], offsets[end]
-	}
-	var glyphs []display.Glyph
-	if shaped, ok := tf.shape(run); ok {
-		// the glyphs of a cluster are placed from the origin of its first
-		// element, and the cluster covers the elements up to the next
-		// element with glyphs
-		for i, cluster := range shaped.glyphs {
-			if len(cluster) == 0 {
-				continue
-			}
-			end := i + 1
-			for end < len(shaped.glyphs) && len(shaped.glyphs[end]) == 0 {
-				end++
-			}
-			start, stop := rangeOf(i, end)
-			o := run.Origins[i]
-			for _, g := range cluster {
-				g.X += float32(o.X)
-				g.Y += float32(o.Y)
-				g.Start, g.End = start, stop
-				glyphs = append(glyphs, g)
-			}
-		}
-	} else {
-		gids, _, draw := tf.glyphs(run)
-		glyphs = make([]display.Glyph, 0, len(gids))
-		for i, gid := range gids {
-			if draw[i] {
-				o := run.Origins[i]
-				start, end := rangeOf(i, i+1)
-				glyphs = append(glyphs, display.Glyph{ID: gid, X: float32(o.X), Y: float32(o.Y), Start: start, End: end})
-			}
-		}
-	}
-	glyph := okage.TransformFromScale(tf.scaleX, 1)
-	if run.Font.Italic && !tf.italic {
-		// a face that is not italic slants for an italic font
-		glyph = glyph.PostConcat(okage.TransformFromSkew(-0.2, 0))
-	}
-	if o := run.Font.Orientation; o != 0 {
-		// the orientation turns each glyph counterclockwise, and y is down
-		glyph = glyph.PostRotate(float32(-o * 180 / math.Pi))
-	}
+	parts := b.parts(tf, run)
 	b.clipped(clip, func() {
 		b.d.Save()
 		defer b.d.Restore()
 		b.d.Concat(transform(run.Transform))
-		b.d.FillGlyphs(display.GlyphRun{Face: tf.face, Size: tf.em, Glyphs: glyphs, Transform: glyph, Text: text}, shader)
+		for _, p := range parts {
+			b.drawPart(p, run, text, offsets, shader)
+		}
 		var width float64
 		for _, a := range run.Advances {
 			width += a
@@ -457,4 +561,69 @@ func (b *backend) DrawText(run gowemf.TextRun, clip gowemf.Clip) error {
 		}
 	})
 	return nil
+}
+
+// drawPart draws the elements of a part of run in the face of the part.
+// text is the text of the whole run, and offsets holds the byte of text
+// where each element starts. Both are nil for a run of glyph indexes.
+func (b *backend) drawPart(p part, run gowemf.TextRun, text string, offsets []int, shader okage.Shader) {
+	tf := p.tf
+	sub := subRun(run, p.start, p.end)
+	// base is the byte of text where the part starts, and the text of the
+	// part ends at stop
+	base, stop := 0, 0
+	if offsets != nil {
+		base, stop = offsets[p.start], offsets[p.end]
+	}
+	// rangeOf returns the bytes of the text of the part from the element i
+	// of the part to the element end
+	rangeOf := func(i, end int) (int, int) {
+		if offsets == nil {
+			return 0, 0
+		}
+		return offsets[p.start+i] - base, offsets[p.start+end] - base
+	}
+	var glyphs []display.Glyph
+	if shaped, ok := tf.shape(sub); ok {
+		// the glyphs of a cluster are placed from the origin of its first
+		// element, and the cluster covers the elements up to the next
+		// element with glyphs
+		for i, cluster := range shaped.glyphs {
+			if len(cluster) == 0 {
+				continue
+			}
+			end := i + 1
+			for end < len(shaped.glyphs) && len(shaped.glyphs[end]) == 0 {
+				end++
+			}
+			start, stop := rangeOf(i, end)
+			o := sub.Origins[i]
+			for _, g := range cluster {
+				g.X += float32(o.X)
+				g.Y += float32(o.Y)
+				g.Start, g.End = start, stop
+				glyphs = append(glyphs, g)
+			}
+		}
+	} else {
+		gids, _, draw := tf.glyphs(sub)
+		glyphs = make([]display.Glyph, 0, len(gids))
+		for i, gid := range gids {
+			if draw[i] {
+				o := sub.Origins[i]
+				start, end := rangeOf(i, i+1)
+				glyphs = append(glyphs, display.Glyph{ID: gid, X: float32(o.X), Y: float32(o.Y), Start: start, End: end})
+			}
+		}
+	}
+	glyph := okage.TransformFromScale(tf.scaleX, 1)
+	if run.Font.Italic && !tf.italic {
+		// a face that is not italic slants for an italic font
+		glyph = glyph.PostConcat(okage.TransformFromSkew(-0.2, 0))
+	}
+	if o := run.Font.Orientation; o != 0 {
+		// the orientation turns each glyph counterclockwise, and y is down
+		glyph = glyph.PostRotate(float32(-o * 180 / math.Pi))
+	}
+	b.d.FillGlyphs(display.GlyphRun{Face: tf.face, Size: tf.em, Glyphs: glyphs, Transform: glyph, Text: text[base:stop]}, shader)
 }

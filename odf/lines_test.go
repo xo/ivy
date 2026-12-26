@@ -98,3 +98,35 @@ func TestTextLineMultiple(t *testing.T) {
 		t.Errorf("expected no multiple for a line of a fixed height, got: %s", p)
 	}
 }
+
+// TestTextLineNumbersFrames checks that text:count-in-text-boxes numbers
+// the lines of a text box in a frame as a character from 1, apart from the
+// lines of the text, as LibreOffice 26 does, and that the lines of a frame
+// of another anchor and of a text without the attribute have no numbers
+// of their own (D56).
+func TestTextLineNumbersFrames(t *testing.T) {
+	const own = "-ivy-line-numbers: 14.15pt 1 1 continuous left object-bottom own"
+	frame := func(anchor string) string {
+		return `<text:p text:style-name="Body">Text <draw:frame text:anchor-type="` + anchor + `" svg:width="4cm">` +
+			`<draw:text-box><text:p>In the frame</text:p></draw:text-box></draw:frame></text:p>`
+	}
+	for _, tt := range []struct {
+		name, attr, anchor string
+		want               bool
+	}{
+		{"as-char", ` text:count-in-text-boxes="true"`, "as-char", true},
+		{"false", ` text:count-in-text-boxes="false"`, "as-char", false},
+		{"default", "", "as-char", false},
+		{"paragraph", ` text:count-in-text-boxes="true"`, "paragraph", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			edit := func(s string) string {
+				return strings.Replace(s, "</office:styles>", `<text:linenumbering-configuration`+tt.attr+`/></office:styles>`, 1)
+			}
+			html, _ := odtHTML(t, odtWith(frame(tt.anchor), "", edit))
+			if got := strings.Contains(html, own); got != tt.want {
+				t.Errorf("got the numbers of the frame %v, want %v:\n%s", got, tt.want, html)
+			}
+		})
+	}
+}

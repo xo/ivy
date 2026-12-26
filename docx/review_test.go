@@ -996,7 +996,7 @@ func TestContinuousHeaders(t *testing.T) {
 	html, css := convertHTML(t, fixture.DOCX(body,
 		fixture.WordPart{ID: "rIdH1", Type: "header", Name: "word/header1.xml", Data: header("First header")},
 		fixture.WordPart{ID: "rIdH2", Type: "header", Name: "word/header2.xml", Data: header("Second header")}))
-	if strings.Count(html, `style="page: s1"`) != 2 {
+	if strings.Count(html, `style="page: s1`) != 2 || !strings.Contains(html, "-ivy-later-page: s2") {
 		t.Errorf("expected both sections on the page s1, got:\n%s", html)
 	}
 	if strings.Count(html, `running(header-default)`) != 2 || !strings.Contains(html, "Second header") {
@@ -1181,20 +1181,21 @@ func TestSplitRowBorders(t *testing.T) {
 // height is cut at the bottom of the row, as Word cuts the empty
 // paragraphs of 15 points in the rows of 22 points of
 // poi/docx/stress001.docx, and that the next block starts below the row.
+// The row takes the bottom margin of its cell below its height.
 func TestExactRowClip(t *testing.T) {
 	p := `<w:p><w:r><w:rPr><w:sz w:val="30"/></w:rPr><w:t>Line</w:t></w:r></w:p>`
 	body := `<w:tbl><w:tblPr><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
 		`<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:hRule="exact" w:val="400"/></w:trPr>` +
 		`<w:tc>` + p + p + p + `</w:tc></w:tr></w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p>` + letterSection
 	html, _ := convertHTML(t, fixture.DOCX(body))
-	if !strings.Contains(html, `<div style="max-height: 16pt; overflow: hidden">`) {
-		t.Errorf("expected the content of the cell in a box of 16 points that cuts it:\n%s", html)
+	if !strings.Contains(html, `<div style="max-height: 18pt; overflow: hidden">`) {
+		t.Errorf("expected the content of the cell in a box of 18 points that cuts it:\n%s", html)
 	}
 	d, err := Open(t.Context(), bytes.NewReader(fixture.DOCX(body)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The row is 20 points high, from 72 to 92 points. Without the cut,
+	// The row is 22 points high, from 72 to 94 points. Without the cut,
 	// the three lines of 15 points end below 120 points.
 	if box := inkBox(render(t, d, 0), image.Rect(72, 60, 400, 140)); box.Max.Y > 106 {
 		t.Errorf("expected the row and the next line to end above 106 points, got the ink %v", box)

@@ -91,6 +91,7 @@ one of its functions.
 | none | | `part.go` | 254 | The pages of a part of a long document. See "The document" |
 | none | | `objects.go` | 232 | The metafiles of Windows, the objects of a `Source`, and the boxes of display lists. See "The metafiles and the objects" |
 | none | | `css_ivy.go`, `layout_tabs.go`, `layout_page_fit.go`, `text_autospace.go`, `layout_word.go`, `layout_turn.go` | 907 | The properties that ivy adds for the word processors. See "The properties of ivy" |
+| none | | `layout_bidi.go` | 332 | The bidirectional algorithm of the lines, which upstream gets from Pango |
 | `tests/testing_utils.py` | | `testing_utils_test.go` | 641 | Ported, without `tree_position` |
 | `tests/test_boxes.py` | 1280 | `formatting_structure_build_test.go` | 649 | Ported. The tests that need the layout are in `layout_page_test.go` |
 | `tests/test_text.py` | 1671 | `text_line_break_test.go`, `layout_text_test.go` | 1533 | The tests that split lines and the tests of `text-transform`, then the tests that need the layout |
@@ -765,7 +766,14 @@ style sheet names each one with the prefix `-ivy-`, such as
       align left, and no width at the other stops. After the line, the
       layout places each tab again, from left to right. A line with a tab
       to a stop that does not align left can go past the width of the
-      line. The tabs of a right-to-left text keep `tab-size`.
+      line.
+   6. In a line from right to left, the positions are measured from the
+      right edge of the margin box. The layout places the tabs in the
+      logical order of the line, before the bidirectional algorithm puts
+      the boxes in their visual order. So a stop that aligns right puts
+      the end of the text after the tab, at its left side, at the stop, as
+      Word draws the page numbers of a table of contents from right to
+      left (`poi/docx/stress004.docx`).
 2. `-ivy-margin-box-fit` is `none`, the initial value, or `grow`. With
    `grow` on a page, when the content of the margin boxes at the top or at
    the bottom of the page is taller than its margin, the margin grows to
@@ -812,8 +820,8 @@ style sheet names each one with the prefix `-ivy-`, such as
    value, starts a section. After a page is laid out, the layout numbers
    the line boxes of the in-flow blocks of the root box. The lines of a
    table, a float, a flex or grid item, an absolutely positioned box, a
-   running element, a margin box and a footnote have no number. A line
-   with no height has no number, and a line of a block with `none` does
+   running element, a margin box and a footnote have no number, except
+   with `own`, see below. A line with no height has no number, and a line of a block with `none` does
    not count. The first line of the document has the first number. Each
    next line has the next number, but the first line of a page with
    `page`, and the first line of a section with `section`, has the first
@@ -823,18 +831,27 @@ style sheet names each one with the prefix `-ivy-`, such as
    baseline of its line. The numbers are text boxes in an anonymous block
    that is the last child of the root box of the page. The state of the
    numbers at the end of a page goes to the next page with the state of
-   the pages. Four keywords can follow the four values, in any order. The
+   the pages. Five keywords can follow the four values, in any order. The
    side is `left`, the default, `right`, `inner` or `outer`. `inner` and
    `outer` take the side of the page. With `no-empty`, an empty line does
    not count. With `reset`, the first line of the box takes the first
    number. With `object-bottom`, the number of a line that holds no text
    and one or more atomic boxes, such as pictures, has its baseline at the
-   bottom of the lowest border box of those boxes. `docx`, `msdoc`, `odf`
+   bottom of the lowest border box of those boxes. With `own` on a float,
+   an inline block or an absolutely positioned box, the box numbers its
+   lines apart from the other lines: its first line takes the first
+   number, the numbers go on through its in-flow blocks, and they are at
+   the distance from the content of the box, in its style. The lines of
+   the box do not change the count of the other lines. The lines of such
+   a box in a line come before the number of that line. `own` on another
+   box changes nothing. `docx`, `msdoc`, `odf`
    and `rtf` read the numbering of the lines of their sections. `odf`
    gives the side, `no-empty` and `reset` from `text:number-position`,
    `text:count-empty-lines` and `text:line-number`. It always gives
    `object-bottom`, because LibreOffice draws the number of a line that
-   holds only an object at the bottom of the object.
+   holds only an object at the bottom of the object. With
+   `text:count-in-text-boxes`, `odf` gives `own` to the text box of a
+   frame as a character, which LibreOffice numbers from 1 (D56).
 7. `-ivy-line-multiple` is `none`, the initial value, or a number that is
    not negative: the multiple of a single line that the line height of a
    word processor is (D56). With a number m of 1 or more, the text of a
@@ -1013,9 +1030,13 @@ style sheet names each one with the prefix `-ivy-`, such as
     them on the page. With `css`, the whole block goes to the next page,
     as upstream does. With `browser`, the page keeps the lines that
     `orphans` needs, and the next page takes the rest, as Chromium breaks
-    the block. `ebook.BrowserStyle` gives it to the ebooks, CHM, text and
+    the block. With `browser`, the empty line after a line break and
+    white space at the end of a block does not count for `widows`, and it
+    does not break the page, because Chromium makes no line of it. The
+    asterisms of `gutenberg/mobi/pg11-images-kf8.mobi` end in this way.
+    `ebook.BrowserStyle` gives it to the ebooks, CHM, text and
     Markdown, which calibre or Chrome lay out. The property is inherited.
-    See `widowsBrowser`.
+    See `widowsBrowser` and `phantomLine`.
 21. `-ivy-advance-grid` is `none`, the initial value, or a length that is
     not negative. With a length, the layout rounds the advance of each
     glyph to the nearest multiple of the length, before it adds the letter
@@ -1112,6 +1133,46 @@ style sheet names each one with the prefix `-ivy-`, such as
     `right`. The text of such a cell does not break across pages. `docx`,
     `msdoc` and `odf` give the property to the cells whose text turns.
     See `layout_turn.go`.
+29. `-ivy-later-page` is `auto`, the initial value, or a name of a page,
+    as for `page`. With a name, each page that starts inside the box,
+    after a page break that is forced or not, takes that name, with the
+    rules of `@page` of the name. The name does not start a page: the box
+    keeps the page name of `page`, and the first part of the box stays on
+    the page before. In CSS a change of the page name forces a page break.
+    A blank page keeps its name. A page that holds the rest of a page
+    float takes the name too, and the flow goes on on it, because the name
+    is not the name of the flow. The layout finds the deepest box where
+    the page starts, so a box inside the box can give another name. The
+    property is inherited. `docx` gives it to a continuous section, so
+    that the pages that the section starts have the top and the bottom
+    margins and the headers of the section, as in Word. See `laterPage`.
+30. `-ivy-later-background-size` is `none`, the initial value, or a value
+    of `background-size`. With a value, each part of a box that a page or
+    a column break splits, after the first part, has that background
+    size. The first part keeps `background-size`. The property is not
+    inherited. `docx` gives it to the endnotes, so that the line of the
+    separator of the continued endnotes goes across the column, as Word
+    draws it. See `laterStyle`.
+31. `-ivy-segment-break` is `auto`, the initial value, or `space`. With
+    `auto`, a line feed of `white-space: normal` or `nowrap` between two
+    characters of Chinese or Japanese goes, with the spaces and the tabs
+    around it, as CSS Text 3 says (D68). With `space`, such a line feed
+    is a space like any other line feed. Chromium of calibre keeps it as
+    a space, and `gutenberg/epub/pg24264-images-3.epub` then gets the page
+    count of calibre (D127). The book style of `internal/ebook` sets
+    `space`, and the other formats keep `auto`. The property is
+    inherited. See `processTextWhitespace`.
+32. `-ivy-first-line-spaces` is `hang`, the initial value, or `keep`. With
+    `keep`, the spaces at the end of the first line of a block keep their
+    width, where `white-space: pre-wrap` hangs them. This applies only
+    when the last text of the line runs from left to right, so that the
+    spaces are at its right. The boxes at their left move to the left by
+    their width. A justified line keeps its spaces hanging. PowerPoint
+    sets the first line of a paragraph from right to left with a bullet in
+    this way: the spaces stay between the text and the bullet (page 11 of
+    `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`).
+    `internal/drawingml` gives it to such a paragraph. The property is
+    inherited. See `keepFirstLineSpaces`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the
@@ -1329,8 +1390,20 @@ Each guard is marked with `Port:` in the code.
    after each space, which is the result that upstream gets. Upstream
    writes a zero-width space after a single space to get its word spacing.
    The port does not need it.
-9. The runs of a line from right to left are in the reverse order. Pango
-   orders the runs with the levels of the bidirectional algorithm.
+9. The port has no Pango, which gives upstream the levels of the
+   bidirectional algorithm of Unicode (UAX #9) and the visual order of the
+   runs. `layout_bidi.go` gives each paragraph its levels with the
+   package `bidi` of okage, when the paragraph is from right to left or
+   holds a character from right to left. A text box that holds more than
+   one level becomes one text box for each level, and takes the direction
+   of its level, so that it is shaped in that direction. The layout lays
+   out each line in its logical order from the left, with its tabs and its
+   justification, and then puts its leaves in their visual order with
+   rule L2. An inline box whose direction is not the direction of its
+   parent is an isolate, as an element with the attribute `dir` is in a
+   browser. The port has no `unicode-bidi`. Upstream reverses the order of
+   the boxes of each line from right to left. Inside one text box of one level, the runs of a line
+   from right to left are in the reverse order.
 10. The language does not change the opportunities to break the lines.
     Pango tailors the rules for some languages. Thai text breaks between
     the words of the dictionary of ICU in `internal/thaidict`, in every

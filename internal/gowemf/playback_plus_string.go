@@ -26,9 +26,17 @@ const (
 //     em and the tracking is 1.03, the values of the default format of
 //     GDI+.
 //   - The text is clipped to the rectangle, unless the format sets NoClip
-//     or the rectangle is empty.
+//     or the rectangle is empty. ivy: a line wider than the rectangle is
+//     trimmed first, by characters or by words, as the Trimming of the
+//     format asks (change 27).
 //   - A vertical format turns the layout and the glyphs a quarter turn
-//     clockwise. The lines run down, and the next line is at the left.
+//     clockwise, and the lines run down. ivy: the next line is at the
+//     right, and with RightToLeft at the left, as GDI+ draws
+//     emf/testdata/emfplus-strings.emf (change 27).
+//   - ivy: the characters of each line are put in the order of the Unicode
+//     Bidirectional Algorithm, with the paragraph level 1 for RightToLeft
+//     and 0 otherwise. GDI+ draws the period at the end of a line of
+//     English text with RightToLeft at its left (change 27).
 func (p *player) plusDrawString(c Command, v PlusText) error {
 	r := c.Source
 	tb, ok := backendAs[TextBackend](p.backend)
@@ -63,8 +71,8 @@ func (p *player) plusDrawString(c Command, v PlusText) error {
 	clipBox, clipM := box, m
 	if format.Flags&plusStringVertical != 0 {
 		// a vertical format turns the layout a quarter turn clockwise: the
-		// lines run down, and the first line is at the right of the
-		// rectangle
+		// lines run down, and the top of the turned rectangle is at its
+		// right
 		turn := Matrix{M12: 1, M21: -1, Dx: box.X + box.Width, Dy: box.Y}
 		m = turn.Then(m)
 		box = Box{Width: box.Height, Height: box.Width}
@@ -95,7 +103,10 @@ func (p *player) plusDrawString(c Command, v PlusText) error {
 	for i := range text {
 		text[i] = u16(v.UTF16[2*i:])
 	}
-	metrics, err := tb.MeasureText(TextRun{Font: font, Text: text, Transform: m})
+	// ivy: the levels of the Unicode Bidirectional Algorithm (change 27)
+	rtl := format.Flags&plusStringRightToLeft != 0
+	levels := textLevels(text, false, rtl)
+	metrics, err := tb.MeasureText(TextRun{Font: font, Text: text, Levels: levels, Transform: m})
 	if err != nil {
 		return err
 	}
@@ -117,10 +128,27 @@ func (p *player) plusDrawString(c Command, v PlusText) error {
 	width := box.Width - lead - trail
 	wrap := box.Width > 0 && format.Flags&plusStringNoWrap == 0
 	lines := plusBreakLines(text, advances, width, wrap)
+	if box.Width > 0 && box.Height > 0 {
+		// ivy: the default format of GDI+ trims by characters (change 27)
+		trimming := uint32(1)
+		if v.FormatID != 0xffffffff {
+			trimming = format.Trimming
+		}
+		for i := range lines {
+			lines[i] = plusTrim(text, advances, lines[i], width, trimming)
+		}
+	}
 	lineHeight := metrics.Ascent + metrics.Descent
 	align, lineAlign := format.Alignment, format.LineAlignment
-	if format.Flags&plusStringRightToLeft != 0 && align != 1 {
+	if rtl && align != 1 {
 		align = 2 - min(align, 2)
+	}
+	// ivy: the lines of a vertical format without RightToLeft go from the
+	// left of the rectangle to its right, which is from the bottom of the
+	// turned rectangle to its top (change 27)
+	upward := format.Flags&plusStringVertical != 0 && !rtl && box.Height > 0
+	if upward {
+		lineAlign = 2 - min(lineAlign, 2)
 	}
 	top := box.Y
 	if box.Height > 0 {
@@ -149,11 +177,18 @@ func (p *player) plusDrawString(c Command, v PlusText) error {
 				x += width - line.width
 			}
 		}
-		y := top + float64(i)*lineHeight + metrics.Ascent
+		row := i
+		if upward {
+			row = len(lines) - 1 - i
+		}
+		y := top + float64(row)*lineHeight + metrics.Ascent
 		k := line.end - line.start
 		run := TextRun{Font: font, Text: text[line.start:line.end], Transform: m, Paint: *paint,
 			Origins: make([]Point, k), Advances: advances[line.start:line.end]}
-		for j := range run.Origins {
+		if levels != nil {
+			run.Levels = levels[line.start:line.end]
+		}
+		for _, j := range displayOrder(run.Text, false, run.Levels) {
 			run.Origins[j] = Point{x, y}
 			x += run.Advances[j]
 		}
@@ -172,6 +207,39 @@ func (p *player) plusDrawString(c Command, v PlusText) error {
 type plusLine struct {
 	start, end int
 	width      float64
+}
+
+// plusTrim returns the line cut to fit width as the trimming of a string
+// format asks: 1 keeps the characters that fit whole, and 2 keeps the words
+// that fit whole, or the characters when no word fits. Another trimming
+// keeps the line, which the rectangle clips. ivy: GDI+ draws "jumps ov"
+// and not "jumps ove" for a line of NoWrap in
+// emf/testdata/emfplus-strings.emf (change 27).
+func plusTrim(text []uint16, advances []float64, line plusLine, width float64, trimming uint32) plusLine {
+	if line.width <= width || (trimming != 1 && trimming != 2) {
+		return line
+	}
+	end, w := line.start, 0.0
+	for end < line.end && w+advances[end] <= width+1e-9 {
+		w += advances[end]
+		end++
+	}
+	if trimming == 2 {
+		for k := end; k > line.start; k-- {
+			if k < line.end && text[k] == ' ' {
+				end = k
+				break
+			}
+		}
+	}
+	out := plusLine{start: line.start, end: end}
+	for k := line.start; k < end; k++ {
+		out.width += advances[k]
+	}
+	for k := end; k > line.start && text[k-1] == ' '; k-- {
+		out.width -= advances[k-1]
+	}
+	return out
 }
 
 // plusBreakLines breaks text into lines at line feeds, and, if wrap is set,

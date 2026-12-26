@@ -108,7 +108,9 @@ func TestNumberFormatsEastAsian(t *testing.T) {
 // TestNoteSeparators checks the separators of the notes: the paragraph of
 // the separator takes a line of its font above the notes, with the line of
 // the separator 0.6 of that line from its top, as the PDF of Word 2024
-// shows. A line of Calibri of 11 points is 13.43 points high.
+// shows. A line of Calibri of 11 points is 13.43 points high. The parts of
+// the endnotes on the next pages draw the line across the column, as the
+// separator of continuation of Word.
 func TestNoteSeparators(t *testing.T) {
 	styles := fixture.WordPart{ID: "rIdS", Type: "styles", Name: "word/styles.xml", Data: fixture.WordXML("w:styles",
 		`<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault>`+
@@ -119,7 +121,7 @@ func TestNoteSeparators(t *testing.T) {
 	body := `<w:p><w:r><w:t>Text</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p>`
 	_, sheet := convertHTML(t, fixture.DOCX(body, styles, endnotes))
 	for _, want := range []string{
-		".endnotes { margin-top: 0; border-top: none; padding-top: 13.43pt; background-position: 0 7.81pt; box-decoration-break: clone }",
+		".endnotes { margin-top: 0; border-top: none; padding-top: 13.43pt; background-position: 0 7.81pt; box-decoration-break: clone; -ivy-later-background-size: 100% 0.5pt }",
 		// Without a separator, the footnotes take the default paragraph,
 		// whose spacing after is 8 points and whose line is 1.08 lines.
 		"@page { @footnote { margin-top: 0; border-top: none; padding-top: 22.49pt; background-position: 0 7.81pt } }",

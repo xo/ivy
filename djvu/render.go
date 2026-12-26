@@ -252,13 +252,13 @@ func (p *Page) composite(ctx context.Context, size image.Point) (*image.RGBA, er
 
 // fit returns size, made smaller until the composite is within the
 // limits. A pixel of the composite takes 4 bytes, and its coverage and its
-// color 6 more while the page builds.
+// colors 18 more while the page builds.
 func (p *Page) fit(size image.Point) (image.Point, error) {
 	lim := p.d.lim
 	in := p.p.Info
 	for range 64 {
 		cells := int64(size.X) * int64(size.Y)
-		if cells <= lim.MaxPixels && 10*cells <= lim.MaxMemory {
+		if cells <= lim.MaxPixels && 22*cells <= lim.MaxMemory {
 			return size, nil
 		}
 		size = image.Pt(max(1, size.X*7/8), max(1, size.Y*7/8))
@@ -373,8 +373,11 @@ func (s source) plane(width, height int, r float64) (*plane, error) {
 		return nil, nil
 	}
 	rx, ry := ratio(width, height, s.w, s.h)
+	// a layer starts at the bottom left corner of the page, as the
+	// coordinates of DjVu do, so that its top row can reach above the page
+	top := float64(height) - float64(s.h)*ry
 	if s.img != nil {
-		return &plane{w: s.w, h: s.h, n: 4, pix: s.img.Pix, ox: rx / 2, oy: ry / 2, sx: rx, sy: ry}, nil
+		return &plane{w: s.w, h: s.h, n: 4, pix: s.img.Pix, ox: rx / 2, oy: top + ry/2, sx: rx, sy: ry}, nil
 	}
 	scale := 1
 	for scale < 16 && float64(2*scale)*min(rx, ry) <= r {
@@ -395,7 +398,7 @@ func (s source) plane(width, height int, r float64) (*plane, error) {
 	off := s.h - 1 - (im.H-1)*scale
 	return &plane{
 		w: im.W, h: im.H, n: n, pix: im.Pix,
-		ox: rx / 2, oy: (float64(off) + 0.5) * ry,
+		ox: rx / 2, oy: top + (float64(off)+0.5)*ry,
 		sx: float64(scale) * rx, sy: float64(scale) * ry,
 	}, nil
 }
@@ -427,6 +430,20 @@ func newAxis(n int, size, o, s float64, pn int) axis {
 		a.i0[k], a.i1[k], a.f[k] = weight((float64(k)+0.5)*size, o, s, pn)
 	}
 	return a
+}
+
+// block returns the pixel of a plane of n pixels from o, at a distance of
+// s, whose block holds pos. The block of a pixel reaches s/2 on each side
+// of its center.
+func block(pos, o, s float64, n int) int32 {
+	g := math.Floor((pos-o)/s + 0.5)
+	switch {
+	case !(g > 0):
+		return 0
+	case g >= float64(n-1):
+		return int32(n - 1)
+	}
+	return int32(g)
 }
 
 // weight returns the two pixels of a plane of n pixels from o, at a
@@ -571,6 +588,23 @@ func (p *Page) paintMask(ctx context.Context, l *layers, fg *plane, out *image.R
 			idx = make([]uint16, cw*ch)
 		}
 	}
+	// each pixel of the foreground colors the block of the page that it
+	// covers, without a blend of its neighbors, as ddjvu does: the encoder
+	// gives the pixels of the foreground outside the mask any color. A
+	// pixel of the composite takes the mean color of the pixels of the mask
+	// under it.
+	var fgCols, fgRows []int32
+	var sum []float32
+	if fg != nil && colors == nil {
+		fgCols, fgRows = make([]int32, width), make([]int32, height)
+		for x := range fgCols {
+			fgCols[x] = block(float64(x)+0.5, fg.ox, fg.sx, fg.w)
+		}
+		for y := range fgRows {
+			fgRows[y] = block(float64(y)+0.5, fg.oy, fg.sy, fg.h)
+		}
+		sum = make([]float32, 3*cw*ch)
+	}
 	// each blit reads the pixels of its shape on the page, and they count
 	// against MaxMemory, so that many blits of one large shape stop (D125)
 	var used int64
@@ -609,10 +643,27 @@ func (p *Page) paintMask(ctx context.Context, l *layers, fg *plane, out *image.R
 				}
 				px := b.X + c
 				cx, wx := int(cols.cell[px]), cols.weight[px]
+				var fp []byte
+				if sum != nil {
+					fp = fg.pix[fg.n*(int(fgRows[py])*fg.w+int(fgCols[px])):]
+				}
 				add := func(k int, w int32) {
 					cov[k] += uint32(w)
 					if color != 0 {
 						idx[k] = color
+					}
+					if fp != nil {
+						fw := float32(w)
+						if fg.n == 1 {
+							v := fw * float32(fp[0])
+							sum[3*k] += v
+							sum[3*k+1] += v
+							sum[3*k+2] += v
+						} else {
+							sum[3*k] += fw * float32(fp[0])
+							sum[3*k+1] += fw * float32(fp[1])
+							sum[3*k+2] += fw * float32(fp[2])
+						}
 					}
 				}
 				k := cy*cw + cx
@@ -630,17 +681,7 @@ func (p *Page) paintMask(ctx context.Context, l *layers, fg *plane, out *image.R
 		}
 	}
 
-	var ax axis
-	cellW, cellH := float64(width)/float64(cw), float64(height)/float64(ch)
-	if fg != nil && colors == nil {
-		ax = newAxis(cw, cellW, fg.ox, fg.sx, fg.w)
-	}
 	for v := range ch {
-		var y0, y1 int32
-		var fy float32
-		if fg != nil && colors == nil {
-			y0, y1, fy = weight((float64(v)+0.5)*cellH, fg.oy, fg.sy, fg.h)
-		}
 		pix := out.Pix[v*out.Stride:]
 		for u := range cw {
 			n := int(cov[v*cw+u])
@@ -662,8 +703,9 @@ func (p *Page) paintMask(ctx context.Context, l *layers, fg *plane, out *image.R
 					}
 				}
 				fr, fgc, fb = float32(c[0]), float32(c[1]), float32(c[2])
-			case fg != nil:
-				fr, fgc, fb = fg.sample(&ax, u, y0, y1, fy)
+			case sum != nil:
+				k := 3 * (v*cw + u)
+				fr, fgc, fb = sum[k]/float32(n), sum[k+1]/float32(n), sum[k+2]/float32(n)
 			}
 			q := pix[4*u : 4*u+3 : 4*u+3]
 			q[0] = uint8(float32(q[0]) + a*(fr-float32(q[0])) + 0.5)

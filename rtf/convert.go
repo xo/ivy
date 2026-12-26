@@ -31,12 +31,14 @@ const documentName = "index.xhtml"
 // section after this style sheet. Word draws no ligature, and breaks a
 // word longer than the line at the end of the line, but not in a table.
 // The last line of a page stays on it only when it fits, also an empty
-// line, as in the files of Word (D52).
+// line, as in the files of Word (D52). Word draws the borders of a table
+// row that a page breaks at the break, on both pages, so the tables and
+// the cells clone their decoration.
 const styleSheet = `html { font-family: serif; font-size: 12pt; line-height: 1.15; -ivy-page-top-space: discard; font-kerning: none; font-variant-ligatures: none }
 body { margin: 0; counter-reset: note }
 p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; orphans: 1; widows: 1; tab-size: 36pt }
-table { border-collapse: collapse; border-spacing: 0; table-layout: fixed }
-td { padding: 0 5.4pt; vertical-align: top; border: none }
+table { border-collapse: collapse; border-spacing: 0; table-layout: fixed; box-decoration-break: clone }
+td { padding: 0 5.4pt; vertical-align: top; border: none; box-decoration-break: clone }
 td p { overflow-wrap: normal }
 a { color: inherit; text-decoration: none }
 .pg::before { content: counter(page) }

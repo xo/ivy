@@ -826,8 +826,10 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		caps[1], endCap, okEnd, custom = c, CapFlat, true, true
 	}
 	switch {
-	case custom && (pen.LineStyle != 0 || len(pen.Compound) != 0 || pen.Width == 0):
-		return nil, p.unsupported(r, "EMF+ custom line cap on a dashed, compound or zero-width pen")
+	case custom && pen.Width == 0:
+		// ivy: GDI+ draws the custom caps of a dashed or a compound pen
+		// solid (change 26)
+		return nil, p.unsupported(r, "EMF+ custom line cap on a zero-width pen")
 	case !validPlusLineCap(pen.StartCap) || !validPlusLineCap(pen.EndCap):
 		return nil, malformed(r.Offset, "EMF+ line cap")
 	case !okStart || !okEnd:
@@ -865,8 +867,13 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		return nil, err
 	}
 	if custom && paintTranslucent(paint) {
-		// Caps overlap the line; how GDI+ composites the overlap is unknown.
-		return nil, p.unsupported(r, "EMF+ custom line cap with translucent paint")
+		// ivy: GDI+ draws the line and its caps as one shape, so the paint
+		// does not blend with itself where they overlap. A backend draws
+		// them so onto a layer with the opacity of a solid color (change
+		// 26).
+		if _, ok := backendAs[GroupBackend](p.backend); !ok || paint.Kind != PaintSolid {
+			return nil, p.unsupported(r, "EMF+ custom line cap with translucent paint")
+		}
 	}
 	miter := 10.0 // GDI+'s default
 	if pen.Flags&16 != 0 {

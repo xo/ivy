@@ -101,6 +101,14 @@ func TestLineNumbers(t *testing.T) {
 		// the lines after it go on from there.
 		{"reset", "10px 1 1 continuous", `<div><p>a</p><p style="-ivy-line-numbers: 10px 1 7 continuous reset">b<br>c</p><p>d</p></div>`, "1 7 8 9"},
 		{"reset nested", "10px 1 1 continuous", `<div><p>a</p><div style="-ivy-line-numbers: 10px 1 7 continuous reset"><p>b</p></div><p>c</p></div>`, "1 7 8"},
+		// A float, an inline block or an absolutely positioned box with
+		// own numbers its lines from its first number, apart from the
+		// other lines, and the lines of a box in a line come before the
+		// number of the line.
+		{"float own", "10px 1 1 page", `<div><p>a</p><div style="float: left; -ivy-line-numbers: 10px 1 1 page own">b<br>c</div><p>d</p></div>`, "1 1 2 2"},
+		{"inline-block own", "10px 1 1 page", `<div><p>a <span style="display: inline-block; -ivy-line-numbers: 10px 1 5 page own">b<br>c</span></p><p>d</p></div>`, "5 6 1 2"},
+		{"absolute own", "10px 1 1 page", `<div><p>a</p><div style="position: absolute; -ivy-line-numbers: 10px 2 1 page own">b<br>c<br>d</div><p>e</p></div>`, "1 2 2"},
+		{"own in flow", "10px 1 1 page", `<div><p>a</p><div style="-ivy-line-numbers: 10px 1 1 page own"><p>b</p></div></div>`, "1 2"},
 		// The part of the box on the next page goes on.
 		{"reset pages", "10px 1 1 continuous", `<div>` + strings.Repeat("<p>a</p>", 4) +
 			`<p style="-ivy-line-numbers: 10px 1 7 continuous reset">b<br>c<br>d</p></div>`, "1 2 3 4 7 | 8 9"},

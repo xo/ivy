@@ -309,8 +309,10 @@ func TestSections(t *testing.T) {
 }
 
 // TestContinuousSection checks that a continuous section stays on the page
-// of the section before it, with its own left and right margins, as in
-// Word.
+// of the section before it, with its own left and right margins, and that
+// the pages that it starts have its top and bottom margins and the
+// distances of its headers, on the paper and with the left and the right
+// margins of the page before, as in Word.
 func TestContinuousSection(t *testing.T) {
 	body := `<w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/>` +
 		`<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:gutter="0"/></w:sectPr></w:pPr></w:p>` +
@@ -319,14 +321,34 @@ func TestContinuousSection(t *testing.T) {
 		`<w:r><w:t>Text</w:t></w:r></w:p>` +
 		`<w:p><w:r><w:t>Same</w:t></w:r></w:p><w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="12240" w:h="15840"/>` +
 		`<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:gutter="0"/></w:sectPr>`
-	html, _ := convertHTML(t, fixture.DOCX(body))
+	html, css := convertHTML(t, fixture.DOCX(body))
 	for _, want := range []string{
-		`<div class="section" style="page: s1; margin-left: -2.1pt; margin-right: -0.15pt">`,
-		`<div class="section" style="page: s1">`,
+		`<div class="section" style="page: s1; -ivy-later-page: s2; margin-left: -2.1pt; margin-right: -0.15pt">`,
+		`<div class="section" style="page: s1; -ivy-later-page: s3">`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("expected %q, got:\n%s", want, html)
 		}
+	}
+	for _, want := range []string{
+		"@page s2 { size: 612pt 792pt; margin: 79.4pt 90pt 72pt 90pt;",
+		"@page s3 { size: 612pt 792pt; margin: 72pt 90pt 72pt 90pt;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("expected %q, got:\n%s", want, css)
+		}
+	}
+	// the margins of the section are smaller than those of the page, so
+	// its headers keep the margins of the page
+	if strings.Contains(html, "flow-root; margin") {
+		t.Errorf("expected no margins of the running elements, got:\n%s", html)
+	}
+	// with larger margins, the headers of the pages that the section starts
+	// move with its text
+	body = strings.Replace(body, `w:right="1797" w:bottom="1440" w:left="1758"`, `w:right="2160" w:bottom="1440" w:left="2880"`, 1)
+	html, _ = convertHTML(t, fixture.DOCX(body))
+	if want := `display: flow-root; margin-left: 54pt; margin-right: 18pt">`; !strings.Contains(html, want) {
+		t.Errorf("expected %q, got:\n%s", want, html)
 	}
 }
 

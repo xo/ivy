@@ -50,14 +50,18 @@ func TestDrawTextRuns(t *testing.T) {
 	draw(utf16.Encode([]rune("a\U0001D400b")), nil, false)
 	draw(utf16.Encode([]rune("שָל")), []uint8{1, 1, 1}, false)
 	draw([]uint16{36, 37}, nil, true)
-	if len(rec.runs) != 3 {
-		t.Fatalf("expected 3 runs, got %d", len(rec.runs))
+	// Liberation Sans lacks U+1D400, so a fallback face draws it in a run
+	// of its own
+	if len(rec.runs) != 5 {
+		t.Fatalf("expected 5 runs, got %d", len(rec.runs))
 	}
 	for i, want := range []struct {
 		text   string
 		ranges [][2]int
 	}{
-		{"a\U0001D400b", [][2]int{{0, 1}, {1, 5}, {5, 6}}},
+		{"a", [][2]int{{0, 1}}},
+		{"\U0001D400", [][2]int{{0, 4}}},
+		{"b", [][2]int{{0, 1}}},
 		{"שָל", [][2]int{{0, 4}, {0, 4}, {4, 6}}},
 		{"", [][2]int{{0, 0}, {0, 0}}},
 	} {
@@ -73,6 +77,54 @@ func TestDrawTextRuns(t *testing.T) {
 		if want.text != "" && !run.TextRanges() {
 			t.Errorf("run %d: expected valid ranges", i)
 		}
+	}
+}
+
+// TestDrawTextFallback checks that the characters that the face of a run
+// lacks, such as Arabic in Carlito, take a fallback face, and that the text
+// of each part of the run is its own.
+func TestDrawTextFallback(t *testing.T) {
+	rec := &runRecorder{}
+	dst, _ := okage.RectFromXYWH(0, 0, 100, 100)
+	pic := &Picture{lim: ivy.Limits{}.WithDefaults(), log: ivy.Config{}.Log()}
+	b := newBackend(t.Context(), rec, dst, pic)
+	b.pic.fonts = newFontSet(nil, officeFonts(t))
+	units := utf16.Encode([]rune("ab سلام c"))
+	run := gowemf.TextRun{
+		Font:      gowemf.FontRequest{FaceName: "Calibri", Height: -10},
+		Text:      units,
+		Transform: gowemf.Identity(),
+		Paint:     gowemf.Paint{Kind: gowemf.PaintSolid, Color: color.NRGBA{A: 255}},
+	}
+	for i := range units {
+		run.Origins = append(run.Origins, gowemf.Point{X: float64(10 * i)})
+		run.Advances = append(run.Advances, 10)
+	}
+	m, err := b.MeasureText(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Advances) != len(units) || m.Advances[3] <= 0 {
+		t.Fatalf("expected an advance for each element, got %v", m.Advances)
+	}
+	if err := b.DrawText(run, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.runs) != 3 {
+		t.Fatalf("expected 3 runs, got %d", len(rec.runs))
+	}
+	for i, want := range []string{"ab ", "سلام ", "c"} {
+		if rec.runs[i].Text != want {
+			t.Errorf("run %d: expected %q, got %q", i, want, rec.runs[i].Text)
+		}
+		for _, g := range rec.runs[i].Glyphs {
+			if g.ID == 0 {
+				t.Errorf("run %d: expected no empty glyph", i)
+			}
+		}
+	}
+	if rec.runs[0].Face == rec.runs[1].Face || rec.runs[0].Face != rec.runs[2].Face {
+		t.Error("expected the Arabic text in a face of its own")
 	}
 }
 

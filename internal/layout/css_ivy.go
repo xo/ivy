@@ -7,6 +7,9 @@
 //   - -ivy-tab-wrap gives no width to a tab at the start of a line that
 //     the width wrapped, at a tab stop at the start of the line, as
 //     PowerPoint places it, see placeTab.
+//   - -ivy-first-line-spaces gives the spaces at the end of the first
+//     line of a block their width, as PowerPoint sets the first line of a
+//     paragraph from right to left with a bullet, see keepFirstLineSpaces.
 //   - -ivy-margin-box-fit grows the margins of a page to hold its margin
 //     boxes, see layout_page_fit.go.
 //   - -ivy-static-top places an absolutely positioned box of a line from
@@ -128,6 +131,9 @@
 //     FontConfiguration.scaledChain (D104).
 //   - -ivy-math-size gives a formula of MathML the x-height of the text,
 //     as MathJax in calibre scales it, see validateMathSize (D90).
+//   - -ivy-segment-break keeps a line feed between two characters of
+//     Chinese or Japanese as a space, as calibre does, see
+//     validateSegmentBreak (D127).
 //   - -ivy-hyphenate-limit-lines limits the number of lines in a row that
 //     end in a hyphen, as w:consecutiveHyphenLimit of Word does, see
 //     validateHyphenateLimitLines (D112).
@@ -136,6 +142,14 @@
 //   - -ivy-text-turn turns the text of a table cell by 90 degrees, as
 //     Word and LibreOffice turn the text of a cell with the text direction
 //     btLr or tbRl, see layout_turn.go.
+//   - -ivy-later-page names the pages that start inside a box, without a
+//     page break at the start of the box, as Word gives the margins and
+//     the headers of a continuous section to the pages that it starts, see
+//     laterPage.
+//   - -ivy-later-background-size gives the background of the parts of a
+//     split box after its first part another size, as Word draws the
+//     separator of the continued notes across the column, see
+//     laterStyle.
 //
 // It also adds the keyword -ivy-internal-center of text-align, which
 // centers a th as Chromium does, see computeTextAlign.
@@ -185,6 +199,8 @@ var ivyProperties = map[string]bool{
 	"font-fallback":  true,
 	"orphans-widows": true,
 
+	"first-line-spaces": true,
+
 	"trailing-height":  true,
 	"column-footnotes": true,
 	"row-split":        true,
@@ -199,10 +215,14 @@ var ivyProperties = map[string]bool{
 	"line-grid":           true,
 	"font-charset":        true,
 	"math-size":           true,
+	"segment-break":       true,
 
 	"hyphenate-limit-lines": true,
 	"hyphenate-caps":        true,
 	"text-turn":             true,
+	"later-page":            true,
+
+	"later-background-size": true,
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.
@@ -232,18 +252,20 @@ var validatePageOverflow = singleKeyword(func(keyword string) bool {
 // of the numbers from the text, the step, the first number and when the
 // numbers restart, in this order, such as '18pt 1 1 page'. The distance is
 // a length that is not negative. The step and the first number are
-// integers from 1. The restart is 'page', 'section' or 'continuous'. Four
+// integers from 1. The restart is 'page', 'section' or 'continuous'. Five
 // keywords can follow, in any order: the side of the numbers, 'left',
 // 'right', 'inner' or 'outer', 'left' by default; 'no-empty', which does
 // not count the empty lines; 'reset', which makes the first line of the
-// box take the first number, in the section around the box; and
+// box take the first number, in the section around the box;
 // 'object-bottom', which draws the number of a line that holds only
-// atomic boxes at the bottom of those boxes. The property is inherited.
+// atomic boxes at the bottom of those boxes; and 'own', which numbers the
+// lines of a float, an inline block or an absolutely positioned box apart
+// from the other lines. The property is inherited.
 func validateLineNumbers(tokens []tinycss2.Node, _ string) (Value, error) {
 	if getSingleKeyword(tokens) == "none" {
 		return String("none"), nil
 	}
-	if len(tokens) < 4 || len(tokens) > 8 {
+	if len(tokens) < 4 || len(tokens) > 9 {
 		return nil, nil
 	}
 	distance, ok := getLength(tokens[0], false, false).(Dimension)
@@ -262,7 +284,7 @@ func validateLineNumbers(tokens []tinycss2.Node, _ string) (Value, error) {
 	if !in(restart, "page", "section", "continuous") {
 		return nil, nil
 	}
-	side, empty, reset, object := "", "", "", ""
+	side, empty, reset, object, own := "", "", "", "", ""
 	for _, token := range tokens[4:] {
 		switch k := getKeyword(token); {
 		case side == "" && in(k, "left", "right", "inner", "outer"):
@@ -273,6 +295,8 @@ func validateLineNumbers(tokens []tinycss2.Node, _ string) (Value, error) {
 			reset = k
 		case object == "" && k == "object-bottom":
 			object = k
+		case own == "" && k == "own":
+			own = k
 		default:
 			return nil, nil
 		}
@@ -280,20 +304,20 @@ func validateLineNumbers(tokens []tinycss2.Node, _ string) (Value, error) {
 	if side == "" {
 		side = "left"
 	}
-	return Tuple{distance, counts[0], counts[1], String(restart), String(side), String(empty), String(reset), String(object)}, nil
+	return Tuple{distance, counts[0], counts[1], String(restart), String(side), String(empty), String(reset), String(object), String(own)}, nil
 }
 
 // computeLineNumbers computes -ivy-line-numbers: the distance in pixels.
 func computeLineNumbers(style *Style, name string, value Value) Value {
 	t, ok := value.(Tuple)
-	if !ok || len(t) != 8 {
+	if !ok || len(t) != 9 {
 		return value
 	}
 	d, ok := t[0].(Dimension)
 	if !ok {
 		return value
 	}
-	return Tuple{Float(toPixels(d, style, name, -1)), t[1], t[2], t[3], t[4], t[5], t[6], t[7]}
+	return Tuple{Float(toPixels(d, style, name, -1)), t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8]}
 }
 
 // validateLineMultiple validates -ivy-line-multiple: 'none' or a number
@@ -394,6 +418,15 @@ func validateFontCharset(tokens []tinycss2.Node, _ string) (Value, error) {
 	}
 	return Float(n.Value), nil
 }
+
+// validateSegmentBreak validates -ivy-segment-break: 'auto' or 'space'.
+// With 'auto', a line feed of white-space normal or nowrap between two
+// characters of Chinese or Japanese goes, as CSS Text 3 says (D68). With
+// 'space', it is a space like any other line feed, as in Chromium of
+// calibre (D127). The property is inherited.
+var validateSegmentBreak = singleKeyword(func(keyword string) bool {
+	return keyword == "auto" || keyword == "space"
+})
 
 // validateFontFallback validates -ivy-font-fallback: 'auto' or 'browser'.
 // With 'browser', a character that no font of the text draws takes a font
@@ -583,6 +616,18 @@ var validateFloatBreak = singleKeyword(func(keyword string) bool {
 var validateTextTurn = singleKeyword(func(keyword string) bool {
 	return keyword == "none" || keyword == "left" || keyword == "right"
 })
+
+// validateLaterBackgroundSize validates -ivy-later-background-size: 'none'
+// or a value of background-size. With a value of background-size, each
+// part of a box that a page or a column break splits, after the first
+// part, has the background size of the value. The property is not
+// inherited.
+func validateLaterBackgroundSize(tokens []tinycss2.Node, baseURL string) (Value, error) {
+	if getSingleKeyword(tokens) == "none" {
+		return String("none"), nil
+	}
+	return validateBackgroundSize(tokens, baseURL)
+}
 
 // validateRowSplit validates -ivy-row-split: 'auto' or 'height'. With
 // 'height', each part of a table row that a page break splits, after the
@@ -887,6 +932,14 @@ var validateTrailingHeight = singleKeyword(func(keyword string) bool {
 // that ends in a tab keeps its width. The property is inherited.
 var validateTabWrap = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "collapse"
+})
+
+// validateFirstLineSpaces validates -ivy-first-line-spaces: 'hang' or
+// 'keep'. With 'keep', the spaces at the end of the first line of a block
+// keep their width, where white-space pre-wrap hangs them. The property is
+// inherited.
+var validateFirstLineSpaces = singleKeyword(func(keyword string) bool {
+	return keyword == "hang" || keyword == "keep"
 })
 
 // validatePageAlign validates -ivy-page-align: 'top', 'center', 'bottom'

@@ -672,9 +672,9 @@ func TestShapeGradient(t *testing.T) {
 }
 
 // TestShapeGradientFocusOut checks that a gradient of the path "shape"
-// whose focus is out of the shape scales the outline about the point where
-// the segment from the focus to the center of the box enters the shape, as
-// PowerPoint draws the triangle and the circle of slide 4 of
+// whose focus is out of the shape keeps the focus there, and draws a fan of
+// triangles from it through the edges, as PowerPoint draws the star, the
+// circle, the triangle and the moon of slide 4 of
 // pptx/testdata/path-gradients.pptx.
 func TestShapeGradientFocusOut(t *testing.T) {
 	g := Gradient{Path: "shape", Focus: Insets{R: 1, B: 1}, Stops: []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}}
@@ -682,15 +682,23 @@ func TestShapeGradientFocusOut(t *testing.T) {
 		prst      string
 		x, y, red int
 	}{
-		// the segment from (0, 0) to (100, 100) enters the triangle at
-		// (66.7, 66.7). Below it, the color changes only with y
-		{"triangle", 68, 70, 245},
-		{"triangle", 100, 133, 128},
-		{"triangle", 60, 133, 128},
-		{"triangle", 100, 197, 5},
-		// it enters the circle at (29.3, 29.3)
-		{"ellipse", 32, 32, 245},
-		{"ellipse", 100, 100, 128},
+		// below the line from the focus at (0, 0) to the corner at (200,
+		// 200), the color changes only with y, from the focus to the base
+		{"triangle", 100, 150, 64},
+		{"triangle", 60, 133, 85},
+		{"triangle", 100, 197, 4},
+		// above it, the color goes from the focus to the right side
+		{"triangle", 100, 100, 128},
+		{"triangle", 110, 60, 51},
+		// two triangles of the star cover the point, and the later one in
+		// the order of the path wins: the earlier one gives 14
+		{"star5", 110, 50, 106},
+		// the color goes from the focus to the far side of the circle
+		{"ellipse", 32, 32, 207},
+		{"ellipse", 100, 100, 106},
+		// the box of a moon has its center on the outline, so the moon
+		// takes the path "circle" from the focus
+		{"moon", 40, 100, 149},
 	} {
 		geom, _ := Preset(tt.prst)
 		paths, _ := Evaluated(geom, nil, 200, 200, nil)
@@ -1112,5 +1120,72 @@ func TestLineBaselines(t *testing.T) {
 	tb.Paragraphs[0].Style.LineSpacing.Set(Spacing{Pct: 1})
 	if got := tb.lastDescent(1, 0); got != 0 {
 		t.Errorf("lastDescent of single lines = %v, want 0", got)
+	}
+}
+
+// TestShapeGradientFocusRect checks that a gradient of the path "shape"
+// with a focus rectangle fills the outline shrunk into the rectangle with
+// the first stop, as PowerPoint draws it, and that the outline of a blockArc
+// gives the box of the focus. A focus of the path "circle" out of its circle
+// gives each point its place from the focus to the far side of the circle.
+func TestShapeGradientFocusRect(t *testing.T) {
+	for _, tt := range []struct {
+		path, prst string
+		focus      Insets
+		x, y, red  int
+	}{
+		// the focus rectangle of the square goes from 40 to 100
+		{"shape", "rect", Insets{L: 0.2, T: 0.2, R: 0.5, B: 0.5}, 50, 50, 255},
+		{"shape", "rect", Insets{L: 0.2, T: 0.2, R: 0.5, B: 0.5}, 95, 95, 255},
+		// halfway from the shrunk outline at 100 to the edge at 200
+		{"shape", "rect", Insets{L: 0.2, T: 0.2, R: 0.5, B: 0.5}, 70, 150, 128},
+		// the outline of the blockArc fills the top half of the box, so
+		// its center is on the inner arc, and the blockArc takes the path
+		// "circle" from there
+		{"shape", "blockArc", Insets{L: 0.5, T: 0.5, R: 0.5, B: 0.5}, 100, 48, 250},
+		// the focus is at (-40, -40), 198 from the center of the circle
+		// of the radius 141, so (2, 2) is 59 from the focus, on the way
+		// of 339 to the far side
+		{"circle", "rect", Insets{L: -0.2, T: -0.2, R: 1.2, B: 1.2}, 2, 2, 210},
+		{"circle", "rect", Insets{L: -0.2, T: -0.2, R: 1.2, B: 1.2}, 100, 100, 106},
+	} {
+		g := Gradient{Path: tt.path, Focus: tt.focus, Stops: []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}}
+		geom, _ := Preset(tt.prst)
+		paths, _ := Evaluated(geom, nil, 200, 200, nil)
+		s := NewScene(ivy.Config{})
+		s.AddFigure(&Figure{
+			Transform: okage.IdentityTransform(), W: 200, H: 200, Paths: paths,
+			Fill: Paint{Kind: PaintGradient, Gradient: g}, Line: Line{Paint: Paint{Kind: PaintNone}},
+		})
+		pix, _ := okage.NewPixmap(200, 200)
+		pix.Fill(okage.ColorWhite)
+		if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+			t.Fatal(err)
+		}
+		if r := red(pix, uint32(tt.x), uint32(tt.y)); r < tt.red-12 || r > tt.red+12 {
+			t.Errorf("%s: expected about %d at (%d, %d), got %d", tt.prst, tt.red, tt.x, tt.y, r)
+		}
+	}
+}
+
+// TestFocusPoint checks the focus of the path "circle" for a focus
+// rectangle: the point that the box and the rectangle share when the box
+// shrinks to the rectangle.
+func TestFocusPoint(t *testing.T) {
+	for _, tt := range []struct {
+		lo, hi, exp float64
+	}{
+		{0.5, 0.5, 0.5},
+		{0.2, 0.5, 0.2 / 0.7},
+		{0.65, 0, 1},
+		{0, 0.98, 0},
+		{0, 0, 0.5},
+		// the sides cross: the point at the inset
+		{0.05, 1.2, 0.05},
+		{1, 0.1, 1},
+	} {
+		if v := focusPoint(tt.lo, tt.hi); math.Abs(v-tt.exp) > 1e-9 {
+			t.Errorf("focusPoint(%v, %v): expected %v, got %v", tt.lo, tt.hi, tt.exp, v)
+		}
 	}
 }

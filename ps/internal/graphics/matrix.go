@@ -151,6 +151,7 @@ func (m *Machine) opsMatrix() {
 		if err != nil {
 			return err
 		}
+		m.readsDevice = true
 		return m.storeMatrix(o, m.defaultMatrix())
 	})
 	in.Define("currentmatrix", func(*interp.Interp) error {
@@ -158,6 +159,7 @@ func (m *Machine) opsMatrix() {
 		if err != nil {
 			return err
 		}
+		m.readsDevice = true
 		return m.storeMatrix(o, m.gs.ctm)
 	})
 	in.Define("setmatrix", func(*interp.Interp) error {
@@ -255,6 +257,8 @@ func (m *Machine) opsMatrix() {
 				if mat, err = matrixOf(top); err != nil {
 					return err
 				}
+			} else {
+				m.readsDevice = true
 			}
 			if inverse {
 				var ok bool

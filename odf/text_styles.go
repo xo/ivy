@@ -475,9 +475,10 @@ type odtLineNumbering struct {
 	step     int
 	restart  string
 	// side is the side of the numbers for the layout, and noEmpty is set
-	// when the empty lines do not count.
-	side    string
-	noEmpty bool
+	// when the empty lines do not count. frames is set when the lines of a
+	// frame as a character have numbers of their own.
+	side            string
+	noEmpty, frames bool
 }
 
 // value returns the value of -ivy-line-numbers that starts at first. With
@@ -503,8 +504,11 @@ func (l *odtLineNumbering) value(first int, reset bool) string {
 // lines count unless text:count-empty-lines is false. text:number-position
 // is left, right, inner or outer. LibreOffice writes inside and outside
 // for the last two, and reads inner and outer as left. ivy reads both
-// pairs. text:count-in-text-boxes is not read: the lines of a frame have
-// no numbers.
+// pairs. With text:count-in-text-boxes, which is false by default, the
+// lines of a text box in a frame as a character have numbers, from 1 in
+// each frame, apart from the count of the body. LibreOffice 26 numbers no
+// line of a frame of another anchor, as a test file converted to PDF
+// shows.
 func odtLineNumbers(n roxmltree.Node) *odtLineNumbering {
 	if odtAttr(n, "number-lines") == "false" {
 		return nil
@@ -528,6 +532,7 @@ func odtLineNumbers(n roxmltree.Node) *odtLineNumbering {
 		l.restart = "page"
 	}
 	l.noEmpty = odtAttr(n, "count-empty-lines") == "false"
+	l.frames = odtAttr(n, "count-in-text-boxes") == "true"
 	return l
 }
 

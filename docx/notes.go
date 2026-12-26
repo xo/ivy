@@ -84,13 +84,14 @@ const separatorLine = 0.6
 // separator of the endnotes follows the spacing after the last paragraph
 // of the text, as in Word (libreoffice/docx/endnote-cont-separator.docx).
 // On the next pages, Word puts the separator of continuation above the
-// endnotes, which is as high, so each part of the endnotes clones it.
+// endnotes, which is as high, so each part of the endnotes clones it. The
+// line of that separator goes across the column.
 func (c *converter) separatorRules() string {
 	var b strings.Builder
 	h, y := c.separatorHeight(c.footnotes)
 	b.WriteString("@page { @footnote { margin-top: 0; border-top: none; padding-top: " + pt(h) + "; background-position: 0 " + pt(y) + " } }\n")
 	h, y = c.separatorHeight(c.endnotes)
-	b.WriteString(".endnotes { margin-top: 0; border-top: none; padding-top: " + pt(h) + "; background-position: 0 " + pt(y) + "; box-decoration-break: clone }\n")
+	b.WriteString(".endnotes { margin-top: 0; border-top: none; padding-top: " + pt(h) + "; background-position: 0 " + pt(y) + "; box-decoration-break: clone; -ivy-later-background-size: 100% 0.5pt }\n")
 	return b.String()
 }
 

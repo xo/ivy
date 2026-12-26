@@ -71,3 +71,10 @@ LibreOffice takes other defaults than MS-ODRAW. The pictures do not use
 a picture, and places the picture from its paragraph, at `\shpleft` and
 `\shptop`. The unit tests of `float_test.go` check these words and
 properties.
+
+Word 2024 wrote `split-row.rtf` through COM on the Windows VM of the
+review, from a Word file of 10 paragraphs and a table. The table has one
+row of two cells with red borders of 3 points. The first cell holds 70
+lines, so a page breaks the row. Word draws the borders of the cells at the
+break, at the bottom of page 1 and at the top of page 2.
+`split_row_test.go` checks these borders.

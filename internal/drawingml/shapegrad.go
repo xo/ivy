@@ -9,12 +9,11 @@ import (
 )
 
 // The bounds of the mesh of a gradient of the path "shape": the most edges
-// of the flat outline, the most segments of a curve, and the most rays of a
-// sector of a focus out of the shape.
+// of the flat outline and the most segments of a curve. shapeOuterScale is
+// the size of the band out of each edge, as a scale about the focus.
 const (
 	maxShapeEdges   = 1024
 	maxCurveSteps   = 64
-	maxSectorSteps  = 8
 	shapeOuterScale = 1.5
 )
 
@@ -33,21 +32,22 @@ func (a vec) lerp(b vec, s float64) vec {
 // outline p, over the box, as PowerPoint draws it. scale is the number of
 // pixels of the device for a unit of the user space.
 //
-// The color of a point is its place on the ray from the focus to the
-// outline: the first stop at the focus, and the last one on the outline. So
-// the lines of one color are copies of the outline, scaled about the focus.
-// A focus out of the shape, such as a corner of the box of a triangle,
-// moves to the point where the segment from it to the center of the box
-// enters the shape, as PowerPoint draws it (see entry). A shape whose box
-// has its center out of the shape or on its outline, such as a moon, takes
-// the gradient of the path "circle" about the center of the box, as
-// PowerPoint draws it.
-//
-// The mesh has a sector of triangles for each part of the outline between
-// two corners, as the focus sees them. In a sector, the place on the ray is
-// linear in the point when the focus is in the shape, so the mesh is exact.
-// A focus out of the shape divides each sector into more rays. It returns
-// false when the outline gives no mesh.
+// PowerPoint draws a fan of triangles from the focus, one through the ends
+// of each edge of the outline, in the order of the path. In a triangle, the
+// color of a point is its place from the focus to the edge: the first stop
+// at the focus, and the last one on the edge. A later triangle covers an
+// earlier one. A focus rectangle with a size holds the outline shrunk into
+// it, in the first stop, and each band goes from an edge of the shrunk
+// outline to the edge of the outline. So with the focus in the shape, the lines of one color are
+// copies of the outline, scaled about the focus. A focus out of the shape,
+// such as the corner of the box of a triangle, stays there, and the
+// triangles of the edges that face away from it fill the shape (slide 4 of
+// pptx/testdata/path-gradients.pptx). The focus is in the box of the
+// outline. A shape with curves whose box has its center out of the shape
+// or on its outline, such as a moon, a donut or a blockArc, takes the
+// gradient of the path "circle" with the same focus over that box, as
+// PowerPoint draws it. A frame, which has no curve, keeps the fan. It
+// returns false when the outline gives no mesh.
 func (g *Gradient) shapeShader(p *okage.Path, box okage.Rect, scale float64) (okage.Shader, bool) {
 	polys := flatten(p, scale)
 	edges := 0
@@ -57,44 +57,55 @@ func (g *Gradient) shapeShader(p *okage.Path, box okage.Rect, scale float64) (ok
 	if edges < 3 || edges > maxShapeEdges {
 		return nil, false
 	}
+	// the focus is in the box of the outline, which can be smaller than
+	// the box of the shape, as for a blockArc
+	lo, hi := polys[0][0], polys[0][0]
+	for _, poly := range polys {
+		for _, v := range poly {
+			lo = vec{min(lo.x, v.x), min(lo.y, v.y)}
+			hi = vec{max(hi.x, v.x), max(hi.y, v.y)}
+		}
+	}
+	if r, ok := okage.RectFromLTRB(float32(lo.x), float32(lo.y), float32(hi.x), float32(hi.y)); ok {
+		box = r
+	}
 	x, y := float64(box.X()), float64(box.Y())
 	w, h := max(float64(box.Width()), 1e-3), max(float64(box.Height()), 1e-3)
 	center := vec{x + w/2, y + h/2}
-	if !inside(polys, center) || edgeDistance(polys, center) < 0.01*min(w, h) {
+	if curved(p) && (!inside(polys, center) || edgeDistance(polys, center) < 0.01*min(w, h)) {
 		c := *g
 		c.Path = "circle"
-		c.Focus = Insets{L: 0.5, T: 0.5, R: 0.5, B: 0.5}
 		return c.shader(box)
 	}
+	// the outline shrinks into the focus rectangle, where the first stop
+	// is. A focus that is a point shrinks it to that point
 	f := g.Focus
-	focus := vec{x + (unit(f.L)+1-unit(f.R))/2*w, y + (unit(f.T)+1-unit(f.B))/2*h}
-	if !inside(polys, focus) {
-		focus = entry(polys, focus, center)
+	fx0, fx1 := x+unit(f.L)*w, x+(1-unit(f.R))*w
+	fy0, fy1 := y+unit(f.T)*h, y+(1-unit(f.B))*h
+	// a rectangle whose sides cross is the point at its left or top inset,
+	// as PowerPoint draws the path "circle"
+	fx1, fy1 = max(fx0, fx1), max(fy0, fy1)
+	shrink := func(v vec) vec {
+		return vec{fx0 + (v.x-x)/w*(fx1-fx0), fy0 + (v.y-y)/h*(fy1-fy0)}
 	}
-	stops := g.Stops
+	return fanMesh(polys, shrink, shrink(center), g.Stops)
+}
+
+// fanMesh returns the mesh of a fan of bands, one for each edge of the
+// polygons, from the edge that shrink gives for it to the edge, through the
+// stops, in the order of the edges. The shrunk polygons, filled from mid,
+// take the first stop, and a band out of each edge takes the last one,
+// under the fan.
+func fanMesh(polys [][]vec, shrink func(vec) vec, mid vec, stops []Stop) (okage.Shader, bool) {
+	if len(stops) == 0 {
+		return nil, false
+	}
 	if stops[0].Pos > 0 {
 		stops = append([]Stop{{Pos: 0, Color: stops[0].Color}}, stops...)
 	}
 	if last := stops[len(stops)-1]; last.Pos < 1 {
 		stops = append(stops[:len(stops):len(stops)], Stop{Pos: 1, Color: last.Color})
 	}
-	in := inside(polys, focus)
-	// the angles of the corners as the focus sees them, in order
-	angles := make([]float64, 0, edges+1)
-	for _, poly := range polys {
-		for _, v := range poly {
-			d := v.sub(focus)
-			if d.x != 0 || d.y != 0 {
-				angles = append(angles, math.Atan2(d.y, d.x))
-			}
-		}
-	}
-	slices.Sort(angles)
-	angles = slices.CompactFunc(angles, func(a, b float64) bool { return math.Abs(b-a) < 1e-9 })
-	if len(angles) < 2 {
-		return nil, false
-	}
-	angles = append(angles, angles[0]+2*math.Pi)
 	first, last := stops[0].Color, stops[len(stops)-1].Color
 	vertex := func(p vec, c RGBA) okage.MeshVertex {
 		return okage.MeshVertex{Point: okage.PointFromXY(float32(p.x), float32(p.y)), Color: c.Okage()}
@@ -105,60 +116,60 @@ func (g *Gradient) shapeShader(p *okage.Path, box okage.Rect, scale float64) (ok
 			okage.MeshTriangle{vertex(a0, c0), vertex(b1, c1), vertex(a1, c1)},
 		)
 	}
-	// the bands out of the outline and before the entry take the colors of
-	// the ends, under the bands of the gradient, so that the curves of the
-	// outline between the points of the flat outline have a color
-	var outer, bands []okage.MeshTriangle
-	for i := range len(angles) - 1 {
-		a0, a1 := angles[i], angles[i+1]
-		if a1-a0 < 1e-9 {
-			continue
-		}
-		near, far, ok := crossings(polys, focus, (a0+a1)/2)
-		if !ok {
-			continue
-		}
-		if in {
-			near = [2]vec{}
-		}
-		steps := 1
-		if !in {
-			steps = int(min(maxSectorSteps, math.Ceil((a1-a0)/(2*math.Pi/180))))
-		}
-		var qn, qf []vec
-		for j := range steps + 1 {
-			a := a0 + (a1-a0)*float64(j)/float64(steps)
-			dir := vec{math.Cos(a), math.Sin(a)}
-			tf, okf := rayLine(focus, dir, far)
-			tn := 0.0
-			okn := true
-			if !in {
-				tn, okn = rayLine(focus, dir, near)
+	// the bands out of each edge take the color of the last stop, and the
+	// shrunk outline the color of the first one, under the fan, so that the
+	// curves of the outline between the points of the flat outline have a
+	// color
+	var under, fan []okage.MeshTriangle
+	for _, poly := range polys {
+		for i, a := range poly {
+			b := poly[(i+1)%len(poly)]
+			ia, ib := shrink(a), shrink(b)
+			if math.Abs(a.sub(ia).cross(b.sub(ia)))+math.Abs(b.sub(ia).cross(ib.sub(ia))) < 1e-9 {
+				continue
 			}
-			if !okf || !okn || tf < tn {
-				qn, qf = nil, nil
-				break
-			}
-			qn = append(qn, focus.add(dir.scale(tn)))
-			qf = append(qf, focus.add(dir.scale(tf)))
-		}
-		for j := 0; j+1 < len(qf); j++ {
-			o0 := focus.add(qf[j].sub(focus).scale(shapeOuterScale))
-			o1 := focus.add(qf[j+1].sub(focus).scale(shapeOuterScale))
-			outer = quad(outer, qf[j], qf[j+1], o0, o1, last, last)
-			if !in {
-				outer = append(outer, okage.MeshTriangle{vertex(focus, first), vertex(qn[j], first), vertex(qn[j+1], first)})
+			oa := ia.add(a.sub(ia).scale(shapeOuterScale))
+			ob := ib.add(b.sub(ib).scale(shapeOuterScale))
+			under = quad(under, a, b, oa, ob, last, last)
+			if math.Abs(ia.sub(mid).cross(ib.sub(mid))) > 1e-9 {
+				under = append(under, okage.MeshTriangle{vertex(mid, first), vertex(ia, first), vertex(ib, first)})
 			}
 			for k := range len(stops) - 1 {
 				s0, s1 := stops[k], stops[k+1]
-				bands = quad(bands,
-					qn[j].lerp(qf[j], s0.Pos), qn[j+1].lerp(qf[j+1], s0.Pos),
-					qn[j].lerp(qf[j], s1.Pos), qn[j+1].lerp(qf[j+1], s1.Pos),
+				fan = quad(fan,
+					ia.lerp(a, s0.Pos), ib.lerp(b, s0.Pos),
+					ia.lerp(a, s1.Pos), ib.lerp(b, s1.Pos),
 					s0.Color, s1.Color)
 			}
 		}
 	}
-	return okage.NewMeshGradient(append(outer, bands...), okage.IdentityTransform())
+	if len(fan) == 0 {
+		return nil, false
+	}
+	return okage.NewMeshGradient(append(under, fan...), okage.IdentityTransform())
+}
+
+// circleFan returns the shader of the path "circle" whose focus f is out of
+// the circle c of the radius r, where the last stop is. A point takes its
+// place from the focus to the far side of the circle, on the ray from the
+// focus, as PowerPoint 2024 draws a focus of l -20% t -20% r 120% b 120%.
+// A radial gradient of two circles leaves such a point out of its cone.
+func circleFan(f, c vec, r float64, stops []Stop) (okage.Shader, bool) {
+	const n = 128
+	poly := make([]vec, n)
+	for i := range poly {
+		sin, cos := math.Sincos(2 * math.Pi * float64(i) / n)
+		// the polygon holds the circle
+		poly[i] = c.add(vec{cos, sin}.scale(r / math.Cos(math.Pi/n)))
+	}
+	return fanMesh([][]vec{poly}, func(vec) vec { return f }, f, stops)
+}
+
+// curved reports whether the path p has a curve.
+func curved(p *okage.Path) bool {
+	return slices.ContainsFunc(p.Verbs(), func(v path.PathVerb) bool {
+		return v == path.PathVerbQuad || v == path.PathVerbCubic
+	})
 }
 
 // flatten returns the subpaths of p as polygons, with each curve cut into
@@ -258,87 +269,6 @@ func inside(polys [][]vec, p vec) bool {
 		}
 	}
 	return in
-}
-
-// crossings returns the nearest and the farthest edge of the polygons that
-// the ray from p at the angle a crosses. It returns false when the ray
-// crosses no edge.
-func crossings(polys [][]vec, p vec, a float64) (near, far [2]vec, ok bool) {
-	dir := vec{math.Cos(a), math.Sin(a)}
-	tn, tf := math.Inf(1), math.Inf(-1)
-	for _, poly := range polys {
-		for i := range poly {
-			e := [2]vec{poly[i], poly[(i+1)%len(poly)]}
-			d := e[1].sub(e[0])
-			den := dir.cross(d)
-			if math.Abs(den) < 1e-12 {
-				continue
-			}
-			w := e[0].sub(p)
-			t := w.cross(d) / den
-			u := w.cross(dir) / den
-			if t <= 0 || u < 0 || u > 1 {
-				continue
-			}
-			if t < tn {
-				tn, near = t, e
-			}
-			if t > tf {
-				tf, far = t, e
-			}
-		}
-	}
-	return near, far, tf > 0
-}
-
-// entry returns the point where the segment from the focus out of the
-// shape to the center of its box, which is in the shape, enters the shape,
-// moved into the shape by a little. PowerPoint draws a gradient of the path
-// "shape" whose focus is out of the shape as one whose focus is there:
-// the lines of one color are copies of the outline, scaled about that
-// point (the triangle and the circle of slide 4 of
-// pptx/testdata/path-gradients.pptx). It returns focus when the segment
-// crosses no edge.
-func entry(polys [][]vec, focus, center vec) vec {
-	d := center.sub(focus)
-	best := math.Inf(1)
-	for _, poly := range polys {
-		for i := range poly {
-			a, b := poly[i], poly[(i+1)%len(poly)]
-			e := b.sub(a)
-			den := d.cross(e)
-			if math.Abs(den) < 1e-12 {
-				continue
-			}
-			w := a.sub(focus)
-			t, u := w.cross(e)/den, w.cross(d)/den
-			if t >= 0 && t <= 1 && u >= 0 && u <= 1 {
-				best = min(best, t)
-			}
-		}
-	}
-	if math.IsInf(best, 1) {
-		return focus
-	}
-	for _, step := range []float64{1e-3, 1e-2, 1e-1} {
-		p := focus.add(d.scale(min(best+step*(1-best), 1)))
-		if inside(polys, p) {
-			return p
-		}
-	}
-	return focus
-}
-
-// rayLine returns the distance from p along the unit vector dir to the line
-// through the edge e. It returns false when the ray does not meet the line.
-func rayLine(p, dir vec, e [2]vec) (float64, bool) {
-	d := e[1].sub(e[0])
-	den := dir.cross(d)
-	if math.Abs(den) < 1e-12 {
-		return 0, false
-	}
-	t := e[0].sub(p).cross(d) / den
-	return t, t >= 0 && !math.IsInf(t, 0) && !math.IsNaN(t)
 }
 
 // edgeDistance returns the distance from the point p to the nearest edge of

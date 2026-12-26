@@ -395,6 +395,9 @@ func readChart(recs []record, w *workbook) *biffChart {
 				lastObj = &chartFmt{}
 			}
 		case recLineFormat, recAreaFormat, recMarkerFormat, recPieFormat, recSerFmt, recAttachedLabel:
+			if w.version < biff8 {
+				b = w.biff5Colors(rec.typ, b)
+			}
 			switch obj := t.obj.(type) {
 			case *chartFmt:
 				obj.read(rec.typ, b)
@@ -734,6 +737,30 @@ func readTrend(b []byte) *trendFmt {
 		t.backward = v
 	}
 	return t
+}
+
+// biff5Colors returns the record b of the type typ of a chart of BIFF5
+// with its colors replaced by the colors of the palette that Excel draws
+// (nearest). It changes a copy of b.
+func (w *workbook) biff5Colors(typ uint16, b []byte) []byte {
+	var offsets []int
+	switch typ {
+	case recLineFormat:
+		offsets = []int{0}
+	case recAreaFormat, recMarkerFormat:
+		offsets = []int{0, 4}
+	default:
+		return b
+	}
+	out := slices.Clone(b)
+	for _, o := range offsets {
+		if o+3 > len(out) {
+			break
+		}
+		c := w.nearest(color.NRGBA{out[o], out[o+1], out[o+2], 255})
+		out[o], out[o+1], out[o+2] = c.R, c.G, c.B
+	}
+	return out
 }
 
 // readLineFmt reads a record LineFormat.

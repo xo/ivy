@@ -327,7 +327,9 @@ func pt(twips int) string {
 // (poi/doc/bug46610-2.doc). In a table, it breaks such a word only when
 // the columns do not fit their content, see cellStyle. The last line of a
 // page stays on it only when it fits, also an empty line, as Word breaks
-// page 8 of poi/doc/mark-authors-table.doc (D52).
+// page 8 of poi/doc/mark-authors-table.doc (D52). Word draws the borders of
+// a table row that a page breaks at the break, on both pages, so the
+// tables and the cells clone their decoration.
 func (p *parser) css(pg page) string {
 	breakJustify := ""
 	if p.expandBreaks() {
@@ -364,11 +366,13 @@ p, h1, h2, h3, h4, h5, h6 {
 }
 table {
   border-collapse: collapse;
+  box-decoration-break: clone;
 }
 td {
   padding: 0;
   vertical-align: top;
   overflow-wrap: normal;
+  box-decoration-break: clone;
 }
 td p, td h1, td h2, td h3, td h4, td h5, td h6 {
   overflow-wrap: inherit;

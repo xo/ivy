@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,8 +40,12 @@ import (
 // as a frame, and odf/internal/drawpage draws the shapes. The conditions of
 // the style of a cell, style:map, give the cell the style of the first
 // condition that is true. The color scales, the data bars and the icon
-// sets of LibreOffice are left out, and so are the annotations. The pages
-// go down, then over, whatever style:print-page-order says.
+// sets of LibreOffice are left out. When the page style prints the
+// annotations, their texts follow the cells, as LibreOffice lists them. An
+// annotation that LibreOffice shows on the sheet is left out there. The
+// rows of optimal height take the heights that LibreOffice fits to their
+// cells when it opens the file (optimalHeight). The pages go down, then
+// over, whatever style:print-page-order says.
 //
 // A run of repeated rows or cells that holds no text and is longer than
 // odsMaxEmptyRun is left out, as the trailing runs that LibreOffice writes
@@ -284,8 +289,19 @@ func (r *odsReader) table(t roxmltree.Node) (*sheet.Sheet, bool) {
 		}
 	}
 	sh.TitleRows, sh.TitleCols = ts.titleRows, ts.titleCols
+	last := -1
+	if len(sh.Rows) > 0 {
+		last = sh.Rows[len(sh.Rows)-1].Index
+	}
 	for _, p := range odsAddresses(ebook.Attr(t, "print-ranges")) {
 		if rg, ok := odsRange(p); ok {
+			// LibreOffice prints no row of a print range past the rows of
+			// the table: the range A27:S53 of
+			// libreoffice/ods/landscape-letter-form.ods, whose table ends
+			// at row 52, fits its page at the scale of the range A1:S26
+			if rg.Row1 > last && rg.Row0 <= last {
+				rg.Row1 = last
+			}
 			sh.PrintAreas = append(sh.PrintAreas, rg)
 		}
 	}
@@ -409,6 +425,14 @@ func (r *odsReader) row(ts *odsTable, rn roxmltree.Node) {
 	var values []odsValue
 	row.Cells, values = r.cells(ts, rn, rowStyle)
 	rowMerges := ts.sh.Merges[merges:]
+	if opt := p["use-optimal-row-height"]; opt == "true" || opt == "" && p["row-height"] == "" {
+		// LibreOffice fits a row of optimal height to its cells again when
+		// it opens a file, so a height that another version wrote does not
+		// count
+		if h, ok := r.optimalHeight(row.Cells, rowMerges); ok && (row.Height > 0 || h > ts.sh.DefaultRowHeight) {
+			row.Height = h
+		}
+	}
 	hasText := false
 	for _, c := range row.Cells {
 		if c.Text != "" || len(c.Runs) > 0 {
@@ -452,6 +476,81 @@ func (r *odsReader) row(ts *odsTable, rn roxmltree.Node) {
 		}
 		ts.row++
 	}
+}
+
+// The heights of LibreOffice 26.8 for a row of optimal height, in points,
+// measured on its PDF files of rows of Liberation Sans, Liberation Serif,
+// DejaVu Sans and Carlito from 4 to 48 points. The height of the text does
+// not change with the family or the weight of the font. A cell of one line
+// of a font of s points is odsLineA × s + odsLineB high, with its padding
+// at the top and at the bottom. A cell of more lines counts in pixels of
+// 96 per inch: each line is as high as the ascent and the descent of
+// Liberation Sans, odsAscent and odsDescent, each rounded, at the size of
+// the font in whole pixels, and each padding is cut to whole pixels. A
+// cell without padding has odsPadding at each side. The borders add
+// nothing. A row is at least odsMinRow high, the default height of a row
+// of LibreOffice.
+const (
+	odsLineA   = 1.1775
+	odsLineB   = -1.155
+	odsAscent  = 1854.0 / 2048
+	odsDescent = 434.0 / 2048
+	odsPadding = 0.35 * 72 / 25.4
+	odsMinRow  = 12.8
+)
+
+// optimalHeight returns the height that LibreOffice gives a row of optimal
+// height with the cells cells, and false when it cannot tell: when a cell
+// wraps or turns its text, since ivy does not know its lines there. A cell
+// that merges more than one row, which merges lists for the row, does not
+// count. An empty cell counts as a line of its font, as in LibreOffice.
+func (r *odsReader) optimalHeight(cells []sheet.Cell, merges []sheet.Range) (float64, bool) {
+	h := odsMinRow
+	for _, c := range cells {
+		if slices.ContainsFunc(merges, func(m sheet.Range) bool { return m.Col0 == c.Col && m.Row1 > m.Row0 }) {
+			continue
+		}
+		st := r.wb.Styles[c.Style]
+		if (st.Wrap || st.Rotation != 0) && (c.Text != "" || len(c.Runs) > 0) {
+			return 0, false
+		}
+		size := st.Font.Size
+		if size <= 0 {
+			size = r.wb.Styles[0].Font.Size
+		}
+		for _, run := range c.Runs {
+			if run.Font != nil && run.Font.Size > size {
+				size = run.Font.Size
+			}
+		}
+		if size <= 0 {
+			size = 10
+		}
+		size = min(size, 400)
+		top, bottom := odsPad(r.cellProps[c.Style], "top"), odsPad(r.cellProps[c.Style], "bottom")
+		lines := min(strings.Count(c.Text, "\n")+1, 1000)
+		if lines == 1 {
+			h = max(h, odsLineA*size+odsLineB+top+bottom)
+			continue
+		}
+		px := math.Round(size * 4 / 3)
+		line := math.Round(odsAscent*px) + math.Round(odsDescent*px)
+		h = max(h, 0.75*(float64(lines)*line+math.Floor(top*4/3)+math.Floor(bottom*4/3)))
+	}
+	return math.Min(h, 1000), true
+}
+
+// odsPad returns the padding of the side side of a cell of the properties
+// p, in points.
+func odsPad(p map[string]string, side string) float64 {
+	v, ok := odsLength(p["padding-"+side])
+	if !ok {
+		v, ok = odsLength(p["padding"])
+	}
+	if !ok || v < 0 {
+		return odsPadding
+	}
+	return math.Min(v, 500)
 }
 
 // keepValues keeps the values of the cells of the row rr, the last row of
@@ -527,10 +626,13 @@ func (r *odsReader) cells(ts *odsTable, rn roxmltree.Node, rowStyle string) ([]s
 			})
 		}
 		for f := range cn.Children() {
-			if odsLocal(f) == "frame" {
+			switch {
+			case odsLocal(f) == "frame":
 				r.frame(ts.sh, f, ts.row, col)
-			} else if odtIsShape(f) {
+			case odtIsShape(f):
 				r.shape(ts.sh, f, ts.row, col)
+			case odsLocal(f) == "annotation" && ts.sh.Page.CommentsAtEnd && len(ts.sh.Comments) < odsMaxComments:
+				ts.sh.Comments = append(ts.sh.Comments, sheet.Comment{Row: ts.row, Col: col, Text: r.annotation(f)})
 			}
 		}
 		for range n {
@@ -560,6 +662,27 @@ func (r *odsReader) cells(ts *odsTable, rn roxmltree.Node, rowStyle string) ([]s
 		}
 	}
 	return cells, values
+}
+
+// odsMaxComments bounds the comments of a sheet.
+const odsMaxComments = 4096
+
+// annotation returns the text of an office:annotation: its paragraphs, one
+// to a line. The author and the date are left out, as LibreOffice prints
+// them.
+func (r *odsReader) annotation(n roxmltree.Node) string {
+	var paras []string
+	for p := range n.Children() {
+		if odsLocal(p) != "p" && odsLocal(p) != "h" {
+			continue
+		}
+		var b strings.Builder
+		var runs []sheet.Run
+		rich := false
+		r.text(p, &b, &runs, &rich, nil, 0)
+		paras = append(paras, b.String())
+	}
+	return strings.Join(paras, "\n")
 }
 
 // cell reads the value and the text of a table:table-cell. It reports
@@ -820,6 +943,9 @@ func (r *odsReader) pageSetup(sh *sheet.Sheet, name string) {
 	// cells.
 	pg.ScaleHeaderFooter = true
 	sh.Gridlines = strings.Contains(" "+p["print"]+" ", " grid ")
+	// LibreOffice lists the comments of the cells on pages after the cells
+	// when the page style prints the annotations
+	pg.CommentsAtEnd = strings.Contains(" "+p["print"]+" ", " annotations ")
 	pg.CenterH = p["table-centering"] == "horizontal" || p["table-centering"] == "both"
 	pg.CenterV = p["table-centering"] == "vertical" || p["table-centering"] == "both"
 	// The header and the footer take their height from the area of the

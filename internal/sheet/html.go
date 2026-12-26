@@ -532,13 +532,27 @@ func (w *writer) comments() {
 		}
 		return a.Col - b.Col
 	})
+	if !w.wb.Excel {
+		// LibreOffice lists the comments by column, then by row
+		slices.SortStableFunc(list, func(a, b Comment) int { return a.Col - b.Col })
+	}
 	def := w.style(0).Font
 	var font strings.Builder
 	fontCSS(&font, def, def, 1)
-	w.body.WriteString(`<div class="cm" style="` + html.EscapeString(font.String()) + `">`)
+	class := "cm"
+	if !w.wb.Excel {
+		class = "cn"
+	}
+	w.body.WriteString(`<div class="` + class + `" style="` + html.EscapeString(font.String()) + `">`)
 	for _, c := range list {
 		if !w.spend(2) {
 			break
+		}
+		if !w.wb.Excel {
+			// LibreOffice prints the name of the cell and the text of the
+			// comment, without its author
+			w.body.WriteString("<p><span>" + html.EscapeString(CellName(c.Row, c.Col)) + ":</span>" + html.EscapeString(c.Text) + "</p>")
+			continue
 		}
 		text := c.Text
 		if c.Author != "" {
@@ -547,6 +561,32 @@ func (w *writer) comments() {
 		w.body.WriteString("<p>Cell: " + html.EscapeString(CellName(c.Row, c.Col)) + "\nComment: " + html.EscapeString(text) + "</p>")
 	}
 	w.body.WriteString("</div>")
+}
+
+// noteIndent is the distance of the text of a comment from the left margin
+// on the pages of the comments of LibreOffice, in points, measured on the
+// PDF files of LibreOffice 26.8.
+const noteIndent = 47.8
+
+// notesPage writes the rule @page of the pages of the comments of a sheet
+// that is not of Excel. LibreOffice prints them without the header and the
+// footer, from the margins of the page.
+func (w *writer) notesPage(b *strings.Builder) {
+	if !w.sh.Page.CommentsAtEnd || len(w.sh.Comments) == 0 || w.wb.Excel {
+		return
+	}
+	p := w.sh.Page
+	b.WriteString("@page notes{margin:" + pt(max(0, p.Top)) + " " + pt(max(0, p.Right)) + " " +
+		pt(max(0, p.Bottom)) + " " + pt(max(0, p.Left)) + ";")
+	for _, side := range []string{"top", "bottom"} {
+		for _, part := range []string{"left", "center", "right"} {
+			b.WriteString("@" + side + "-" + part + "{content:none}")
+		}
+	}
+	b.WriteString("}\n")
+	b.WriteString("div.cn{page:notes;break-before:page;white-space:pre-wrap}\n" +
+		"div.cn p{margin:0 0 10pt;padding-left:" + pt(noteIndent) + ";text-indent:-" + pt(noteIndent) + "}\n" +
+		"div.cn span{display:inline-block;width:" + pt(noteIndent) + ";text-indent:0}\n")
 }
 
 // CellName returns the name of the cell of the row and the column, from 0,
@@ -1265,6 +1305,7 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("div.ph{position:absolute;z-index:1;border:0.75pt solid #808080;background:#f2f2f2;color:#404040;font-size:9pt;white-space:normal;text-align:center;overflow:hidden}\ndiv.pl{border-color:transparent;background:none}\n")
 	b.WriteString("p.note{margin:6pt 0 0;font-family:sans-serif;font-size:9pt;color:#606060}\n")
 	b.WriteString("div.cm{break-before:page;white-space:pre-wrap}\ndiv.cm p{margin:0 0 10pt}\n")
+	w.notesPage(b)
 	ids := make([]int, 0, len(w.used))
 	for i := range w.used {
 		ids = append(ids, i)

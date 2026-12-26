@@ -2743,6 +2743,10 @@ func (c *odtConverter) frameContent(n roxmltree.Node, w, h float64, g odtProps) 
 				// The paragraphs of the frame do not take the indent of
 				// the paragraph of the frame. See place.
 				s.set("text-indent", "0")
+				if l := c.st.lineNumbers; l != nil && l.frames {
+					// LibreOffice numbers the lines of the frame from 1
+					s.set("-ivy-line-numbers", l.value(1, false)+" own")
+				}
 			}
 			fill := odtFrameFill(g)
 			odtBox(&s, fill)

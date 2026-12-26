@@ -304,3 +304,13 @@ func (n *nestedBackend) DrawRaster(r RasterDraw, clip Clip) error {
 	}
 	return n.inner.(RasterBackend).DrawRaster(r, n.clip(clip))
 }
+
+// ivy: BeginGroup and EndGroup satisfy the GroupBackend interface (change
+// 26). A layer has no geometry to place.
+func (n *nestedBackend) BeginGroup(opacity float64) error {
+	return n.inner.(GroupBackend).BeginGroup(opacity)
+}
+
+func (n *nestedBackend) EndGroup() error {
+	return n.inner.(GroupBackend).EndGroup()
+}

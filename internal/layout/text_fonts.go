@@ -1696,11 +1696,18 @@ func (m *fontmap) eastAsianFallback(r rune) (svg.FontKey, bool) {
 		Stretch: fontStretch(str(m.style.Get("font_stretch"))),
 		Style:   fontStyle(str(m.style.Get("font_style"))),
 	}
-	if family, ok := browserEastAsianFamilies[m.lang]; ok && m.browser {
-		// Port: Fontconfig prefers its own family of the language.
-		id, ok := m.fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: family}, q)
-		if ok && m.fc.covers(id, r) && m.face(id) != nil {
-			return id, true
+	if m.browser {
+		// Port: Fontconfig prefers its own family of the language, and
+		// takes the order of its list without a language.
+		families := browserEastAsianOrder[:]
+		if family, ok := browserEastAsianFamilies[m.lang]; ok {
+			families = []string{family}
+		}
+		for _, family := range families {
+			id, ok := m.fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: family}, q)
+			if ok && m.fc.covers(id, r) && m.face(id) != nil {
+				return id, true
+			}
 		}
 	}
 	for _, id := range m.fc.eastAsianChain(m.kind, m.lang, q) {
@@ -1717,14 +1724,25 @@ func (m *fontmap) eastAsianFallback(r rune) (svg.FontKey, bool) {
 // the first family of its list in 65-nonlatin.conf, for Japanese, and the
 // family of the language for Chinese and Korean, which MS Gothic does not
 // cover. Fontconfig sorts the fonts by the language before the order of
-// the list. A text without a language keeps the order of
-// fontdb.EastAsian.Families, because calibre then takes the language of
-// the book, which the layout does not know.
+// the list. A text without a language takes browserEastAsianOrder.
 var browserEastAsianFamilies = map[fontdb.Lang]string{
 	fontdb.Japanese:           "MS Gothic",
 	fontdb.SimplifiedChinese:  "Microsoft YaHei",
 	fontdb.TraditionalChinese: "Microsoft JhengHei",
 	fontdb.Korean:             "Malgun Gothic",
+}
+
+// browserEastAsianOrder are the East Asian families of the list of
+// sans-serif in 65-nonlatin.conf of Fontconfig, in its order, which
+// Chromium of calibre takes for a character of a text without a language.
+// calibre gives no language to the HTML of an FB2 book, and it ignores
+// xml:lang and the language of the package of an EPUB book. The PDF files
+// of calibre of gutenberg/epub/pg24264-images-3.epub and
+// fbreaderj/fb2/minihelp.zh.fb2 draw most of their Chinese text with MS
+// Gothic, and the characters that MS Gothic does not draw with Microsoft
+// YaHei.
+var browserEastAsianOrder = [...]string{
+	"MS Gothic", "Microsoft YaHei", "Microsoft JhengHei",
 }
 
 // browserFallbackFamilies are the families that the default configuration

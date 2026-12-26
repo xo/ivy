@@ -102,7 +102,7 @@ func computeTabStops(style *Style, name string, value Value) Value {
 // hasTabStops reports whether the layout places the tabs of a style with
 // the tab stops of -ivy-tab-stops.
 func hasTabStops(style *Style) bool {
-	return !isStr(style.Get("tab_stops"), "none") && !isStr(style.Get("direction"), "rtl")
+	return !isStr(style.Get("tab_stops"), "none")
 }
 
 // tabStopsOf returns the stops of -ivy-tab-stops of a style, in the order

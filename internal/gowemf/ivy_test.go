@@ -173,9 +173,11 @@ func TestPlayEMFPlusDrawString(t *testing.T) {
 		{"center", [][]byte{font, format(0, 1, 1), str(2, []float64{0, 0, 30, 30}, "AB")}, []line{{"AB", 10, 18}}},
 		{"far", [][]byte{font, format(0, 2, 2), str(2, []float64{0, 0, 30, 30}, "AB")}, []line{{"AB", 20, 28}}},
 		{"no wrap", [][]byte{font, format(plusStringNoWrap, 0, 0), str(2, []float64{0, 0, 5, 30}, "AB CD")}, []line{{"AB CD", 0, 8}}},
-		// a vertical format turns the layout: the origin (0, 8) of the line
-		// is 8 to the left of the right edge, at the top
-		{"vertical", [][]byte{font, format(plusStringVertical, 0, 0), str(2, []float64{0, 0, 30, 100}, "AB")}, []line{{"AB", 0, 8}}},
+		// a vertical format turns the layout, and its first line is at the
+		// left, as GDI+ draws it: the origin (0, 28) of the line is 2 to
+		// the right of the left edge, at the top
+		{"vertical", [][]byte{font, format(plusStringVertical, 0, 0), str(2, []float64{0, 0, 30, 100}, "AB")}, []line{{"AB", 0, 28}}},
+		{"right to left", [][]byte{font, format(plusStringRightToLeft, 0, 0), str(2, []float64{0, 0, 0, 0}, "AB.")}, []line{{"AB.", 5, 8}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var skipped []string
@@ -199,12 +201,20 @@ func TestPlayEMFPlusDrawString(t *testing.T) {
 					t.Errorf("line %d: origin %v, want (%g, %g)", i, o, w.x, w.y)
 				}
 			}
+			if tt.name == "right to left" {
+				// the period at the end of the English text goes to its
+				// left, as GDI+ draws it
+				o := b.drawn[0].Origins
+				if !(o[2].X < o[0].X) || !(o[0].X < o[1].X) {
+					t.Errorf("right to left: origins %v", o)
+				}
+			}
 			if tt.name == "vertical" {
 				run := b.drawn[0]
 				o := run.Transform.Apply(run.Origins[0])
 				next := run.Transform.Apply(run.Origins[1])
 				// the scene adds half a pixel to each coordinate
-				if math.Abs(o.X-22.5) > 1e-6 || math.Abs(o.Y-0.5) > 1e-6 || !(next.Y > o.Y) || math.Abs(next.X-o.X) > 1e-6 {
+				if math.Abs(o.X-2.5) > 1e-6 || math.Abs(o.Y-0.5) > 1e-6 || !(next.Y > o.Y) || math.Abs(next.X-o.X) > 1e-6 {
 					t.Errorf("vertical: origins %v and %v in the world", o, next)
 				}
 			}
@@ -254,8 +264,10 @@ func TestROP2Stroke(t *testing.T) {
 	if d.Stroke == nil || d.Operation != 0x5a || d.Pattern == nil || d.Pattern.Color != (color.NRGBA{255, 255, 255, 255}) || d.Stroke.Width != 4 {
 		t.Fatalf("raster %+v", d)
 	}
-	// the gaps of a dashed pen in OPAQUE mode keep the report
-	if b, skipped := play(1); len(skipped) != 1 || len(b.rasters) != 0 {
+	// the gaps of a dashed pen in OPAQUE mode stay as they are, as GDI+
+	// draws them
+	b, skipped = play(1)
+	if len(skipped) != 0 || len(b.rasters) != 1 || b.rasters[0].draw.Stroke == nil || b.rasters[0].draw.Stroke.Gap != nil {
 		t.Fatalf("dashed: %v, %d rasters", skipped, len(b.rasters))
 	}
 }
@@ -558,6 +570,50 @@ func TestPlusMetafileWrap(t *testing.T) {
 		// 40 by 20 pixels fills an image of 41 by 21 pixels.
 		if f := b.fills[0].path.Points; !pointsNear(f, Point{10.5, 10.5}, Point{10.5, 21}, Point{31, 21}, Point{31, 10.5}) {
 			t.Fatalf("mode %d: fill %v", mode, f)
+		}
+	}
+}
+
+// TestPlusTrim checks the trimming of a line of DrawString that is wider
+// than its rectangle, by characters and by words (change 27).
+func TestPlusTrim(t *testing.T) {
+	text := utf16.Encode([]rune("ab cd"))
+	advances := []float64{5, 5, 5, 5, 5}
+	line := plusLine{start: 0, end: 5, width: 25}
+	for _, c := range []struct {
+		trimming uint32
+		end      int
+		width    float64
+	}{
+		{0, 5, 25},
+		{1, 4, 20},
+		{2, 2, 10},
+		{3, 5, 25},
+	} {
+		if got := plusTrim(text, advances, line, 22, c.trimming); got.end != c.end || got.width != c.width {
+			t.Errorf("trimming %d: %+v, want end %d and width %g", c.trimming, got, c.end, c.width)
+		}
+	}
+}
+
+// TestStyledLogPen checks the styled pens of CreatePen: a pen of width 1
+// or less is a pen of one pixel, and a wider one is solid (change 28).
+func TestStyledLogPen(t *testing.T) {
+	for _, c := range []struct {
+		style     uint32
+		width     float64
+		geometric bool
+		want      uint32
+	}{
+		{1, 1, false, 1},
+		{2, 0, false, 2},
+		{1, 2, true, 0},
+		{0, 1, true, 0},
+		{6, 2, true, 6},
+	} {
+		g := newPen(Pen{Style: c.style, Width: c.width}, false)
+		if g.geometric != c.geometric || g.style != c.want {
+			t.Errorf("style %d width %g: geometric %v style %d", c.style, c.width, g.geometric, g.style)
 		}
 	}
 }

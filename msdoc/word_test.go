@@ -359,11 +359,22 @@ func TestExactRowHeight(t *testing.T) {
 	if strings.Count(html, "<div") != 1 {
 		t.Errorf("expected the row of a least height to grow:\n%s", html)
 	}
+	// Word adds the bottom padding of the cells to the exact height, and
+	// holds the top padding in it, as in Word 2024 on the Windows VM.
+	padded := &tap{rowHeight: -720, padding: [4]int{144, 0, 288, 0}, hasPadding: [4]bool{true, false, true, false}}
+	b.Reset()
+	writeTable(&b, []tableRow{{cells: []string{"<p>A</p>"}, tap: padded}}, page{}, 0)
+	html = b.String()
+	for _, want := range []string{`<tr style="height: 50.4pt">`, `<div style="display: flow-root; height: 28.8pt">`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected %q:\n%s", want, html)
+		}
+	}
 }
 
 // TestRowBorders checks that a row of a least height holds that height
-// between its borders, and that a row of an exact height holds its
-// borders, as on page 2 of libreoffice/doc/landscape-letter-form.doc. The
+// between its borders, and that a row of an exact height holds the border
+// above it, as on page 2 of libreoffice/doc/landscape-letter-form.doc. The
 // layout puts half of each border between two rows in each row.
 func TestRowBorders(t *testing.T) {
 	// row returns a row of one cell with borders of b eighths of a point,

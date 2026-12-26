@@ -388,6 +388,13 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 	}
 	if s.RTL.Or(false) {
 		sb.WriteString("direction:rtl;")
+		if s.Bullet.OK && s.Bullet.V.Kind != BulletNone && !paragraphEmpty(p) {
+			// PowerPoint keeps the spaces at the end of the first line of
+			// a paragraph from right to left with a bullet, between the
+			// text from left to right and the bullet (page 11 of
+			// poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx)
+			sb.WriteString("-ivy-first-line-spaces:keep;")
+		}
 	}
 	// The space after a paragraph and the space before the next one add
 	// up in PowerPoint, so they are paddings, which do not collapse as

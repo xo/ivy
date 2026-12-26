@@ -16,13 +16,6 @@ The review command in `test/cmd/review` renders the corpus of
 `test/review/corpus.tsv` beside reference programs. Its runs of 2026-11-17
 found these faults. Each item names a file of the corpus.
 
-2. Measure in Word whether an empty last line of a table cell can pass the
-   bottom of a page by its descent. The cached Word pages of the corpus give
-   no such case. LibreOffice 26 does not let it pass, in a cell or in the
-   body: a test that moved the bottom of the page in steps of 0.05 points
-   moved the line at its full height. D52 says that LibreOffice keeps such a
-   line, and `odf` turns on `-ivy-page-overflow`. Source: `internal/layout`
-   and D52, 2026-11-27.
 4. Measure the page floats of D60 in Word, with the files `float-*.docx` of
    `docx/testdata` and `float-*.doc` of `msdoc/testdata`. LibreOffice 26.8
    places the floats of these files within 0.05 inch of ivy, except for two
@@ -45,17 +38,6 @@ found these faults. Each item names a file of the corpus.
    characters and no text has no descent. `odf` does this only for an object
    that is alone in its paragraph. Here the picture is followed by text that
    wraps to the next line. Source: `odf` and the layout, 2026-11-27.
-10. Number the lines of the frames of `odf` with `text:count-in-text-boxes`.
-    LibreOffice numbers the lines of each frame from 1, apart from the count
-    of the body. A note of 2026-12-26 in D56 allows it. Source: `odf` and
-    D56, 2026-11-27.
-12. Measure in Word how it draws the borders of a row that a page break
-    splits. `odf` gives `box-decoration-break: clone` to its tables and its
-    cells, so the layout draws the borders of a split cell on both pages, as
-    LibreOffice does. `docx` does the same since 2026-11-30
-    (`docx/convert.go`). `msdoc` and `rtf` keep the rule of WeasyPrint, with
-    no border at the split. No file of the corpus with a reference of Word
-    has a split row. Source: `docx`, `msdoc` and `rtf`, 2026-11-21.
 13. Measure `w:tblOverlap` never and `allowOverlap` 0 in Word. LibreOffice
     26.8 moves a table with never below the earlier floating tables that it
     covers, and ivy does the same. LibreOffice does not move a picture with
@@ -66,17 +48,6 @@ found these faults. Each item names a file of the corpus.
     word. No Word page of the corpus has a part narrower than 0.25 inch, so
     the layout leaves such a part empty. Source: the layout and D63,
     2026-11-27.
-18. Give the pages that start in a continuous section of `docx` the margins of
-    that section, with headers that follow them, as Word does in
-    `libreoffice/docx/mixed-orientation.docx`. Since 2026-11-27 the section
-    has its own left and right margins. In CSS a change of the named page
-    forces a page break, so the layout needs a property that names the page of
-    the later pages without a break. Source: `docx`, 2026-11-27.
-19. Measure whether Word adds the top and bottom margins and the borders of
-    the cells to a row of exact height. No file of the corpus with a Word page
-    has such a row with cell margins: no `.docx` has `hRule="exact"`, and the
-    exact rows of `libreoffice/doc/landscape-letter-form.doc` have no top or
-    bottom margins. Source: `docx` and `msdoc`, 2026-11-27.
 22. Measure the line ratio of Century Gothic, 1.2261, which `docx`, `msdoc`
     and `rtf` give to Century Gothic and to URW Gothic. It is not read from
     the font. Page 1 of `poi/doc/floating-pictures.doc` matches Word with it.
@@ -532,27 +503,134 @@ The maintainers also decided on 2026-12-25:
   page on A4 worse, from 17.63 to 22.44, and page 1 better, from 8.35 to
   2.16.
 
+## Decided on 2026-12-26, after round 27
+
+The maintainers answered the questions of round 27 on 2026-12-26:
+
+1. The PostScript interpreter runs a program again at each new resolution
+   when the program reads the device, at most 3 more times for each
+   document. The maintainers accepted that cost. It is built.
+2. A ROP2 stroke of a metafile with a styled pen and an opaque background
+   leaves its gaps open, as GDI+ plays it. GDI+ is the reference. It is
+   built.
+3. `djvu` first gives a scaled page the size that ddjvu gives it (see
+   "Left by round 27 of the review"). Then it adds back the reduction of
+   ddjvu by a whole number with bilinear scaling, which round 27 took
+   out. Source: round 27, c160.
+4. Export page 10 of `poi/pptx/stress022.pptx` again from PowerPoint 2024
+   on the VM, and make it the reference of the review. Source: round 27,
+   c157.
+5. Measure in PowerPoint on the VM whether the linear gradients and the
+   paths "circle" and "rect" place their focus in the box of the outline,
+   as the path "shape" does. Source: round 27, c157.
+6. A maintainer looks at Visio on the VM, which hangs in
+   `Documents.OpenEx`. The Visio items wait until a maintainer says that
+   it works. Source: round 27, c158.
+
 ## Decided on 2026-12-26
 
-The maintainers answered the questions of round 26 on 2026-12-26. These
-answers are not built yet:
-
-1. Build D127 in the book style and the layout. The patches of points 2
-   and 3 of D127 are `c152-line-height.patch` and `c152-all.patch` in
-   `~/.cache/ivy-ci/patches/` on the machine of the review. They apply to
-   6bb3867 and change only `internal/layout`. Measure
-   `gutenberg/epub/pg24264-images-3.epub` and the other CJK books before
-   and after. Source: round 26, c152.
-2. The PostScript interpreter reports the resolution of the rendering, as
-   Ghostscript does, not a fixed 300 dots per inch
-   (`ps/internal/graphics/machine.go`). `ghostscript/ps/waterfal.ps` then
-   prints "96 DPI" in the review. Source: round 26, c153.
-3. The layout numbers the lines of a float when the format asks for it,
-   and `odf` asks for it with `text:count-in-text-boxes` (D56, item 10 of
-   the visual review). Source: round 26, c148.
+The maintainers answered the questions of round 26 on 2026-12-26. Round 27
+built the answers: D127 in the book style and the layout, the resolution of
+the rendering in the PostScript interpreter, and the line numbers of the
+frames of `odf`.
 
 The maintainers installed djvulibre and libgxps on arch-qdbp on
 2026-12-26, so the oracles of the test module run there.
+
+## Left by round 27 of the review
+
+Round 27 of the review, on 2026-12-26, worked on seven lanes on the machine
+arch-qdbp, with Word, Excel, PowerPoint and Visio on the Windows VM. The
+items name the documents that show them.
+
+1. The layout:
+   - A float with `-ivy-line-numbers: own` that breaks over two pages
+     counts from its first number again on the second page. (round 27,
+     c155)
+   - No test covers the leaders of `layout_leader.go` in lines from right
+     to left. (round 27, c154)
+   - `gutenberg/epub/pg24264-images-3.epub` on Letter: by page 352 the text
+     of ivy is about 2 lines ahead of calibre. A rule of dashes then ends
+     page 352 in ivy and starts page 353 in calibre (43.09). Find where the
+     lines drift, for example in the justification of CJK text between its
+     characters. (round 27, c159)
+   - `idpf/epub/jlreq-in-japanese.epub` gives 463, 443 and 583 pages, where
+     calibre gives 440, 418 and 536. (round 27, c159)
+2. Word, RTF, Word 97 and OpenDocument text:
+   - `docx`: Word draws a run without `w:rtl` in a paragraph with `w:bidi`
+     as an isolate from left to right. `docx` must put such runs in a span
+     with `direction: ltr`, as `internal/drawingml/text_html.go` does.
+     (round 27, c154)
+   - `docx`: Word draws "12.5%" in a run with `w:rtl` as "%12.5", which
+     UAX #9 does not give. (round 27, c154)
+   - `docx`: in the table of contents of `poi/docx/stress004.docx`, a page
+     number that differs from the result of its field leaves a gap before
+     its leader. (round 27, c154)
+   - `docx`: a continuous section with another page size gets no later
+     page of that size, and the page borders of a continuous section do not
+     go to its later pages. (round 27, c155)
+   - `msdoc` and `rtf`: continuous sections do not use `-ivy-later-page`.
+     (round 27, c155)
+   - `msdoc`: Word keeps the paragraph "Rapidement, vous allez avoir une
+     liste" of `poi/doc/bug51890.doc` whole on page 1. Before round 27 ivy
+     put three of its lines on page 2, and since the split cells of `msdoc`
+     draw their borders on both pages, ivy puts all four there. Page 2 went
+     from 12.53 to 12.96, and pages 1 and 3 got better. Page 3 of
+     `libreoffice/doc/floattable-then-table.doc` went from 4.83 to 4.98 for
+     the same reason. (round 27, c154)
+3. The sheets and their charts:
+   - Draw a row of optimal height of `odf` whose cells wrap at the height
+     that LibreOffice fits. ivy keeps the height of the file. (round 27,
+     c156)
+   - Fit a row of optimal height of `odf` with runs of more than one size.
+     Rows 11 and 13 of `libreoffice/ods/rich-text-cells.ods` give 19.67 pt
+     in ivy and 18.66 pt in LibreOffice. (round 27, c156)
+   - Page 1 of `libreoffice/ods/landscape-a4-table.ods` went from 5.82 to
+     6.24, although its rows now have the heights of LibreOffice. The table
+     ends 1 px lower than in LibreOffice. (round 27, c156)
+   - A hairline border of 0.06 pt: LibreOffice draws 0.1 pt and ivy 0.5 pt.
+     The references disagree. (round 27, c156)
+   - The charts of pages 3, 4, 7 and 8 of `libreoffice/ods/many-charts.ods`
+     score 5 to 6.6 (`internal/chart`). (round 27, c156)
+   - Excel draws the BIFF5 chart colors 222222 as 424242 and 666666 as
+     808080, which the rule of the nearest color of the palette does not
+     give (`msxls`). (round 27, c156)
+4. PowerPoint:
+   - A justified first line from right to left with a bullet keeps the gap
+     of its trailing spaces in PowerPoint, but not in ivy. (round 27, c157)
+   - With `algn="l"` from right to left, PowerPoint keeps the bullet at its
+     indent, and ivy puts it next to the text. (round 27, c157)
+   - With `marL="0"` and `indent="0"`, ivy adds a space after the bullet
+     and wraps the line earlier than PowerPoint. (round 27, c157)
+   - A long word that does not break leaves the bullet alone on its line in
+     ivy. (round 27, c157)
+   - With the path "rect" and a focus rectangle whose sides cross, ivy
+     draws a thin band at the left and bottom edges. (round 27, c157)
+   - The reference of the corpus for page 10 of `poi/pptx/stress022.pptx`
+     does not match PowerPoint 2024 for its path gradient. Export it again
+     from PowerPoint 2024. (round 27, c157)
+5. The metafiles:
+   - Draw the custom caps of an EMF+ pen with a round DashCap. ivy reports
+     "EMF+ dash caps". (round 27, c158)
+   - Start the dashes of an EMF+ pen with an open chevron start cap one
+     gap later, as GDI+ does. (round 27, c158)
+   - Leave the hole under a filled path cap on a dashed pen too, as on a
+     solid pen. (round 27, c158)
+   - Draw an anchor cap of a pen narrower than 2 device pixels at 2
+     pixels, as GDI+ does. (round 27, c158)
+6. DjVu:
+   - ddjvu fits a scaled page into a rectangle that keeps the aspect ratio.
+     It takes the floor of the width and of the height at the scale, then
+     the floor of the other side from the ratio. At 96 dpi, a page of 1148
+     by 1373 pixels at 300 dpi becomes 367 by 438 pixels, and ivy gives 368
+     by 440. The review then scales the page of ivy, and that gives most of
+     the remaining score of the DjVu books. (round 27, c160)
+   - When the reduction is not a whole number, ddjvu first reduces the page
+     by the largest whole number below the reduction, then scales the
+     result with bilinear interpolation. Built in round 27, it brought page
+     1 of `dejapdf/djvu/pdf2djvu.djvu` at 96 dpi from 3.49 to 0.43, but it
+     made the three archive.org books worse while their sizes differ from
+     ddjvu by a pixel, so it was taken out. (round 27, c160)
 
 ## Left by round 26 of the review
 
@@ -592,9 +670,6 @@ show them.
      joined paragraph has another style, its runs take the style of the
      paragraph that Word shows. (round 26, c148)
 3. The sheets and their charts:
-   - Excel fills the plot area of `libreoffice/xls/chartx2.xls` with
-     c0c0c0, but its BIFF5 AreaFormat gives e3e3e3, which is not
-     automatic (`msxls`). (round 26, c149)
    - Excel prints the gridlines of page 22 of
      `poi/xls/conditional-formatting-samples.xls` as black lines, with a
      frame around the printed range. ivy draws #cccccc and no frame
@@ -624,7 +699,12 @@ show them.
 5. Visio:
    - Visio draws the connectors 115, 123 and 131 of `poi/vsdx/60489.vsdx`
      in black, and ivy draws them in blue. Measure in Visio which cell
-     gives the color. (round 26, c151)
+     gives the color. The black connectors lack the `ShapeRouteStyle` 16
+     and the `ConLineRouteExt` 1 of the blue ones. On 2026-12-26 Visio on
+     the VM hung in `Documents.OpenEx`, and round 27 did not measure it.
+     The formulas of the theme that round 24 inferred (the monotone
+     variant, TINT and SHADE) wait for the same fix. (round 26, c151, and
+     round 27, c158)
    - `poi/vsd/v5-connection-types.vsd` is a Visio 5 file, so it shows
      only its thumbnail, which has no text. It is the worst vsd page, at
      4.46. On 2026-12-26 the maintainers kept the thumbnail (D94). (round
@@ -635,9 +715,6 @@ show them.
      Microsoft YaHei, and its lines are 28px apart. ivy gives 28 to 34px.
      (round 26, c152)
 7. PostScript and XPS:
-   - The PostScript interpreter reports a device of 300 dots per inch, so
-     `ghostscript/ps/waterfal.ps` prints "300 DPI" where Ghostscript
-     prints "96 DPI" (`ps/internal/graphics`). (round 26, c153)
    - MuPDF draws the VisualBrush path of `microsoft/xps/mb02.xps` as ivy
      does, and WPF draws nothing. If the cause in WPF can be shown, add a
      row to `test/review/reference-faults.tsv`. (round 26, c153)
@@ -822,8 +899,6 @@ the documents that show them.
    - A General number at -45 degrees is 3 points to the right of where
      Excel prints it.
 5. The metafiles and Visio:
-   - ivy reports ROP2 with a styled pen and an opaque background
-     (`emf/testdata/emf-rop2-dash.emf`) as not drawn.
    - ivy reports DrawDriverString with glyph indexes
      (`emf/testdata/emfplus-driverstring.emf`) as not drawn.
    - ivy reports a custom line cap on a pen that is dashed, compound or
@@ -1041,8 +1116,6 @@ round 20. Each item names its source document.
      width, where Chrome does not (`7zip/chm/7zip.chm` on A4, pages 61 to
      70). The worst page of the book on A4 went from 19.06 to 20.47 in round
      21, because the pages now line up with Chrome up to page 64.
-   - The table of contents of `poi/docx/stress004.docx` has its tab stops
-     on the wrong side in paragraphs from right to left.
    - A cell with its own fill or border still spills its text past a cell
      that holds a value (`poi/xlsx/50299.xlsx`, page 20). The layout must
      clip the text without spreading the fill.
@@ -1057,9 +1130,6 @@ round 20. Each item names its source document.
      that does not fit to the next page as a whole. ivy splits it
      (`c111-float-deep-15`).
 3. PowerPoint and the charts:
-   - In a paragraph from right to left with a bullet, PowerPoint puts the
-     first line about 11 pixels further from the bullet (page 11 of the
-     ae-ac-uaeu deck). The rule is not known.
    - Arabic text in the charts is put in order but not shaped.
 4. Visio, Publisher and the metafiles:
    - Publisher stores the type of the wrap of a shape in block 0x04 of the
@@ -1098,8 +1168,6 @@ and the fixed pages and LaTeX.
      (`poi/docx/stress007.docx`). Measure the lines of Cambria Math on the
      VM. The rounds disagree on the size: earlier rounds gave 1 to 2 pixels
      and about 2 points.
-   - `docx`: Word draws the separator of the continued endnotes across the
-     column. This needs a way to style the later parts of a box.
    - `msdoc`: the width and the spacing of the horizontal rules of
      `poi/doc/bug51890.doc`.
    - `poi/docx/issue-51265-3.docx` got worse in round 20, from 2.52 to
@@ -1253,13 +1321,6 @@ fixed the turned gradients of `msppt`.
    - `boldName` of `pub/fonts.go` repeats `font.NameStyle`, and `pub` can
      call it.
 3. PowerPoint:
-   - Path gradients with `path="shape"` and the focus outside the shape.
-     PowerPoint keeps the focus at the corner of the box and draws a fan of
-     triangles from it through the vertices. ivy moves the focus into the
-     shape (`repo/pptx/path-gradients.pptx`, slide 4, which is
-     `pptx/testdata/path-gradients.pptx`). With the path "circle", ivy
-     draws a shape whose box has its center out of the shape, or on its
-     outline, about that center, as PowerPoint draws the moon.
    - PowerPoint broke "www.example.com" after the first "." in a test
      file of round 14. It can be a forced break, and no rule follows it
      yet.
@@ -1658,22 +1719,12 @@ thumbnail then. D94 now gives it its pages.
    that another program wrote. Source: `msppt`.
 6. Compare the pages of `msdoc`, `msxls` and `msppt` with LibreOffice in
    the test module. Source: `msdoc`, `msxls` and `msppt`.
-7. Draw the annotations of the spreadsheets of `odf`. Source: `odf`.
+7. Draw an annotation of the spreadsheets of `odf` that is shown on the
+   sheet (`office:display="true"`), as LibreOffice prints it. Round 27
+   prints the annotations on pages after the cells. Source: `odf`.
 8. Draw the objects of OpenDocument that only an SVM picture shows, and
    `fo:clip` of the pictures of a text. No permissive decoder of SVM is
    known, and D45 lets it wait. Source: `odf`.
-9. Compare the custom caps and the arrows of EMF+ lines with GDI+.
-   `internal/gowemf` draws them with a geometry that MS-EMFPLUS does not
-   define. Draw the triangle cap and the anchor caps (round, diamond and
-   arrow), which gowemf reports. Source: `internal/gowemf`.
-10. Draw a stroke with a mix mode (ROP2) that reads the page with a styled pen
-    in OPAQUE mode, and the source of an EMF+ DrawImage of a metafile outside
-    the metafile with a tile mode. `internal/gowemf` reports them. The blend
-    modes of the raster operations are exact for black and white masks only.
-    Source: `internal/metafile` and `internal/gowemf`.
-11. Take a fallback face for the characters that the face of a run of a
-    metafile lacks, such as Arabic in Carlito. The run draws the empty glyph
-    of its face. Source: `internal/metafile`.
 12. Test change 19 of `internal/gowemf` (D53) with a metafile that a program
     wrote. The corpus of the review has no record that names its glyphs by
     index, so only synthetic records test the text of the indexes. Add to the

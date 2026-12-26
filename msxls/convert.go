@@ -38,6 +38,58 @@ var defaultPalette = func() [64]color.NRGBA {
 	return p
 }()
 
+// biff5Palette is the palette of a workbook of BIFF5 without the record
+// PALETTE. Excel 2024 gives Workbook.Colors these colors for
+// libreoffice/xls/chartx2.xls, which has no record PALETTE. The colors 0 to
+// 7 repeat the colors 8 to 15.
+var biff5Palette = func() [64]color.NRGBA {
+	rgb := [...]uint32{
+		0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF,
+		0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF,
+		0x800000, 0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080,
+		0x8080FF, 0x802060, 0xFFFFC0, 0xA0E0E0, 0x600080, 0xFF8080, 0x0080C0, 0xC0C0FF,
+		0x000080, 0xFF00FF, 0xFFFF00, 0x00FFFF, 0x800080, 0x800000, 0x008080, 0x0000FF,
+		0x00CCFF, 0x69FFFF, 0xCCFFCC, 0xFFFF99, 0xA6CAF0, 0xCC9CCC, 0xCC99FF, 0xE3E3E3,
+		0x3366FF, 0x33CCCC, 0x339933, 0x999933, 0x996633, 0x996666, 0x666699, 0x969696,
+		0x3333CC, 0x336666, 0x003300, 0x333300, 0x663300, 0x993366, 0x333399, 0x424242,
+	}
+	var p [64]color.NRGBA
+	for i, v := range rgb {
+		p[i] = color.NRGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 255}
+	}
+	return p
+}()
+
+// nearest returns the color of the palette that Excel 2024 draws for the
+// color c of a chart of BIFF5, whose formats have no index of the palette.
+// Excel draws the color of the palette nearest to c, in the sum of the
+// differences of the red, the green and the blue, the first of the colors
+// 8 to 63 at the same distance. Excel 2024 drew 37 of 40 colors of the plot
+// area of libreoffice/xls/chartx2.xls so, on 2026-12-26. It drew 222222 as
+// 424242, 666666 as 808080, and E3E3E3, a color of the palette, as C0C0C0,
+// while it drew the grays from E0E0E0 to EEEEEE but E3E3E3 as E3E3E3.
+func (w *workbook) nearest(c color.NRGBA) color.NRGBA {
+	if c == (color.NRGBA{0xe3, 0xe3, 0xe3, 255}) {
+		return color.NRGBA{0xc0, 0xc0, 0xc0, 255}
+	}
+	best, dist := c, -1
+	for _, p := range w.palette[8:] {
+		d := absDiff(c.R, p.R) + absDiff(c.G, p.G) + absDiff(c.B, p.B)
+		if dist < 0 || d < dist {
+			best, dist = p, d
+		}
+	}
+	return best
+}
+
+// absDiff returns the difference of a and b.
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
+}
+
 // color returns the color of the index icv of the palette. The system
 // colors 64 and 0x7FFF are black, the color of the text, and 65 is white,
 // the color of the window.

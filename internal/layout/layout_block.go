@@ -571,8 +571,13 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 		// Allow overflow if the first line of the page is higher than the
 		// page itself so that we put *something* on this page and can
 		// advance in the context.
+		//
+		// Port: upstream also breaks the page at a phantom line, such as
+		// the empty line after a line break at the end of a block. With
+		// -ivy-orphans-widows: browser, it never overflows, because it
+		// has no height and Chromium makes no line of it.
 		overflow := (len(*newChildren) > 0 || !pageIsEmpty) &&
-			overflowsPage(newPositionY+offsetY)
+			!phantomLine(box, line) && overflowsPage(newPositionY+offsetY)
 		// Port: upstream has no -ivy-page-top-space: browser. The first
 		// line of the page goes to the next page when space is above it,
 		// as in Chromium, see pushPageStart. breakLine then keeps no line
@@ -590,6 +595,15 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 				nextLineBox, _, ok := nextLine()
 				if !ok {
 					break
+				}
+				// Port: upstream counts a phantom line for widows. With
+				// -ivy-orphans-widows: browser, it does not count, because
+				// Chromium makes no line of it. A block that ends in a
+				// line break then keeps as many lines on the next page as
+				// without the break.
+				if phantomLine(box, nextLineBox) {
+					removePlaceholders(lc, nextLineBox.Children, absoluteBoxes, fixedBoxes)
+					continue
 				}
 				needed--
 				removePlaceholders(lc, nextLineBox.Children, absoluteBoxes, fixedBoxes)
@@ -744,6 +758,13 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 	}
 
 	return abort, stop, resumeAt, positionY, newFootnotes, maxLines
+}
+
+// phantomLine reports whether line is a phantom line box of box that the
+// layout gave no height, such as the line after a line break at the end of
+// a block, and box has -ivy-orphans-widows: browser. See getNextLinebox.
+func phantomLine(box, line *Box) bool {
+	return widowsBrowser(box.Style) && line.Height == 0 && isPhantomLinebox(line)
 }
 
 // lineDescent returns the descent of a line box of box for
@@ -1405,6 +1426,11 @@ func blockContainerLayoutShared(lc *layoutContext, box *Box, bottomSpace float64
 
 	newBox := box.CopyWithChildren(newChildren)
 	newBox.RemoveDecoration(!isStart, boxIsFragmented && !discard)
+	// Port: upstream has no -ivy-later-background-size. A part of the box
+	// after its first part has the background size of the property.
+	if !isStart {
+		laterStyle(newBox)
+	}
 
 	// Port: upstream has no -ivy-page-overflow. The box passes the bottom
 	// of the page by the descent of its last line, see lineboxLayout.

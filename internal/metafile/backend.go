@@ -186,6 +186,22 @@ func rgba(c color.NRGBA) okage.Color {
 	return okage.ColorFromRGBA8(c.R, c.G, c.B, c.A)
 }
 
+// BeginGroup satisfies the gowemf.GroupBackend interface: the shapes up to
+// EndGroup go onto a layer that the device draws with the opacity.
+func (b *backend) BeginGroup(opacity float64) error {
+	if err := b.begin(); err != nil {
+		return err
+	}
+	b.d.BeginGroup(display.Group{Opacity: float32(min(max(opacity, 0), 1))})
+	return nil
+}
+
+// EndGroup satisfies the gowemf.GroupBackend interface.
+func (b *backend) EndGroup() error {
+	b.d.EndGroup()
+	return nil
+}
+
 // FillPath satisfies the gowemf.Backend interface.
 func (b *backend) FillPath(p gowemf.Path, r gowemf.FillRule, paint gowemf.Paint, clip gowemf.Clip) error {
 	if err := b.begin(); err != nil {

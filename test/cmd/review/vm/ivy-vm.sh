@@ -36,7 +36,9 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 CACHE=${CACHE:-$REPO/test/review/cache}
-PROJECT=ivy
+# IVY_VM_PROJECT names another incus project, such as ken-lab, where
+# ivy-win11 runs on the remote t1 since 2026-12-26.
+PROJECT=${IVY_VM_PROJECT:-ivy}
 WIN=ivy-win11
 PUB=ivy-win11-pub
 MAC=ivy-macos

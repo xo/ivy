@@ -49,6 +49,9 @@ import (
 //   - A header cell is centered only when its row has the initial
 //     alignment, as Chromium centers th (BrowserStyle).
 //   - A word that is wider than the column breaks at any letter.
+//   - A line feed between two characters of Chinese or Japanese is a
+//     space, as in Chromium, not removed as CSS Text 3 says
+//     (-ivy-segment-break: space, D127).
 //   - A pre element wraps its long lines (PreStyle).
 //   - The code of the generic monospace family is 16/15 of the text, as
 //     Chromium draws it.
@@ -80,6 +83,7 @@ html {
   font-size: ` + strconv.Itoa(BookFontSize) + `px;
   overflow-wrap: break-word;
   -ivy-math-size: x-height;
+  -ivy-segment-break: space;
 }
 ` + BrowserStyle + BodyStyle + PreStyle + `pre, code, kbd, samp, tt {
   font-size: 1.0667em;

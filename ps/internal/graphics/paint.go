@@ -274,7 +274,7 @@ func (m *Machine) clipWith(p *Path, rule okage.FillRule) {
 // pageRect returns the rectangle of the page in the device space.
 func (m *Machine) pageRect() Path {
 	var p Path
-	w, h := m.width*resolutionScale, m.height*resolutionScale
+	w, h := m.width*m.scale, m.height*m.scale
 	p.moveTo(point{0, 0})
 	p.lineTo(point{w, 0})
 	p.lineTo(point{w, h})
