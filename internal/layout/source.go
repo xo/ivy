@@ -136,6 +136,16 @@ type LineHeights interface {
 	LineHeight(f LineFont) float64
 }
 
+// TextLines is an optional interface of LineHeights. It gives a Splitter
+// the number of lines of a text that wraps, so that the Splitter can
+// predict the height of a row whose text wraps.
+type TextLines interface {
+	// TextLines returns the number of lines of text in a block of the
+	// font f, width points wide, whose white-space is pre-wrap and whose
+	// overflow-wrap is break-word. It returns 0 when it cannot count them.
+	TextLines(f LineFont, text string, width float64) int
+}
+
 // LineFont is a font of a line of text, for LineHeights.
 type LineFont struct {
 	// Families are the families of the property font-family, in order,

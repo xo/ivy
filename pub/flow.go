@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -173,6 +174,7 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 	if !ok {
 		return nil
 	}
+	doc = spaceAfterMargins(doc)
 	if len(floats) > 0 {
 		doc = strings.Replace(doc, bodyStart, bodyStart+floatsHTML(floats, boxes), 1)
 	}
@@ -448,6 +450,26 @@ func floatsHTML(floats []pageFloat, boxes []drawingml.FlowBox) string {
 // pt returns v in the shortest form of CSS, without an exponent.
 func pt(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// flowParaStyle matches the attribute style of a paragraph of the
+// document of FlowHTML.
+var flowParaStyle = regexp.MustCompile(`<p style="[^"]*"`)
+
+// spaceAfterMargins returns the document doc of FlowHTML with the space
+// after each paragraph as a margin, and not as a padding. The layout keeps
+// the padding at the bottom of a paragraph on the page of its last line,
+// and moves that line to the next frame when the padding does not fit. A
+// margin at the bottom of a frame does not need to fit. Publisher sets the
+// last line of a paragraph at the bottom of a frame, and leaves out the
+// space after it: "for recess." and "the saxophone player." end the
+// first columns of two stories on page 1 of
+// poi/pub/sample-newsletter.pub. The margin does not collapse with the
+// space before the next paragraph, which is a padding.
+func spaceAfterMargins(doc string) string {
+	return flowParaStyle.ReplaceAllStringFunc(doc, func(s string) string {
+		return strings.Replace(s, ";padding-bottom:", ";margin-bottom:", 1)
+	})
 }
 
 // bodyStart is the start of the body of the document of FlowHTML, after

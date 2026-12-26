@@ -484,6 +484,15 @@ type converter struct {
 	running    map[string]string
 	hfNum      int
 	files      int
+
+	// pageName is the name of the page of the last section that started
+	// a page, and pageSection holds its properties. A continuous section
+	// stays on that page, and later is set while the open section is such
+	// a section.
+	pageName    string
+	pageSection sectionProps
+	later       bool
+
 	// art holds the pictures of Config.ArtBorders that the conversion
 	// adds to fs, and bordered is set when the open section has borders
 	// of its pages.

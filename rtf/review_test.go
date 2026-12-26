@@ -323,3 +323,26 @@ func TestRowSplitHeight(t *testing.T) {
 		}
 	}
 }
+
+// TestContinuousSection checks that a continuous section (\sbknone) stays
+// on the page of the section before, with its own name for the pages that
+// it starts and its own left margin, and that the section after it, which
+// breaks the page, takes its own page.
+func TestContinuousSection(t *testing.T) {
+	src := `{\rtf1\ansi\margl1440\margr1440 One\par\sect\sectd\sbknone\cols2\margl2880 Two\par\sect\sectd Three\par}`
+	html, sheet := convertHTML(t, []byte(src))
+	for _, want := range []string{
+		`<div class="section" style="page: s1">`,
+		`<div class="section" style="page: s1; -ivy-later-page: s2; margin-left: 72pt; columns: 2;`,
+		`<div class="section" style="page: s3; break-before: page">`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected the xhtml to hold %q, got %s", want, html)
+		}
+	}
+	// the pages that the section starts keep the left margin of the page
+	// of the section before, as its element gives its own margin
+	if !strings.Contains(sheet, "@page s2 { size: 612pt 792pt; margin: 72pt 72pt 72pt 72pt;") {
+		t.Errorf("expected the rules of the pages of the continuous section, got %s", sheet)
+	}
+}

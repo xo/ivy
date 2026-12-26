@@ -360,6 +360,41 @@ func TestTextXfrm(t *testing.T) {
 	}
 }
 
+// TestTextXfrmTurned checks that the text box of a shape of SmartArt that
+// turns by 180 degrees, with its text box turned back by -180 degrees,
+// stays where the text box is, at the top of the shape, as PowerPoint
+// draws the bars of libreoffice/pptx/tdf150789.pptx.
+func TestTextXfrmTurned(t *testing.T) {
+	tree := parse(t, `<dsp:spTree xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram"><dsp:sp><dsp:spPr>`+
+		`<a:xfrm rot="10800000"><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></dsp:spPr>`+
+		`<dsp:txBody><a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="2000"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:rPr><a:t>MM</a:t></a:r></a:p></dsp:txBody>`+
+		`<dsp:txXfrm rot="-10800000"><a:off x="0" y="0"/><a:ext cx="2540000" cy="635000"/></dsp:txXfrm></dsp:sp></dsp:spTree>`)
+	s := NewScene(ivy.Config{})
+	tr := &Tree{Ctx: t.Context(), Scene: s, Colors: &Colors{Theme: testTheme}}
+	tr.Draw(tree, okage.IdentityTransform())
+	pix, _ := okage.NewPixmap(200, 100)
+	pix.Fill(okage.ColorWhite)
+	if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+		t.Fatal(err)
+	}
+	top, bottom := 0, 0
+	for y := range 100 {
+		for x := range 200 {
+			p, _ := pix.Pixel(uint32(x), uint32(y))
+			if p.Red() > 180 && p.Green() < 80 {
+				if y < 50 {
+					top++
+				} else {
+					bottom++
+				}
+			}
+		}
+	}
+	if bottom > 0 || top < 20 {
+		t.Errorf("expected the text in the top half, got %d red pixels at the top and %d at the bottom", top, bottom)
+	}
+}
+
 // TestEffects checks the blur of a shadow and a compound line.
 func TestEffects(t *testing.T) {
 	s := NewScene(ivy.Config{})
@@ -532,6 +567,53 @@ func TestRectGradient(t *testing.T) {
 	}
 	if r := red(pix, 199, 50); r > 4 {
 		t.Errorf("expected black at the right edge, got %d", r)
+	}
+}
+
+// TestRectGradientCrossedFocus checks that a gradient of the path "rect"
+// whose focus rectangle has sides that cross is the point at its left and
+// top insets, as PowerPoint 2024 draws the focus l 5% t 100% r 120% b 10%:
+// the first stop is at the bottom edge, near the left corner.
+func TestRectGradientCrossedFocus(t *testing.T) {
+	g := Gradient{Path: "rect", Focus: Insets{L: 0.05, T: 1, R: 1.2, B: 0.1}, Stops: []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}}
+	pix := renderPaint(t, Paint{Kind: PaintGradient, Gradient: g}, 200, 200)
+	if r := red(pix, 12, 199); r < 235 {
+		t.Errorf("expected almost white at the bottom edge near the focus, got %d", r)
+	}
+	if r := red(pix, 0, 100); r > 20 {
+		t.Errorf("expected almost black at the left edge, got %d", r)
+	}
+}
+
+// TestOutlineBoxGradient checks that a figure with OutlineBox stretches a
+// linear gradient over the box of its outline, as PowerPoint 2024 draws a
+// custom geometry that fills the left half of its box, and that a figure
+// without it stretches the gradient over the box of the shape.
+func TestOutlineBoxGradient(t *testing.T) {
+	g := Gradient{Stops: []Stop{{Pos: 0, Color: White}, {Pos: 1, Color: Black}}, Scaled: true}
+	for _, tt := range []struct {
+		outline bool
+		red     int
+	}{
+		{true, 0},
+		{false, 128},
+	} {
+		half, _ := okage.RectFromXYWH(0, 0, 100, 200)
+		s := NewScene(ivy.Config{})
+		s.AddFigure(&Figure{
+			Transform: okage.IdentityTransform(), W: 200, H: 200,
+			Paths: []Path{{Path: okage.PathFromRect(half)}},
+			Fill:  Paint{Kind: PaintGradient, Gradient: g}, Line: Line{Paint: Paint{Kind: PaintNone}},
+			OutlineBox: tt.outline,
+		})
+		pix, _ := okage.NewPixmap(200, 200)
+		pix.Fill(okage.ColorWhite)
+		if err := s.Render(t.Context(), pix, okage.IdentityTransform()); err != nil {
+			t.Fatal(err)
+		}
+		if r := red(pix, 99, 100); r < tt.red-12 || r > tt.red+12 {
+			t.Errorf("outline box %t: expected about %d at the right side of the outline, got %d", tt.outline, tt.red, r)
+		}
 	}
 }
 

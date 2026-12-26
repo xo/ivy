@@ -67,6 +67,11 @@ func galleyBookOf(t *testing.T, sources []string, o GalleyOptions) (string, int)
 		t.Fatal(err)
 	}
 	fsys["weasyprint.otf"] = &fstest.MapFile{Data: font}
+	pattern, err := os.ReadFile("testdata/pattern.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys["pattern.png"] = &fstest.MapFile{Data: pattern}
 	b := NewBook(Source{FS: fsys, Documents: names}, BookOptions{})
 	ctx := context.Background()
 	n, err := b.PageCount(ctx)
@@ -251,6 +256,20 @@ func TestGalley(t *testing.T) {
 			}), true},
 		{"font face", "@font-face { font-family: wp; src: url(weasyprint.otf) } p:nth-child(2n) { font-family: wp }",
 			galleyParagraphs(60, none), true},
+		{"image", "img { width: 12px; height: 9px }",
+			galleyParagraphs(60, func(i int) string {
+				if i%3 == 0 {
+					return `<img src="pattern.png">`
+				}
+				return ""
+			}), true},
+		{"math", "",
+			galleyParagraphs(60, func(i int) string {
+				if i%3 == 0 {
+					return fmt.Sprintf(`<math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>x</mi><mn>%d</mn></msup></math>`, i)
+				}
+				return ""
+			}), true},
 		{"columns", ".c { columns: 2; column-gap: 10px }",
 			galleyParagraphs(10, none) + `<div class="c">` + galleyParagraphs(20, none) + `</div>` + galleyParagraphs(10, none), true},
 	}
@@ -258,6 +277,31 @@ func TestGalley(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			checkGalley(t, galleyDocument(tt.style, tt.body), tt.take)
 		})
+	}
+}
+
+// TestGalleyImages tests that the pages take the lines that hold an image
+// or a formula from the galley: as many lines as without them, less one
+// percent.
+func TestGalleyImages(t *testing.T) {
+	if runtime.GOMAXPROCS(0) < 2 {
+		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
+	}
+	o := GalleyOptions{OneBlock: true, Wait: true}
+	_, plain := galleyPagesOf(t, galleyDocument("", galleyParagraphs(60, none)), o)
+	for name, extra := range map[string]string{
+		"image": `<img src="pattern.png" style="width: 12px; height: 9px">`,
+		"math":  `<math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>x</mi><mn>2</mn></msup></math>`,
+	} {
+		_, taken := galleyPagesOf(t, galleyDocument("", galleyParagraphs(60, func(i int) string {
+			if i%3 == 0 {
+				return extra
+			}
+			return ""
+		})), o)
+		if taken*100 < plain*99 {
+			t.Errorf("%s: %d lines from the galley, want about %d", name, taken, plain)
+		}
 	}
 }
 
@@ -292,7 +336,7 @@ func TestGalleyBook(t *testing.T) {
 }
 
 // TestGalleyParts tests the cut of a document into parts of about the same
-// length of text.
+// length of text, and a first part that holds more.
 func TestGalleyParts(t *testing.T) {
 	var body strings.Builder
 	for i := range 400 {
@@ -309,22 +353,32 @@ func TestGalleyParts(t *testing.T) {
 	if plan == nil {
 		t.Fatal("no plan of the galley")
 	}
-	parts := plan.parts(GalleyOptions{})
+	parts := plan.parts(GalleyOptions{}, galleyWorkers)
 	text := treeText(doc.root)
-	if want := min(text/galleyPartText, galleyWorkers); len(parts) != want {
+	if want := min(text/galleyPartText, galleyWorkers+1); len(parts) != want {
 		t.Fatalf("%d parts, want %d", len(parts), want)
 	}
+	sizes := make([]int, len(parts))
 	for i, p := range parts {
 		n := 0
 		for j := p.lo; j < p.hi; j++ {
 			n += len(plan.tree.boxes[j].Text)
 		}
-		if n < text/len(parts)-2*len(galleyText(0, 100)) {
+		sizes[i] = n
+		// The first part holds more text than the others.
+		want := text * (galleyRebuild - 1) / galleyRebuild / len(parts)
+		if i == 0 {
+			want = text / len(parts)
+		}
+		if n < want-2*len(galleyText(0, 100)) {
 			t.Errorf("part %d holds %d bytes of text of %d", i, n, text)
 		}
 		if i > 0 && p.lo != parts[i-1].hi {
 			t.Errorf("part %d starts at %d, want %d", i, p.lo, parts[i-1].hi)
 		}
+	}
+	if len(sizes) > 1 && sizes[0] <= sizes[1] {
+		t.Errorf("the first part holds %d bytes of text, and the second %d", sizes[0], sizes[1])
 	}
 }
 

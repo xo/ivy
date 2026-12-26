@@ -117,6 +117,49 @@ func TestShapeSliceKerning(t *testing.T) {
 	}
 }
 
+// TestShapeSliceSpaceKerning checks that a part that starts after a space
+// that the font kerns with the next letter takes the glyphs of the parent,
+// and that they are the glyphs that the shaper gives for the part.
+func TestShapeSliceSpaceKerning(t *testing.T) {
+	fc := testFontConfig(nil)
+	style := shapeSliceStyle(t, fc, nil)
+	key := parentKey{fontStyleCacheKey(style, false), ValueString(style.Get("font_kerning")), false}
+	text := "word Tall word Avid word Yes, word Vat word Wax. word To word AV word Ta word end"
+	fc.shape(text, style)
+	p := fc.parents[key]
+	if p == nil {
+		t.Fatalf("%q is not a parent", text)
+	}
+	unsafe, taken := 0, 0
+	for b := 1; b < len(text); b++ {
+		if text[b-1] != ' ' {
+			continue
+		}
+		part := text[b:]
+		_, safe := p.cut(b)
+		got, _ := fc.shapeSlice(key, part, style)
+		if !safe {
+			unsafe++
+		}
+		if got == nil {
+			continue
+		}
+		if !safe {
+			taken++
+		}
+		want, _ := fc.shapeText(part, style, false)
+		if why := diffShaped(got, want); why != "" {
+			t.Errorf("%q: %s", part, why)
+		}
+	}
+	if unsafe == 0 {
+		t.Errorf("expected cuts that are unsafe to break after a space")
+	}
+	if taken != unsafe {
+		t.Errorf("expected %d parts after an unsafe cut with the glyphs of the parent, got: %d", unsafe, taken)
+	}
+}
+
 // TestShapeSliceScript checks that a part of only common characters does
 // not take the glyphs of the parent, since the segmenter gives the part
 // another script.

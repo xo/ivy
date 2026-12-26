@@ -61,6 +61,8 @@ type ExcelRows struct {
 	shapes map[svg.FontKey]*font.Face
 	// subs holds the family of office of each font that has a substitute
 	subs map[officeFont]string
+	// found holds whether db has a face of each family, in lower case
+	found map[string]bool
 }
 
 // officeFont is a family, in lower case, and a charset of Windows, or -1.
@@ -373,8 +375,9 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 		px := 0.0
 		// exact is set while the fonts of the cells are fonts of
 		// measuredRows, and the fonts of the cells that wrap have the
-		// advances of gdiWidths
-		exact := true
+		// advances of gdiWidths. known is set while the font database
+		// has the fonts of the cells
+		exact, known := true, true
 		for k := range r.Cells {
 			c := &r.Cells[k]
 			tall, isMerged := merged[[2]int{r.Index, c.Col}]
@@ -399,6 +402,10 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 			}
 			px = max(px, e.cellPixels(sh, c, st))
 			exact = exact && e.measured(st.Font) && len(c.Runs) == 0 && (!wraps(st) || e.hinted(st.Font))
+			known = known && e.known(st.Font)
+			for _, run := range c.Runs {
+				known = known && (run.Font == nil || run.Font.Family == "" || e.known(*run.Font))
+			}
 		}
 		if px == 0 {
 			// a row without cells keeps its height
@@ -412,9 +419,21 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 		// libreoffice/xlsx/tdf130959.xlsx 17 and 19 pixels high.
 		// With Strict, the estimate of a row of measured fonts wins when
 		// it is higher.
+		// A row of a font that the font database lacks keeps a height of
+		// the file that is not the default height of the sheet: the
+		// estimate of a face that stands in for the font is not the
+		// height that Excel fitted. Excel prints the rows of 19 pixels
+		// of 仿宋_GB2312 of 12 points of the second sheet of
+		// poi/xls/19599-2.xls, whose default height is 21 pixels, 19
+		// pixels high, where a face of CJK that stands in for it gives
+		// 26. It fits the rows of the default height of
+		// poi/xls/25695.xls to their Thai text.
 		if r.Height > 0 {
 			file := r.Height / e.printed(1)
 			whole := !e.Refit || math.Abs(file-math.Round(file)) < 0.02
+			if !known && whole && math.Abs(r.Height-sh.DefaultRowHeight) > 0.01 {
+				continue
+			}
 			slack := whole && math.Abs(file-px) <= max(fitSlack, px*fitSlackRatio) && (!e.Strict || !exact || px <= file)
 			if slack || grow && px < file {
 				continue
@@ -627,6 +646,32 @@ func (e *ExcelRows) measured(f Font) bool {
 		f.Size = e.def.Size
 	}
 	_, ok := measuredRows[rowFont{family: strings.ToLower(strings.TrimSpace(f.Family)), size: f.Size}]
+	return ok
+}
+
+// known reports whether the font database has a face of the font f, or of
+// the font that Office draws for it, or measuredRows holds the font. It
+// reports true when the rows have no font database. A font without a
+// family is the default font.
+func (e *ExcelRows) known(f Font) bool {
+	if e.db == nil {
+		return true
+	}
+	if strings.TrimSpace(f.Family) == "" {
+		f.Family = e.def.Family
+	}
+	if e.measured(f) {
+		return true
+	}
+	family := strings.ToLower(strings.TrimSpace(e.office(f).Family))
+	ok, seen := e.found[family]
+	if !seen {
+		_, ok = fontdb.Find(e.db, family, 400, false)
+		if e.found == nil {
+			e.found = make(map[string]bool)
+		}
+		e.found[family] = ok
+	}
 	return ok
 }
 

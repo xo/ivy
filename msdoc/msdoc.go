@@ -240,6 +240,8 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 	}
 	firstPages(secs, sl, func(i int) bool { return used[i] })
 	cur := -1
+	// pageSec is the index of the section that started the current page.
+	pageSec := -1
 	// section starts the element of the section of each paragraph, with
 	// the running elements of its headers and its footers
 	section := func(b *strings.Builder, para paragraph, closeTable func()) {
@@ -257,7 +259,24 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		d.parser.columns = secs[i].page.columns
 		d.parser.columnGap = secs[i].page.columnGap
 		style := "page: " + secs[i].name
-		if later {
+		switch {
+		case later && pageSec >= 0 && sl.continuous(secs[i].cp) && secs[i].first == 0 && secs[i].name != secs[pageSec].name:
+			// A continuous section with another page stays on the page
+			// of the section before, and names that page. The pages that
+			// it starts take its own name, with its size, margins and
+			// headers, as in Word and in the package docx. The text keeps
+			// its own left and right margins.
+			own, pg := secs[i].page.page, secs[pageSec].page.page
+			secs[i].later = pageSec + 1
+			style = "page: " + secs[pageSec].name + "; -ivy-later-page: " + secs[i].name
+			if v := own.left - pg.left; v != 0 {
+				style += "; margin-left: " + pt(v)
+			}
+			if v := own.right - pg.right; v != 0 {
+				style += "; margin-right: " + pt(v)
+			}
+		case later:
+			pageSec = i
 			// a section that starts on an even or an odd page leaves a
 			// blank page before it, as Word does (poi/doc/53379.doc)
 			switch sl.kind(secs[i].cp) {
@@ -266,6 +285,8 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 			case bkcOddPage:
 				style += "; break-before: right"
 			}
+		default:
+			pageSec = i
 		}
 		if v := secs[i].page.lines.css(); v != "" {
 			style += "; -ivy-line-numbers: " + v + d.parser.lineNumberFont()

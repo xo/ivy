@@ -218,6 +218,9 @@ type converter struct {
 	open []tag
 	// para is the start tag of the current paragraph, or "".
 	para string
+	// paraRTL is set when the current paragraph runs from right to left
+	// (w:bidi).
+	paraRTL bool
 	// paraLeft is the left indent of the current paragraph in points.
 	paraLeft float64
 	// paraBefore is the spacing before the current paragraph in points,

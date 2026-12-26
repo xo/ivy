@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/xo/okage/roxmltree"
 
@@ -22,6 +23,9 @@ type cellStyle struct {
 // tag is an inline element that is open: its start tag and its name.
 type tag struct {
 	start, name string
+	// ltr is set on the span that holds the runs from left to right of a
+	// paragraph from right to left (runDirection).
+	ltr bool
 }
 
 // block converts a block of the body, of a cell, of a note or of a header.
@@ -799,15 +803,15 @@ func (c *converter) paragraph(p roxmltree.Node, tc *cellStyle) {
 	if pictures {
 		start = `<p class="pictures"` + lang + ` style="` + attrText(style) + `">`
 	}
-	para, open, breakAt, paraLeft, paraBefore, endBreak := c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak
+	para, open, breakAt, paraLeft, paraBefore, endBreak, paraRTL := c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak, c.paraRTL
 	left, _ := physicalIndents(ppr)
-	c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak = start, nil, -1, left, before, nil
+	c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak, c.paraRTL = start, nil, -1, left, before, nil, ppr.on("bidi")
 	if br, ok := c.endPageBreak(p); ok {
 		c.endBreak = &br
 	}
 	c.paraSeq++
 	defer func() {
-		c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak = para, open, breakAt, paraLeft, paraBefore, endBreak
+		c.para, c.open, c.breakAt, c.paraLeft, c.paraBefore, c.endBreak, c.paraRTL = para, open, breakAt, paraLeft, paraBefore, endBreak, paraRTL
 	}()
 	if len(c.anchored) > 0 && !c.anchoring && inMainBody(p) {
 		// The floating tables before the paragraph float from its top,
@@ -1766,12 +1770,17 @@ func (c *converter) inlines(n roxmltree.Node, base props) {
 		return
 	}
 	defer c.leave()
+	var last roxmltree.NodeID
 	for e := range n.Children() {
-		if !e.IsElement() {
+		if !e.IsElement() || e.ID() <= last {
 			continue
 		}
 		switch e.TagName().Name() {
 		case "r":
+			if id, ok := c.rtlRuns(e, base); ok {
+				last = id
+				continue
+			}
 			c.run(e, base)
 		case "hyperlink":
 			c.hyperlink(e, base)
@@ -1800,12 +1809,7 @@ func (c *converter) text(s string, p, base props) {
 		return
 	}
 	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
-	style := c.runStyle(eastAsianText(p, s), base)
-	// The East Asian language selects the font of the East Asian text.
-	lang := c.hyphenationLang(p["lang"], c.paraLang)
-	if v := p["lang.ea"]; v != "" && strings.ContainsFunc(s, fontdb.IsCJK) {
-		lang = ` lang="` + attrText(v) + `"`
-	}
+	lang, style := c.textAttrs(s, p, base)
 	if style == "" && lang == "" {
 		escape(c.w, s, false)
 		return
@@ -1816,6 +1820,90 @@ func (c *converter) text(s string, p, base props) {
 	c.w.WriteString(`<span` + lang + style + `>`)
 	escape(c.w, s, false)
 	c.w.WriteString("</span>")
+}
+
+// textAttrs returns the attribute lang and the declarations of the style
+// of the span of the text s of a run with the properties p, in a paragraph
+// whose runs have the properties base.
+func (c *converter) textAttrs(s string, p, base props) (lang, style string) {
+	style = c.runStyle(eastAsianText(p, s), base)
+	// The East Asian language selects the font of the East Asian text.
+	lang = c.hyphenationLang(p["lang"], c.paraLang)
+	if v := p["lang.ea"]; v != "" && strings.ContainsFunc(s, fontdb.IsCJK) {
+		lang = ` lang="` + attrText(v) + `"`
+	}
+	return lang, style
+}
+
+// rtlRuns writes the text of the run r with w:rtl and of the runs with
+// w:rtl after it that look the same, as one span. The layout shapes the
+// text of each span apart, so the letters of Arabic at the end of a run
+// would not join the letters of the next run, which Word joins, as in
+// the table of contents of poi/docx/stress004.docx. It returns the ID of
+// the last run that it wrote, and false when r has no such run after it.
+func (c *converter) rtlRuns(r roxmltree.Node, base props) (roxmltree.NodeID, bool) {
+	p := c.runProps(r, base)
+	text, ok := rtlRunText(r, p)
+	if !ok || c.fieldHidden() {
+		return 0, false
+	}
+	lang, style := c.textAttrs(text, p, base)
+	var sb strings.Builder
+	sb.WriteString(text)
+	last := r.ID()
+	for e := range r.NextSiblings() {
+		if !e.IsElement() || e.ID() == r.ID() {
+			continue
+		}
+		name := e.TagName().Name()
+		if name == "proofErr" || name == "bookmarkStart" || name == "bookmarkEnd" {
+			continue
+		}
+		if name != "r" {
+			break
+		}
+		t, ok := rtlRunText(e, c.runProps(e, base))
+		if !ok {
+			break
+		}
+		if l, s := c.textAttrs(t, c.runProps(e, base), base); l != lang || s != style {
+			break
+		}
+		sb.WriteString(t)
+		last = e.ID()
+	}
+	if last == r.ID() {
+		return 0, false
+	}
+	join := c.joinBorder
+	c.joinBorder = [2]bool{}
+	defer func() { c.joinBorder = join }()
+	c.runDirection(r, p)
+	c.text(sb.String(), p, base)
+	return last, true
+}
+
+// rtlRunText returns the text of the run r with the properties p, and
+// true, when r has w:rtl, no border and only text.
+func rtlRunText(r roxmltree.Node, p props) (string, bool) {
+	if !p.on("rtl") || p["bdr"] != "" || p.on("vanish") {
+		return "", false
+	}
+	var sb strings.Builder
+	for e := range r.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "t":
+			s, _ := e.Text()
+			sb.WriteString(s)
+		case "rPr", "lastRenderedPageBreak":
+		default:
+			return "", false
+		}
+	}
+	return sb.String(), sb.Len() > 0
 }
 
 // run converts a w:r element.
@@ -1832,7 +1920,71 @@ func (c *converter) run(r roxmltree.Node, base props) {
 		}
 	}
 	defer func() { c.joinBorder = join }()
+	c.runDirection(r, p)
 	c.runContent(r, p, base)
+}
+
+// runDirection opens or closes the span from left to right before the run
+// r, with the properties p, of a paragraph from right to left (w:bidi).
+// Word draws the runs without w:rtl of such a paragraph as an isolate from
+// left to right, and a span with the direction ltr is an isolate in the
+// layout, as in internal/drawingml/text_html.go. One span holds the runs
+// that follow each other. A run of text from right to left, or a run with
+// w:rtl, closes it. A run that holds more than text, such as a drawing or
+// a note, closes it too, so that the span holds only text.
+func (c *converter) runDirection(r roxmltree.Node, p props) {
+	if !c.paraRTL || c.para == "" {
+		return
+	}
+	text, ok := runText(r)
+	switch {
+	case !ok:
+		c.endLTR()
+	case text == "" || c.fieldHidden() || p.on("vanish"):
+	case p.on("rtl") || strings.ContainsFunc(text, rtlRune):
+		c.endLTR()
+	case !slices.ContainsFunc(c.open, func(t tag) bool { return t.ltr }):
+		c.openTag(`<span style="direction: ltr">`, "span")
+		c.open[len(c.open)-1].ltr = true
+	}
+}
+
+// endLTR closes the span of runDirection when it is the last element that
+// is open.
+func (c *converter) endLTR() {
+	if n := len(c.open); n > 0 && c.open[n-1].ltr {
+		c.closeTag()
+	}
+}
+
+// runText returns the text of the w:t elements of the run r. It reports
+// false when r holds an element other than text, a tab, a break of a line
+// or the parts of a field.
+func runText(r roxmltree.Node) (string, bool) {
+	var sb strings.Builder
+	for e := range r.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "t":
+			s, _ := e.Text()
+			sb.WriteString(s)
+		case "rPr", "tab", "noBreakHyphen", "softHyphen", "lastRenderedPageBreak", "fldChar", "instrText", "delText", "delInstrText":
+		case "br":
+			if t := ooxml.Attr(e, "type"); t != "" && t != "textWrapping" {
+				return "", false
+			}
+		default:
+			return "", false
+		}
+	}
+	return sb.String(), true
+}
+
+// rtlRune reports whether r is a letter of a script from right to left.
+func rtlRune(r rune) bool {
+	return unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko, unicode.Samaritan, unicode.Mandaic)
 }
 
 // runProps returns the properties of the run r in a paragraph whose runs
@@ -2098,6 +2250,7 @@ func (c *converter) hyperlink(n roxmltree.Node, base props) {
 		c.inlines(n, base)
 		return
 	}
+	c.endLTR()
 	c.openTag(`<a href="`+attrText(href)+`">`, "a")
 	depth := len(c.open)
 	c.inlines(n, base)
@@ -2248,6 +2401,7 @@ func (c *converter) fieldChar(e roxmltree.Node, p, base props) {
 		case c.formField(code, f.form, p, base):
 			f.hide = true
 		case code == "HYPERLINK" && safeLink(arg) && c.para != "":
+			c.endLTR()
 			c.openTag(`<a href="`+attrText(arg)+`">`, "a")
 			f.link = c.paraSeq
 		}
@@ -2265,6 +2419,9 @@ func (c *converter) fieldChar(e roxmltree.Node, p, base props) {
 		}
 		// A link closes in the paragraph that opened it. The end of a
 		// paragraph closes it too.
+		if f.link != 0 && f.link == c.paraSeq {
+			c.endLTR()
+		}
 		if f.link != 0 && f.link == c.paraSeq && len(c.open) > 0 && c.open[len(c.open)-1].name == "a" {
 			c.closeTag()
 		}

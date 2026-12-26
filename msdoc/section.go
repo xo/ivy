@@ -55,6 +55,11 @@ type docSection struct {
 	// of the section takes, or 0: a continuous section after a section that
 	// holds no paragraph goes on with the page of that section.
 	first int
+	// later is 1 plus the index of the section whose page a continuous
+	// section of another page stays on, or 0. The pages that the section
+	// starts keep the left and the right margins of that page, because
+	// the element of the section gives its own margins from them.
+	later int
 	// art holds the pictures of the art borders of ivy.Config.ArtBorders,
 	// or nil without them.
 	art *artborder.Set
@@ -335,6 +340,10 @@ func (p *parser) sectionCSS(secs []docSection) string {
 			continue
 		}
 		pg := s.page
+		if s.later > 0 && s.later <= len(secs) {
+			o := secs[s.later-1].page
+			pg.left, pg.right = o.left, o.right
+		}
 		rules := s.boxRules
 		// Word puts the text of a page below its header, and above its
 		// footer: the top of the text is the larger of the top margin and

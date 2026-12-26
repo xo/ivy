@@ -581,7 +581,10 @@ func (g *Gradient) shader(box okage.Rect) (okage.Shader, bool) {
 	default:
 		f := g.Focus
 		ts := okage.TransformFromTranslate(float32(x), float32(y)).PreScale(float32(w), float32(h))
-		sh, ok = rectMesh(g.Stops, unit(f.L), unit(f.T), 1-unit(f.R), 1-unit(f.B), ts)
+		// a rectangle whose sides cross, such as l 5% r 120%, is the point
+		// at its left or top inset, as PowerPoint 2024 draws it
+		l, t := unit(f.L), unit(f.T)
+		sh, ok = rectMesh(g.Stops, l, t, max(l, 1-unit(f.R)), max(t, 1-unit(f.B)), ts)
 	}
 	if !ok {
 		return okage.SolidColor(g.Stops[len(g.Stops)-1].Color.Okage()), true

@@ -297,10 +297,15 @@ func TestFitToPage(t *testing.T) {
 	}
 }
 
+// calibriStyles is a styles part of the default font of Excel, Calibri
+// of 11 points. A workbook without a styles part shows in Arial of 11
+// points.
+const calibriStyles = `<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><cellXfs count="1"><xf fontId="0"/></cellXfs>`
+
 func TestPrintHeadings(t *testing.T) {
 	// printOptions headings prints the headings of the rows and the
 	// columns, as libreoffice/xlsx/tdf136721-letter-sized-paper.xlsx asks
-	book := fixture.XLSXBook{Sheets: []fixture.XLSXSheet{{Name: "Headings",
+	book := fixture.XLSXBook{Styles: calibriStyles, Sheets: []fixture.XLSXSheet{{Name: "Headings",
 		Body: `<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><printOptions headings="1" gridLines="1"/>`}}}
 	d := open(t, fixture.XLSX(book), ivy.Config{})
 	_, docs := sourceOf(t, d)
@@ -326,6 +331,7 @@ func TestImageAndChart(t *testing.T) {
 	broken := `<?xml version="1.0" encoding="UTF-8"?><c:other xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ` +
 		`xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:title><c:tx><c:rich><a:p><a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx></c:title></c:other>`
 	book := fixture.XLSXBook{
+		Styles: calibriStyles,
 		Sheets: []fixture.XLSXSheet{{
 			Name: "Pictures",
 			Body: `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row></sheetData><drawing r:id="rId1"/>`,
@@ -621,6 +627,7 @@ func TestCroppedPicture(t *testing.T) {
 		`<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>` +
 		`<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`
 	book := fixture.XLSXBook{
+		Styles: calibriStyles,
 		Sheets: []fixture.XLSXSheet{{
 			Name: "Logo",
 			Body: `<sheetData><row r="1" ht="60" customHeight="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row></sheetData><drawing r:id="rId1"/>`,

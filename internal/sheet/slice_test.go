@@ -86,6 +86,47 @@ func TestSliceSeams(t *testing.T) {
 	}
 }
 
+// TestSliceMerged draws an object across merged cells: a merged cell of
+// two rows that starts left of the object, and a merged cell of one row
+// that starts at its first column. The merged cell shows the slice of the
+// rows that it covers, so the blue fill shows no band of the white fill or
+// of the page.
+func TestSliceMerged(t *testing.T) {
+	sh := &Sheet{Name: "Chart", DefaultColWidth: 48, DefaultRowHeight: 15, Page: DefaultPage}
+	for i := range 30 {
+		sh.Rows = append(sh.Rows, Row{Index: i})
+	}
+	sh.Merges = []Range{{Row0: 5, Col0: 0, Row1: 6, Col1: 8}, {Row0: 10, Col0: 1, Row1: 10, Col1: 3}}
+	sh.Images = []Image{{Row: 1, Col: 1, DX: 3, DY: 2, Width: 300, Height: 260, Object: "chart1"}}
+	wb := &Workbook{Sheets: []*Sheet{sh}, Objects: map[string]layout.Object{"chart1": layers{300, 260}}}
+	src, err := wb.Source(t.Context(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := layout.NewBook(src, layout.BookOptions{FontFiles: officeFonts(t)})
+	page, err := book.Page(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := ivy.RenderImage(t.Context(), page, 96, color.White)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := colorBox(img, color.NRGBA{0, 0, 255, 255}).Inset(2)
+	if box.Dy() < 200 {
+		t.Fatalf("expected the blue fill, got: %v", box)
+	}
+	light := 0
+	for y := box.Min.Y; y < box.Max.Y; y++ {
+		if c := nrgba(img.At(box.Min.X+box.Dx()/2, y)); c.R > 2 || c.G > 2 || c.B < 253 {
+			light++
+		}
+	}
+	if light != 0 {
+		t.Errorf("expected no light pixel down the blue fill %v, got: %d", box, light)
+	}
+}
+
 // colorBox returns the bounds of the pixels of img of the color col.
 func colorBox(img image.Image, col color.NRGBA) image.Rectangle {
 	var box image.Rectangle

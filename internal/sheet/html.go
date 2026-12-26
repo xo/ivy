@@ -230,10 +230,12 @@ type writer struct {
 	// running is the range of the rows that the writer writes (edges).
 	running Range
 	// rowFonts holds the fonts of the lines of normal height of the cells
-	// of the row that the writer writes. lineSets holds the sets of these
-	// fonts of the rows, lineIndex the index of each set by its key, and
-	// lastSet the index of the set of the row before.
+	// of the row that the writer writes, and rowWraps the texts of its
+	// cells that wrap. lineSets holds the sets of these fonts of the rows,
+	// lineIndex the index of each set by its key, and lastSet the index of
+	// the set of the row before.
 	rowFonts  []layout.LineFont
+	rowWraps  []wrapLine
 	lineSets  [][]layout.LineFont
 	lineIndex map[string]int32
 	lastSet   int32
@@ -2150,6 +2152,7 @@ func (w *writer) rows(r Range, band []int, skipTitles bool) error {
 			last := &rec.rows[len(rec.rows)-1]
 			last.top, last.bottom = w.top, w.bottom
 			last.lines = w.lineSet()
+			last.wraps, w.rowWraps = w.rowWraps, nil
 		}
 		if !ok {
 			return nil
@@ -2401,6 +2404,9 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		}
 		if normal && !wrap {
 			w.cellLines(cell, st)
+		}
+		if normal && wrap && box.n == 0 && lineH == 0 && shrunk == 0 && len(imgs) == 0 {
+			w.cellWrap(cell, st, band[k:k+colspan])
 		}
 		if len(inline) > 0 {
 			b.WriteString(` style="` + strings.Join(inline, ";") + `"`)
@@ -3179,6 +3185,34 @@ func (w *writer) imagesAt(i, k int, band []int, m *mergeState) []placed {
 				dy += w.rowHeight(w.sh.row(rr))
 			}
 			out = append(out, placed{img: img, dx: dx, dy: dy})
+		case m != nil && row1-img.Row < maxSliceRows && img.Row <= m.m.Row1 && row1 >= i &&
+			img.Col <= band[m.hi-1] && col1 >= c && (k == 0 || band[k-1] < img.Col):
+			// the merged cell is the first cell of the image in its rows:
+			// it shows the slice of the image in all its rows, since no
+			// other cell of these rows shows it. Excel prints the text
+			// boxes and the arrows of the sheet "Intro" of
+			// poi/xls/angelo-edu-content-files-19555-nsse-2011-multiyear-benchmark.xls
+			// across its merged rows.
+			p := placed{img: img, dx: img.DX, dy: img.DY, slice: true}
+			for cc := img.Col; cc < c && cc-img.Col < 1024; cc++ {
+				p.dx -= w.colWidth(cc)
+			}
+			for cc := c; cc < img.Col && cc-c < 1024; cc++ {
+				p.dx += w.colWidth(cc)
+			}
+			for rr := img.Row; rr < i; rr++ {
+				p.dy -= w.rowHeight(w.sh.row(rr))
+			}
+			for rr := i; rr < img.Row; rr++ {
+				p.dy += w.rowHeight(w.sh.row(rr))
+			}
+			for rr := i; rr <= min(m.m.Row1, row1) && rr-i < maxSliceRows; rr++ {
+				p.clipH += w.rowHeight(w.sh.row(rr))
+			}
+			for j := k; j < len(band) && band[j] <= col1; j++ {
+				p.clipW += w.colWidth(band[j])
+			}
+			out = append(out, p)
 		}
 	}
 	if gx, gy := w.grid(); (gx > 0 || gy > 0) && w.scale > 0 {

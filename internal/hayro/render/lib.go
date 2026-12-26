@@ -282,11 +282,23 @@ func RenderInto(page *syntax.Page, cache *RenderCache, interpreterSettings inter
 	cropBox := interpret.RectToKurbo(page.IntersectedCropBox())
 	a, b, c, d := transform[0], transform[1], transform[2], transform[3]
 	axisAligned := (b == 0 && c == 0) || (a == 0 && d == 0)
-	mappedCropBox := kurboext.RectInflate(transform.TransformRectBbox(cropBox), 1.0/256, 1.0/256)
+	clipPath := kurboext.MulBezPath(transform, kurboext.RectToPath(cropBox, 0.1))
+	mappedCropBox := transform.TransformRectBbox(cropBox)
+	// Port: upstream clips to the crop box, which covers part of the last
+	// pixel of a target whose size rounds up, so that a fill to the edge of
+	// the page covers that pixel twice in part. When the transform is
+	// axis-aligned, ivy clips to the whole pixels of the crop box, rounded
+	// out, as PDFium and pdf.js do, and as MuPDF does
+	// (hayro/pdf/pattern-shading-type2-many.pdf).
+	if axisAligned {
+		mappedCropBox = kurboext.RectExpand(kurboext.RectInflate(mappedCropBox, -1.0/256, -1.0/256))
+		clipPath = kurboext.RectToPath(mappedCropBox, 0.1)
+	}
+	mappedCropBox = kurboext.RectInflate(mappedCropBox, 1.0/256, 1.0/256)
 	clipCropBox := !axisAligned || !kurboext.RectContainsRect(mappedCropBox, target)
 	if clipCropBox {
 		device.pushClipPath(&interpret.ClipPath{
-			Path: kurboext.MulBezPath(transform, kurboext.RectToPath(cropBox, 0.1)),
+			Path: clipPath,
 			Fill: interpret.FillRuleNonZero,
 		})
 	}

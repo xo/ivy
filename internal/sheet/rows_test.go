@@ -92,6 +92,43 @@ func TestPrintHeight(t *testing.T) {
 	}
 }
 
+func TestFitUnknownFont(t *testing.T) {
+	if _, err := os.Stat("../../fonts"); err != nil {
+		t.Skip("no fonts module")
+	}
+	db, _ := fontdb.Load(os.DirFS("../../fonts"), false, ivy.Limits{}.WithDefaults(), slog.New(slog.DiscardHandler))
+	e := NewExcelRows(db, Font{Family: "Calibri", Size: 11})
+	e.Refit = true
+	styles := []Style{
+		DefaultStyle,
+		{Font: Font{Family: "No Such Font", Size: 20}},
+		{Font: Font{Family: "Arial", Size: 20}},
+	}
+	sh := &Sheet{
+		DefaultColWidth:  48,
+		DefaultRowHeight: e.printed(21),
+		Rows: []Row{
+			// a font that the database lacks keeps the height of the file
+			{Index: 0, Height: e.printed(20), Fit: true, Cells: []Cell{{Col: 0, Text: "a", Style: 1}}},
+			// a row of the default height fits again
+			{Index: 3, Height: e.printed(21), Fit: true, Cells: []Cell{{Col: 0, Text: "d", Style: 1}}},
+			// a height that is not a whole number of pixels fits again
+			{Index: 1, Height: e.printed(19.6), Fit: true, Cells: []Cell{{Col: 0, Text: "b", Style: 1}}},
+			// Liberation Sans stands for Arial, and the row fits
+			{Index: 2, Height: e.printed(20), Fit: true, Cells: []Cell{{Col: 0, Text: "c", Style: 2}}},
+		},
+	}
+	e.Fit(sh, styles)
+	if got, want := sh.Rows[0].Height, e.printed(20); got != want {
+		t.Errorf("row 0: expected the height of the file, %v, got: %v", want, got)
+	}
+	for i := 1; i < 4; i++ {
+		if got := sh.Rows[i].Height; got <= e.printed(21) {
+			t.Errorf("row %d: expected a fit higher than 21 pixels, got: %v", i, got)
+		}
+	}
+}
+
 func TestVDMX(t *testing.T) {
 	// a table of version 1 with one ratio 1:1 and a group of two records:
 	// 12 and 13 pixels per em

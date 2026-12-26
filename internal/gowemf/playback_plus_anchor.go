@@ -13,9 +13,9 @@ import "math"
 // pictures of the anchors at widths 1, 2, 3, 4, 6 and 8 pixels, drawn at 384
 // dpi in round 25, and at widths of 3 to 40 pixels, drawn at 96 dpi in round
 // 27, give the same sizes at each width. In round 27, GDI+ drew the anchors
-// of a pen of 0.5, 1 and 1.5 device pixels as on a pen of 2 device pixels.
-// The display list has no device pixels, so ivy sizes them by the width of
-// the pen:
+// of a pen of 0.5, 1 and 1.5 device pixels as on a pen of 2 device pixels,
+// and ivy draws them so with the device pixels of the metafile (change
+// 29). Otherwise ivy sizes them by the width of the pen:
 //
 //   - the triangle has the end of the line as its base, and its apex half
 //     a width out;

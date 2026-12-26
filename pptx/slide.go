@@ -198,12 +198,36 @@ func (s *slide) tree(pics *partPictures, master bool) *drawingml.Tree {
 		t.Inherit = s.inherit
 		t.TextStyle = s.slideTextStyle
 	}
+	if pt, ok := s.backgroundFill(); ok && pt.Kind == drawingml.PaintSolid {
+		t.Background = &pt
+	}
 	return t
 }
 
 // background adds the background of the slide: the first p:bg of the
 // slide, of its layout and of its master.
 func (s *slide) background() {
+	pt, ok := s.backgroundFill()
+	if !ok {
+		return
+	}
+	box, ok := okage.RectFromXYWH(0, 0, float32(s.p.width), float32(s.p.height))
+	if !ok {
+		return
+	}
+	s.scene.AddFigure(&drawingml.Figure{
+		Transform: okage.IdentityTransform(),
+		W:         s.p.width,
+		H:         s.p.height,
+		Paths:     []drawingml.Path{{Path: okage.PathFromRect(box)}},
+		Fill:      pt,
+		Line:      drawingml.Line{Paint: drawingml.Paint{Kind: drawingml.PaintNone}},
+	})
+}
+
+// backgroundFill returns the paint of the background of the slide: of the
+// first p:bg of the slide, of its layout and of its master.
+func (s *slide) backgroundFill() (drawingml.Paint, bool) {
 	for _, part := range []struct {
 		root roxmltree.Node
 		pics *partPictures
@@ -220,24 +244,11 @@ func (s *slide) background() {
 		if part.pics != nil {
 			pics = part.pics
 		}
-		pt, ok := s.backgroundPaint(bg, pics)
-		if !ok {
-			continue
+		if pt, ok := s.backgroundPaint(bg, pics); ok {
+			return pt, true
 		}
-		box, ok := okage.RectFromXYWH(0, 0, float32(s.p.width), float32(s.p.height))
-		if !ok {
-			return
-		}
-		s.scene.AddFigure(&drawingml.Figure{
-			Transform: okage.IdentityTransform(),
-			W:         s.p.width,
-			H:         s.p.height,
-			Paths:     []drawingml.Path{{Path: okage.PathFromRect(box)}},
-			Fill:      pt,
-			Line:      drawingml.Line{Paint: drawingml.Paint{Kind: drawingml.PaintNone}},
-		})
-		return
 	}
+	return drawingml.Paint{}, false
 }
 
 // backgroundPaint returns the paint of p:bg: its p:bgPr, or the style of

@@ -9,7 +9,6 @@
 package layout
 
 import (
-	"iter"
 	"math"
 	"slices"
 	"sort"
@@ -127,79 +126,112 @@ func (lc *layoutContext) swapExcludedShapes(list *shapeList) *shapeList {
 	return previous
 }
 
-// iterLineBoxes is iter_line_boxes in weasyprint/layout/inline.py: an
+// lineBoxIter is iter_line_boxes in weasyprint/layout/inline.py: an
 // iterator of (line, resume_at). line is a laid-out LineBox with as much
 // content as possible that fits in the available width.
-func iterLineBoxes(lc *layoutContext, box *Box, positionY, bottomSpace float64, skip skipStack, containingBlock *Box, absoluteBoxes, fixedBoxes *[]*Box, firstLetterStyle, firstLineStyle *Style) iter.Seq2[*Box, skipStack] {
-	return func(yield func(*Box, skipStack) bool) {
+//
+// Port: upstream is a generator. The port keeps its state in a struct and
+// lays out the next line in next, without a coroutine of iter.Pull2, which
+// grows a new stack for each block.
+type lineBoxIter struct {
+	lc                        *layoutContext
+	box, containingBlock      *Box
+	positionY, bottomSpace    float64
+	skip                      skipStack
+	absoluteBoxes, fixedBoxes *[]*Box
+	firstLetterStyle          *Style
+	firstLineStyle            *Style
+	// resumeAt is where the next line starts.
+	resumeAt      skipStack
+	started, done bool
+	// Port: upstream has no -ivy-wrap-flow. A line next to such a float
+	// can leave a room at its height, and the next line goes there, as a
+	// part of the same row (D63).
+	row *lineRow
+	// keepTabs is true when the last line ends in a forced line break or
+	// in a tab, for -ivy-tab-wrap: the tab at the start of the next line
+	// then keeps its width.
+	keepTabs bool
+	// hyphenLines counts the lines in a row that end in a hyphen, for
+	// -ivy-hyphenate-limit-lines.
+	hyphenLines int
+}
+
+// iterLineBoxes returns the iterator of the lines of box.
+func iterLineBoxes(lc *layoutContext, box *Box, positionY, bottomSpace float64, skip skipStack, containingBlock *Box, absoluteBoxes, fixedBoxes *[]*Box, firstLetterStyle, firstLineStyle *Style) *lineBoxIter {
+	return &lineBoxIter{
+		lc: lc, box: box, containingBlock: containingBlock,
+		positionY: positionY, bottomSpace: bottomSpace, skip: skip,
+		absoluteBoxes: absoluteBoxes, fixedBoxes: fixedBoxes,
+		firstLetterStyle: firstLetterStyle, firstLineStyle: firstLineStyle,
+	}
+}
+
+// next lays out the next line, and returns it with where the line after it
+// resumes. ok is false when the box has no more lines.
+func (it *lineBoxIter) next() (line *Box, resumeAt skipStack, ok bool) {
+	if it.done {
+		return nil, nil, false
+	}
+	lc, box, containingBlock := it.lc, it.box, it.containingBlock
+	if !it.started {
+		it.started = true
 		resolvePercentages(box, containingBlock)
-		if skip == nil {
+		if it.skip == nil {
 			resolveOnePercentage(box, "text_indent", containingBlock.Width)
 		} else {
 			box.textIndent = 0
 		}
-		// Port: upstream has no -ivy-wrap-flow. A line next to such a
-		// float can leave a room at its height, and the next line goes
-		// there, as a part of the same row (D63).
-		var row *lineRow
-		// keepTabs is true when the last line ends in a forced line break
-		// or in a tab, for -ivy-tab-wrap: the tab at the start of the next
-		// line then keeps its width.
-		keepTabs := false
-		// hyphenLines counts the lines in a row that end in a hyphen, for
-		// -ivy-hyphenate-limit-lines.
-		hyphenLines := 0
-		for {
-			lc.spend(1)
-			lc.lineRow, lc.nextRow = row, nil
-			wrapped, outerHyphenLines := lc.wrapped, lc.hyphenLines
-			lc.wrapped = skip != nil && !keepTabs
-			lc.hyphenLines = hyphenLines
-			line, resumeAt := layoutLine(
-				lc, box, positionY, bottomSpace, skip, containingBlock,
-				absoluteBoxes, fixedBoxes, firstLetterStyle, firstLineStyle)
-			lc.wrapped, keepTabs = wrapped, lc.lineForced || endsInTab(line)
-			lc.hyphenLines = outerHyphenLines
-			if resumeAt != nil && endsInHyphen(line) {
-				hyphenLines++
-			} else {
-				hyphenLines = 0
-			}
-			next := lc.nextRow
-			lc.lineRow, lc.nextRow = nil, nil
-			firstLineStyle = nil
-			if line != nil {
-				handleLeader(lc, line, containingBlock)
-				positionY = line.PositionY + line.Height
-				if row != nil && line.PositionY == row.y {
-					line.ownExtra().rowPart = true
-					positionY = max(positionY, row.bottom)
-				}
-				row = next
-				if row != nil {
-					row.bottom = positionY
-					positionY = line.PositionY
-				}
-			}
-			if line == nil {
-				return
-			}
-			// Port: upstream lays out the same line again and again when a
-			// line resumes where it starts. The port ends the lines there.
-			if resumeAt != nil && skipStackEqual(resumeAt, skip) {
-				resumeAt = nil
-			}
-			if !yield(line, resumeAt) {
-				return
-			}
-			if resumeAt == nil {
-				return
-			}
-			skip = resumeAt
-			box.textIndent = 0
-			firstLetterStyle = nil
+	} else {
+		it.skip = it.resumeAt
+		box.textIndent = 0
+		it.firstLetterStyle = nil
+	}
+	lc.spend(1)
+	lc.lineRow, lc.nextRow = it.row, nil
+	wrapped, outerHyphenLines := lc.wrapped, lc.hyphenLines
+	lc.wrapped = it.skip != nil && !it.keepTabs
+	lc.hyphenLines = it.hyphenLines
+	line, resumeAt = layoutLine(
+		lc, box, it.positionY, it.bottomSpace, it.skip, containingBlock,
+		it.absoluteBoxes, it.fixedBoxes, it.firstLetterStyle, it.firstLineStyle)
+	lc.wrapped, it.keepTabs = wrapped, lc.lineForced || endsInTab(line)
+	lc.hyphenLines = outerHyphenLines
+	if resumeAt != nil && endsInHyphen(line) {
+		it.hyphenLines++
+	} else {
+		it.hyphenLines = 0
+	}
+	next := lc.nextRow
+	lc.lineRow, lc.nextRow = nil, nil
+	it.firstLineStyle = nil
+	if line != nil {
+		handleLeader(lc, line, containingBlock)
+		it.positionY = line.PositionY + line.Height
+		if it.row != nil && line.PositionY == it.row.y {
+			line.ownExtra().rowPart = true
+			it.positionY = max(it.positionY, it.row.bottom)
+		}
+		it.row = next
+		if it.row != nil {
+			it.row.bottom = it.positionY
+			it.positionY = line.PositionY
 		}
 	}
+	if line == nil {
+		it.done = true
+		return nil, nil, false
+	}
+	// Port: upstream lays out the same line again and again when a line
+	// resumes where it starts. The port ends the lines there.
+	if resumeAt != nil && skipStackEqual(resumeAt, it.skip) {
+		resumeAt = nil
+	}
+	if resumeAt == nil {
+		it.done = true
+	}
+	it.resumeAt = resumeAt
+	return line, resumeAt, true
 }
 
 // getNextLinebox is get_next_linebox in weasyprint/layout/inline.py: it

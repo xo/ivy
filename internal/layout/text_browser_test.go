@@ -186,3 +186,30 @@ func TestBrowserHangingSpace(t *testing.T) {
 		}
 	}
 }
+
+// TestBrowserBreakBeforeIdeographicSpace checks that a line breaks after a
+// space and before the ideographic spaces (U+3000) that follow it, also when
+// the ideographic spaces fit, as Chromium breaks the line feed before a
+// paragraph of gutenberg/epub/pg24264-images-3.epub. The ideographic spaces
+// then start the next line. Without the space, they hang.
+func TestBrowserBreakBeforeIdeographicSpace(t *testing.T) {
+	fc := eastAsianConfig(t, false)
+	for _, test := range []struct {
+		text  string
+		width float64
+		next  int
+	}{
+		{"第一 　　回目", 25, len("第一 ")},
+		{"第一　　回目", 25, len("第一　　")},
+		// the ideographic spaces fit
+		{"第 　　回目", 35, len("第 ")},
+	} {
+		style := eastAsianStyleOf(fc, "zh", "Droid Sans Fallback")
+		style.Set("font_size", Float(10))
+		style.Set("line_normal", String("browser"))
+		layout := CreateLayout(test.text, style, &test.width, 0)
+		if _, next, ok := layout.FirstLine(); !ok || next != test.next {
+			t.Errorf("%q: expected a break at %d, got %d %t", test.text, test.next, next, ok)
+		}
+	}
+}

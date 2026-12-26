@@ -29,10 +29,11 @@ import "math"
 //     (ivy: change 25).
 //   - A path cap whose BaseCap is the triangle ends the figure flat and
 //     adds the triangle of a pen without a custom cap (ivy: change 25).
-//   - The caps of a dashed or a compound pen are solid. With a solid pen,
-//     the part of the figure under a filled path cap whose path turns
-//     clockwise is a hole in the cap, as GDI+ fills the figure and the cap
-//     together with the nonzero winding rule. A translucent pen draws the figure and its caps as one shape
+//   - The caps of a dashed or a compound pen are solid. The part of the
+//     figure under a filled path cap whose path turns clockwise is a hole
+//     in the cap, as GDI+ fills the figure and the cap together with the
+//     nonzero winding rule. Under a dashed pen, only the dashes are holes
+//     (ivy: change 29). A translucent pen draws the figure and its caps as one shape
 //     (ivy: change 26).
 
 // plusCustomCaps checks a pen's custom caps and returns the base caps used
@@ -92,12 +93,15 @@ func (p *player) plusCustomCaps(r Record, pen PlusPen, startCap, endCap LineCap)
 
 // capEnd is one end of an open figure: the point index in the path, its
 // position, the outward direction in pen space, and whether the adjoining
-// segment is a line whose other end is at index other.
+// segment is a line whose other end is at index other. ivy: along is the
+// length of the figure from its start to the end in pen space, or NaN for
+// a figure with a curve (change 29).
 type capEnd struct {
 	index, other int
 	at           Point
 	out          Point
 	line         bool
+	along        float64
 }
 
 // openEnds lists the start and end of every open figure.
@@ -115,11 +119,13 @@ func openEnds(path Path, toPen Matrix) [][2]capEnd {
 	}
 	var cur Point
 	curIndex := 0
+	run := 0.0
 	for _, v := range path.Verbs {
 		switch v {
 		case PathMoveTo:
 			finish()
 			cur, curIndex, started = path.Points[k], k, true
+			run = 0
 			k++
 		case PathLineTo, PathCubicTo:
 			n := 1
@@ -147,11 +153,17 @@ func openEnds(path Path, toPen Matrix) [][2]capEnd {
 					break
 				}
 			}
+			if v == PathLineTo {
+				d := dir(cur, end)
+				run += math.Hypot(d.X, d.Y)
+			} else {
+				run = math.NaN()
+			}
 			if in != (Point{}) {
 				if !hasSeg {
 					first = capEnd{index: curIndex, other: k, at: cur, out: Point{-in.X, -in.Y}, line: v == PathLineTo}
 				}
-				last = capEnd{index: k + n - 1, other: curIndex, at: end, out: outDir, line: v == PathLineTo}
+				last = capEnd{index: k + n - 1, other: curIndex, at: end, out: outDir, line: v == PathLineTo, along: run}
 				hasSeg = true
 			}
 			cur, curIndex = end, k+n-1
@@ -201,17 +213,26 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 	solid := *s
 	solid.Dash, solid.Dashes, solid.DashOffset, solid.Compound = DashSolid, nil, 0, nil
 	trimmed := Path{Verbs: path.Verbs, Points: append([]Point(nil), path.Points...)}
+	// ivy: the dashes start at the base of the start cap, and phase is
+	// their place at the start of each figure. The ends of round dashes
+	// that keep a flat line cap are shorter (change 29)
+	dashed := s.Dash != DashSolid
+	phase := 0.0
+	if dashed {
+		phase = s.DashOffset - dashOrigin(caps[0], s.Width)
+		trimmed, _ = trimFlatEnds(trimmed, s, [2]bool{caps[0] != nil, caps[1] != nil})
+	}
 	type capDraw struct {
 		cap   *PlusCustomLineCap
 		end   capEnd
 		frame Matrix // cap space to destination offsets from the end point
-		// hole is the part of the figure under a filled path cap, from
-		// hole[0] to hole[1] along the line in cap space, when hole[0] is
-		// less than hole[1] (ivy: change 26)
-		hole [2]float64
+		// holes are the parts of the figure under a filled path cap, from
+		// [0] to [1] along the line in cap space (ivy: changes 26 and 29)
+		holes [][2]float64
 	}
 	var draws []capDraw
-	for _, fig := range openEnds(path, toPen) {
+	figs := openEnds(path, toPen)
+	for _, fig := range figs {
 		for i, end := range fig {
 			c := caps[i]
 			if c == nil {
@@ -221,6 +242,11 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 			scale, inset := s.Width, 0.0
 			switch {
 			case c.anchor != 0:
+				// ivy: the anchors of a thin pen are 2 device pixels wide
+				// (change 29)
+				if c.anchor != plusCapTriangle {
+					scale = p.anchorScale(s)
+				}
 				// ivy: the line ends under an arrow anchor (change 23)
 				if c.anchor == plusCapArrowAnchor {
 					inset = arrowAnchorInset * scale
@@ -235,16 +261,25 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 				if c.Arrow.Filled {
 					inset = (c.Arrow.Height - c.Arrow.MiddleInset) * scale
 				}
+				if dashed && c.Arrow.Width != 0 {
+					// ivy: the dashes start at the base of the arrow,
+					// under it (change 29)
+					origin := c.Arrow.Height / c.Arrow.Width * scale
+					if !c.Arrow.Filled || origin < inset {
+						inset = origin
+					}
+				}
 			}
 			// Cap space: +y along u, +x a quarter turn clockwise from it.
 			frame := Matrix{M11: u.Y * scale, M12: -u.X * scale, M21: u.X * scale, M22: u.Y * scale}.Then(s.Transform)
 			if !frame.Finite() {
 				return malformed(r.Offset, "non-finite EMF+ custom line cap")
 			}
+			seg := toPen.Apply(Point{end.at.X - path.Points[end.other].X, end.at.Y - path.Points[end.other].Y})
+			segLen := math.Hypot(seg.X, seg.Y)
 			if inset != 0 {
-				seg := toPen.Apply(Point{end.at.X - path.Points[end.other].X, end.at.Y - path.Points[end.other].Y})
 				switch {
-				case end.line && math.Hypot(seg.X, seg.Y) > inset && inset > 0:
+				case end.line && segLen > inset && inset > 0:
 					back := s.Transform.Apply(Point{-u.X * inset, -u.Y * inset})
 					trimmed.Points[end.index] = Point{end.at.X + back.X, end.at.Y + back.Y}
 				case c.anchor == 0:
@@ -254,12 +289,13 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 				// cannot shorten (change 23)
 			}
 			d := capDraw{cap: c, end: end, frame: frame}
-			if dc := c.Default; dc != nil && dc.Flags&2 == 0 && end.line && s.Dash == DashSolid && scale > 0 {
+			if dc := c.Default; dc != nil && dc.Flags&2 == 0 && end.line && scale > 0 && (!dashed || i == 1 && finite(end.along) || i == 0 && len(figs) == 1) {
 				// ivy: the figure goes on under a filled path cap, and
 				// GDI+ fills the two with the nonzero winding rule. The
 				// part under a cap whose path turns clockwise in the cap
 				// space, with a negative signed area, is a hole in it
-				// (change 26)
+				// (change 26). Under a dashed pen, the dashes under the
+				// cap are holes (change 29)
 				low := -dc.BaseInset
 				area := 0.0
 				n := dc.FillPath.Points.Len()
@@ -268,11 +304,48 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 					low = min(low, a.Y)
 					area += a.X*b.Y - b.X*a.Y
 				}
-				seg := toPen.Apply(Point{end.at.X - path.Points[end.other].X, end.at.Y - path.Points[end.other].Y})
-				if area < 0 && low < -dc.BaseInset && math.Hypot(seg.X, seg.Y) > -low*scale {
-					back := s.Transform.Apply(Point{u.X * low * scale, u.Y * low * scale})
+				holes := [][2]float64{{low, -dc.BaseInset}}
+				cut := low
+				if dashed && area < 0 && low < -dc.BaseInset {
+					// the place of the pattern at y in cap space
+					place := func(y float64) float64 { return phase - y*scale }
+					if i == 1 {
+						place = func(y float64) float64 { return phase + end.along + y*scale }
+					}
+					// the dashes end at the end of the figure, with
+					// their round caps beyond it
+					ext := 0.0
+					if s.Cap == CapRound {
+						ext = s.Width / 2
+					}
+					body := [2]float64{math.Inf(-1), place(-dc.BaseInset)}
+					from, to := place(low), body[1]+ext
+					if i == 0 {
+						body = [2]float64{place(-dc.BaseInset), math.Inf(1)}
+						from, to = body[0]-ext, place(low)
+					}
+					spans, ok := dashSpans(s, from, to, body)
+					holes = holes[:0]
+					for _, sp := range spans {
+						a, b := (sp[0]-place(0))/scale, (sp[1]-place(0))/scale
+						if i == 0 {
+							a, b = -b, -a
+						}
+						holes = append(holes, [2]float64{a, b})
+					}
+					if !ok {
+						holes = nil
+					}
+					if s.Cap == CapRound {
+						// a dash that the cut ends has its round cap
+						// above the cut
+						cut -= s.Width / 2 / scale
+					}
+				}
+				if area < 0 && low < -dc.BaseInset && len(holes) > 0 && segLen > -cut*scale {
+					back := s.Transform.Apply(Point{u.X * cut * scale, u.Y * cut * scale})
 					trimmed.Points[end.index] = Point{end.at.X + back.X, end.at.Y + back.Y}
-					d.hole = [2]float64{low, -dc.BaseInset}
+					d.holes = holes
 				}
 			}
 			draws = append(draws, d)
@@ -287,6 +360,13 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 				draws = append(draws, capDraw{cap: anchorCap(plusCapTriangle), end: capEnd{at: trimmed.Points[end.index]}, frame: tri})
 			}
 		}
+	}
+	if dashed && len(figs) > 0 {
+		// ivy: the dashes keep their places on the shortened figure
+		// (change 29)
+		k := figs[0][0].index
+		d := toPen.Apply(Point{trimmed.Points[k].X - path.Points[k].X, trimmed.Points[k].Y - path.Points[k].Y})
+		s.DashOffset = phase + math.Hypot(d.X, d.Y)
 	}
 	clip := p.plusCurrentClip()
 	if err := p.backend.StrokePath(trimmed, *s, clip); err != nil {
@@ -325,6 +405,9 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 			sh.lineTo(Point{-a.Width / 2, -a.Height})
 			outline := solid
 			outline.Cap, outline.EndCap, outline.Join, outline.MiterLimit = CapFlat, 0, [...]LineJoin{JoinMiter, JoinBevel, JoinRound}[a.LineJoin], a.LineMiterLimit
+			// ivy: GDI+ strokes the chevron with the width of the pen
+			// times the width scale of the cap (change 29)
+			outline.Width *= a.WidthScale
 			if err := p.backend.StrokePath(b.path, outline, clip); err != nil {
 				return err
 			}
@@ -351,24 +434,26 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 			return err
 		}
 		rule := NonZero
-		if h := d.hole; h[0] < h[1] {
+		if len(d.holes) > 0 {
 			// ivy: the bands of the figure under the cap, which the
-			// alternate rule cuts out of it (change 26)
+			// alternate rule cuts out of it (changes 26 and 29)
 			rule = EvenOdd
 			half := 0.5 / dc.WidthScale
 			bands := s.Compound
 			if len(bands) == 0 {
 				bands = []float64{0, 1}
 			}
-			b := pathBuilder{limit: uint64(4 * len(bands))}
+			b := pathBuilder{limit: uint64(4 * len(bands) * len(d.holes))}
 			sh := shape{&b, place}
-			for i := 0; i+1 < len(bands); i += 2 {
-				x0, x1 := (2*bands[i]-1)*half, (2*bands[i+1]-1)*half
-				sh.moveTo(Point{x0, h[0]})
-				sh.lineTo(Point{x1, h[0]})
-				sh.lineTo(Point{x1, h[1]})
-				sh.lineTo(Point{x0, h[1]})
-				b.close()
+			for _, h := range d.holes {
+				for i := 0; i+1 < len(bands); i += 2 {
+					x0, x1 := (2*bands[i]-1)*half, (2*bands[i+1]-1)*half
+					sh.moveTo(Point{x0, h[0]})
+					sh.lineTo(Point{x1, h[0]})
+					sh.lineTo(Point{x1, h[1]})
+					sh.lineTo(Point{x0, h[1]})
+					b.close()
+				}
 			}
 			fill.Verbs = append(fill.Verbs, b.path.Verbs...)
 			fill.Points = append(fill.Points, b.path.Points...)

@@ -95,3 +95,95 @@ func TestMathSize(t *testing.T) {
 		}
 	}
 }
+
+// TestMathSkipsChildren checks that the builder makes no boxes in a formula
+// that it lays out, and that it still makes them when a box of the formula
+// changes a counter out of the formula.
+func TestMathSkipsChildren(t *testing.T) {
+	const math = `<p><math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mi>x</mi> <mo>+</mo> <mn>1</mn></mrow></math></p>`
+	for _, test := range []struct {
+		style string
+		skip  bool
+		after string
+	}{
+		{``, true, "0"},
+		{`mi { counter-increment: c }`, false, "1"},
+		{`mo::before { content: open-quote }`, false, "0"},
+	} {
+		source := `<style>body { counter-reset: c } ` + test.style + ` p::after { content: counter(c) }</style>` + math
+		p := parseBase(t, source, testBaseURL, nil)
+		boxes := p.builder.elementToBoxRoot(p.html.EtreeElement)
+		if len(boxes) != 1 {
+			t.Fatalf("%q: element_to_box gives %d boxes", test.style, len(boxes))
+		}
+		var replaced, after *Box
+		boxes[0].Descendants(func(b *Box) bool {
+			switch {
+			case b.Kind == KindInlineReplaced:
+				replaced = b
+			case b.ElementTag == "p::after":
+				after = b
+			}
+			return true
+		})
+		if replaced == nil {
+			t.Errorf("%q: expected the formula as a replaced box", test.style)
+		}
+		text := ""
+		if after != nil {
+			after.Descendants(func(b *Box) bool {
+				text += b.Text
+				return true
+			})
+		}
+		if text != test.after {
+			t.Errorf("%q: expected the counter %s after the formula, got %q", test.style, test.after, text)
+		}
+		// The math element has 6 elements and 2 texts in it.
+		if skipped := p.builder.boxes < 8; skipped != test.skip {
+			t.Errorf("%q: expected the boxes of the formula skipped: %t, got %d boxes", test.style, test.skip, p.builder.boxes)
+		}
+	}
+}
+
+// TestFormulaCache checks that the builds of a book take a formula of the
+// same tree, size, style and color from the cache, and lay out the others.
+func TestFormulaCache(t *testing.T) {
+	const f = `<math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mi>a</mi><mi>b</mi></mfrac></math>`
+	const g = `<math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mi>a</mi><mi>c</mi></mfrac></math>`
+	source := `<p>` + f + f + `<span style="font-size: 30px">` + f + `</span>` + g + `</p>`
+	cache := &FormulaCache{}
+	objects := make([][]Object, 0, 2)
+	for range 2 {
+		p := parseBase(t, source, testBaseURL, nil)
+		p.builder.formulas = cache
+		boxes := p.builder.elementToBoxRoot(p.html.EtreeElement)
+		var objs []Object
+		for _, root := range boxes {
+			root.Descendants(func(b *Box) bool {
+				if b.Kind == KindInlineReplaced {
+					if img, ok := b.extra().Replacement.(*ObjectImage); ok {
+						objs = append(objs, img.Object)
+					}
+				}
+				return true
+			})
+		}
+		if len(objs) != 4 {
+			t.Fatalf("expected 4 formulas, got %d", len(objs))
+		}
+		objects = append(objects, objs)
+	}
+	first := objects[0]
+	if first[0] != first[1] {
+		t.Errorf("expected the same formula from the cache")
+	}
+	if first[0] == first[2] || first[0] == first[3] || first[2] == first[3] {
+		t.Errorf("expected other formulas for another size and another tree")
+	}
+	for i := range first {
+		if objects[1][i] != first[i] {
+			t.Errorf("formula %d: expected the formula of the first build", i)
+		}
+	}
+}

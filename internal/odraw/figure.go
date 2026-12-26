@@ -458,6 +458,8 @@ func (s *Style) Figure(sh *Shape, c Chain, r Rect) *drawingml.Figure {
 		// a picture has no outline unless it gives one
 		Line:   s.Line(c, sh.Type != SptPictureFrame),
 		Shadow: s.Shadow(c),
+		// Office stretches a gradient over the box of the outline
+		OutlineBox: true,
 	}
 	var filled bool
 	f.Paths, filled = s.Geometry(sh, c, w, h)

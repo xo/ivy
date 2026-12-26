@@ -504,3 +504,48 @@ func parseAdjust(t testing.TB, s string) []Guide {
 	}
 	return list
 }
+
+// TestMovesAfterClose checks the custom geometries that PowerPoint 2024
+// draws, and those whose fill and outline it leaves out. In ECMA-376, the
+// six accent callouts close their accent bar right after its moveTo, and
+// each other preset gives a moveTo after each close. A preset draws as
+// ECMA-376 gives it, so this matters only for a custom geometry.
+func TestMovesAfterClose(t *testing.T) {
+	for i := range presets {
+		g := &presets[i]
+		accent := strings.HasPrefix(g.name, "accentCallout") || strings.HasPrefix(g.name, "accentBorderCallout")
+		if g.MovesAfterClose() == accent {
+			t.Errorf("preset %s: MovesAfterClose() = %t", g.name, !accent)
+		}
+	}
+	const (
+		mv = `<a:moveTo><a:pt x="0" y="0"/></a:moveTo>`
+		ln = `<a:lnTo><a:pt x="1" y="1"/></a:lnTo>`
+		cl = `<a:close/>`
+	)
+	for _, tt := range []struct {
+		paths string
+		want  bool
+	}{
+		{`<a:path>` + mv + cl + `</a:path>`, true},
+		{`<a:path>` + mv + ln + cl + mv + ln + cl + `</a:path>`, true},
+		{`<a:path/>`, true},
+		{`<a:path>` + mv + cl + ln + `</a:path>`, false},
+		{`<a:path>` + mv + ln + cl + ln + `</a:path>`, false},
+		{`<a:path>` + ln + ln + `</a:path>`, false},
+		{`<a:path>` + mv + ln + cl + cl + `</a:path>`, false},
+		{`<a:path>` + mv + ln + `</a:path><a:path>` + mv + cl + ln + `</a:path>`, false},
+	} {
+		doc, err := roxmltree.Parse(`<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:pathLst>` + tt.paths + `</a:pathLst></a:custGeom>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := ParseCustom(doc.RootElement())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := g.MovesAfterClose(); got != tt.want {
+			t.Errorf("%s: MovesAfterClose() = %t, want %t", tt.paths, got, tt.want)
+		}
+	}
+}

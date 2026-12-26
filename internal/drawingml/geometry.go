@@ -231,6 +231,29 @@ func ParseCustom(n roxmltree.Node) (*Geometry, error) {
 	return g, nil
 }
 
+// MovesAfterClose reports whether each path of the geometry starts with
+// moveTo, and gives a moveTo after each close that another command
+// follows. PowerPoint 2024 draws neither the fill nor the outline of a
+// custom geometry that breaks it, and draws only its text: a path that
+// starts with lnTo, a lnTo or a close after a close, as the accent callouts
+// of libreoffice/pptx/custom-shapes.pptx have.
+func (g *Geometry) MovesAfterClose() bool {
+	for _, p := range g.paths {
+		move := true
+		for _, c := range p.commands {
+			switch {
+			case c.verb == verbMoveTo:
+				move = false
+			case move:
+				return false
+			case c.verb == verbClose:
+				move = true
+			}
+		}
+	}
+	return true
+}
+
 // ParseAdjust reads the adjust values of a shape from the element n, which is
 // a:avLst. Evaluate takes them, and they replace the adjust values of the
 // geometry with the same names.

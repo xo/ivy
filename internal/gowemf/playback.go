@@ -170,6 +170,11 @@ type Stroke struct {
 	DashOffset  float64
 	Gap         *Paint
 	PixelCenter Point
+
+	// ivy: flatEnds says that the start and the end of the figures keep a
+	// flat line cap under round dashes, which Play shortens by half a
+	// width (change 29)
+	flatEnds [2]bool
 }
 
 // ImageDraw places Source pixels from Image. Transform maps image pixel

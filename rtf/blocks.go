@@ -1538,13 +1538,33 @@ func (c *converter) openSection() {
 	c.sectionNum++
 	name := "s" + strconv.Itoa(c.sectionNum)
 	var s css
-	s.set("page", name)
-	if c.sectionNum > 1 {
-		switch c.section.breakKind {
-		case "left", "right":
-			s.set("break-before", c.section.breakKind)
-		default:
-			s.set("break-before", "page")
+	switch {
+	case c.sectionNum > 1 && c.section.breakKind == "none":
+		// A continuous section (\sbknone) stays on the page of the
+		// section before, and names that page. The pages that it starts
+		// take its own name, with its size, margins and headers, as in
+		// Word.
+		s.set("page", c.pageName)
+		s.set("-ivy-later-page", name)
+		c.later = true
+		// Word gives the text of a continuous section its own left and
+		// right margins, also on the page of the section before.
+		if d := c.section.left - c.pageSection.left; d != 0 {
+			s.set("margin-left", pt(d))
+		}
+		if d := c.section.right - c.pageSection.right; d != 0 {
+			s.set("margin-right", pt(d))
+		}
+	default:
+		s.set("page", name)
+		c.pageName, c.pageSection, c.later = name, c.section, false
+		if c.sectionNum > 1 {
+			switch c.section.breakKind {
+			case "left", "right":
+				s.set("break-before", c.section.breakKind)
+			default:
+				s.set("break-before", "page")
+			}
 		}
 	}
 	if c.section.cols > 1 {
@@ -1581,6 +1601,12 @@ func (c *converter) closeSection() {
 	}
 	c.open = false
 	sec := c.section
+	if c.later {
+		// The pages that a continuous section starts keep the left and
+		// the right margins of the page that it stays on, because its
+		// element gives its own margins from them.
+		sec.left, sec.right = c.pageSection.left, c.pageSection.right
+	}
 	name := "s" + strconv.Itoa(c.sectionNum)
 	box := func(kinds ...string) string {
 		for _, k := range kinds {

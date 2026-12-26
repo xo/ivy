@@ -100,6 +100,18 @@ type rowSpan struct {
 	// lines is the index plus 1 of the set of the fonts of the lines of
 	// its cells in writer.lineSets, or 0 for none.
 	lines int32
+	// wraps are the texts of its cells that wrap.
+	wraps []wrapLine
+}
+
+// wrapLine is the text of a cell that wraps in a row that grows with its
+// lines (D107).
+type wrapLine struct {
+	// font is the font of the text, and width the width of the content of
+	// the cell, in points.
+	font  layout.LineFont
+	text  string
+	width float64
 }
 
 // holdRows sets the rows of the merged cells that hold each row.
@@ -196,6 +208,18 @@ func (w *writer) addLine(f, def Font) {
 		return
 	}
 	family, generic := families(f, def)
+	lf := w.lineFont(f, def, false)
+	for _, l := range w.rowFonts {
+		if sameFont(l, lf, family, generic) {
+			return
+		}
+	}
+	w.rowFonts = append(w.rowFonts, w.lineFont(f, def, true))
+}
+
+// lineFont returns the font of a line of the font f, as fontCSS writes it
+// with the default font def, with its families when withFamilies is set.
+func (w *writer) lineFont(f, def Font, withFamilies bool) layout.LineFont {
 	size := f.Size
 	if size <= 0 {
 		size = def.Size
@@ -204,16 +228,49 @@ func (w *writer) addLine(f, def Font) {
 		size = 11
 	}
 	lf := layout.LineFont{Size: round2(size * w.scale), Bold: f.Bold, Italic: f.Italic}
-	for _, l := range w.rowFonts {
-		if sameFont(l, lf, family, generic) {
-			return
+	if withFamilies {
+		family, generic := families(f, def)
+		lf.Families = []string{generic}
+		if family != "" {
+			lf.Families = []string{family, generic}
 		}
 	}
-	lf.Families = []string{generic}
-	if family != "" {
-		lf.Families = []string{family, generic}
+	return lf
+}
+
+// cellWrap adds the text of a cell of the style st in the columns cols,
+// whose text wraps, to the texts that wrap in the row, when the writer
+// records the rows. Only a text of the font of the cell, without the
+// spaces of a number format, counts.
+func (w *writer) cellWrap(cell *Cell, st *Style, cols []int) {
+	if w.rec == nil || !st.Wrap || cell.Kind != KindText || len(cell.Runs) > 0 || len(cell.Pads) > 0 ||
+		st.Font.VertAlign != 0 || cell.Fill || strings.TrimSpace(cell.Text) == "" {
+		return
 	}
-	w.rowFonts = append(w.rowFonts, lf)
+	width := 0.0
+	for _, c := range cols {
+		width += w.colWidth(c) * w.scale
+	}
+	// the half of the collapsed border at each side is in the cell
+	side := func(k int) float64 {
+		if bd := st.Borders[k]; bd.Width > 0 {
+			return w.borderWidth(bd, w.scale)
+		}
+		if w.sh.Gridlines {
+			return max(0.5, 0.5*w.scale)
+		}
+		return 0
+	}
+	if w.wb.Excel {
+		width -= w.sidePadding(st, 3) + w.sidePadding(st, 1)
+	} else {
+		width -= 2*cellPadding*w.scale + max(0, st.Indent)
+	}
+	width -= side(1)/2 + side(3)/2
+	if !(width > 0) {
+		return
+	}
+	w.rowWraps = append(w.rowWraps, wrapLine{font: w.lineFont(st.Font, w.style(0).Font, true), text: cell.Text, width: width})
 }
 
 // sameFont reports whether the font l is the font f of the families family
@@ -338,6 +395,21 @@ func (p *parted) heights(lines layout.LineHeights) [][]float64 {
 		}
 		return sets[k-1]
 	}
+	// wrapped returns the height of the highest text that wraps in the
+	// row, or 0
+	tl, _ := lines.(layout.TextLines)
+	wrapped := func(row *rowSpan) float64 {
+		if tl == nil {
+			return 0
+		}
+		h := 0.0
+		for _, c := range row.wraps {
+			if n := tl.TextLines(c.font, c.text, c.width); n > 0 {
+				h = max(h, float64(n)*lines.LineHeight(c.font))
+			}
+		}
+		return h
+	}
 	heights := make([][]float64, len(p.tables))
 	for t := range p.tables {
 		tb := &p.tables[t]
@@ -345,7 +417,7 @@ func (p *parted) heights(lines layout.LineHeights) [][]float64 {
 		for r := range tb.rows {
 			row := &tb.rows[r]
 			hs[r] = row.h
-			if l := line(row.lines); l > 0 {
+			if l := max(line(row.lines), wrapped(row)); l > 0 {
 				// the borders between two rows collapse into the wider one
 				top := max(row.top, tb.above(r))
 				bottom := row.bottom

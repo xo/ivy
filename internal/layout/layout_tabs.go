@@ -389,5 +389,12 @@ func drawTabLeader(s *stream, textbox *Box, y float64) {
 	box := textbox.CopyWithText(layout.Text)
 	box.TextLayout = layout
 	box.isTab = false
-	drawFirstLine(s, box, "clip", nil, textbox.PositionX+textbox.Width-line.Width, y)
+	x := textbox.PositionX + textbox.Width - line.Width
+	if isStr(textbox.Style.Get("direction"), "rtl") {
+		// The end of a tab from right to left is at its left, where Word
+		// puts the leader of the page numbers of a table of contents
+		// (poi/docx/stress004.docx).
+		x = textbox.PositionX
+	}
+	drawFirstLine(s, box, "clip", nil, x, y)
 }

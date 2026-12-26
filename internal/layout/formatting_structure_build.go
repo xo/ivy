@@ -115,6 +115,10 @@ type builder struct {
 	//
 	// Port: upstream draws no MathML.
 	typesetter *formula.Typesetter
+	// math is the formula that skipMathChildren laid out for handleMath,
+	// and formulas the cache of the formulas of the book, or nil.
+	math     mathLayout
+	formulas *FormulaCache
 
 	// slab holds the boxes that allocBox gives.
 	slab slab[Box]
@@ -136,6 +140,9 @@ type BuildOptions struct {
 	// ComputedStylesOptions.CounterStyle, or nil for those of the user
 	// agent.
 	CounterStyle CounterStyle
+	// Formulas keeps the formulas of MathML of the builds of a book, or is
+	// nil.
+	Formulas *FormulaCache
 }
 
 // newBuilder returns a builder for a document.
@@ -148,6 +155,7 @@ func newBuilder(html *HTML, styleFor *StyleFor, opts BuildOptions) *builder {
 		baseURL:         html.BaseURL,
 		targetCollector: opts.TargetCollector,
 		counterStyle:    opts.CounterStyle,
+		formulas:        opts.Formulas,
 		log:             html.log,
 		limits:          html.Limits.WithDefaults(),
 	}
@@ -404,11 +412,18 @@ func (b *builder) elementToBox(element *Element, quoteDepth *int, counterValues 
 		b.targetCollector.StoreTarget(str(anchor), counterValues, box)
 	}
 
-	if text := element.Text; text != "" {
+	// Port: upstream draws no MathML. The builder makes no boxes in a
+	// formula that handleMath lays out, since it drops them.
+	text, childElements := element.Text, element.Children
+	if b.skipMathChildren(element, box) {
+		text, childElements = "", nil
+	}
+
+	if text != "" {
 		children = append(children, b.textFrom(box, text))
 	}
 
-	for _, childElement := range element.Children {
+	for _, childElement := range childElements {
 		childBoxes := b.elementToBox(childElement, quoteDepth, counterValues, counterScopes)
 
 		if len(childBoxes) > 0 && isStr(childBoxes[0].Style.Get("float"), "footnote") {

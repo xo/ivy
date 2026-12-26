@@ -350,6 +350,17 @@ func TestContinuousSection(t *testing.T) {
 	if want := `display: flow-root; margin-left: 54pt; margin-right: 18pt">`; !strings.Contains(html, want) {
 		t.Errorf("expected %q, got:\n%s", want, html)
 	}
+	// the pages that a continuous section of another paper starts have
+	// that paper, as in Word, and its own page borders
+	body = strings.Replace(body, `<w:type w:val="continuous"/><w:pgSz w:w="12240" w:h="15840"/>`,
+		`<w:type w:val="continuous"/><w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/><w:pgBorders><w:top w:val="single" w:sz="4" w:space="24"/></w:pgBorders>`, 1)
+	html, css = convertHTML(t, fixture.DOCX(body))
+	if want := "@page s2 { size: 792pt 612pt;"; !strings.Contains(css, want) {
+		t.Errorf("expected %q, got:\n%s", want, css)
+	}
+	if !strings.Contains(html, "position: running(pb2)") || !strings.Contains(css, "element(pb2)") {
+		t.Errorf("expected the page borders of the continuous section on its pages, got:\n%s\n%s", html, css)
+	}
 }
 
 func TestPaper(t *testing.T) {

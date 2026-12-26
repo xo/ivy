@@ -131,6 +131,27 @@ func TestThemeDuotone(t *testing.T) {
 	}
 }
 
+// TestUseBackgroundFill checks that a shape with useBgFill takes the fill
+// of the background of the master, as PowerPoint fills the rectangle of
+// libreoffice/pptx/tdf149803.pptx with the green of the background over a
+// white rectangle of the master.
+func TestUseBackgroundFill(t *testing.T) {
+	green := color.NRGBA{0x00, 0x80, 0x00, 255}
+	white := `<p:sp><p:nvSpPr><p:cNvPr id="9" name="w"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>` +
+		`<a:xfrm><a:off x="0" y="0"/><a:ext cx="5080000" cy="5080000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+		`<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`
+	shape := `<p:sp useBgFill="1"><p:nvSpPr><p:cNvPr id="2" name="s"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>` +
+		`<a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="1270000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+		`<a:ln><a:noFill/></a:ln></p:spPr></p:sp>`
+	p := &fixture.PPTX{
+		MasterBackground: `<p:bg><p:bgPr><a:solidFill><a:srgbClr val="008000"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`,
+		MasterShapes:     white,
+		Slides:           []fixture.PPTXSlide{{Shapes: shape}},
+	}
+	img := render(t, p.Bytes(), 0)
+	expect(t, img, 150, 150, green)
+}
+
 // TestDefaultTableStyle checks that a table with the default table style of
 // PowerPoint takes its colors when ppt/tableStyles.xml does not define it,
 // as PowerPoint draws custom-geometry.pptx: the first row in accent1.

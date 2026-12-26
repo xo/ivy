@@ -76,6 +76,10 @@ type Tree struct {
 	// legacy VML drawing of the slide, and not in the frame. Object is nil
 	// when the format gives no such picture.
 	Object func(obj roxmltree.Node) *Picture
+	// Background is the solid fill of the background of the slide, which
+	// a shape with useBgFill takes, or nil. Without it, such a shape
+	// takes the color bg1.
+	Background *Paint
 
 	// shapes counts the shapes that the tree drew, within the limits.
 	shapes int
@@ -422,9 +426,14 @@ func (t *Tree) geometry(sp *shapeProps, w, h float64, pics Pictures) ([]Path, ok
 		}
 	case ok:
 		c, err := ParseCustom(e)
-		if err != nil {
+		switch {
+		case err != nil:
 			t.log().Debug("drawingml: custom geometry left out", "err", err)
-		} else {
+		case !c.MovesAfterClose():
+			// PowerPoint draws only the text of the shape
+			t.log().Debug("drawingml: custom geometry without a moveTo after a close left out")
+			return nil, okage.Rect{}
+		default:
 			g = c
 		}
 	}
@@ -630,10 +639,17 @@ func (t *Tree) shape(n roxmltree.Node, gs space, groupFill Paint, pics Pictures,
 		TextRect:      rect,
 		TextTransform: m.PreConcat(x.textTransform()),
 		Theme:         t.Colors.Theme,
+		OutlineBox:    true,
 	}
 	f.SetEffects(t.effects(sp, pics))
 	if b, ok := boolAttr(n, "useBgFill"); ok && b {
-		if v, ok := t.Colors.scheme("bg1"); ok {
+		// the shape takes the fill of the background of the slide, as
+		// PowerPoint fills the rectangle of
+		// libreoffice/pptx/tdf149803.pptx with the green of the
+		// background of the master
+		if t.Background != nil {
+			f.Fill = *t.Background
+		} else if v, ok := t.Colors.scheme("bg1"); ok {
 			f.Fill = Solid(v)
 		}
 	}
@@ -641,10 +657,16 @@ func (t *Tree) shape(n roxmltree.Node, gs space, groupFill Paint, pics Pictures,
 		f.Text = t.text(n, sp, ph, pics)
 		if e, ok := child(n, "txXfrm"); ok {
 			// the shape of a drawing of SmartArt gives the box of its
-			// text, in the space of the shape
+			// text in the space of its parent, as its xfrm gives the box
+			// of the shape. The text turns about the center of that box
+			// by the angle of the shape and the angle of the box, as
+			// PowerPoint draws the upArrowCallout turned by 180 degrees
+			// with its text box turned back by -180 degrees of
+			// libreoffice/pptx/tdf150789.pptx.
 			tx := gs.place(ParseXfrm(e))
-			if r, ok := okage.RectFromXYWH(float32(tx.X-x.X), float32(tx.Y-x.Y), float32(tx.W), float32(tx.H)); ok && tx.W > 0 && tx.H > 0 {
+			if r, ok := okage.RectFromXYWH(0, 0, float32(tx.W), float32(tx.H)); ok && tx.W > 0 && tx.H > 0 {
 				f.TextRect = r
+				f.TextTransform = m.PreConcat(TextTransform(tx.X, tx.Y, tx.W, tx.H, x.Rot+tx.Rot, x.FlipV))
 			}
 		}
 	}

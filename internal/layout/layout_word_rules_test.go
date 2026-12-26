@@ -143,12 +143,10 @@ func TestLineBreakWord(t *testing.T) {
 }
 
 // TestBrowserOpenBreaks checks that a line of the browser rules breaks
-// before "{" or "[" after "=", as Chromium does, and keeps the breaks of
-// UAX #14 after "}" or "]" and in a pre-wrap text.
+// between two ASCII characters as Chromium does: before "{" or "[" after
+// "=", "}" or "]", after a hyphen before a digit, but not after a slash or
+// a minus sign. A pre-wrap text keeps the breaks of UAX #14.
 func TestBrowserOpenBreaks(t *testing.T) {
-	// A line breaks before "{" or "[" after "=" or "}" with
-	// -ivy-font-fallback: browser, as in Chromium, and not in pre-wrap
-	// text or by UAX #14.
 	for _, tt := range []struct {
 		name, fallback, space, text string
 		want                        []string
@@ -159,6 +157,10 @@ func TestBrowserOpenBreaks(t *testing.T) {
 		{"browser brackets", "browser", "normal", "aa][bbbb]", []string{"aa]", "[bbbb]"}},
 		{"browser letter", "browser", "normal", "aaa[bbbb]", []string{"aaa[bbbb]"}},
 		{"browser pre-wrap", "browser", "pre-wrap", "aa={bbbb}", []string{"aa={bbbb}"}},
+		{"auto slash", "auto", "normal", "aa/aaaaa", []string{"aa/", "aaaaa"}},
+		{"browser slash", "browser", "normal", "aa/aaaaa", []string{"aa/aaaaa"}},
+		{"browser hyphen digit", "browser", "normal", "aa-55555", []string{"aa-", "55555"}},
+		{"browser minus", "browser", "normal", "a -55555", []string{"a", "-55555"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pages := renderPages(t, wordStyle+`<p style="width: 120px; -ivy-font-fallback: `+tt.fallback+

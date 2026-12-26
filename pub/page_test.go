@@ -628,3 +628,14 @@ func TestStoryLang(t *testing.T) {
 		t.Errorf("expected %q, got: %q", defaultLang, got)
 	}
 }
+
+// TestSpaceAfterMargins checks that the space after a paragraph of a flow
+// is a margin, which does not need to fit at the bottom of a frame, and
+// that the text of a paragraph stays as it is.
+func TestSpaceAfterMargins(t *testing.T) {
+	doc := `<p style="font-size:10pt;padding-top:2pt;padding-bottom:6pt;">a;padding-bottom:1pt</p>`
+	want := `<p style="font-size:10pt;padding-top:2pt;margin-bottom:6pt;">a;padding-bottom:1pt</p>`
+	if got := spaceAfterMargins(doc); got != want {
+		t.Errorf("got %s", got)
+	}
+}

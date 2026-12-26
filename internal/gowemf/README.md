@@ -247,3 +247,18 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     `emf/testdata/emf-rop2-dash.emf`. A wider styled pen is solid, as the
     reference of CreatePen says. Before this change, a styled pen of width
     1 took dashes of one unit, which looked solid.
+29. `playback_plus_dash.go`, `playback_plus.go`, `playback_plus_caps.go`
+    and `playback.go` draw the dashes and the caps of an EMF+ pen as GDI+
+    draws them in round 28 of the review. A pen with the round dash cap
+    draws each dash one width shorter, with a round cap of half a width at
+    each side. The dashes start at the base of the start cap: at BaseInset
+    for a path cap, and at Height divided by Width for an adjustable
+    arrow, filled or not. The dashes under a filled path cap that turns
+    clockwise are holes in it, as the line of a solid pen is. GDI+ strokes
+    an open chevron with the width of the pen times the width scale of
+    the cap. An anchor of a pen narrower than 2 device pixels is 2 device
+    pixels wide. A pen that has dashes and no line style draws the dashes,
+    as the dash style Custom. Before this change, ivy reported the round
+    dash cap, started the dashes at the end of the line or at the base of
+    a filled arrow, filled the cap over a dashed line, and drew the other
+    pens solid. The triangle dash cap is still reported.

@@ -635,3 +635,43 @@ func TestOLEPicture(t *testing.T) {
 		t.Errorf("got the picture %+v of an object without a storage", got)
 	}
 }
+
+// TestContinuousPage checks that a continuous section of another page
+// size stays on the page of the section before, and that the pages that
+// it starts take its own name.
+func TestContinuousPage(t *testing.T) {
+	text := "First paragraph.\rSecond \xe9t\xe9.\r\x0cNew section.\r"
+	w := make([]byte, 0x300+len(text), 0x400)
+	le := binary.LittleEndian
+	le.PutUint16(w, wIdentWord6)
+	le.PutUint16(w[2:], 0x0065)
+	le.PutUint16(w[6:], 0x0409)
+	le.PutUint32(w[word6FcMinOffset:], 0x300)
+	le.PutUint32(w[word6FcMacOffset:], uint32(0x300+len(text)))
+	le.PutUint32(w[word6CcpOffset:], uint32(len(text)))
+	copy(w[0x300:], text)
+	// the second section is continuous and wider, with the sprms of Word 6
+	sepx := []byte{5, 0, 164, 0x82, 0x2e, 142, 2}
+	sepx2 := []byte{5, 0, 164, 0x80, 0x3e, 142, 0}
+	sepxAt := len(w)
+	w = append(w, sepx...)
+	w = append(w, sepx2...)
+	plc := u32s(0, 30, uint32(len(text)))
+	plc = append(plc, sed(uint32(sepxAt))...)
+	plc = append(plc, sed(uint32(sepxAt+len(sepx)))...)
+	le.PutUint32(w[word6PlcfSed:], uint32(len(w)))
+	le.PutUint32(w[word6PlcfSed+4:], uint32(len(plc)))
+	w = append(w, plc...)
+	buf := fixture.CFB(fixture.CFBEntry{Name: "WordDocument", Data: w})
+	d, err := Open(t.Context(), bytes.NewReader(buf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := htmlOf(t, d)
+	if want := `style="page: s1; -ivy-later-page: s2"`; !strings.Contains(got, want) {
+		t.Errorf("expected %q in the html:\n%s", want, got)
+	}
+	if n, err := d.PageCount(t.Context()); err != nil || n != 1 {
+		t.Errorf("expected 1 page, got: %d, %v", n, err)
+	}
+}

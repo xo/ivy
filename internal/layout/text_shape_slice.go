@@ -185,7 +185,7 @@ func (fc *FontConfiguration) shapeSlice(key parentKey, text string, style *Style
 // byte start, or nil when the text must be shaped.
 func (fc *FontConfiguration) sliceAt(p *shapedParent, start int, text string, style *Style, rtl bool) *shapedText {
 	first, ok := p.cut(start)
-	if !ok {
+	if !ok && !fc.sameStart(p, first, start, text, style, rtl) {
 		return nil
 	}
 	last, ok := p.cut(start + len(text))
@@ -231,6 +231,7 @@ func (fc *FontConfiguration) shapeHint(key parentKey, text string, style *Style)
 // cut returns the index of the cluster of the parent that starts at the
 // byte b, or the number of clusters for the end of the parent. It reports
 // false when no cluster starts at b, or when the text cannot break there.
+// The index is -1 when no cluster starts at b.
 func (p *shapedParent) cut(b int) (int, bool) {
 	clusters := p.s.clusters
 	if b == len(p.text) {
@@ -240,10 +241,104 @@ func (p *shapedParent) cut(b int) (int, bool) {
 		return cmp.Compare(c.start, b)
 	})
 	if !found {
-		return 0, false
+		return -1, false
 	}
-	// The shaper can mark the first cluster of a run, which is still safe.
-	return i, i == 0 || !clusters[i].unsafe || clusters[i-1].run != clusters[i].run
+	return i, p.safe(i)
+}
+
+// safe reports whether the text can break before the cluster i of the
+// parent. The shaper can mark the first cluster of a run, which is still
+// safe.
+func (p *shapedParent) safe(i int) bool {
+	clusters := p.s.clusters
+	return i == 0 || i == len(clusters) || !clusters[i].unsafe || clusters[i-1].run != clusters[i].run
+}
+
+// maxStartBytes bounds the length in bytes of the first word that
+// sameStart shapes.
+const maxStartBytes = 64
+
+// sameStart reports whether a text that starts at the cluster first of the
+// parent, at the byte start, takes the glyphs of the parent at its start,
+// although HarfBuzz marks the cluster as unsafe to break. A font that
+// kerns a space with the letter after it marks the letter, such as the
+// "T" of Liberation Sans, and then each line that starts with that letter
+// after a space.
+//
+// sameStart shapes the first word of the text on its own, up to the first
+// cluster after a space where the parent is safe to break. The text takes
+// the glyphs of the parent when the word gets the clusters and the glyphs
+// of the parent. The glyphs after the word are the glyphs of the parent,
+// as for any part of the parent that starts at a cluster that is safe to
+// break.
+func (fc *FontConfiguration) sameStart(p *shapedParent, first, start int, text string, style *Style, rtl bool) bool {
+	clusters := p.s.clusters
+	if first < 0 || rtl || first >= len(clusters) {
+		return false
+	}
+	end := start + len(text)
+	k := first + 1
+	for ; k < len(clusters); k++ {
+		c := &clusters[k]
+		if int(c.start) >= end || int(c.start)-start > maxStartBytes {
+			return false
+		}
+		if clusters[k-1].r == ' ' && p.safe(k) {
+			break
+		}
+	}
+	if k == len(clusters) {
+		return false
+	}
+	word := p.text[start:clusters[k].start]
+	w, _ := fc.shapeText(word, style, rtl)
+	return sameGlyphs(w, p, first, k)
+}
+
+// sameGlyphs reports whether the shaped text w has the clusters and the
+// glyphs of the clusters first to last of the parent.
+func sameGlyphs(w *shapedText, p *shapedParent, first, last int) bool {
+	ps := p.s
+	if len(w.clusters) != last-first || len(w.clusters) == 0 ||
+		w.ascent != ps.ascent || w.descent != ps.descent || w.gap != ps.gap {
+		return false
+	}
+	byte0, rune0 := ps.clusters[first].start, ps.clusters[first].runeStart
+	run0 := ps.clusters[first].run
+	if w.clusters[0].run != 0 {
+		return false
+	}
+	for j := range w.clusters {
+		a, b := &w.clusters[j], &ps.clusters[first+j]
+		if a.start != b.start-byte0 || a.end != b.end-byte0 || a.runeStart != b.runeStart-rune0 ||
+			a.r != b.r || a.run != b.run-run0 || a.advance != b.advance || a.inkTop != b.inkTop {
+			return false
+		}
+	}
+	run1 := ps.clusters[last-1].run + 1
+	if len(w.runs) != int(run1-run0) {
+		return false
+	}
+	for i := range w.runs {
+		a, b := &w.runs[i], &ps.runs[int(run0)+i]
+		if p.runs[int(run0)+i].rev || a.id != b.id || a.hasID != b.hasID || a.widthScale != b.widthScale ||
+			a.ascent != b.ascent || a.descent != b.descent || a.gap != b.gap {
+			return false
+		}
+		g0 := sort.Search(len(b.glyphs), func(j int) bool { return int(b.glyphs[j].cluster) >= first })
+		g1 := sort.Search(len(b.glyphs), func(j int) bool { return int(b.glyphs[j].cluster) >= last })
+		if len(a.glyphs) != g1-g0 {
+			return false
+		}
+		for j := range a.glyphs {
+			x, y := a.glyphs[j], b.glyphs[g0+j]
+			y.cluster -= int32(first)
+			if x != y {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // runes returns the runes of the clusters first to last of the parent.

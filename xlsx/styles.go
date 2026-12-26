@@ -69,6 +69,9 @@ var themeNames = []string{"lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "acc
 // defaultFont is the font of a workbook without fonts.
 var defaultFont = sheet.Font{Family: "Calibri", Size: 11}
 
+// noStylesFont is the font of a workbook without a styles part.
+var noStylesFont = sheet.Font{Family: "Arial", Size: 11}
+
 // newStyles returns the styles of a workbook without a styles part.
 func newStyles(theme *drawingml.Theme) *styles {
 	return &styles{

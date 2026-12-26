@@ -143,8 +143,9 @@ func checkParts(t *testing.T, wb *Workbook, opts Options) [2]*splitter {
 }
 
 // skipRace skips a test of the parts when the race detector runs, which
-// makes it too slow. TestPartsPlain, TestPartsMerged and TestPartsWrap still
-// check the goroutines of the parts and the parts that the book cuts again.
+// makes it too slow. TestPartsPlain, TestPartsMerged, TestPartsWrap and
+// TestPartsRecut still check the goroutines of the parts and the parts that
+// the book cuts again.
 func skipRace(t *testing.T) {
 	t.Helper()
 	if raceDetector {
@@ -280,9 +281,27 @@ func TestPartsPictures(t *testing.T) {
 }
 
 func TestPartsWrap(t *testing.T) {
-	// the rows that wrap are taller than the heights that predict the
-	// cuts, so probe rows fail and the book cuts again
+	// the rows that wrap are taller than their heights, and the lines of
+	// their texts predict the cuts, so that each probe row starts a page
 	wb := &Workbook{Styles: partStyles(), Sheets: []*Sheet{wrapSheet(700)}}
+	noRecuts(t, checkParts(t, wb, Options{}))
+}
+
+func TestPartsRecut(t *testing.T) {
+	// the rows of rich text that wraps are taller than the prediction,
+	// which counts only the lines of a text of one font, so probe rows
+	// fail and the book cuts again
+	sh := wrapSheet(700)
+	bold := &Font{Bold: true}
+	for i := range sh.Rows {
+		for k := range sh.Rows[i].Cells {
+			c := &sh.Rows[i].Cells[k]
+			if c.Style == styleWrap {
+				c.Runs = []Run{{Text: "rich "}, {Text: c.Text, Font: bold}}
+			}
+		}
+	}
+	wb := &Workbook{Styles: partStyles(), Sheets: []*Sheet{sh}}
 	for k, s := range checkParts(t, wb, Options{}) {
 		if s != nil && s.recuts.Load() == 0 {
 			t.Errorf("parts %d: expected a probe row that fails", k)

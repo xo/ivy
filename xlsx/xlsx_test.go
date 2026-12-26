@@ -250,6 +250,29 @@ func TestFontCharset(t *testing.T) {
 	}
 }
 
+func TestNoStylesPart(t *testing.T) {
+	// a workbook without a styles part shows in Arial of 11 points, as
+	// Excel shows poi/xlsx/56278.xlsx, and a styles part without fonts
+	// keeps Calibri of 11 points
+	body := `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row></sheetData>`
+	for _, test := range []struct {
+		styles string
+		want   sheet.Font
+	}{
+		{"", sheet.Font{Family: "Arial", Size: 11}},
+		{`<cellXfs count="1"><xf/></cellXfs>`, sheet.Font{Family: "Calibri", Size: 11}},
+	} {
+		book := fixture.XLSXBook{Styles: test.styles, Sheets: []fixture.XLSXSheet{{Name: "S", Body: body}}}
+		wb, err := open(t, fixture.XLSX(book), ivy.Config{}).workbook(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := wb.Styles[0].Font; f.Family != test.want.Family || f.Size != test.want.Size {
+			t.Errorf("styles %q: expected %s of %g points, got %s of %g", test.styles, test.want.Family, test.want.Size, f.Family, f.Size)
+		}
+	}
+}
+
 // mustRoot returns the root element of the XML text s.
 func mustRoot(t *testing.T, s string) roxmltree.Node {
 	t.Helper()

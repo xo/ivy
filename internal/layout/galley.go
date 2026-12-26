@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -31,6 +32,11 @@ const (
 	// galleyBatch is the number of lines that a part gives to the pages
 	// at a time.
 	galleyBatch = 16
+	// galleyRebuild is the time of the layout of the lines of a document
+	// divided by the time to style and build it again. It is about 16 for
+	// gutenberg/html/pg1342-images.html and 8 for gutenberg/txt/pg24264.txt
+	// on 2026-12-27.
+	galleyRebuild = 16
 )
 
 // GalleyOptions are the options of the galley for the tests (D57). The zero
@@ -127,12 +133,14 @@ func (c cpuBudget) wait(done <-chan struct{}) {
 	c <- struct{}{}
 }
 
-// galleyTree holds the boxes of a document in tree order.
+// galleyTree holds the boxes of a document in tree order, with the
+// styles, the elements and the images of the replaced boxes, or nil.
 type galleyTree struct {
 	index    map[*Box]int
 	boxes    []*Box
 	styles   []*Style
 	elements []*Element
+	images   []Image
 	// end is the index after the last descendant of each box, and text the
 	// length of the text of the box and of its descendants.
 	end  []int
@@ -168,6 +176,11 @@ func newGalleyTree(root *Box) galleyTree {
 		t.boxes = append(t.boxes, box)
 		t.styles = append(t.styles, box.Style)
 		t.elements = append(t.elements, box.Element)
+		var img Image
+		if box.ext != nil {
+			img = box.ext.Replacement
+		}
+		t.images = append(t.images, img)
 		t.end = append(t.end, 0)
 		t.text = append(t.text, len(box.Text))
 		b := strconv.AppendInt(buf[:0], int64(box.Kind), 10)
@@ -246,9 +259,11 @@ func (d *Document) prepareGalley(rebuild func(fc *FontConfiguration) (*Document,
 	d.galleyPlan = &galleyPlan{rebuild: rebuild, tree: tree, blocks: tree.blocks(minText), budget: budget}
 }
 
-// parts cuts the blocks into parts of about the same length of text. The
-// first part starts at the first block. With OneBlock, each part is a block.
-func (p *galleyPlan) parts(o GalleyOptions) []*galleyPart {
+// parts cuts the blocks into parts, one for the pages and one for each of
+// the workers. The other parts have about the same length of text, and the
+// first part more. The first part starts at the first block. With
+// OneBlock, each part is a block.
+func (p *galleyPlan) parts(o GalleyOptions, workers int) []*galleyPart {
 	blocks := p.blocks
 	var parts []*galleyPart
 	if o.OneBlock {
@@ -266,14 +281,21 @@ func (p *galleyPlan) parts(o GalleyOptions) []*galleyPart {
 	for _, b := range blocks {
 		total += b.text
 	}
-	n := min(total/galleyPartText, galleyWorkers)
+	n := min(total/galleyPartText, workers+1)
 	if n < 2 {
 		return nil
 	}
+	// The first part, which the pages lay out, takes the share
+	// galleyRebuild more of the text than the others, since the goroutine
+	// of each other part also styles and builds the document. Then the
+	// lines of the second part are ready when the pages reach it. Part k
+	// ends after (1 + (n-1)r + (k-1)(1-r)) / n of the text, for r =
+	// 1/galleyRebuild.
 	lo, sum := 0, 0
 	for i, b := range blocks {
 		sum += b.text
-		if sum*n >= total*(len(parts)+1) || i == len(blocks)-1 {
+		k := len(parts) + 1
+		if sum*n*galleyRebuild >= total*(galleyRebuild+(n-1)+(k-1)*(galleyRebuild-1)) || i == len(blocks)-1 {
 			parts = append(parts, newGalleyPart(blocks[lo].lo, b.hi))
 			lo = i + 1
 		}
@@ -394,7 +416,10 @@ type galleyReader struct {
 	// line, and passed the index of the first part that the pages did not
 	// stop.
 	reached, passed int
-	cancel          context.CancelFunc
+	// pagesAt is reached for the goroutines of the parts, which start no
+	// part that the pages reached.
+	pagesAt atomic.Int64
+	cancel  context.CancelFunc
 	// lines counts the lines of all the parts, which Limits.MaxObjects
 	// bounds.
 	lines    atomic.Int64
@@ -417,11 +442,12 @@ func (d *Document) startGalley(ctx context.Context) {
 		return
 	}
 	o := currentGalleyOptions()
-	workers := min(runtime.GOMAXPROCS(0), galleyWorkers)
-	if o.Off || workers < 2 {
+	// The pages take one CPU, and the parts the others.
+	workers := min(runtime.GOMAXPROCS(0)-1, galleyWorkers)
+	if o.Off || workers < 1 {
 		return
 	}
-	parts := plan.parts(o)
+	parts := plan.parts(o, workers)
 	if len(parts) < 2 {
 		return
 	}
@@ -456,7 +482,16 @@ func (d *Document) startGalley(ctx context.Context) {
 			var wfc *FontConfiguration
 			for {
 				held := plan.budget.acquire(gctx)
+				// A part that the pages reached gives few lines, since the
+				// pages lay out its lines while the part styles and builds
+				// the document. The CPUs of a count can come free late
+				// (D48).
 				i := int(next.Add(1)) - 1
+				for !gr.wait && i < len(parts) && int64(i) <= gr.pagesAt.Load() {
+					parts[i].stop(false)
+					close(parts[i].done)
+					i = int(next.Add(1)) - 1
+				}
 				if i >= len(parts) {
 					if held {
 						plan.budget.release()
@@ -525,11 +560,14 @@ func (gr *galleyReader) layOut(ctx context.Context, p *galleyPart, fc *FontConfi
 	if tree.sum != gr.plan.tree.sum || len(tree.boxes) != len(gr.plan.tree.boxes) || galleyFaces(fc) != gr.facesKey {
 		return
 	}
-	r := &galleyRecorder{reader: gr, part: p, styles: map[*Style]int{}, elements: map[*Element]int{}}
+	r := &galleyRecorder{reader: gr, part: p, styles: map[*Style]int{}, elements: map[*Element]int{}, images: map[Image]int{}}
 	for i := len(tree.boxes) - 1; i >= 0; i-- {
 		r.styles[tree.styles[i]] = i
 		if e := tree.elements[i]; e != nil {
 			r.elements[e] = i
+		}
+		if img := tree.images[i]; img != nil && reflect.TypeOf(img).Comparable() {
+			r.images[img] = i
 		}
 	}
 	tree.keep(0, p.lo, p.hi)
@@ -599,7 +637,10 @@ func (gr *galleyReader) take(lc *layoutContext, key galleyKey) (*Box, skipStack,
 	if k < 0 {
 		return nil, nil, false
 	}
-	gr.reached = max(gr.reached, k)
+	if k > gr.reached {
+		gr.reached = k
+		gr.pagesAt.Store(int64(k))
+	}
 	p := gr.parts[k]
 	if gr.wait {
 		gr.plan.budget.wait(p.done)
@@ -637,9 +678,11 @@ type galleyRecorder struct {
 	reader *galleyReader
 	part   *galleyPart
 	// styles and elements hold the first index of each style and element
-	// of the boxes of the part.
+	// of the boxes of the part, and images the index of the replaced box
+	// of each image.
 	styles   map[*Style]int
 	elements map[*Element]int
+	images   map[Image]int
 	batch    []galleyBatchLine
 }
 
@@ -651,8 +694,8 @@ type galleyBatchLine struct {
 
 // record keeps a line of the part, laid out at a height of 0. It keeps no
 // line of a box out of the part, and no line that holds a box other than
-// an inline box or a text box, a note or a footnote call, or a style that
-// the boxes of the pages do not have.
+// an inline box, a text box or an inline replaced box, a note or a
+// footnote call, or a style that the boxes of the pages do not have.
 func (r *galleyRecorder) record(key galleyKey, line *Box, resumeAt skipStack) {
 	if key.box < r.part.lo || key.box >= r.part.hi || r.part.stopped.Load() {
 		return
@@ -689,7 +732,7 @@ func (r *galleyRecorder) flush() {
 // a box that the pages cannot take.
 func (r *galleyRecorder) mapBox(g *Box) (*Box, bool) {
 	switch g.Kind {
-	case KindLine, KindInline, KindText:
+	case KindLine, KindInline, KindText, KindInlineReplaced:
 	default:
 		return nil, false
 	}
@@ -712,7 +755,14 @@ func (r *galleyRecorder) mapBox(g *Box) (*Box, bool) {
 	}
 	if g.ext != nil {
 		e := *g.ext
-		if e.Replacement != nil || e.Footnote != nil || e.Note != nil || e.NoteCall != nil ||
+		if e.Replacement != nil {
+			// The replaced box takes the image of the replaced box of the
+			// pages at the same index.
+			if e.Replacement, ok = r.image(e.Replacement); !ok {
+				return nil, false
+			}
+		}
+		if e.Footnote != nil || e.Note != nil || e.NoteCall != nil ||
 			e.NoteCallback != nil || e.MissingLink != nil ||
 			e.TransformationMatrix != nil || e.Advancements != nil || e.Page != nil ||
 			e.CanvasBackground != nil || e.fixedBoxes != nil {
@@ -751,6 +801,24 @@ func (r *galleyRecorder) mapBox(g *Box) (*Box, bool) {
 	}
 	copyGalleyFields(c, g)
 	return c, true
+}
+
+// image returns the image of the pages of an image of the part: the
+// image of the replaced box of the pages at the index of the replaced box
+// of the image in the part.
+func (r *galleyRecorder) image(img Image) (Image, bool) {
+	if !reflect.TypeOf(img).Comparable() {
+		return nil, false
+	}
+	i, ok := r.images[img]
+	if !ok {
+		return nil, false
+	}
+	pages := r.reader.plan.tree.images[i]
+	if pages == nil || reflect.TypeOf(pages) != reflect.TypeOf(img) {
+		return nil, false
+	}
+	return pages, true
 }
 
 // style returns the style of the pages of a style of the part. nil stays

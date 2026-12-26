@@ -139,6 +139,8 @@ type Book struct {
 	// contents by the name of their target, or is nil.
 	paths map[string]bool
 	toc   map[string][]TOCBookmark
+	// formulas keeps the formulas of MathML of the documents.
+	formulas FormulaCache
 }
 
 // maxRecordings is the number of recorded pages that a book keeps.
@@ -873,6 +875,7 @@ func (b *Book) buildTree(path string, etree *Element, before int, p *Part, fc *F
 	root, footnotes, err := BuildFormattingStructure(h, styleFor, BuildOptions{
 		TargetCollector: targetCollector,
 		CounterStyle:    counterStyle,
+		Formulas:        &b.formulas,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("building the boxes of %s: %w", path, err)

@@ -9,7 +9,6 @@
 package layout
 
 import (
-	"iter"
 	"math"
 	"slices"
 	"strings"
@@ -495,10 +494,9 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 		positionY += collapseMargin(adjoiningMargins)
 	}
 	newContainingBlock := box
-	linesIterator := iterLineBoxes(lc, child, positionY, bottomSpace, skip,
+	lines := iterLineBoxes(lc, child, positionY, bottomSpace, skip,
 		newContainingBlock, absoluteBoxes, fixedBoxes, firstLetterStyle, firstLineStyle)
-	nextLine, stopLines := iter.Pull2(linesIterator)
-	defer stopLines()
+	nextLine := lines.next
 
 	widows := int(num(box.Style.Get("widows")))
 	orphans := int(num(box.Style.Get("orphans")))

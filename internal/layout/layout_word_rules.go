@@ -272,16 +272,56 @@ func browserOpenBreaks(style *Style) bool {
 }
 
 // tailorBrowserBreaks tailors the opportunities to break a line of UAX #14
-// in the attributes of runes as Chromium does: a line can break before "{"
-// or "[" after "=", which rule LB30 of UAX #14 forbids. Chromium breaks
-// "yfa={FilterID}" of 7zip/chm/7zip.chm before "{". UAX #14 already lets a
-// line break before them after "}" or "]".
+// in the attributes of runes as Chromium does. Between two printable ASCII
+// characters that are not spaces, Chromium does not follow UAX #14. It
+// takes its own table of pairs, browserASCIIBreak: a line breaks after "-"
+// and "?" before most characters, and after the other punctuation only
+// before "(", "<", "[" or "{". So a line does not break after the slash of
+// a URL, as in the license of gutenberg/epub/pg24264-images-3.epub, nor
+// after "!" or "}", and it breaks "1234-5678" after the hyphen, which rule
+// LB25 of UAX #14 forbids, but not "-5", whose hyphen can be a minus sign.
+// It breaks "yfa={FilterID}" of 7zip/chm/7zip.chm before "{", which rule
+// LB30 forbids.
 func tailorBrowserBreaks(runes []rune, attrs []LogAttr) {
 	for i := 1; i < len(runes); i++ {
-		if (runes[i] == '{' || runes[i] == '[') && runes[i-1] == '=' {
-			attrs[i].IsLineBreak = true
+		ok, known := browserASCIIBreak(runes[i-1], runes[i])
+		if ok && runes[i-1] == '-' && isASCIIDigit(runes[i]) {
+			ok = i >= 2 && (isASCIIDigit(runes[i-2]) || isASCIILetter(runes[i-2]))
+		}
+		if known {
+			attrs[i].IsLineBreak = ok
 		}
 	}
+}
+
+// isASCIIDigit reports whether r is an ASCII digit.
+func isASCIIDigit(r rune) bool {
+	return r >= '0' && r <= '9'
+}
+
+// isASCIILetter reports whether r is an ASCII letter.
+func isASCIILetter(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
+
+// browserASCIIBreak reports whether Chromium can break a line between the
+// characters a and b, and whether both are printable ASCII characters that
+// are not spaces, for which Chromium takes its own table. A probe of
+// Chromium gave the table. The pairs of each group of a break the same way.
+func browserASCIIBreak(a, b rune) (ok, known bool) {
+	if a <= ' ' || a > '~' || b <= ' ' || b > '~' {
+		return false, false
+	}
+	var before string
+	switch a {
+	case '-':
+		before = "\"#%&'(*+-0123456789<=>@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\^_`abcdefghijklmnopqrstuvwxyz{|~"
+	case '?':
+		before = "#$%&(*+-0123456789<=>@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\^_`abcdefghijklmnopqrstuvwxyz{|~"
+	case '!', '"', '#', '%', '&', ')', '*', '+', ',', '.', ':', ';', '=', '>', '\\', ']', '|', '}', '~':
+		before = "(<[{"
+	}
+	return strings.ContainsRune(before, b), true
 }
 
 // canBreakTextStyle is CanBreakText for a text of style, with the line

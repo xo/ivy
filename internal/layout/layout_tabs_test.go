@@ -155,6 +155,22 @@ func TestTabStopsLeader(t *testing.T) {
       <p>a`+"\t"+`b</p>`)
 }
 
+func TestTabStopsLeaderRTL(t *testing.T) {
+	// From right to left, the copies of the leader end at the end of the
+	// tab, which is at its left.
+	assertPixels(t, "tab_stops_leader_rtl", `
+        _RRRRRR_RR
+        _RRRRRR_RR
+    `, `
+      <style>
+        @font-face { src: url(weasyprint.otf); font-family: weasyprint }
+        @page { size: 10px 2px }
+        body { margin: 0; color: red; font: 2px/2px weasyprint }
+        p { margin: 0; white-space: pre-wrap; direction: rtl; -ivy-tab-stops: 9px right 'a' }
+      </style>
+      <p>a`+"\t"+`b</p>`)
+}
+
 func TestTabHangingSpaces(t *testing.T) {
 	// The spaces at the end of a line of pre-wrap hang, so the text after
 	// the tab that starts the paragraph stays on its line, and the line

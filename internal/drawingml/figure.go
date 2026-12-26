@@ -52,6 +52,12 @@ type Figure struct {
 	TextTransform okage.Transform
 	// Theme gives the fonts of the theme to the text, or is nil.
 	Theme *Theme
+	// OutlineBox stretches a gradient fill over the box of the filled
+	// paths, and not over the box of the shape. Office does so for each
+	// gradient: PowerPoint 2024 draws a linear gradient, and the paths
+	// "circle", "rect" and "shape", over the box of the outline of a
+	// blockArc or of a custom geometry that fills a part of its box.
+	OutlineBox bool
 }
 
 // Shadow is the outer shadow (a:outerShdw) or the inner shadow
@@ -102,6 +108,31 @@ func TextTransform(x, y, w, h, rot float64, flipV bool) okage.Transform {
 		rot += 180
 	}
 	return ShapeTransform(x, y, w, h, rot, false, false)
+}
+
+// outlineBox returns the box of the filled paths, or box when they have
+// none.
+func outlineBox(paths []Path, box okage.Rect) okage.Rect {
+	var r okage.Rect
+	found := false
+	for _, p := range paths {
+		if p.Fill == FillNone || p.Path == nil {
+			continue
+		}
+		b, ok := p.Path.ComputeTightBounds()
+		if !ok || b.Width() <= 0 || b.Height() <= 0 {
+			continue
+		}
+		if !found {
+			r, found = b, true
+		} else if j, ok := r.Join(b); ok {
+			r = j
+		}
+	}
+	if !found {
+		return box
+	}
+	return r
 }
 
 // AddFigure adds the figure to the scene: its shadow, its glow, its
@@ -163,6 +194,17 @@ func (s *Scene) AddFigure(f *Figure) {
 	if g := &fill.Gradient; fill.Kind == PaintGradient && g.Fixed && g.Path == "" {
 		g.frame = fixedFrame(f.Transform, float64(box.Width()), float64(box.Height()))
 	}
+	gbox := box
+	if f.OutlineBox {
+		gbox = outlineBox(paths, box)
+	}
+	// paintBox returns the box over which the paint pt stretches
+	paintBox := func(pt Paint) okage.Rect {
+		if pt.Kind == PaintGradient {
+			return gbox
+		}
+		return box
+	}
 	var ops []sceneOp
 	if visible {
 		ops = append(ops, drawOp(f.Transform, func(ctx context.Context, dev display.Device, scale float64) error {
@@ -188,13 +230,13 @@ func (s *Scene) AddFigure(f *Figure) {
 					dev.BeginGroup(display.Group{Opacity: 1, Isolated: true})
 				}
 				pt := shadeFill(fill, p.Fill)
-				if err := pt.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, box, scale); err != nil {
+				if err := pt.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, paintBox(pt), scale); err != nil {
 					errs = append(errs, err)
 				}
 				if f.Overlay != nil {
 					dev.BeginGroup(display.Group{Opacity: 1, Blend: f.Overlay.Blend})
 					ov := shadeFill(f.Overlay.Fill, p.Fill)
-					if err := ov.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, box, scale); err != nil {
+					if err := ov.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, paintBox(ov), scale); err != nil {
 						errs = append(errs, err)
 					}
 					dev.EndGroup()

@@ -802,6 +802,11 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		return nil, err
 	}
 	pen := obj.value.(PlusPen)
+	if pen.LineStyle == 0 && len(pen.Dashes) != 0 {
+		// ivy: GDI+ writes the dashes of a pen of the dash style Custom
+		// without its line style, and draws them (change 29)
+		pen.LineStyle = 5
+	}
 	startCap, okStart := plusCaps[pen.StartCap]
 	endCap, okEnd := plusCaps[pen.EndCap]
 	custom := pen.CustomStartCap != nil || pen.CustomEndCap != nil || pen.StartCap == 0xff || pen.EndCap == 0xff
@@ -836,7 +841,9 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		// ivy: the mask of the anchors, 0xF0, is not a cap that GDI+
 		// draws (change 23).
 		return nil, p.unsupported(r, "EMF+ anchor mask line cap")
-	case pen.LineStyle != 0 && (startCap != CapFlat || endCap != CapFlat):
+	case pen.LineStyle != 0 && pen.DashCap == plusDashCapRound && (!flatOrRound(startCap) || !flatOrRound(endCap)):
+		return nil, p.unsupported(r, "EMF+ round dash caps with line caps that are not flat or round")
+	case pen.LineStyle != 0 && pen.DashCap != plusDashCapRound && (startCap != CapFlat || endCap != CapFlat):
 		// Line caps apply at the figure ends and the dash cap at dash ends,
 		// which Stroke cannot express separately.
 		return nil, p.unsupported(r, "EMF+ dashed pen with non-flat line caps")
@@ -848,8 +855,8 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		return nil, p.unsupported(r, "EMF+ pen alignment other than center")
 	case pen.LineStyle > 5:
 		return nil, malformed(r.Offset, "EMF+ line style")
-	case pen.LineStyle != 0 && pen.DashCap != 0:
-		return nil, p.unsupported(r, "EMF+ dash caps")
+	case pen.LineStyle != 0 && pen.DashCap != 0 && pen.DashCap != plusDashCapRound:
+		return nil, p.unsupported(r, "EMF+ dash caps other than round")
 	case pen.LineStyle != 0 && pen.Width == 0:
 		return nil, p.unsupported(r, "EMF+ dashed zero-width pen")
 	case pen.Unit != 0 && pen.Unit != 2:
@@ -910,6 +917,9 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 			s.Dashes[i] = d * s.Width
 		}
 		s.DashOffset = pen.DashOffset * s.Width
+		if pen.DashCap == plusDashCapRound {
+			roundDashes(s, startCap == CapFlat && caps[0] == nil, endCap == CapFlat && caps[1] == nil)
+		}
 	}
 	if !s.Transform.Finite() || !finite(s.DashOffset) {
 		return nil, malformed(r.Offset, "non-finite EMF+ pen")
@@ -949,6 +959,12 @@ func (p *player) plusDraw(r Record, path Path, id uint32, m Matrix) error {
 	}
 	if caps[0] != nil || caps[1] != nil {
 		return p.plusDrawCaps(r, path, s, caps)
+	}
+	if s.flatEnds != ([2]bool{}) {
+		// ivy: change 29
+		var start float64
+		path, start = trimFlatEnds(path, s, [2]bool{})
+		s.DashOffset += start
 	}
 	return p.backend.StrokePath(path, *s, p.plusCurrentClip())
 }

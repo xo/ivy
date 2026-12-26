@@ -1431,3 +1431,45 @@ func TestBorderLines(t *testing.T) {
 		}
 	}
 }
+
+// TestBidiRunsLTR checks that the runs without w:rtl of a paragraph of
+// w:bidi are in one span from left to right, which the layout draws as an
+// isolate, as Word does, and that a run with w:rtl and a run of Hebrew text
+// close it.
+func TestBidiRunsLTR(t *testing.T) {
+	rtl := `<w:r><w:rPr><w:rtl/></w:rPr><w:t xml:space="preserve">نص </w:t></w:r>`
+	body := `<w:p><w:pPr><w:bidi/></w:pPr>` + rtl +
+		`<w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>world.</w:t></w:r>` + rtl +
+		`<w:r><w:t>12</w:t></w:r><w:r><w:t>שלום</w:t></w:r><w:r><w:t>a</w:t></w:r></w:p>` +
+		`<w:p><w:r><w:t>plain</w:t></w:r></w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	span := `<span style="direction: ltr">`
+	if got := strings.Count(html, span); got != 3 {
+		t.Errorf("expected 3 spans from left to right, got %d in %s", got, html)
+	}
+	if !strings.Contains(html, span+`Hello <span style="font-weight: bold">world.</span></span>`) {
+		t.Errorf("expected the two runs from left to right in one span, got %s", html)
+	}
+	if !strings.Contains(html, span+"12</span>שלום"+span+"a</span>") {
+		t.Errorf("expected the Hebrew run outside the spans, got %s", html)
+	}
+}
+
+// TestRTLRunsJoin checks that runs with w:rtl that look the same are one
+// span, so that their Arabic letters join, as in the table of contents of
+// poi/docx/stress004.docx, and that a run of another look starts another.
+func TestRTLRunsJoin(t *testing.T) {
+	run := func(rpr, s string) string {
+		return `<w:r><w:rPr>` + rpr + `<w:rtl/></w:rPr><w:t>` + s + `</w:t></w:r>`
+	}
+	body := `<w:p><w:pPr><w:bidi/></w:pPr>` + run(`<w:rFonts w:hint="eastAsia"/>`, "پ") +
+		`<w:proofErr w:type="spellStart"/>` + run(`<w:rFonts w:hint="cs"/>`, "ی") + run("", "شگفتار") +
+		run("<w:b/><w:bCs/>", "تدبر") + `</w:p>`
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	if !strings.Contains(html, ">پیشگفتار<") {
+		t.Errorf("expected the three runs in one span, got %s", html)
+	}
+	if strings.Contains(html, "پیشگفتارتدبر") {
+		t.Errorf("expected the bold run in a span of its own, got %s", html)
+	}
+}

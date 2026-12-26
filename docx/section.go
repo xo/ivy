@@ -419,7 +419,9 @@ func (c *converter) startSection(i int) {
 	c.writeRunning(running, indent)
 	if prev != nil && s.typ == "continuous" {
 		// the section goes on with the page of the section before, and the
-		// pages that it starts show its own headers and footers
+		// pages that it starts show its own headers, footers and page
+		// borders
+		c.pageBorders(s)
 		c.laterPageRules(s, "s"+strconv.Itoa(i+1))
 		return
 	}
@@ -428,9 +430,9 @@ func (c *converter) startSection(i int) {
 }
 
 // laterPageRules writes the rules of the page name, of the pages that the
-// continuous section s starts. Word gives such a page the top and the
-// bottom margins of the section, and the distances of its headers and its
-// footers. Its text keeps the left and the right margins of the section
+// continuous section s starts. Word gives such a page the size, the top and
+// the bottom margins and the page borders of the section, and the
+// distances of its headers and its footers. Its text keeps the left and the right margins of the section
 // on the paper of the page of the section before, as in the Word 2024 PDF
 // of a test file with a continuous section of other margins. The text of
 // the section has those margins in the layout already, as the margins of
@@ -440,9 +442,7 @@ func (c *converter) startSection(i int) {
 func (c *converter) laterPageRules(s *section, name string) {
 	page := *s
 	page.name = name
-	page.width, page.height = s.page.width, s.page.height
 	page.left, page.right, page.gutter = s.page.left, s.page.right, s.page.gutter
-	page.bordersName, page.bordersOn = s.page.bordersName, s.page.bordersOn
 	page.titlePg, page.pageRestart = false, false
 	c.pageRules(&page)
 }

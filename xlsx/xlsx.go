@@ -209,6 +209,11 @@ func (d *Document) workbook(ctx context.Context) (*sheet.Workbook, error) {
 		} else if ctx.Err() != nil {
 			return nil, err
 		}
+	} else {
+		// Excel 2024 shows a workbook without a styles part in Arial of
+		// 11 points: it prints the rows of poi/xlsx/56278.xlsx 13.66
+		// points apart, and its columns of 24 characters 144 points wide
+		b.styles.fonts = []sheet.Font{noStylesFont}
 	}
 	if len(b.styles.cells) == 0 {
 		b.styles.cells = []sheet.Style{{Font: b.styles.defaultFont()}}

@@ -513,16 +513,15 @@ The maintainers answered the questions of round 27 on 2026-12-26:
 2. A ROP2 stroke of a metafile with a styled pen and an opaque background
    leaves its gaps open, as GDI+ plays it. GDI+ is the reference. It is
    built.
-3. `djvu` first gives a scaled page the size that ddjvu gives it (see
-   "Left by round 27 of the review"). Then it adds back the reduction of
-   ddjvu by a whole number with bilinear scaling, which round 27 took
-   out. Source: round 27, c160.
-4. Export page 10 of `poi/pptx/stress022.pptx` again from PowerPoint 2024
-   on the VM, and make it the reference of the review. Source: round 27,
-   c157.
-5. Measure in PowerPoint on the VM whether the linear gradients and the
-   paths "circle" and "rect" place their focus in the box of the outline,
-   as the path "shape" does. Source: round 27, c157.
+3. `djvu` gives a scaled page the size that ddjvu gives it, and then the
+   reduction of ddjvu by a whole number with bilinear scaling. Round 28
+   built both, but `ivy.RenderImage` still makes the page 1 or 2 pixels
+   larger than ddjvu, so the scaling of ddjvu runs only when the sizes
+   match (see "Left by round 28 of the review"). Source: round 27, c160.
+4. Round 28 exported `poi/pptx/stress022.pptx` again from PowerPoint 2024
+   and made it the reference of the review. It is built.
+5. PowerPoint stretches every gradient over the box of the filled paths.
+   Round 28 measured it and built it.
 6. A maintainer looks at Visio on the VM, which hangs in
    `Documents.OpenEx`. The Visio items wait until a maintainer says that
    it works. Source: round 27, c158.
@@ -537,6 +536,92 @@ frames of `odf`.
 The maintainers installed djvulibre and libgxps on arch-qdbp on
 2026-12-26, so the oracles of the test module run there.
 
+## Left by round 28 of the review
+
+Round 28 of the review, on 2026-12-27, worked on the speed of the layout
+and on the worst documents of six lanes, after a survey of the first pages
+of every kind. The items name the documents that show them.
+
+1. The layout and the ebooks:
+   - The layout shapes each inline box by itself, so Arabic letters do not
+     join across spans. `docx` merges alike runs with `w:rtl`, and `rtf`
+     and `msdoc` do not. (round 28, c162)
+   - Chromium keeps the first fallback font of a character for the rest of
+     a spine document, whatever the language or the weight. The bold
+     `lang=zh` heading of `gutenberg/epub/pg24264-images-3.epub` picks
+     YaHei first, so calibre draws the next lines of its header in YaHei,
+     3 px taller. ivy uses MS Gothic, and pages 4 to 35 on Letter are one
+     line off (`text_fonts.go`). (round 28, c166)
+   - `removeFakeMargins` removes too much. calibre keeps the margins of
+     sibling text blocks, such as 20 `p` with `margin-left`, 10 `dd`, 10
+     `div` and a blockquote. It removes the margin of a parent of 5 or more
+     blocks, and of a grandparent. ivy removes the indent of the `dd` on the
+     title page of `idpf/epub/jlreq-in-japanese.epub`. The license of a
+     Gutenberg book must stay flush. (round 28, c166)
+   - The table of contents of `idpf/epub/jlreq-in-japanese.epub` takes 7
+     pages in ivy and 5 in calibre. calibre indents `toc-level3` to 58.5
+     pt, and ivy to 36 or 47.25 pt. (round 28, c166)
+2. Word, RTF and Word 97:
+   - `rtf` and `msdoc`: the pages that a continuous section starts do not
+     get its page borders. (round 28, c162)
+   - `docx`: one more line fits in column 2 of page 1 of
+     `libreoffice/docx/tdf104061-table-section-columns.docx` than in Word,
+     so the table of page 2 starts in column 1 (22.86). (round 28, c162)
+   - `docx`: on page 1 of `libreoffice/docx/mixed-orientation.docx` (7.64),
+     the text of the 3 columns does not go around the VML ellipse with
+     `w10:wrap type="tight"`. All the columns break above it. (round 28,
+     c162)
+   - `msdoc`: on page 1 of `poi/doc/bug51890.doc`, the table with the
+     picture is 18 px lower than in Word, and the horizontal rules are half
+     as wide. (round 28, c162)
+   - `msdoc`: in `libreoffice/doc/tdf91632-layout-in-cell-d.doc` (9.87),
+     the shading and the picture of the right cell are at the top of the
+     cell. (round 28, c162)
+3. The sheets:
+   - A cell that holds a picture gets `position:relative`, so its
+     background covers half of a thick collapsed border.
+     `libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx` went from 2.35 to
+     2.40. (round 28, c163)
+   - Fit the header row of `libreoffice/xls/pivottable-ext-source-fields.xls`
+     to 3 lines, as Excel does. ivy fits 2. (round 28, c163)
+4. PowerPoint and the charts:
+   - The SmartArt of `poi/pptx/stress022.pptx`: on page 3 ivy draws two
+     diagrams over each other, and on page 28 it leaves out the heading of
+     each item. (round 28, c164)
+   - The category labels of the modern chart styles are about 6 points
+     nearer the axis than in PowerPoint (`tdf112089`). (round 28, c164)
+   - `scatter-chart.pptx`: ivy picks the scale 0 to 10 by 2, and
+     PowerPoint picks 0 to 9 by 1. (round 28, c164)
+   - PowerPoint draws a Wingdings bullet such as U+272D with its low byte.
+     (round 28, c164)
+   - A gradient fill of text that is not warped draws one mean color.
+     (round 28, c164)
+5. Publisher and the metafiles:
+   - Publisher sets 5 lines of 12 points in the frames of the story
+     "Strictly Jazz" on page 1 of `poi/pub/sample-newsletter.pub`, which
+     are 62.3 points high. ivy sets 4. The last line of Publisher goes
+     about 1 point below the frame. Measure the rule on more frames before
+     ivy follows it. (round 28, c165)
+   - Draw the triangle DashCap of an EMF+ pen. GDI+ gives it the same
+     extents as the round dash cap. (round 28, c165)
+6. PDF, DjVu and LaTeX:
+   - `djvu`: the books keep their scores while `ivy.RenderImage` makes
+     their pages 1 or 2 pixels larger than ddjvu does. Drawn at the size of
+     ddjvu, page 47 of `maudinelriven00thomgoog.djvu` measures 1.72 and
+     page 76 of `memoirupontopog00smygoog.djvu` 0.41, in place of 5.39 and
+     2.47. (round 28, c167)
+   - PDF: MuPDF and Chrome fill a rectangle with a shading pattern to whole
+     pixels. ivy and pdf.js cover the edge pixels in part, which gives most
+     of the 4.54 of `hayro/pdf/pattern-shading-type2-many.pdf`. (round 28,
+     c167)
+   - PDF: MuPDF and Chrome put the pixel grid at the floor of the origin of
+     the crop box on the device, and ivy puts it at the origin itself. So
+     `pdfjs/pdf/freeculture.pdf` gets a grey first column and row. pdf.js
+     differs from both. (round 28, c167)
+   - LaTeX: `latex2e/tex/testmath.tex` gives 38 pages, where pdfLaTeX gives
+     41. Its pmatrix with `\hdotsfor` is narrower than in pdfLaTeX. (round
+     28, c167)
+
 ## Left by round 27 of the review
 
 Round 27 of the review, on 2026-12-26, worked on seven lanes on the machine
@@ -549,28 +634,15 @@ items name the documents that show them.
      c155)
    - No test covers the leaders of `layout_leader.go` in lines from right
      to left. (round 27, c154)
-   - `gutenberg/epub/pg24264-images-3.epub` on Letter: by page 352 the text
-     of ivy is about 2 lines ahead of calibre. A rule of dashes then ends
-     page 352 in ivy and starts page 353 in calibre (43.09). Find where the
-     lines drift, for example in the justification of CJK text between its
-     characters. (round 27, c159)
+   - `gutenberg/epub/pg24264-images-3.epub` on Letter: pages 4 to 35 are
+     one line off from calibre, because of the fallback font of the
+     header (see "Left by round 28 of the review"). Round 28 fixed the
+     drift before page 352. (round 27, c159, and round 28, c166)
    - `idpf/epub/jlreq-in-japanese.epub` gives 463, 443 and 583 pages, where
      calibre gives 440, 418 and 536. (round 27, c159)
 2. Word, RTF, Word 97 and OpenDocument text:
-   - `docx`: Word draws a run without `w:rtl` in a paragraph with `w:bidi`
-     as an isolate from left to right. `docx` must put such runs in a span
-     with `direction: ltr`, as `internal/drawingml/text_html.go` does.
-     (round 27, c154)
    - `docx`: Word draws "12.5%" in a run with `w:rtl` as "%12.5", which
      UAX #9 does not give. (round 27, c154)
-   - `docx`: in the table of contents of `poi/docx/stress004.docx`, a page
-     number that differs from the result of its field leaves a gap before
-     its leader. (round 27, c154)
-   - `docx`: a continuous section with another page size gets no later
-     page of that size, and the page borders of a continuous section do not
-     go to its later pages. (round 27, c155)
-   - `msdoc` and `rtf`: continuous sections do not use `-ivy-later-page`.
-     (round 27, c155)
    - `msdoc`: Word keeps the paragraph "Rapidement, vous allez avoir une
      liste" of `poi/doc/bug51890.doc` whole on page 1. Before round 27 ivy
      put three of its lines on page 2, and since the split cells of `msdoc`
@@ -604,33 +676,6 @@ items name the documents that show them.
      and wraps the line earlier than PowerPoint. (round 27, c157)
    - A long word that does not break leaves the bullet alone on its line in
      ivy. (round 27, c157)
-   - With the path "rect" and a focus rectangle whose sides cross, ivy
-     draws a thin band at the left and bottom edges. (round 27, c157)
-   - The reference of the corpus for page 10 of `poi/pptx/stress022.pptx`
-     does not match PowerPoint 2024 for its path gradient. Export it again
-     from PowerPoint 2024. (round 27, c157)
-5. The metafiles:
-   - Draw the custom caps of an EMF+ pen with a round DashCap. ivy reports
-     "EMF+ dash caps". (round 27, c158)
-   - Start the dashes of an EMF+ pen with an open chevron start cap one
-     gap later, as GDI+ does. (round 27, c158)
-   - Leave the hole under a filled path cap on a dashed pen too, as on a
-     solid pen. (round 27, c158)
-   - Draw an anchor cap of a pen narrower than 2 device pixels at 2
-     pixels, as GDI+ does. (round 27, c158)
-6. DjVu:
-   - ddjvu fits a scaled page into a rectangle that keeps the aspect ratio.
-     It takes the floor of the width and of the height at the scale, then
-     the floor of the other side from the ratio. At 96 dpi, a page of 1148
-     by 1373 pixels at 300 dpi becomes 367 by 438 pixels, and ivy gives 368
-     by 440. The review then scales the page of ivy, and that gives most of
-     the remaining score of the DjVu books. (round 27, c160)
-   - When the reduction is not a whole number, ddjvu first reduces the page
-     by the largest whole number below the reduction, then scales the
-     result with bilinear interpolation. Built in round 27, it brought page
-     1 of `dejapdf/djvu/pdf2djvu.djvu` at 96 dpi from 3.49 to 0.43, but it
-     made the three archive.org books worse while their sizes differ from
-     ddjvu by a pixel, so it was taken out. (round 27, c160)
 
 ## Left by round 26 of the review
 
@@ -1784,12 +1829,6 @@ thumbnail then. D94 now gives it its pages.
 The measurement of the speed of 2026-11-18 and D47 left these items. Each
 time is for a page at 96 dpi.
 
-1. Predict the height of a row whose text wraps. `internal/sheet` predicts
-   the height of a row from the line height of its fonts in the book, and
-   from its borders (D107). A cell whose text wraps can make its row higher
-   than the prediction. Then the probe row of a part does not start a page,
-   and the book lays out the parts one after the other. `TestPartsWrap` and
-   `TestPartsMerged` show it. Source: `internal/sheet`, 2026-12-11.
 2. Draw the soft masks of `hayro/pdf/tile-clamp-bug.pdf` faster. On
    2026-12-11 `softMask` takes about 16% of the time of a page whose images
    are in the cache. The page draws 28 soft masks, and each band draws each
@@ -1802,15 +1841,15 @@ time is for a page at 96 dpi.
    change of bits: skip the division by an alpha of 255, and take each byte
    divided by 255 from a table, as item 1 of "Work for okage" asks. Source:
    `internal/display` and okage.
-3. Allocate less in the boxes of a book. On 2026-12-11 one run of
-   `test/cmd/perf` on `idpf/epub/linear-algebra.epub` allocated 2,530 MB in
-   14.2 million objects. About 360 MB of it is the text boxes that hold only
-   white space. The layout cannot leave them out, because the collapsible
-   spaces of `ProcessWhitespace` go from one text box into the first text of
-   the next block. A box can go only when it does not change that state, and
-   the builder does not know the state. Most of the rest comes from okage:
-   `roxmltree`, `cssselect2` and `texmath`. Source: `internal/layout` and
-   okage, 2026-12-11.
+3. Allocate less in the boxes of a book. Since round 28 the builder makes no
+   boxes inside a MathML formula, and the box slab of
+   `idpf/epub/linear-algebra.epub` went from 578 to 75 MB a run. The text
+   boxes that hold only white space stay, because the collapsible spaces of
+   `ProcessWhitespace` go from one text box into the first text of the next
+   block. Most of the rest comes from okage: `texmath.place`,
+   `cssselect2.(*ElementWrapper).IterSubtree` and `roxmltree.parse` (see
+   "Work for okage"). Source: `internal/layout` and okage, 2026-12-11, and
+   round 28, c161.
 4. Render a far page of a long sheet without a second layout of its part.
    `countAll` keeps the layouts of the parts after the page that the program
    asked for, as many as there are free places among the 4 loaded documents
@@ -1828,32 +1867,18 @@ time is for a page at 96 dpi.
    a `Mask.FillPath` of okage, about 7 microseconds, mostly the scan
    conversion and the pipeline that each fill compiles. Item 2 of "Work for
    okage" asks for a cheaper fill. Source: `internal/display`, 2026-12-11.
-6. Make the galley of D57 pay in a book of many documents. `countAll` of D48
-   shares its CPUs with the galleys through a budget (D107). The pages of
-   `pg24264-images-3.epub`, 13 documents of about 80 pages each, reach most
-   parts before the parts are ready. Its count takes the same time and
-   allocates 1,020 MB instead of 877 MB. Start a galley in `countAll` only
-   when a CPU is idle, or give the first part more of the text. Source:
-   D57, 2026-12-11.
-7. Take more lines from the galley of D57. The galley keeps no line that
-   holds an image, an inline-block, a footnote call or the placeholder of a
-   positioned box, and no line next to a float. Each part takes the
-   elements of the document, but styles and builds its boxes again. On
-   2026-12-11 the count of `pg1342-images.html` takes 0.15 s and the count
-   of `pg24264.txt` 0.39 s. Source: D57, 2026-12-11.
-8. Shape again fewer parts of a paragraph. The first short text of
-   `SplitFirstLine` shapes the whole text as the parent, and each line takes
-   its glyphs from it (`internal/layout/text_shape_slice.go`). A cut that
-   HarfBuzz marks as unsafe still shapes the part on its own. Liberation
-   Sans kerns a space with T, A, V, W and Y, so a line that starts with one
-   of them shapes again. This is about 4% of the shaped characters of
-   `pg1342-images.html`. Source: `internal/layout`, 2026-12-11.
-9. Lay out the lines of a block without a coroutine. `layout_block.go`
-   starts an `iter.Pull2` coroutine for each block, and each coroutine
-   grows its stack from the minimum. In a CPU profile of
-   `pg1342-images.html` and `pg24264.txt`, the copies of the stacks take
-   0.41 s of 13.35 s. Source: `internal/layout`, 2026-12-11.
-
+7. Take more lines from the galley of D57. Since round 28 the galley keeps
+   the lines with an inline image or a formula. It keeps no line that holds
+   an inline-block, a footnote call or the placeholder of a positioned box,
+   and no line next to a float. Each part still styles and builds the
+   whole document, which takes 12% to 16% of the CPU of
+   `pg1342-images.html` and `pg24264.txt` on 2 CPUs. Style and build only
+   the elements of a part. Source: D57, 2026-12-11, and round 28, c161.
+8. Shape again fewer parts of a paragraph. Since round 28 a line that
+   starts at a cluster that HarfBuzz marks as unsafe takes the glyphs of the
+   parent when the first word shapes the same on its own (`sameStart`). The
+   end of a line before a kerned space still shapes again. Source:
+   `internal/layout`, 2026-12-11, and round 28, c161.
 ## Work for okage
 
 Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
@@ -1905,6 +1930,10 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
    adds after a subscript or a superscript. Today
    `latex/internal/mathsvg` passes `SpaceAfterScript` in the units of the
    font in its place. Source: round 24 of the review (c139), 2026-12-25.
+8. Allocate less in `texmath.place`, `cssselect2.(*ElementWrapper).IterSubtree`
+   and `roxmltree.parse`. In round 28 they took 18%, 15% and 7% of the
+   bytes that `idpf/epub/linear-algebra.epub` allocates. Source: round 28
+   of the review (c161), 2026-12-27.
 
 ## Work for magic
 

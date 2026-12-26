@@ -363,3 +363,30 @@ The build of 2026-11-19 differs from the proposal in these places:
 the corpus that go through the layout, with and without the galley. The
 count of `pg24264.txt` went from 1.3 s to 0.44 s, and the count of
 `pg1342-images.html` from 1.2 s to 0.76 s.
+
+## The change of 2026-12-27
+
+The work on the speed of 2026-12-27 changed the galley in five places.
+The pages stay the same. `perf -hash` gave the same pixels for every page
+of the eight documents that the work measured, and for the first 30 pages
+of each document of the kinds that use the layout.
+
+1. The parts take one goroutine less than the CPUs, because the pages
+   take one CPU. Before, on 2 CPUs, the pages and two goroutines of the
+   parts shared the 2 CPUs.
+2. A document has one part for the pages and one part for each
+   goroutine. Each part styles and builds the whole document again, so a
+   document of 8 parts on 2 CPUs built itself 7 times on one goroutine.
+3. The first part holds more text than the others, because the goroutine
+   of each other part styles and builds the document before it lays out
+   its lines. Part k of n ends after (1 + (n-1)/16 + (k-1)15/16)/n of the
+   text.
+4. A goroutine does not start a part that the pages reached. The CPUs of
+   the budget of `countAll` can come free late (D107), and such a part
+   styled and built the document for few lines.
+5. A line that holds an inline image or a formula of MathML comes from the
+   galley, which changes point 3 of "The build". The replaced box of the line takes the image of the replaced
+   box of the pages at the same index in tree order.
+
+On 2 CPUs, the count of `pg24264.txt` went from 3.2 s to 1.6 s, and the
+count of `pg1342-images.html` from 1.3 s to 0.7 s.

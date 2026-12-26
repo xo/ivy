@@ -61,6 +61,9 @@ type layers struct {
 	comp *image.RGBA
 	// compErr holds the errors of the layers that the composite left out.
 	compErr error
+	// compLike reports whether the composite reduces the page as ddjvu
+	// does.
+	compLike bool
 }
 
 // source is a decoded IW44 or JPEG layer, of w by h pixels.
@@ -158,7 +161,10 @@ func (p *Page) draw(ctx context.Context, dev display.Device, t okage.Transform, 
 	if err != nil {
 		return err
 	}
-	img, partial, err := p.composite(ctx, size)
+	// when the target has the size that ddjvu gives the page, the page
+	// reduces as ddjvu reduces it
+	like := !full && size == want && size == ddjvuSize(page, in)
+	img, partial, err := p.composite(ctx, size, like)
 	if err != nil {
 		return err
 	}
@@ -193,8 +199,7 @@ func rotation(rot int, w, h float32) okage.Transform {
 // size of the page on the target, but no more than the pixels of the page,
 // and no less than 1/maxReduction of them.
 func target(t okage.Transform, in doc.Info) image.Point {
-	sx := math.Hypot(float64(t.SX), float64(t.KY)) * 72 / float64(in.DPI)
-	sy := math.Hypot(float64(t.KX), float64(t.SY)) * 72 / float64(in.DPI)
+	sx, sy := scales(t, in)
 	side := func(n int, s float64) int {
 		low := (n + maxReduction - 1) / maxReduction
 		if math.IsNaN(s) || s >= 1 {
@@ -204,6 +209,39 @@ func target(t okage.Transform, in doc.Info) image.Point {
 		return min(n, max(low, int(math.Ceil(float64(n)*s-1e-3))))
 	}
 	return image.Pt(side(in.Width, sx), side(in.Height, sy))
+}
+
+// scales returns the pixels of the target, across and down, for each pixel
+// of the page, for the transform t from the points of the page, before its
+// rotation, to the target.
+func scales(t okage.Transform, in doc.Info) (float64, float64) {
+	sx := math.Hypot(float64(t.SX), float64(t.KY)) * 72 / float64(in.DPI)
+	sy := math.Hypot(float64(t.KX), float64(t.SY)) * 72 / float64(in.DPI)
+	return sx, sy
+}
+
+// ddjvuSize returns the size that ddjvu gives the page at the scale of the
+// transform t, which must reduce the page. ddjvu takes the floor of each
+// side at the scale, then the floor of one side from the ratio of the
+// other, so that the page keeps its aspect. At 96 dpi, a page of 1148 by
+// 1373 pixels at 300 dpi becomes 367 by 438 pixels.
+func ddjvuSize(t okage.Transform, in doc.Info) image.Point {
+	sx, sy := scales(t, in)
+	if !(sx < 1 && sy < 1) || math.Abs(sx-sy) > 1e-3*max(sx, sy) {
+		return image.Point{}
+	}
+	w := int(math.Floor(float64(in.Width)*sx + 1e-3))
+	h := int(math.Floor(float64(in.Height)*sy + 1e-3))
+	if w < 1 || h < 1 {
+		return image.Point{}
+	}
+	dw, dh := float64(in.Width)/float64(w), float64(in.Height)/float64(h)
+	if dw > dh {
+		h = int(float64(in.Height) / dw)
+	} else {
+		w = int(float64(in.Width) / dh)
+	}
+	return image.Pt(w, h)
 }
 
 // aligned reports whether t maps the pixels of an image of size onto the
@@ -226,9 +264,9 @@ func aligned(t okage.Transform, size image.Point) bool {
 }
 
 // composite returns the composite of the layers of the page at size, from
-// the cache or new. It also returns the errors of the layers that did not
-// decode.
-func (p *Page) composite(ctx context.Context, size image.Point) (*image.RGBA, error, error) {
+// the cache or new. With like, it reduces the page as ddjvu does. It also
+// returns the errors of the layers that did not decode.
+func (p *Page) composite(ctx context.Context, size image.Point, like bool) (*image.RGBA, error, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	l := p.layers.Load()
@@ -238,12 +276,16 @@ func (p *Page) composite(ctx context.Context, size image.Point) (*image.RGBA, er
 			return nil, nil, err
 		}
 	}
-	if l.comp == nil || l.comp.Rect.Size() != size {
-		img, partial, err := p.build(ctx, l, size)
+	if l.comp == nil || l.comp.Rect.Size() != size || l.compLike != like {
+		build := p.build
+		if like {
+			build = p.reduce
+		}
+		img, partial, err := build(ctx, l, size)
 		if err != nil {
 			return nil, nil, err
 		}
-		l.comp, l.compErr = img, partial
+		l.comp, l.compErr, l.compLike = img, partial, like
 	}
 	p.layers.Store(l)
 	p.d.touch(p, l.bytes())
@@ -514,6 +556,71 @@ func newGrid(n, m int) grid {
 		}
 	}
 	return g
+}
+
+// reduce composites the layers at size as ddjvu does. When the page holds
+// a whole number of pixels for each pixel of the composite, it composites
+// the layers at size, as build does. Otherwise it composites them at the page reduced by
+// the largest whole number below the reduction, and scales that composite
+// to size with bilinear interpolation.
+func (p *Page) reduce(ctx context.Context, l *layers, size image.Point) (*image.RGBA, error, error) {
+	in := p.p.Info
+	k := min(in.Width/size.X, in.Height/size.Y)
+	if k < 1 || k > maxReduction {
+		return p.build(ctx, l, size)
+	}
+	mid := image.Pt((in.Width+k-1)/k, (in.Height+k-1)/k)
+	if mid == size {
+		return p.build(ctx, l, size)
+	}
+	// the composite at the whole reduction must fit the limits too
+	if fitted, err := p.fit(mid); err != nil || fitted != mid {
+		return p.build(ctx, l, size)
+	}
+	img, partial, err := p.build(ctx, l, mid)
+	if err != nil {
+		return nil, nil, err
+	}
+	return bilinear(img, size), partial, nil
+}
+
+// bilinear returns src scaled to size with bilinear interpolation, edge to
+// edge. The center of a pixel of the result takes the colors of the four
+// pixels of src around the same point.
+func bilinear(src *image.RGBA, size image.Point) *image.RGBA {
+	out := image.NewRGBA(image.Rectangle{Max: size})
+	sw, sh := src.Rect.Dx(), src.Rect.Dy()
+	sx, sy := float64(sw)/float64(size.X), float64(sh)/float64(size.Y)
+	pos := func(i int, s float64, n int) (int, int, float32) {
+		g := (float64(i)+0.5)*s - 0.5
+		switch {
+		case !(g > 0):
+			return 0, 0, 0
+		case g >= float64(n-1):
+			return n - 1, n - 1, 0
+		}
+		j := int(g)
+		return j, j + 1, float32(g - float64(j))
+	}
+	x0s, x1s, fxs := make([]int, size.X), make([]int, size.X), make([]float32, size.X)
+	for x := range size.X {
+		x0s[x], x1s[x], fxs[x] = pos(x, sx, sw)
+	}
+	for y := range size.Y {
+		y0, y1, fy := pos(y, sy, sh)
+		r0, r1 := src.Pix[y0*src.Stride:], src.Pix[y1*src.Stride:]
+		row := out.Pix[y*out.Stride:]
+		for x := range size.X {
+			a, b, fx := 4*x0s[x], 4*x1s[x], fxs[x]
+			for c := range 3 {
+				top := float32(r0[a+c]) + fx*(float32(r0[b+c])-float32(r0[a+c]))
+				bottom := float32(r1[a+c]) + fx*(float32(r1[b+c])-float32(r1[a+c]))
+				row[4*x+c] = uint8(top + fy*(bottom-top) + 0.5)
+			}
+			row[4*x+3] = 0xff
+		}
+	}
+	return out
 }
 
 // build composites the layers at size: the background, or white, and over

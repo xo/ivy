@@ -267,6 +267,38 @@ func (l *bookLines) LineHeight(f LineFont) float64 {
 	if len(f.Families) == 0 || !(f.Size > 0) {
 		return 0
 	}
+	h, _ := l.fc.Strut(l.style(f))
+	return h * pointsPerPixel
+}
+
+// TextLines satisfies the TextLines interface.
+func (l *bookLines) TextLines(f LineFont, text string, width float64) int {
+	if len(f.Families) == 0 || !(f.Size > 0) || !(width > 0) {
+		return 0
+	}
+	style := l.style(f)
+	style.Set("white_space", String("pre-wrap"))
+	style.Set("overflow_wrap", String("break-word"))
+	maxWidth := width * lengthsToPixels["pt"]
+	n := 0
+	for n < maxTextLines {
+		m := splitFirstLine(text, style, &maxWidth, 0, true, false, true)
+		n++
+		// a new line at the end of the text makes no line
+		if !m.HasResume || m.ResumeIndex <= 0 || m.ResumeIndex >= len(text) {
+			break
+		}
+		text = text[m.ResumeIndex:]
+	}
+	return n
+}
+
+// maxTextLines bounds the lines that TextLines counts.
+const maxTextLines = 4096
+
+// style returns the style of a block of the font f, with the font
+// configuration of l.
+func (l *bookLines) style(f LineFont) *Style {
 	if l.fc == nil {
 		l.fc = NewFontConfiguration(l.b.fc.prog, FontConfigurationOptions{
 			Limits:     l.b.lim,
@@ -283,6 +315,5 @@ func (l *bookLines) LineHeight(f LineFont) float64 {
 	if f.Italic {
 		style.Set("font_style", String("italic"))
 	}
-	h, _ := l.fc.Strut(style)
-	return h * pointsPerPixel
+	return style
 }

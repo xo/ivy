@@ -929,6 +929,7 @@ func (l *TextLayout) FirstLine() (*TextLine, int, bool) {
 	next, hasNext := 0, false // the byte where the second line starts
 	lastBreak := -1           // the last cluster before which the line can break
 	overflow := false
+	browser := l.Style != nil && isStr(l.Style.Get("line_normal"), "browser")
 loop:
 	for i := range s.clusters {
 		c := &s.clusters[i]
@@ -969,6 +970,9 @@ loop:
 				line.wrapped = true
 				break loop
 			case lastBreak > 0:
+				if browser {
+					lastBreak = l.breakBeforeIdeographicSpace(lastBreak, attrs)
+				}
 				end, next, hasNext = lastBreak, s.start(&s.clusters[lastBreak]), true
 				line.wrapped = true
 				break loop
@@ -993,6 +997,26 @@ loop:
 	}
 	l.measureLineWith(line, sp)
 	return line, next, hasNext
+}
+
+// breakBeforeIdeographicSpace returns the cluster before which a line
+// breaks in a browser, when the line can break before the cluster end.
+// White space other than a space (U+0020), such as an ideographic space
+// (U+3000), can come before end. If the line can break inside that white
+// space, Chromium breaks there and not before end, even when the white
+// space fits. The ideographic spaces then start the next line. A paragraph
+// of gutenberg/epub/pg24264-images-3.epub starts after a line feed, which
+// is a space in an ebook (D127), with two ideographic spaces.
+func (l *TextLayout) breakBeforeIdeographicSpace(end int, attrs []LogAttr) int {
+	s := l.shaped
+	wide := false
+	for i := end - 1; i > 0 && isWhite(s.clusters[i].r); i-- {
+		wide = wide || s.clusters[i].r != ' '
+		if r := s.runeStart(&s.clusters[i]); wide && r < len(attrs) && attrs[r].IsLineBreak {
+			return i
+		}
+	}
+	return end
 }
 
 // measureLine sets the extents of a line.

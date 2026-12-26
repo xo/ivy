@@ -216,12 +216,17 @@ func TestStrokeProperties(t *testing.T) {
 // strokePDF returns a PDF file of one page that strokes a line, after the
 // graphics state gs with the entries of extGState.
 func strokePDF(extGState string) []byte {
-	content := "/G0 gs 10 10.5 m 90 10.5 l S"
+	return onePagePDF("/G0 gs 10 10.5 m 90 10.5 l S", "/ExtGState << /G0 << "+extGState+" >> >>")
+}
+
+// onePagePDF returns a PDF file of one page of 100 by 20 points, with the
+// content and the entries of its resources.
+func onePagePDF(content, resources string) []byte {
 	objs := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 20] /Contents 4 0 R " +
-			"/Resources << /ExtGState << /G0 << " + extGState + " >> >> >> >>",
+			"/Resources << " + resources + " >> >>",
 		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
 	}
 	var b bytes.Buffer
@@ -265,5 +270,29 @@ func TestStrokeAdjust(t *testing.T) {
 		if got := l.String(); !strings.Contains(got, "\n"+tt.want) {
 			t.Errorf("%s: expected %q in the commands, got:\n%s", tt.extGState, tt.want, got)
 		}
+	}
+}
+
+func TestCropBoxWholePixels(t *testing.T) {
+	// at 96 dpi, the page of 100 points is 133.33 pixels wide, on a target
+	// of 134. A fill to the edge of the page covers a third of the last
+	// column, and the crop box does not cover it again.
+	pdf, err := syntax.NewPdf(onePagePDF("1 0 0 rg 0 0 100 20 re f", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := pdf.Pages().Slice()[0]
+	pix, ok := okage.NewPixmap(134, 27)
+	if !ok {
+		t.Fatal("expected a pixmap")
+	}
+	transform := kurbo.AffineScale(96.0 / 72).Mul(interpret.TransformToKurbo(page.InitialTransform(true)))
+	dev := display.NewOkage(pix, okage.IdentityTransform())
+	if err := RenderInto(page, NewRenderCache(), interpret.DefaultInterpreterSettings(), &RenderSettings{}, dev, 134, 27, transform); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := pix.Pixel(133, 10)
+	if a := c.Alpha(); a < 48 || a > 100 {
+		t.Errorf("expected an alpha of 48 to 100 in the last column, got: %d", a)
 	}
 }
