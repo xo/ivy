@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 )
@@ -414,5 +415,46 @@ func TestGalleyCanceled(t *testing.T) {
 	want, _ := galleyPagesOf(t, source, GalleyOptions{Off: true})
 	if got := strings.Count(want, "page "); got != n {
 		t.Errorf("%d pages, want %d", n, got)
+	}
+}
+
+// TestGalleySkip checks that a part styles and builds only the blocks of
+// the part, the blocks before it that change no counter, and no block
+// after it, and that the pages stay the same. The blocks before a block
+// with a counter keep it.
+func TestGalleySkip(t *testing.T) {
+	if runtime.GOMAXPROCS(0) < 2 {
+		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
+	}
+	for name, test := range map[string]struct {
+		style, body string
+	}{
+		"plain": {"", galleyParagraphs(60, none)},
+		"counters": {"div { counter-increment: n } div::before { content: counter(n) '. ' } q::before { content: open-quote } q::after { content: close-quote }",
+			galleyParagraphs(60, func(i int) string {
+				switch i % 9 {
+				case 4:
+					return "</p><div>" + galleyText(i, 9) + "</div><p>"
+				case 7:
+					return "<q>" + galleyText(i, 3) + "</q>"
+				}
+				return ""
+			})},
+		"footnotes": {".n { float: footnote }",
+			galleyParagraphs(60, func(i int) string {
+				if i%8 == 2 {
+					return `<span class="n">` + galleyText(i, 5) + "</span>"
+				}
+				return ""
+			})},
+	} {
+		source := galleyDocument(test.style, test.body)
+		want, _ := galleyPagesOf(t, source, GalleyOptions{Off: true})
+		var skipped atomic.Int64
+		got, taken := galleyPagesOf(t, source, GalleyOptions{OneBlock: true, Wait: true, Skipped: &skipped})
+		diffGalley(t, want, got)
+		if taken == 0 || skipped.Load() == 0 {
+			t.Errorf("%s: %d lines from the galley and %d blocks skipped, want some", name, taken, skipped.Load())
+		}
 	}
 }

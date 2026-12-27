@@ -355,6 +355,10 @@ type boxExtra struct {
 	// tabCollapsed is set on the text box of a tab that takes no width,
 	// by -ivy-tab-wrap. See placeTab.
 	tabCollapsed bool
+	// shapeBefore and shapeAfter are the runes of the text boxes before
+	// and after a text box whose letters join them, the context of its
+	// shaping. See text_shape_context.go.
+	shapeBefore, shapeAfter string
 
 	// pageOverflow is the descent of the last line of a page when that
 	// line passes the bottom of the page, by -ivy-page-overflow. The

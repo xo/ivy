@@ -1093,6 +1093,12 @@ func bulletChar(char, font string) (string, bool) {
 	if !symbol {
 		return string(r), false
 	}
+	r = symbolCode(r)
+	if strings.EqualFold(font, "wingdings") {
+		if s, ok := wingdingsBullets[r]; ok {
+			return s, true
+		}
+	}
 	if strings.EqualFold(font, "wingdings 3") {
 		if s, ok := wingdings3Bullets[r]; ok {
 			return s, true
@@ -1152,6 +1158,45 @@ func dingbat(r rune) (rune, bool) {
 		return 0x2798 + r - 0xD8, true
 	}
 	return 0, false
+}
+
+// cp1252 maps the characters of the codes 0x80 to 0x9F of Windows-1252 to
+// their codes.
+var cp1252 = map[rune]rune{
+	'€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88,
+	'‰': 0x89, 'Š': 0x8a, '‹': 0x8b, 'Œ': 0x8c, 'Ž': 0x8e, '‘': 0x91, '’': 0x92, '“': 0x93,
+	'”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9a, '›': 0x9b,
+	'œ': 0x9c, 'ž': 0x9e, 'Ÿ': 0x9f,
+}
+
+// symbolCode returns the code in a symbol font of the character r of a
+// bullet above 0xFF. PowerPoint draws a character of Windows-1252 with its
+// code: U+2013 of Wingdings is its code 0x96 and U+0160 its code 0x8A, the
+// circled 10. It draws another character with its low byte: U+272D of
+// Wingdings is the mailbox 0x2D on the slide of poi/pptx/pptx2svg.pptx.
+// PowerPoint draws a missing glyph in place of the mailbox when the text
+// names its font, such as Verdana, as the test file of round 29 of the
+// review shows, and ivy draws the bullet of the code in both cases.
+func symbolCode(r rune) rune {
+	if r <= 0xff {
+		return r
+	}
+	if c, ok := cp1252[r]; ok {
+		return c
+	}
+	return r & 0xff
+}
+
+// wingdingsBullets maps the characters of Wingdings that symbolBullets
+// does not hold, or holds for another symbol font, to Unicode, as the
+// mapping of Wingdings of Unicode 7.0 gives them. The mailboxes 0x2C to
+// 0x2F, and the other pictures that only the fonts of color emoji hold,
+// draw the round bullet: an emoji draws large and in its own colors, and
+// not in the color of the bullet (poi/pptx/pptx2svg.pptx).
+var wingdingsBullets = map[rune]string{
+	0x22: "✂", 0x23: "✁", 0x29: "✆", 0x2c: "•", 0x2d: "•", 0x2e: "•", 0x2f: "•",
+	0x80: "⓪", 0x81: "①", 0x82: "②", 0x83: "③", 0x84: "④", 0x85: "⑤", 0x86: "⑥", 0x87: "⑦",
+	0x88: "⑧", 0x89: "⑨", 0x8a: "⑩",
 }
 
 // wingdings3Bullets maps the characters of Wingdings 3 that bullets use,

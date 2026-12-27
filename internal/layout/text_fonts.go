@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"unicode"
 
 	"github.com/xo/okage/svg"
 	"github.com/xo/okage/tinycss2"
@@ -728,11 +730,19 @@ var browserUnknownFamilies = map[string]bool{
 
 // fontKey is _font_style_cache_key in weasyprint/text/line_break.py,
 // without the size: the key of the font of a style.
+//
+// The key of a style with the fallback of a browser in a document that keeps
+// its fallback fonts tells the document (keepBrowserFallbacks).
 func fontKey(style *Style) string {
 	var b strings.Builder
 	for _, name := range fontKeyProperties {
 		b.WriteString(ValueString(style.Get(name)))
 		b.WriteByte(0)
+	}
+	if isStr(style.Get("font_fallback"), "browser") {
+		if kept := documentFallbacks(style); kept != nil {
+			b.WriteString(kept.key)
+		}
 	}
 	return b.String()
 }
@@ -1612,9 +1622,9 @@ func (m *fontmap) face(id svg.FontKey) *font.Face {
 }
 
 // ResolveFace satisfies shaping.Fontmap. It returns the first face of the
-// families that draws r, then for an East Asian character the East Asian
-// face of the program that draws it (eastAsianFallback), then the fallback
-// face of okage, then the first face.
+// families that draws r, then the fallback font that the document keeps for
+// r (keptFallback), then the fallback font of r (fallback), then the first
+// face.
 func (m *fontmap) ResolveFace(r rune) *font.Face {
 	for _, id := range m.chain {
 		if !m.fc.covers(id, r) {
@@ -1628,31 +1638,11 @@ func (m *fontmap) ResolveFace(r rune) *font.Face {
 	if len(m.chain) == 0 {
 		return nil
 	}
-	key := fallbackKey{first: m.chain[0], r: r, browser: m.browser}
-	if fontdb.IsCJK(r) {
-		key.kind, key.lang = m.kind, m.lang
-	}
-	id, ok := m.fc.fallbacks[key]
-	if !ok {
-		id = -1
-		if fallback, found := m.eastAsianFallback(r); found {
-			id = int(fallback)
-		} else if fallback, found := m.browserFallback(r); found {
-			id = int(fallback)
-		} else if fallback, found := m.fc.db.SelectFallback(r, nil, m.chain); found {
-			id = int(fallback)
-			// The selector of okage takes the first face that draws r,
-			// such as NotoNaskhArabic-Bold.ttf before
-			// NotoNaskhArabic-Regular.ttf. Take the face of its family
-			// with the weight and the style of the text (D74).
-			if base, ok := m.fc.db.Face(m.chain[0]); ok {
-				italic := base.Style != svg.FontStyleNormal
-				if s, ok := fontdb.Styled(m.fc.db, fallback, base.Weight, italic); ok && fontdb.Draws(m.fc.db, s, r) {
-					id = int(s)
-				}
-			}
-		}
-		m.fc.fallbacks[key] = id
+	var id int
+	if kept, ok := m.keptFallback(r); ok {
+		id = int(kept)
+	} else {
+		id = m.fallback(r)
 	}
 	if id >= 0 {
 		if f := m.face(svg.FontKey(id)); f != nil {
@@ -1667,6 +1657,70 @@ func (m *fontmap) ResolveFace(r rune) *font.Face {
 		}
 	}
 	return nil
+}
+
+// fallback returns the fallback font of the character r, which no face of
+// the chain draws, or -1: the East Asian face of the program that draws it
+// (eastAsianFallback), then the face of the fallback of a browser
+// (browserFallback), then the fallback face of okage. The configuration
+// keeps it for the first face of the chain.
+func (m *fontmap) fallback(r rune) int {
+	key := fallbackKey{first: m.chain[0], r: r, browser: m.browser}
+	if fontdb.IsCJK(r) {
+		key.kind, key.lang = m.kind, m.lang
+	}
+	if id, ok := m.fc.fallbacks[key]; ok {
+		return id
+	}
+	id := -1
+	if fallback, found := m.eastAsianFallback(r); found {
+		id = int(fallback)
+	} else if fallback, found := m.browserFallback(r); found {
+		id = int(fallback)
+	} else if fallback, found := m.fc.db.SelectFallback(r, nil, m.chain); found {
+		id = int(fallback)
+		// The selector of okage takes the first face that draws r,
+		// such as NotoNaskhArabic-Bold.ttf before
+		// NotoNaskhArabic-Regular.ttf. Take the face of its family
+		// with the weight and the style of the text (D74).
+		if base, ok := m.fc.db.Face(m.chain[0]); ok {
+			italic := base.Style != svg.FontStyleNormal
+			if s, ok := fontdb.Styled(m.fc.db, fallback, base.Weight, italic); ok && fontdb.Draws(m.fc.db, s, r) {
+				id = int(s)
+			}
+		}
+	}
+	m.fc.fallbacks[key] = id
+	return id
+}
+
+// keptFallback returns the face of the family that the document of the
+// style keeps for r (keepBrowserFallbacks), with the weight, the style and
+// the stretch of the style, when the style takes the fallback of a browser.
+// It returns false when the document keeps no family for r, and when no
+// face of the family draws r.
+func (m *fontmap) keptFallback(r rune) (svg.FontKey, bool) {
+	if !m.browser {
+		return 0, false
+	}
+	kept := documentFallbacks(m.style)
+	if kept == nil {
+		return 0, false
+	}
+	family, ok := kept.families[r]
+	if !ok {
+		return 0, false
+	}
+	q := svg.FontQuery{
+		Weight:  uint16(fontWeight(m.style.Get("font_weight"))),
+		Stretch: fontStretch(str(m.style.Get("font_stretch"))),
+		Style:   fontStyle(str(m.style.Get("font_style"))),
+	}
+	id, ok := m.fc.query(svg.FontFamily{Kind: svg.FontFamilyNamed, Name: family}, q)
+	if !ok || !m.fc.covers(id, r) || m.face(id) == nil {
+		return 0, false
+	}
+	return id, true
 }
 
 // eastAsianFallback returns the East Asian face of the program that draws
@@ -1813,4 +1867,142 @@ func languageOf(style *Style) language.Language {
 		return language.NewLanguage(string(lang))
 	}
 	return language.DefaultLanguage()
+}
+
+// browserFallbacks are the fallback fonts that a document keeps: the family
+// of the first fallback font of each character, in the order of the
+// document.
+type browserFallbacks struct {
+	// key is the part of the key of fontKey that tells the fonts of the
+	// document from the fonts of the other documents.
+	key      string
+	families map[rune]string
+}
+
+// browserFallbacksKey is the key of the browserFallbacks of a document in
+// the cache of its StyleContext.
+type browserFallbacksKey struct{}
+
+// browserFallbacksID numbers the documents that keep fallback fonts, so
+// that their texts do not share the shaped texts of a FontConfiguration.
+var browserFallbacksID atomic.Int64
+
+// maxKeptFallbacks bounds the characters whose fallback font a document
+// keeps.
+const maxKeptFallbacks = 1 << 16
+
+// documentFallbacks returns the fallback fonts that the document of a style
+// keeps, or nil.
+func documentFallbacks(style *Style) *browserFallbacks {
+	ctx := style.Context()
+	if ctx == nil || ctx.Cache == nil {
+		return nil
+	}
+	kept, _ := ctx.Cache[browserFallbacksKey{}].(*browserFallbacks)
+	return kept
+}
+
+// keepBrowserFallbacks makes the text of the document of root keep the
+// first fallback font of each character, when its style takes the fallback
+// of a browser (-ivy-font-fallback: browser). styleFor gives the computed
+// styles, and fc is the font configuration of the document. The book calls
+// it for each document before its layout, so that the parts of a document
+// that the layout lays out at the same time keep the same fonts.
+//
+// Chromium keeps the fallback font of a character for the rest of the
+// document, whatever the language, the weight or the style of the text
+// that comes later. Probes of calibre of 2026-12-27 showed it: after a bold
+// Chinese 紅 in Microsoft YaHei, the 紅 of a text without a language takes
+// Microsoft YaHei and not MS Gothic, and so does the 紅 of a Japanese
+// text. After a 紅 of a text without a language in MS Gothic, a Chinese 紅
+// takes MS Gothic. Each character keeps its own font, and the next
+// document of the spine starts again. The heading 紅樓夢 of
+// gutenberg/epub/pg24264-images-3.epub shows it.
+//
+// The face of the kept family takes the weight, the style and the stretch
+// of each text.
+func keepBrowserFallbacks(root *Element, styleFor *StyleFor, fc *FontConfiguration) {
+	if root == nil || styleFor == nil || fc == nil {
+		return
+	}
+	type task struct {
+		e     *Element
+		text  string
+		style *Style
+	}
+	kept := &browserFallbacks{families: map[rune]string{}}
+	maps := map[*Style]*fontmap{}
+	var visited []*Style
+	scan := func(text string, style *Style) {
+		if !isStr(style.Get("font_fallback"), "browser") {
+			return
+		}
+		m := maps[style]
+		for _, r := range text {
+			if r < 0x80 || len(kept.families) >= maxKeptFallbacks || unicode.IsSpace(r) {
+				continue
+			}
+			if _, ok := kept.families[r]; ok {
+				continue
+			}
+			if m == nil {
+				m = fc.newFontmap(style)
+				maps[style] = m
+			}
+			if len(m.chain) == 0 || slices.ContainsFunc(m.chain, func(id svg.FontKey) bool { return fc.covers(id, r) }) {
+				continue
+			}
+			id := m.fallback(r)
+			if id < 0 || id >= fc.base {
+				// A font of an @font-face rule is not a fallback font of
+				// the program.
+				continue
+			}
+			if face, ok := fc.db.Face(svg.FontKey(id)); ok && len(face.Families) > 0 {
+				kept.families[r] = face.Families[0].Name
+			}
+		}
+	}
+	stack := []task{{e: root}}
+	for len(stack) > 0 {
+		t := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if t.e == nil {
+			scan(t.text, t.style)
+			continue
+		}
+		style := styleFor.Get(t.e, "")
+		if style == nil || tupleHas(style.Get("display"), "none") {
+			continue
+		}
+		visited = append(visited, style)
+		for i := len(t.e.Children) - 1; i >= 0; i-- {
+			c := t.e.Children[i]
+			if c.Tail != "" {
+				stack = append(stack, task{text: c.Tail, style: style})
+			}
+			stack = append(stack, task{e: c})
+		}
+		if t.e.Text != "" {
+			stack = append(stack, task{text: t.e.Text, style: style})
+		}
+	}
+	if len(kept.families) == 0 {
+		return
+	}
+	kept.key = "\x00kept" + strconv.FormatInt(browserFallbacksID.Add(1), 10)
+	ctx := visited[0].Context()
+	if ctx == nil {
+		return
+	}
+	if ctx.Cache == nil {
+		ctx.Cache = map[any]any{}
+	}
+	ctx.Cache[browserFallbacksKey{}] = kept
+	// The keys of the fonts that the cascade and the fontmaps above computed
+	// do not tell the document.
+	for _, style := range visited {
+		style.fontKeysSet = 0
+		style.fonts = nil
+	}
 }

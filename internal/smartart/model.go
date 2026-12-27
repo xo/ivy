@@ -58,14 +58,19 @@ func (p *point) hasText() bool {
 }
 
 // custom is the size that the user gave a shape, from the attributes
-// custScaleX and custScaleY of dgm:prSet. ivy leaves out the moves
-// custLinFactNeighborX and custLinFactNeighborY: a move of -87 percent of
-// the parent text of the layout hList1 leaves the text in its place in the
-// drawing of PowerPoint (poi/pptx/custom-geometry.pptx), so the move is
-// not a part of the box of the parent.
+// custScaleX and custScaleY of dgm:prSet, and the move of a shape in a
+// line of lin. ivy leaves out the moves of the other shapes: a move of -87
+// percent of the parent text of the layout hList1 leaves the text in its
+// place in the drawing of PowerPoint (poi/pptx/custom-geometry.pptx), so
+// the move is not a part of the box of the parent.
 type custom struct {
 	// scaleX and scaleY scale the size of the shape, 1 for none.
 	scaleX, scaleY float64
+	// linX and linY move the shape by its own size before scaleX and
+	// scaleY, from custLinFactX and custLinFactY. nearX and nearY move it
+	// by the size of its neighbor in the line, from custLinFactNeighborX
+	// and custLinFactNeighborY. The four are 0 for none.
+	linX, linY, nearX, nearY float64
 	// ang turns the shape and its text, in degrees, from custAng.
 	// PowerPoint turns a hexagon of the layout AlternatingHexagons by its
 	// own 90 degrees and the custAng of 318.7 degrees, to 48.7 degrees
@@ -88,8 +93,23 @@ func parseCustom(ps roxmltree.Node) custom {
 	if math.IsNaN(ang) || math.IsInf(ang, 0) {
 		ang = 0
 	}
-	return custom{scaleX: scale("custScaleX"), scaleY: scale("custScaleY"), ang: ang}
+	move := func(name string) float64 {
+		v := parseFloat(attr(ps, name), 0) / 100000
+		if !(math.Abs(v) <= maxMove) {
+			return 0
+		}
+		return v
+	}
+	return custom{
+		scaleX: scale("custScaleX"), scaleY: scale("custScaleY"),
+		linX: move("custLinFactX"), linY: move("custLinFactY"),
+		nearX: move("custLinFactNeighborX"), nearY: move("custLinFactNeighborY"),
+		ang: ang,
+	}
 }
+
+// maxMove is the largest move of a shape in a line, in sizes of the shape.
+const maxMove = 100
 
 // connection is a connection of the data model, dgm:cxn.
 type connection struct {

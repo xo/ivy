@@ -571,6 +571,11 @@ func TestNestedTable(t *testing.T) {
 	if j := strings.LastIndex(html, "<table"); j <= 0 || !strings.Contains(html[j:], ">B<") {
 		t.Errorf("expected B in the inner table:\n%s", html)
 	}
+	// the empty mark of the end of the cell after the inner table takes
+	// no line, as in Word and LibreOffice (page 1 of poi/doc/bug51890.doc)
+	if j := strings.Index(html, "</table>"); j < 0 || !strings.HasPrefix(strings.TrimLeft(html[j+len("</table>"):], "\n"), "</td>") {
+		t.Errorf("expected the end of the cell after the inner table:\n%s", html)
+	}
 }
 
 // TestBorderLines checks that a border of two widths of a Brc (MS-DOC
@@ -764,5 +769,60 @@ func TestAutoSpacing(t *testing.T) {
 		if got := [2]int{paras[i].pap.before, paras[i].pap.after}; got != w {
 			t.Errorf("paragraph %d: expected the spacing %v, got %v", i, w, got)
 		}
+	}
+}
+
+// TestRowTopPadding checks that every cell of a row takes the largest top
+// padding of the row, as Word does on page 1 of
+// libreoffice/doc/tdf91632-layout-in-cell-d.doc, and that the other sides
+// keep their own padding.
+func TestRowTopPadding(t *testing.T) {
+	row := &tap{gapHalf: 108, cells: []tableCell{
+		{padding: [4]int{720, 0, 720, 0}, hasPadding: [4]bool{true, false, true}},
+		{},
+	}}
+	if got := paddingOf(row, row.cells[1], 0); got != 36 {
+		t.Errorf("expected a top padding of 36 points, got %g", got)
+	}
+	if got := paddingOf(row, row.cells[1], 2); got != 0 {
+		t.Errorf("expected no bottom padding, got %g", got)
+	}
+	if got := paddingOf(row, row.cells[1], 1); got != 5.4 {
+		t.Errorf("expected a left padding of 5.4 points, got %g", got)
+	}
+}
+
+// TestHorizontalRule checks the width and the alignment of a horizontal
+// rule of Office Drawing, as in poi/doc/bug51890.doc, and that a picture
+// that is not a rule gives none.
+func TestHorizontalRule(t *testing.T) {
+	fopt := func(props ...uint32) *odraw.Shape {
+		var b []byte
+		for i := 0; i < len(props); i += 2 {
+			b = binary.LittleEndian.AppendUint16(b, uint16(props[i]))
+			b = binary.LittleEndian.AppendUint32(b, props[i+1])
+		}
+		sh := &odraw.Shape{}
+		sh.Props.Read(b, len(props)/2)
+		return sh
+	}
+	rule := uint32(0x08000800)
+	for _, tt := range []struct {
+		name  string
+		sh    *odraw.Shape
+		pct   float64
+		align int
+	}{
+		{"default", fopt(odraw.PropGroupBools, rule), 1, 0},
+		{"half centered", fopt(odraw.PropGroupBools, rule, 0x0393, 500, 0x0394, 1), 0.5, 1},
+		{"not used", fopt(odraw.PropGroupBools, 0x0800), 0, 0},
+		{"bad alignment", fopt(odraw.PropGroupBools, rule, 0x0394, 3), 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pct, align := horizontalRule(tt.sh)
+			if pct != tt.pct || align != tt.align {
+				t.Errorf("got %g and %d, want %g and %d", pct, align, tt.pct, tt.align)
+			}
+		})
 	}
 }

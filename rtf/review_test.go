@@ -346,3 +346,43 @@ func TestContinuousSection(t *testing.T) {
 		t.Errorf("expected the rules of the pages of the continuous section, got %s", sheet)
 	}
 }
+
+// TestContinuousSectionBorders checks that the pages that a continuous
+// section starts show the borders of its pages, and that the page of the
+// section before keeps its own.
+func TestContinuousSectionBorders(t *testing.T) {
+	src := `{\rtf1\ansi One\par\sect\sectd\sbknone\pgbrdrt\brdrs\brdrw20\brsp480 Two\par}`
+	html, sheet := convertHTML(t, []byte(src))
+	if !strings.Contains(html, `<div style="position: running(pb2)">`) {
+		t.Errorf("expected the running element of the borders of the section, got %s", html)
+	}
+	before, after, ok := strings.Cut(sheet, "@page s2 {")
+	if !ok || !strings.Contains(after, "element(pb2)") {
+		t.Errorf("expected the borders on the pages of the continuous section, got %s", sheet)
+	}
+	if strings.Contains(before, "element(pb2)") {
+		t.Errorf("expected no borders on the page of the section before, got %s", sheet)
+	}
+}
+
+// TestRowTopPadding checks that every cell of a row takes the largest top
+// padding of the row, as Word 2024 on the Windows VM puts the text of every
+// cell below it. \clpadl is the top padding in Word.
+func TestRowTopPadding(t *testing.T) {
+	src := `{\rtf1\ansi\trowd\clpadl720\clpadfl3\cellx2000\clpadl100\clpadfl3\cellx4000\pard\intbl Left\cell Right\cell\row}`
+	html, _ := convertHTML(t, []byte(src))
+	if n := strings.Count(html, "padding-top: 36pt"); n != 2 {
+		t.Errorf("expected 2 cells with a top padding of 36 points, got %d:\n%s", n, html)
+	}
+}
+
+// TestRowTopPaddingOverRow checks that the top padding of the cells comes
+// over the top padding of the row, so that cells of a top padding of 0 in
+// a row of another top padding keep 0, as in libreoffice/rtf/165717.rtf.
+func TestRowTopPaddingOverRow(t *testing.T) {
+	src := `{\rtf1\ansi\trowd\trpaddt200\trpaddft3\clpadl0\clpadfl3\cellx2000\clpadl0\clpadfl3\cellx4000\pard\intbl Left\cell Right\cell\row}`
+	html, _ := convertHTML(t, []byte(src))
+	if strings.Contains(html, "padding-top: 10pt") {
+		t.Errorf("expected no top padding of the row in the cells:\n%s", html)
+	}
+}

@@ -503,6 +503,60 @@ The maintainers also decided on 2026-12-25:
   page on A4 worse, from 17.63 to 22.44, and page 1 better, from 8.35 to
   2.16.
 
+## Decided on 2026-12-27, after rounds 28 and 29
+
+The maintainers answered the questions of rounds 28 and 29 on 2026-12-27.
+
+1. `djvu` can give `ivy.RenderImage` the pixel size of a page through an
+   optional interface, such as `PixelSize(dpi float32) image.Point`, that
+   only `djvu` implements. A page without it keeps the size of today. This
+   is a change of the public API, so it needs a decision under D11 first.
+   Then `djvu` gives a scaled page the size of ddjvu. (round 28, c167)
+2. PDF follows MuPDF and Chrome in two cases that pdf.js does not cover: a
+   rectangle filled with a shading pattern covers whole pixels, and the
+   pixel grid starts at the floor of the origin of the crop box on the
+   device. This needs a decision that amends D78. (round 28, c167)
+3. Change texmath of okage now: the matrix gap of amsmath (10 pt), the
+   binary spacing of a `\cdot` at the start of a cell, and the space under
+   the lower limit of a large operator. Then tag okage, and require the
+   tag in ivy. A maintainer approves each push. (round 29, c174)
+4. The layout gets a new `-ivy-` property that stretches a gradient fill of
+   text over each line, as PowerPoint does. Only `drawingml` sets it.
+   Measure PowerPoint on the VM. (round 29, c171)
+5. A maintainer installs Century Schoolbook on the Windows VM. Then a unit
+   exports `poi/pptx/stress022.pptx` from PowerPoint again. (round 28,
+   c164)
+6. Export `libreoffice/xls/pivottable-ext-source-fields.xls` with Excel on
+   the VM again, and replace the cached reference, with a backup. Excel
+   LTSC 2024 prints row 1 of the sheet Overview two lines high, as ivy
+   does. The cached PDF of 2026-11-29 prints it three lines high. (round
+   29, c170)
+7. The row spacing of align, gather and multline in LaTeX stays as before
+   round 29. c174 gave the rows the full `\openup\jot` of pdfLaTeX, and
+   `repo/tex/math.tex` went from 0.26 to 0.34, because ivy also starts a
+   display about 2 px lower than pdfLaTeX. Fix the start of the display
+   first, then give the rows the spacing of pdfLaTeX. The gaps of
+   multline stay. (round 29, c174)
+8. A unit saves a deck in PowerPoint on the VM with each built-in table
+   style, and ivy keeps the colors and the borders that PowerPoint writes
+   for each style. Then `tdf135843-inside-h.pptx` gets its style. (round
+   28, c164)
+9. `pub` and `msxls` keep the gradient over the box of the filled paths. A
+   unit measures it in Excel on the VM. (round 28, c164)
+10. A unit measures `useBgFill` with a gradient and a picture background in
+    PowerPoint on the VM, then builds it. (round 28, c164)
+11. A metafile draws glyph indexes without text only for Arial, Times New
+    Roman and Courier New when the font database lacks the font. Point 2 of
+    D53 stays as it is. (round 29, c172)
+12. A unit measures in Word on the VM whether every cell of a row takes the
+    largest bottom padding of the row, and follows the result. (round 29,
+    c169)
+13. calibre draws `gutenberg/txt/pg24264.txt` in MS Gothic because the text
+    names no language. That is a fault of the reference, and D121 stays.
+    `test/review/reference-faults.tsv` has a row for it. (round 28, c166)
+14. The slices of the objects in merged cells of round 28 stay. (round 28,
+    c163)
+
 ## Decided on 2026-12-26, after round 27
 
 The maintainers answered the questions of round 27 on 2026-12-26:
@@ -539,88 +593,80 @@ The maintainers installed djvulibre and libgxps on arch-qdbp on
 ## Left by round 28 of the review
 
 Round 28 of the review, on 2026-12-27, worked on the speed of the layout
-and on the worst documents of six lanes, after a survey of the first pages
-of every kind. The items name the documents that show them.
+and on the worst documents of six lanes. Round 29 finished most of its
+items. These are left.
+
+1. Publisher sets 5 lines of 12 points in the frames of the story
+   "Strictly Jazz" on page 1 of `poi/pub/sample-newsletter.pub`, which are
+   62.3 points high. ivy sets 4. The last line of Publisher goes about 1
+   point below the frame. Measure the rule on more frames before ivy
+   follows it. (round 28, c165)
+2. LaTeX: `latex2e/tex/testmath.tex` gives 39 pages, where pdfLaTeX gives
+   41. Most of the drift is in the space under the lower limits of large
+   operators, which item 3 of "Decided on 2026-12-27, after rounds 28 and
+   29" asks okage for. (rounds 28 and 29, c167 and c174)
+
+## Left by round 29 of the review
+
+Round 29 of the review, on 2026-12-27, built on the surveys of round 28 in
+seven lanes. The items name the documents that show them.
 
 1. The layout and the ebooks:
-   - The layout shapes each inline box by itself, so Arabic letters do not
-     join across spans. `docx` merges alike runs with `w:rtl`, and `rtf`
-     and `msdoc` do not. (round 28, c162)
-   - Chromium keeps the first fallback font of a character for the rest of
-     a spine document, whatever the language or the weight. The bold
-     `lang=zh` heading of `gutenberg/epub/pg24264-images-3.epub` picks
-     YaHei first, so calibre draws the next lines of its header in YaHei,
-     3 px taller. ivy uses MS Gothic, and pages 4 to 35 on Letter are one
-     line off (`text_fonts.go`). (round 28, c166)
-   - `removeFakeMargins` removes too much. calibre keeps the margins of
-     sibling text blocks, such as 20 `p` with `margin-left`, 10 `dd`, 10
-     `div` and a blockquote. It removes the margin of a parent of 5 or more
-     blocks, and of a grandparent. ivy removes the indent of the `dd` on the
-     title page of `idpf/epub/jlreq-in-japanese.epub`. The license of a
-     Gutenberg book must stay flush. (round 28, c166)
-   - The table of contents of `idpf/epub/jlreq-in-japanese.epub` takes 7
-     pages in ivy and 5 in calibre. calibre indents `toc-level3` to 58.5
-     pt, and ivy to 36 or 47.25 pt. (round 28, c166)
+   - Word does not join Arabic letters across runs of different fonts
+     (`poi/docx/stress004.docx`, "س" in CTraditional Arabic). Find out whether
+     Chromium joins them in an epub. (round 29, c168)
+   - A line beside a float that fits the room at the height of the text,
+     but not at the full height of the line, goes below the float. Column
+     3 of `libreoffice/docx/mixed-orientation.docx` needs 73.9 px and gets
+     73.8 px (`layout_inline.go`). (round 29, c169)
+   - calibre finds fake margins in the whole book. ivy takes the styles of
+     a document and of the documents before it, so a fake parent in a later
+     document does not make an earlier one flush. The style key is 12
+     computed properties, not the whole class of calibre. (round 29, c173)
+   - `mobi`, `azw3` and `fb2` do not set `Source.RemoveFakeMargins`, but
+     calibre removes fake margins for every input. (round 29, c173)
+   - `gutenberg/epub/pg24264-images-3.epub` on Letter still has pages near
+     25 after the fix of the fallback fonts, such as page 338. (round 29,
+     c173)
 2. Word, RTF and Word 97:
-   - `rtf` and `msdoc`: the pages that a continuous section starts do not
-     get its page borders. (round 28, c162)
-   - `docx`: one more line fits in column 2 of page 1 of
-     `libreoffice/docx/tdf104061-table-section-columns.docx` than in Word,
-     so the table of page 2 starts in column 1 (22.86). (round 28, c162)
-   - `docx`: on page 1 of `libreoffice/docx/mixed-orientation.docx` (7.64),
-     the text of the 3 columns does not go around the VML ellipse with
-     `w10:wrap type="tight"`. All the columns break above it. (round 28,
-     c162)
-   - `msdoc`: on page 1 of `poi/doc/bug51890.doc`, the table with the
-     picture is 18 px lower than in Word, and the horizontal rules are half
-     as wide. (round 28, c162)
-   - `msdoc`: in `libreoffice/doc/tdf91632-layout-in-cell-d.doc` (9.87),
-     the shading and the picture of the right cell are at the top of the
-     cell. (round 28, c162)
-3. The sheets:
-   - A cell that holds a picture gets `position:relative`, so its
-     background covers half of a thick collapsed border.
-     `libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx` went from 2.35 to
-     2.40. (round 28, c163)
-   - Fit the header row of `libreoffice/xls/pivottable-ext-source-fields.xls`
-     to 3 lines, as Excel does. ivy fits 2. (round 28, c163)
-4. PowerPoint and the charts:
-   - The SmartArt of `poi/pptx/stress022.pptx`: on page 3 ivy draws two
-     diagrams over each other, and on page 28 it leaves out the heading of
-     each item. (round 28, c164)
-   - The category labels of the modern chart styles are about 6 points
-     nearer the axis than in PowerPoint (`tdf112089`). (round 28, c164)
-   - `scatter-chart.pptx`: ivy picks the scale 0 to 10 by 2, and
-     PowerPoint picks 0 to 9 by 1. (round 28, c164)
-   - PowerPoint draws a Wingdings bullet such as U+272D with its low byte.
-     (round 28, c164)
-   - A gradient fill of text that is not warped draws one mean color.
-     (round 28, c164)
-5. Publisher and the metafiles:
-   - Publisher sets 5 lines of 12 points in the frames of the story
-     "Strictly Jazz" on page 1 of `poi/pub/sample-newsletter.pub`, which
-     are 62.3 points high. ivy sets 4. The last line of Publisher goes
-     about 1 point below the frame. Measure the rule on more frames before
-     ivy follows it. (round 28, c165)
-   - Draw the triangle DashCap of an EMF+ pen. GDI+ gives it the same
-     extents as the round dash cap. (round 28, c165)
-6. PDF, DjVu and LaTeX:
-   - `djvu`: the books keep their scores while `ivy.RenderImage` makes
-     their pages 1 or 2 pixels larger than ddjvu does. Drawn at the size of
-     ddjvu, page 47 of `maudinelriven00thomgoog.djvu` measures 1.72 and
-     page 76 of `memoirupontopog00smygoog.djvu` 0.41, in place of 5.39 and
-     2.47. (round 28, c167)
-   - PDF: MuPDF and Chrome fill a rectangle with a shading pattern to whole
-     pixels. ivy and pdf.js cover the edge pixels in part, which gives most
-     of the 4.54 of `hayro/pdf/pattern-shading-type2-many.pdf`. (round 28,
-     c167)
-   - PDF: MuPDF and Chrome put the pixel grid at the floor of the origin of
-     the crop box on the device, and ivy puts it at the origin itself. So
-     `pdfjs/pdf/freeculture.pdf` gets a grey first column and row. pdf.js
-     differs from both. (round 28, c167)
-   - LaTeX: `latex2e/tex/testmath.tex` gives 38 pages, where pdfLaTeX gives
-     41. Its pmatrix with `\hdotsfor` is narrower than in pdfLaTeX. (round
-     28, c167)
+   - `docx`: Word centers a row with `w:tblPrEx` `jc="center"` and
+     `gridBefore`. ivy does not, so the row Diary Dates of
+     `libreoffice/docx/tdf104061-table-section-columns.docx` is about 20 px
+     off. (round 29, c169)
+   - `rtf`: `\par\sect` before a continuous section writes an empty
+     paragraph that Word does not show. (round 29, c169)
+   - `docx`: a floating table with `tblpXSpec="right"` in a file with
+     `w:compat` and no `compatibilityMode` is about 14 px farther right in
+     Word (`libreoffice/docx/tdf97090.docx`, page 1, 13.84). Measure it on
+     the VM with and without `compatibilityMode` before ivy changes
+     `anchorX`. (round 29, c169)
+3. The sheets: a positioned cell draws the inner halves of its collapsed
+   borders a second time, over their smoothed edges. These edges are a
+   little darker than the borders of the other cells. (round 29, c170)
+4. PowerPoint, the charts and SmartArt:
+   - If the run of a Wingdings bullet such as U+272D names a font such as
+     Verdana, PowerPoint draws the box of a missing glyph. ivy draws a
+     bullet. (round 29, c171)
+   - PowerPoint draws the ticks of an axis about 0.3 em of the size of the
+     labels long. ivy does not use that length. (round 29, c171)
+   - ivy moves a child by `custLinFact*` only in a `lin` layout, not in a
+     composite. (round 29, c171)
+   - `poi/pptx/stress022.pptx`: page 41 got a little worse in round 29,
+     from 11.5 to 12.0, and pages 3, 25 and 28 are still over 20. (round 29,
+     c171)
+5. The metafiles:
+   - On a closed figure, GDI+ dashes the closing side back from the start
+     of the figure. When the length of a rectangle is not a whole number of
+     dash periods, GDI+ draws other dashes on its left side than ivy (row
+     tri-rect2 of the probe of round 29). (round 29, c172)
+   - ivy drops the last dash of a pen with the round DashCap when the dash
+     starts less than half a width before a flat end of the figure. GDI+
+     draws it (row round-cut1). (round 29, c172)
+   - ivy reports the triangle DashCap with round or square line caps as not
+     drawn. GDI+ draws it (row tri-roundcaps). (round 29, c172)
+6. LaTeX: ivy starts the first row of an align after text about 1.5 pt
+   lower than pdfLaTeX (`repo/tex/math.tex`). Item 7 of "Decided on
+   2026-12-27, after rounds 28 and 29" waits for this. (round 29, c174)
 
 ## Left by round 27 of the review
 
@@ -825,10 +871,6 @@ the documents that show them.
      c144)
    - Probe in Word whether Word clips or squeezes an art border picture
      that is longer than its side. (round 25, c144)
-   - The Inkscape reference of `emf/testdata/emfplus-custom-caps.emf` is
-     stale, because round 25 made the file again. Make the reference
-     again, or add a row to `test/review/reference-faults.tsv`. Its score
-     of 11.79 against Inkscape means nothing. (round 25, c144)
 6. The review:
    - The colors of code of `test/review/highlight.go` need work on the
      grammars of transit, another repository. The maintainers file it.
@@ -944,10 +986,8 @@ the documents that show them.
    - A General number at -45 degrees is 3 points to the right of where
      Excel prints it.
 5. The metafiles and Visio:
-   - ivy reports DrawDriverString with glyph indexes
-     (`emf/testdata/emfplus-driverstring.emf`) as not drawn.
-   - ivy reports a custom line cap on a pen that is dashed, compound or
-     translucent as not drawn.
+   - ivy reports a translucent paint of an EMF+ pen that is not solid as
+     not drawn.
    - Visio still fails to export the picture of
      `poi/vsd/visio-with-embedded.vsd` on the VM.
 6. LaTeX:
@@ -1850,12 +1890,6 @@ time is for a page at 96 dpi.
    `cssselect2.(*ElementWrapper).IterSubtree` and `roxmltree.parse` (see
    "Work for okage"). Source: `internal/layout` and okage, 2026-12-11, and
    round 28, c161.
-4. Render a far page of a long sheet without a second layout of its part.
-   `countAll` keeps the layouts of the parts after the page that the program
-   asked for, as many as there are free places among the 4 loaded documents
-   (D107). A page farther than these parts lays out its part again. Keeping
-   every layout would hold every row in memory (D55). Source:
-   `internal/layout`, 2026-12-11.
 5. Make the masks of the clips of a sheet cheaper to fill. On 2026-12-11 the
    masks of the clips take about 8 percent of the time of the pages of
    `poi/xls/legal-portrait.xls` and `poi/xls/landscape-a4-drawing.xls`.
@@ -1870,15 +1904,18 @@ time is for a page at 96 dpi.
 7. Take more lines from the galley of D57. Since round 28 the galley keeps
    the lines with an inline image or a formula. It keeps no line that holds
    an inline-block, a footnote call or the placeholder of a positioned box,
-   and no line next to a float. Each part still styles and builds the
-   whole document, which takes 12% to 16% of the CPU of
-   `pg1342-images.html` and `pg24264.txt` on 2 CPUs. Style and build only
-   the elements of a part. Source: D57, 2026-12-11, and round 28, c161.
+   and no line next to a float. Since round 29 a part does not style or
+   build the blocks after it, nor the blocks before it that change no
+   counter, list, pseudo-element, anchor or footnote. On 2 CPUs a document
+   has one part, the count takes the same time, and `pg24264.txt`
+   allocates 98 MB more. Measure the galley on more CPUs. Source: D57,
+   2026-12-11, and rounds 28 and 29, c161 and c168.
 8. Shape again fewer parts of a paragraph. Since round 28 a line that
    starts at a cluster that HarfBuzz marks as unsafe takes the glyphs of the
    parent when the first word shapes the same on its own (`sameStart`). The
    end of a line before a kerned space still shapes again. Source:
    `internal/layout`, 2026-12-11, and round 28, c161.
+
 ## Work for okage
 
 Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.

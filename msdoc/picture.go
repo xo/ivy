@@ -42,6 +42,11 @@ type picture struct {
 	name          string
 	width, height float64
 	pad           float64
+	// rule is the part of the width of the text that a horizontal rule
+	// takes, or 0 for another picture, and ruleAlign the alignment of the
+	// rule: 0 left, 1 center, 2 right.
+	rule      float64
+	ruleAlign int
 }
 
 // media is a file of a picture for the source of the layout.
@@ -115,8 +120,36 @@ func (p *parser) picture(ctx context.Context, c chp) *picture {
 		// a picture without a size shows at the size of its file
 		pic = p.plainPicture(ctx, sh, pics, 0, 0)
 	}
+	if pic != nil {
+		pic.rule, pic.ruleAlign = horizontalRule(sh)
+	}
 	p.pictures[c.picLocation] = pic
 	return pic
+}
+
+// horizontalRule returns the part of the width of the text that the shape
+// takes when it is a horizontal rule, from pctHR in tenths of a percent,
+// and its alignment from alignHR, or 0 for another shape (MS-ODRAW 2.3.4).
+// Word draws a rule at that width, and not at the width of the PICF, as
+// the rules of poi/doc/bug51890.doc show.
+func horizontalRule(sh *odraw.Shape) (float64, int) {
+	const (
+		propRulePercent = 0x0393 // pctHR
+		propRuleAlign   = 0x0394 // alignHR
+		horizRule       = 0x00000800
+		useHorizRule    = 0x08000000
+	)
+	c := odraw.Chain{&sh.Props}
+	bools := c.Value(odraw.PropGroupBools, 0)
+	if bools&useHorizRule == 0 || bools&horizRule == 0 {
+		return 0, 0
+	}
+	pct := min(c.Value(propRulePercent, 1000), 1000)
+	align := int(c.Value(propRuleAlign, 0))
+	if pct == 0 || align > 2 {
+		return 0, 0
+	}
+	return float64(pct) / 1000, align
 }
 
 // picfExtent returns the size in points that the picture of the PICF picf

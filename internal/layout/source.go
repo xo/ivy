@@ -85,8 +85,8 @@ type Source struct {
 	// show an image over the margins of the page, such as a cover page.
 	NoShrink map[string]bool
 
-	// RemoveFakeMargins removes the left and right margins that most of
-	// the paragraphs of a document share, as calibre does when it converts
+	// RemoveFakeMargins removes the left and right margins of the blocks
+	// that hold the paragraphs of a book, as calibre does when it converts
 	// a book. See removeFakeMargins.
 	RemoveFakeMargins bool
 }
@@ -123,7 +123,9 @@ type Splitter interface {
 	// Recut returns the part that takes the place of next, the part after
 	// part, when the probe row of part does not start a page. row is the
 	// first row of the page that holds the probe row of part. The new part
-	// starts at that row and ends where next ends.
+	// starts at that row and ends where next ends. The book also gives a
+	// part as both part and next, with the row that a page of the part
+	// starts at, for the tail of the part from that page (Book.tailPage).
 	Recut(part, next Part, row int) Part
 }
 

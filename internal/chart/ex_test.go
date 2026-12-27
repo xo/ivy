@@ -582,7 +582,7 @@ func TestWaterfallValueLine(t *testing.T) {
 func TestWaterfallLabelGap(t *testing.T) {
 	fall := &plane{c: &Chart{plots: []*plot{{special: "waterfall"}}}}
 	bars := &plane{c: &Chart{plots: []*plot{{}}}}
-	if d := fall.labelGap(axis{}) - bars.labelGap(axis{}); d != waterfallGap {
+	if d := fall.labelGap(axis{}, true) - bars.labelGap(axis{}, true); d != waterfallGap {
 		t.Errorf("expected %g points more room for the labels of a waterfall, got %g", waterfallGap, d)
 	}
 }

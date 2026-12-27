@@ -473,13 +473,29 @@ func nameSections(secs []docSection, sl sectionList) {
 	}
 }
 
-// samePage reports whether the pages of two sections have the same size
-// and margins, so that a continuous section can go on with the page of the
-// section before it. The places of its headers and footers and its title
-// page are those of the section before, as Word keeps the page that the
-// section starts on.
+// samePage reports whether the pages of two sections have the same size,
+// margins and page borders, so that a continuous section can go on with
+// the page of the section before it. The places of its headers and footers
+// and its title page are those of the section before, as Word keeps the
+// page that the section starts on. A continuous section of other page
+// borders takes a page of its own, so that the pages that it starts show
+// its borders, as in the package docx.
 func samePage(a, b sectionPage) bool {
-	return a.page == b.page
+	if a.page != b.page {
+		return false
+	}
+	bordered := func(s sectionPage) bool {
+		for _, br := range s.borders {
+			if !br.none() {
+				return true
+			}
+		}
+		return false
+	}
+	if !bordered(a) && !bordered(b) {
+		return true
+	}
+	return a.borders == b.borders && a.pgbProp == b.pgbProp
 }
 
 // sectionOf returns the index of the section that holds the character cp.

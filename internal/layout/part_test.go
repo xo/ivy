@@ -112,7 +112,11 @@ func (s *partSplitter) Split(path string, _ LineHeights) []Part {
 
 // Recut satisfies the Splitter interface.
 func (s *partSplitter) Recut(part, next Part, row int) Part {
-	s.recuts.Add(1)
+	if part.Path != next.Path {
+		// the book asks for the tail of a part with the part itself
+		// (Book.tailPage), and counts only the probe rows that fail
+		s.recuts.Add(1)
+	}
 	a, _ := partRange(part.Path)
 	_, b := partRange(next.Path)
 	switch {

@@ -163,7 +163,9 @@ func TestCondHTML(t *testing.T) {
 		// the style that the rule makes comes after the styles of the
 		// workbook
 		`td.s1{font-family:"Calibri", sans-serif;font-size:11pt;font-weight:bold;background-color:#ff0000;`,
-		`<td class="s1 n a c"><img class="ic" src="cf/3arrows-2-0.svg"`,
+		// the cell of the marks is positioned, and a block under the
+		// table paints its fill (fillBlock)
+		`<td class="s1 n a c" style="background-color:transparent"><div class="fb" style="top:0pt;right:0pt;left:0pt;height:15pt;background-color:#ff0000"></div><img class="ic" src="cf/3arrows-2-0.svg"`,
 		// the bar of the lowest value is a tenth of the cell
 		`<div class="db" style="left:1.5pt;top:1.5pt;width:4.5pt;height:12pt;background-color:#0000ff"></div><span class="t" style="padding-left:13.5pt">1</span>`,
 	} {

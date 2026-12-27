@@ -812,3 +812,89 @@ func TestGrowText(t *testing.T) {
 		}
 	}
 }
+
+// TestRevPosBackward checks that revPos counts the points in the order of
+// the data model when the forEach walks them back from the last, as
+// PowerPoint gives the box of the layout process4 to the last node (page 28
+// of poi/pptx/stress022.pptx).
+func TestRevPosBackward(t *testing.T) {
+	body := `<dgm:alg type="composite"/><dgm:forEach axis="ch" ptType="node" st="-1" step="-1">` +
+		`<dgm:choose><dgm:if axis="self" func="revPos" op="equ" val="1"><dgm:layoutNode name="last"><dgm:presOf axis="self"/></dgm:layoutNode></dgm:if>` +
+		`<dgm:else><dgm:layoutNode name="other"/></dgm:else></dgm:choose></dgm:forEach>`
+	d := layOut(t, body, 100, 100, dataItem{"a", -1}, dataItem{"b", -1}, dataItem{"c", -1})
+	last := d.named("last")
+	if len(last) != 1 || len(d.named("other")) != 2 {
+		t.Fatalf("%d nodes last and %d other, want 1 and 2", len(last), len(d.named("other")))
+	}
+	if got := last[0].pt.id; got != "n2" {
+		t.Errorf("the last node is %s, want n2", got)
+	}
+}
+
+// TestZOrderOffTie checks that a shape that zOrderOff moves onto the place
+// of the next shape draws over it.
+func TestZOrderOffTie(t *testing.T) {
+	body := `<dgm:alg type="composite"/><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" refType="w"/><dgm:constr type="h" for="ch" refType="h"/>` +
+		`</dgm:constrLst><dgm:layoutNode name="text"><dgm:alg type="tx"/><dgm:shape type="rect" zOrderOff="1" hideGeom="1"/><dgm:presOf axis="ch" ptType="node"/></dgm:layoutNode>` +
+		`<dgm:layoutNode name="back"><dgm:alg type="sp"/><dgm:shape type="ellipse"/></dgm:layoutNode>`
+	p := Parts{Data: root(t, dataXML(dataItem{"a", -1})), Layout: root(t, layoutXML(body))}
+	s, ok := Drawing(p, Options{Width: 100, Height: 50})
+	if !ok {
+		t.Fatal("no drawing")
+	}
+	if i, j := strings.Index(s, `prst="ellipse"`), strings.Index(s, `<a:t>a</a:t>`); i < 0 || j < 0 || j < i {
+		t.Errorf("the text draws under the ellipse: %d, %d", j, i)
+	}
+}
+
+// TestLinMove checks the moves of the nodes of a line: by their own size
+// before their custom scale, by the size of their neighbor, and no farther
+// than the frame of the diagram, as PowerPoint moves the texts of pages 3
+// and 28 of poi/pptx/stress022.pptx.
+func TestLinMove(t *testing.T) {
+	body := `<dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="20"/><dgm:constr type="h" for="ch" forName="node" val="20"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:shape type="rect"/></dgm:layoutNode></dgm:forEach>`
+	pres := func(attrs ...string) string {
+		var sb strings.Builder
+		for i, a := range attrs {
+			fmt.Fprintf(&sb, `<dgm:pt modelId="pn%d" type="pres"><dgm:prSet presAssocID="n%d" presName="node" %s/></dgm:pt>`, i, i, a)
+		}
+		return strings.Replace(dataXML(dataItem{"a", -1}, dataItem{"b", -1}, dataItem{"c", -1}), `</dgm:ptLst>`, sb.String()+`</dgm:ptLst>`, 1)
+	}
+	// a node twice as wide moves by half of its width and by one width
+	// of its neighbor, and the last one moves back by the width of the
+	// node before it
+	d := layOutData(t, body, pres(`custScaleX="200000" custLinFactX="50000" custLinFactNeighborX="100000"`, ``, `custLinFactNeighborX="-100000" custLinFactNeighborY="50000"`), 100, 20)
+	nodes := d.named("node")
+	checkBox(t, nodes[0], 30, 0, 40, 20)
+	checkBox(t, nodes[1], 40, 0, 20, 20)
+	checkBox(t, nodes[2], 40, 0, 20, 20)
+	// a move out of the frame stops at its edge
+	d = layOutData(t, body, pres(``, ``, `custLinFactX="300000"`), 100, 20)
+	checkBox(t, d.named("node")[2], 80, 0, 20, 20)
+}
+
+// TestCompositeShrink checks that the rows of a line whose only children
+// the user made smaller take the sizes of those children and still fill
+// the line, as PowerPoint draws the rows of the layout process4 of page 11
+// of poi/pptx/stress022.pptx.
+func TestCompositeShrink(t *testing.T) {
+	body := `<dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="row" refType="w"/><dgm:constr type="h" for="ch" forName="row" refType="h"/>` +
+		`</dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="row"><dgm:alg type="composite"/><dgm:constrLst>` +
+		`<dgm:constr type="w" for="ch" forName="text" refType="w"/><dgm:constr type="h" for="ch" forName="text" refType="h"/></dgm:constrLst>` +
+		`<dgm:layoutNode name="text"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode></dgm:forEach>`
+	data := strings.Replace(dataXML(dataItem{"a", -1}, dataItem{"b", -1}), `</dgm:ptLst>`,
+		`<dgm:pt modelId="pa" type="pres"><dgm:prSet presAssocID="n0" presName="text" custScaleY="10000"/></dgm:pt>`+
+			`<dgm:pt modelId="pb" type="pres"><dgm:prSet presAssocID="n1" presName="text" custScaleY="30000"/></dgm:pt></dgm:ptLst>`, 1)
+	d := layOutData(t, body, data, 100, 200)
+	rows, texts := d.named("row"), d.named("text")
+	if len(rows) != 2 || len(texts) != 2 {
+		t.Fatalf("%d rows and %d texts, want 2 each", len(rows), len(texts))
+	}
+	checkBox(t, rows[0], 0, 0, 100, 50)
+	checkBox(t, rows[1], 0, 50, 100, 150)
+	checkBox(t, texts[0], 0, 0, 100, 50)
+	checkBox(t, texts[1], 0, 50, 100, 150)
+}

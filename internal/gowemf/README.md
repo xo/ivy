@@ -262,3 +262,14 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     dash cap, started the dashes at the end of the line or at the base of
     a filled arrow, filled the cap over a dashed line, and drew the other
     pens solid. The triangle dash cap is still reported.
+30. `playback_plus_dash.go`, `playback_plus.go`, `playback_plus_caps.go`
+    and `playback.go` draw the triangle dash cap of an EMF+ pen, as GDI+
+    draws it in round 29 of the review. Each dash is one width shorter, as
+    with the round dash cap, and has a triangle half a width long at each
+    end. The ends of an open figure stay flat and cut a triangle that goes
+    past them. The end of a figure under a custom cap takes a triangle.
+    The dashes start again at the start of each figure. On a closed
+    figure, GDI+ draws each dash with the round or the triangle cap one
+    width later than on an open line, and ivy does so too. Before this
+    change, ivy reported the triangle dash cap, and drew the dashes of a
+    closed figure as on an open line.

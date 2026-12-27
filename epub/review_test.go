@@ -161,39 +161,42 @@ func TestImageWiderThanBlock(t *testing.T) {
 	}
 }
 
-// TestFakeMargins checks that the left margin that most of the paragraphs
-// of a document share goes, as calibre removes the fake margins of the
-// license of Project Gutenberg. A heading with another margin and a
-// paragraph of a smaller group keep their margins.
+// TestFakeMargins checks the fake margins of calibre: a block that holds 5
+// paragraphs loses its left margin, and the paragraphs and a group of
+// sibling divs keep their margins.
 func TestFakeMargins(t *testing.T) {
 	const span = `<span style="display: inline-block; width: 40px; height: 20px; background: black"></span>`
 	doc := `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title><style>
-div { margin: 0 0 4px 2em; height: 20px }
-div.h { font-size: 150% }
-p { margin: 0 0 4px 100px; height: 20px }
+div, p { margin: 0 0 4px 2em; height: 20px }
+section { margin-left: 100px }
+p { margin-left: 0 }
+p.i { margin-left: 50px }
 </style></head><body>
-<div class="h">` + span + `</div>
 ` + strings.Repeat(`<div>`+span+`</div>`, 6) + `
-<p>` + span + `</p>
+<section>` + strings.Repeat(`<p>`+span+`</p>`, 4) + `<p class="i">` + span + `</p></section>
 </body></html>`
 	img := ebooktest.RenderPage(t, mustOpen(t, oneDocumentBook(doc)), 0)
-	// the heading keeps its margin of 2em at 22.5px, 45px
-	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, bookArea.Min.Y+4, bookArea.Min.X+40, bookArea.Min.Y+16)); ink != 0 {
-		t.Errorf("expected the heading to keep its margin, got %d pixels of ink at the edge", ink)
-	}
-	// the six divs start at the left edge of the page area
+	// the six divs keep their margin of 2em at 15px, 30px
 	for i := range 6 {
-		y := bookArea.Min.Y + 24*(i+1) + 4
-		if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, y, bookArea.Min.X+30, y+12)); ink != 30*12 {
-			t.Errorf("div %d: expected its block at the left edge, got %d pixels of ink", i, ink)
+		y := bookArea.Min.Y + 24*i + 4
+		if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, y, bookArea.Min.X+25, y+12)); ink != 0 {
+			t.Errorf("div %d: expected it to keep its margin, got %d pixels of ink at the edge", i, ink)
 		}
 	}
-	// the paragraph keeps its margin of 100px
-	y := bookArea.Min.Y + 24*7 + 4
-	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, y, bookArea.Min.X+90, y+12)); ink != 0 {
-		t.Errorf("expected the paragraph to keep its margin, got %d pixels of ink at the edge", ink)
+	// the paragraphs of the section start at the left edge of the page
+	// area
+	for i := range 4 {
+		y := bookArea.Min.Y + 24*(i+6) + 4
+		if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, y, bookArea.Min.X+30, y+12)); ink != 30*12 {
+			t.Errorf("paragraph %d: expected it at the left edge, got %d pixels of ink", i, ink)
+		}
 	}
-	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X+105, y, bookArea.Min.X+135, y+12)); ink != 30*12 {
-		t.Errorf("expected the paragraph after its margin, got %d pixels of ink", ink)
+	// the last paragraph keeps its own margin of 50px
+	y := bookArea.Min.Y + 24*10 + 4
+	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X, y, bookArea.Min.X+45, y+12)); ink != 0 {
+		t.Errorf("expected the last paragraph to keep its margin, got %d pixels of ink at the edge", ink)
+	}
+	if ink := ebooktest.Ink(img, image.Rect(bookArea.Min.X+55, y, bookArea.Min.X+85, y+12)); ink != 30*12 {
+		t.Errorf("expected the last paragraph after its margin, got %d pixels of ink", ink)
 	}
 }

@@ -206,3 +206,64 @@ func areaBox(img image.Image, col color.NRGBA) image.Rectangle {
 	}
 	return box
 }
+
+// TestFillUnderBorders draws a filled cell with thick borders, with and
+// without a picture in it, and compares the borders down the middle of the
+// cell. The cell of the picture is positioned, and its fill must not cover
+// the inner half of its borders, as the merged cells of
+// libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx showed.
+func TestFillUnderBorders(t *testing.T) {
+	thick := Border{Width: 3, Line: "solid"}
+	fill := color.NRGBA{204, 193, 218, 255}
+	styles := []Style{{}, {Fill: fill, Borders: [4]Border{thick, thick, thick, thick}}}
+	column := func(picture bool) []color.NRGBA {
+		t.Helper()
+		sh := &Sheet{Name: "Fill", DefaultColWidth: 100, DefaultRowHeight: 30, Page: DefaultPage}
+		sh.Rows = []Row{
+			{Index: 0, Cells: []Cell{{Col: 0, Text: "a"}, {Col: 3, Text: "b"}}},
+			{Index: 1, Cells: []Cell{{Col: 1, Style: 1}, {Col: 2, Style: 1}}},
+			{Index: 2, Cells: []Cell{{Col: 0, Text: "c"}, {Col: 3, Text: "d"}}},
+		}
+		sh.Merges = []Range{{Row0: 1, Col0: 1, Row1: 1, Col1: 2}}
+		wb := &Workbook{Styles: styles, Sheets: []*Sheet{sh}, Excel: true}
+		if picture {
+			sh.Images = []Image{{Row: 1, Col: 1, DX: 70, DY: 8, Width: 20, Height: 14, Object: "chart1"}}
+			wb.Objects = map[string]layout.Object{"chart1": layers{20, 14}}
+		}
+		src, err := wb.Source(t.Context(), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		book := layout.NewBook(src, layout.BookOptions{FontFiles: officeFonts(t)})
+		page, err := book.Page(t.Context(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := ivy.RenderImage(t.Context(), page, 96, color.White)
+		if err != nil {
+			t.Fatal(err)
+		}
+		box := colorBox(img, fill)
+		if box.Empty() {
+			t.Fatalf("picture %v: expected the fill of the cell", picture)
+		}
+		x := box.Min.X + 10
+		var col []color.NRGBA
+		for y := box.Min.Y - 8; y < box.Max.Y+8; y++ {
+			col = append(col, nrgba(img.At(x, y)))
+		}
+		return col
+	}
+	want, got := column(false), column(true)
+	if len(want) != len(got) {
+		t.Fatalf("expected a fill of %d pixels, got: %d", len(want)-16, len(got)-16)
+	}
+	// the positioned cell of the picture draws the inner halves of its
+	// borders a second time, over their smoothed edges, so a pixel can be
+	// darker, but never lighter
+	for i := range want {
+		if w, g := want[i], got[i]; g.R > w.R || g.G > w.G || g.B > w.B {
+			t.Errorf("pixel %d: expected %v or darker, got: %v", i, w, g)
+		}
+	}
+}

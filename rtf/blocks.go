@@ -1409,6 +1409,19 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 		rs.set("height", pt(h))
 	}
 	out.WriteString(`<tr style="` + attrText(rs.String()) + `">`)
+	// Word puts the text of every cell of a row below the largest top
+	// padding of the row, as a table of Word 2024 on the Windows VM shows,
+	// with a top padding in one cell only
+	top := -1
+	for i, def := range r.cells {
+		if i < len(row.cells) && !def.merged && def.vmerge != 'r' {
+			v := def.pad[2]
+			if v < 0 {
+				v = r.pad[2]
+			}
+			top = max(top, v)
+		}
+	}
 	at := 0
 	if grid {
 		if k := column(edges[0]); k > 0 {
@@ -1478,6 +1491,9 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 				}
 				if v < 0 && k < 2 {
 					v = r.gap
+				}
+				if k == 2 {
+					v = max(v, top)
 				}
 				if k < 2 {
 					// Word draws a border on the line between two cells,

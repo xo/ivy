@@ -248,12 +248,17 @@ func (pl *plane) catLength() float64 {
 // intervals returns the number of major intervals that an axis of a length
 // holds, for labels of the style st and of the width w along the axis.
 // LibreOffice puts the labels of a vertical axis closer than Office, which
-// dense says.
+// dense says. PowerPoint gives an interval of a vertical axis more than
+// 1.21 and at most 1.41 times the size of its labels: the scatter charts
+// of poi/pptx/scatter-chart.pptx that PowerPoint drew on the Windows VM in
+// round 29 of the review, from 60 to 389 points high with labels of 10 and
+// 18 points, hold the values up to 8.2 in 2, 5 or 9 intervals by that
+// rule.
 func intervals(length float64, st textStyle, along bool, w float64, dense bool) int {
 	if along {
 		return int(length / (w + st.size*1.2))
 	}
-	k := 1.5
+	k := 1.1
 	if dense {
 		k = 1.15
 	}
@@ -518,14 +523,36 @@ func (pl *plane) stack(p *plot) (lows, highs [][]float64) {
 // waterfalls that PowerPoint drew in the probes of round 25 of the review.
 const waterfallGap = 3.5
 
-// labelGap returns the room between the axis a and its labels.
-func (pl *plane) labelGap(a axis) float64 {
+// labelGap returns the room between the axis a and its labels. flat says
+// that the axis is horizontal, with its labels above or below it.
+func (pl *plane) labelGap(a axis, flat bool) float64 {
 	g := gapLabel + pl.tickOut(a)
 	if pl.waterfall() {
 		g += waterfallGap
 	}
+	if pl.c.look == lookOffice {
+		k := officeSideGap
+		if flat {
+			k = officeFlatGap
+		}
+		g = max(g, k*a.text.size)
+	}
 	return g
 }
+
+// officeFlatGap and officeSideGap are the room between an axis and its
+// labels in the charts of Office, in ems of the labels, below or above a
+// horizontal axis and beside a vertical one, with or without tick marks.
+// PowerPoint puts the top of the digits of the labels one em below a
+// horizontal axis, and their right side 0.85 to 0.95 em left of a
+// vertical axis, in the scatter charts of 10 and 18 points of
+// poi/pptx/scatter-chart.pptx that it drew on the Windows VM in round 29
+// of the review, and in the chart of 12 points without tick marks of
+// libreoffice/pptx/tdf112089.pptx.
+const (
+	officeFlatGap = 0.68
+	officeSideGap = 0.9
+)
 
 // tickOut returns the length of a tick mark outside of the plot.
 func (pl *plane) tickOut(a axis) float64 {
@@ -580,12 +607,12 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 		_, texts := valueTexts(pl.vs, c.val, pl.fmt1)
 		st := c.val.text
 		if pl.horizontal {
-			valDepth = st.size*lineHeight + pl.labelGap(c.val)
+			valDepth = st.size*lineHeight + pl.labelGap(c.val, true)
 			if len(texts) > 0 {
 				valHalf = t.width(texts[len(texts)-1], st) / 2
 			}
 		} else {
-			valDepth = pl.widest(texts, st) + pl.labelGap(c.val)
+			valDepth = pl.widest(texts, st) + pl.labelGap(c.val, false)
 			valHalf = st.size * lineHeight / 2
 		}
 	}
@@ -602,7 +629,7 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 	if pl.tableOnCats() {
 		catDepth = pl.catL.depth
 	} else if c.cat.shown() {
-		catDepth = pl.catL.depth + pl.labelGap(c.cat)
+		catDepth = pl.catL.depth + pl.labelGap(c.cat, !pl.horizontal)
 		if pl.scatter || !pl.between {
 			st := c.cat.text
 			if pl.horizontal {
@@ -621,9 +648,9 @@ func (pl *plane) margins() (left, top, right, bottom float64) {
 		_, texts := valueTexts(pl.vs2, c.val2, pl.fmt2)
 		st := c.val2.text
 		if pl.horizontal {
-			depth2 = st.size*lineHeight + pl.labelGap(c.val2)
+			depth2 = st.size*lineHeight + pl.labelGap(c.val2, true)
 		} else {
-			depth2 = pl.widest(texts, st) + pl.labelGap(c.val2)
+			depth2 = pl.widest(texts, st) + pl.labelGap(c.val2, false)
 		}
 		if c.val2.title != "" {
 			depth2 += c.val2.titleBlock().lineSize(0)*lineHeight + gapLabel
@@ -1209,7 +1236,7 @@ func (pl *plane) catAxis(at float64) {
 			labelAt = in.x1
 		}
 	}
-	off := pl.labelGap(a)
+	off := pl.labelGap(a, !pl.horizontal)
 	st := a.text
 	l := pl.catL
 	for i, lines := range l.texts {
@@ -1327,7 +1354,7 @@ func (pl *plane) valueAxis(a axis, s scale, format string, at float64, end bool)
 			labelAt = in.y0
 		}
 	}
-	off := pl.labelGap(a)
+	off := pl.labelGap(a, pl.horizontal)
 	for i, txt := range texts {
 		b := block{lines: []string{txt}, st: a.text}
 		switch {

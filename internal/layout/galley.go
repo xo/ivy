@@ -59,6 +59,9 @@ type GalleyOptions struct {
 	// Started, when it is not nil, counts the galleys that start. When no
 	// galley starts, the layout is the layout without the galley.
 	Started *atomic.Int64
+	// Skipped, when it is not nil, counts the blocks that the parts skip
+	// when they style and build the document again.
+	Skipped *atomic.Int64
 }
 
 // galleyOptions holds the options of SetGalleyOptions, or nil.
@@ -85,8 +88,9 @@ func currentGalleyOptions() GalleyOptions {
 // changes the boxes.
 type galleyPlan struct {
 	// rebuild reads, styles and builds the document again, with a font
-	// configuration.
-	rebuild func(fc *FontConfiguration) (*Document, error)
+	// configuration. The elements of skip and their descendants get no
+	// style and no box.
+	rebuild func(fc *FontConfiguration, skip map[*Element]bool) (*Document, error)
 	// tree holds the index of each box in tree order, and the styles and
 	// the elements of the boxes by index.
 	tree galleyTree
@@ -95,6 +99,9 @@ type galleyPlan struct {
 	// budget holds the CPUs that the goroutines of the galley share with
 	// the goroutines of countAll, or is nil (D48).
 	budget cpuBudget
+	// marked is set when markBlocks marked the blocks that a part can
+	// skip.
+	marked bool
 }
 
 // cpuBudget holds a token for each CPU that a set of goroutines can use. A
@@ -145,14 +152,23 @@ type galleyTree struct {
 	// length of the text of the box and of its descendants.
 	end  []int
 	text []int
-	// sum is a hash of the kinds, the tags and the texts of the boxes.
-	sum uint64
+	// hash holds a hash of the kind, the tag and the text of each box.
+	hash []uint64
 }
 
 // galleyBlock is a block that can start a part: the indexes of the block
 // and of the box after its descendants, and the length of its text.
+//
+// own is set when the boxes of the block are all the boxes of its element
+// and of the descendants of its element. A part then skips the element
+// when it styles and builds the document again, and the block is out of
+// the part. still is set when the build of the block changes no state of
+// the build that the blocks after it read, such as a counter, the depth of
+// the quotes or a footnote. Only such a block before the part can be
+// skipped.
 type galleyBlock struct {
 	lo, hi, text int
+	own, still   bool
 }
 
 // treeText returns the length of the text of box and of its descendants.
@@ -164,11 +180,22 @@ func treeText(box *Box) int {
 	return n
 }
 
+// boxHash returns a hash of the kind, the tag and the text of a box.
+func boxHash(box *Box) uint64 {
+	h := fnv.New64a()
+	var buf [24]byte
+	b := strconv.AppendInt(buf[:0], int64(box.Kind), 10)
+	b = append(b, ' ')
+	_, _ = h.Write(b)
+	_, _ = h.Write([]byte(box.ElementTag))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(box.Text))
+	return h.Sum64()
+}
+
 // newGalleyTree returns the boxes of root in tree order.
 func newGalleyTree(root *Box) galleyTree {
 	t := galleyTree{index: map[*Box]int{}}
-	h := fnv.New64a()
-	var buf [24]byte
 	var walk func(box *Box)
 	walk = func(box *Box) {
 		i := len(t.boxes)
@@ -176,22 +203,10 @@ func newGalleyTree(root *Box) galleyTree {
 		t.boxes = append(t.boxes, box)
 		t.styles = append(t.styles, box.Style)
 		t.elements = append(t.elements, box.Element)
-		var img Image
-		if box.ext != nil {
-			img = box.ext.Replacement
-		}
-		t.images = append(t.images, img)
+		t.images = append(t.images, boxImage(box))
 		t.end = append(t.end, 0)
 		t.text = append(t.text, len(box.Text))
-		b := strconv.AppendInt(buf[:0], int64(box.Kind), 10)
-		b = append(b, ' ')
-		b = strconv.AppendInt(b, int64(len(box.Children)), 10)
-		b = append(b, ' ')
-		_, _ = h.Write(b)
-		_, _ = h.Write([]byte(box.ElementTag))
-		_, _ = h.Write([]byte{0})
-		_, _ = h.Write([]byte(box.Text))
-		_, _ = h.Write([]byte{0})
+		t.hash = append(t.hash, boxHash(box))
 		for _, child := range box.Children {
 			walk(child)
 			t.text[i] += t.text[t.index[child]]
@@ -199,8 +214,62 @@ func newGalleyTree(root *Box) galleyTree {
 		t.end[i] = len(t.boxes)
 	}
 	walk(root)
-	t.sum = h.Sum64()
 	return t
+}
+
+// boxImage returns the image of a replaced box, or nil.
+func boxImage(box *Box) Image {
+	if box.ext != nil {
+		return box.ext.Replacement
+	}
+	return nil
+}
+
+// partTree returns the boxes of root, the root of a build of a part, in
+// the tree of the boxes of the pages, plan. The build skipped the blocks
+// whose index skip holds. Each box takes the index of its box in plan,
+// and the slices of the tree have the length of the slices of plan, with
+// nil at the index of a box that the build skipped. It returns false
+// when the boxes differ from the boxes of plan, out of the skipped
+// blocks.
+func partTree(root *Box, plan *galleyTree, skip map[int]bool) (galleyTree, bool) {
+	n := len(plan.boxes)
+	t := galleyTree{
+		index:    make(map[*Box]int, n),
+		boxes:    make([]*Box, n),
+		styles:   make([]*Style, n),
+		elements: make([]*Element, n),
+		images:   make([]Image, n),
+		end:      plan.end,
+		text:     plan.text,
+		hash:     plan.hash,
+	}
+	var walk func(i int, box *Box) bool
+	walk = func(i int, box *Box) bool {
+		if boxHash(box) != plan.hash[i] {
+			return false
+		}
+		t.index[box] = i
+		t.boxes[i] = box
+		t.styles[i] = box.Style
+		t.elements[i] = box.Element
+		t.images[i] = boxImage(box)
+		k := 0
+		for j := i + 1; j < plan.end[i]; j = plan.end[j] {
+			if skip[j] {
+				continue
+			}
+			if k >= len(box.Children) || !walk(j, box.Children[k]) {
+				return false
+			}
+			k++
+		}
+		return k == len(box.Children)
+	}
+	if n == 0 || !walk(0, root) {
+		return t, false
+	}
+	return t, true
 }
 
 // blocks returns the blocks of the tree where a part can start: the
@@ -243,7 +312,7 @@ func splittable(box *Box) bool {
 // layout changes its boxes. rebuild builds the document again. The
 // goroutines of the galley take the CPUs of budget, when it is not nil. A
 // document with less text than two parts gets no plan.
-func (d *Document) prepareGalley(rebuild func(fc *FontConfiguration) (*Document, error), budget cpuBudget) {
+func (d *Document) prepareGalley(rebuild func(fc *FontConfiguration, skip map[*Element]bool) (*Document, error), budget cpuBudget) {
 	if d.part != nil || currentGalleyOptions().Off {
 		return
 	}
@@ -451,6 +520,9 @@ func (d *Document) startGalley(ctx context.Context) {
 	if len(parts) < 2 {
 		return
 	}
+	if !plan.marked {
+		plan.markBlocks(d.lc.styleFor)
+	}
 	fc := d.lc.fontConfig
 	gctx, cancel := context.WithCancel(context.Background())
 	stop := context.AfterFunc(ctx, cancel)
@@ -552,16 +624,31 @@ func (gr *galleyReader) layOut(ctx context.Context, p *galleyPart, fc *FontConfi
 	if p.stopped.Load() {
 		return
 	}
-	doc, err := gr.plan.rebuild(fc)
+	skipBlocks, skipElements := gr.plan.skips(p)
+	doc, err := gr.plan.rebuild(fc, skipElements)
 	if err != nil {
 		return
 	}
-	tree := newGalleyTree(doc.root)
-	if tree.sum != gr.plan.tree.sum || len(tree.boxes) != len(gr.plan.tree.boxes) || galleyFaces(fc) != gr.facesKey {
+	tree, ok := partTree(doc.root, &gr.plan.tree, skipBlocks)
+	if !ok && len(skipBlocks) > 0 {
+		// The build without the blocks differs, such as when the text
+		// around a block joins: build the whole document.
+		if doc, err = gr.plan.rebuild(fc, nil); err != nil {
+			return
+		}
+		tree, ok = partTree(doc.root, &gr.plan.tree, nil)
+	}
+	if !ok || galleyFaces(fc) != gr.facesKey {
 		return
+	}
+	if o := currentGalleyOptions(); o.Skipped != nil && len(tree.index) < len(tree.boxes) {
+		o.Skipped.Add(int64(len(skipBlocks)))
 	}
 	r := &galleyRecorder{reader: gr, part: p, styles: map[*Style]int{}, elements: map[*Element]int{}, images: map[Image]int{}}
 	for i := len(tree.boxes) - 1; i >= 0; i-- {
+		if tree.boxes[i] == nil {
+			continue
+		}
 		r.styles[tree.styles[i]] = i
 		if e := tree.elements[i]; e != nil {
 			r.elements[e] = i
@@ -580,6 +667,103 @@ func (gr *galleyReader) layOut(ctx context.Context, p *galleyPart, fc *FontConfi
 		}
 	})
 	r.flush()
+}
+
+// skips returns the blocks that the build of the part p skips, by the
+// index of the block, and their elements. The build skips each block out
+// of the part whose boxes are all the boxes of its elements, when it is
+// after the part or when it changes no state of the build.
+func (p *galleyPlan) skips(part *galleyPart) (blocks map[int]bool, elements map[*Element]bool) {
+	for _, b := range p.blocks {
+		if !b.own || (b.lo < part.hi && (b.hi > part.lo || !b.still)) {
+			continue
+		}
+		if blocks == nil {
+			blocks, elements = map[int]bool{}, map[*Element]bool{}
+		}
+		blocks[b.lo] = true
+		elements[p.tree.elements[b.lo]] = true
+	}
+	return blocks, elements
+}
+
+// markBlocks sets own and still of the blocks of the plan, with the
+// styles of the elements of the document. It reads the styles and the
+// boxes of the pages, so it runs before the goroutines of the parts.
+func (p *galleyPlan) markBlocks(styleFor *StyleFor) {
+	p.marked = true
+	t := &p.tree
+	// first and last hold the indexes of the first and of the last box of
+	// each element.
+	first, last := map[*Element]int{}, map[*Element]int{}
+	for i, e := range t.elements {
+		if e == nil {
+			continue
+		}
+		if _, ok := first[e]; !ok {
+			first[e] = i
+		}
+		last[e] = i
+	}
+	// in holds the elements of the block that the loop marks, by the
+	// number of the block plus one.
+	in := map[*Element]int{}
+	for k := range p.blocks {
+		b := &p.blocks[k]
+		e := t.elements[b.lo]
+		if e == nil || first[e] != b.lo {
+			continue
+		}
+		own, still := true, true
+		stack := []*Element{e}
+		for len(stack) > 0 && own {
+			el := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			in[el] = k + 1
+			if f, ok := first[el]; ok {
+				if f < b.lo || last[el] >= b.hi {
+					own = false
+				}
+			} else {
+				// An element without a box, such as a footnote, changes
+				// the build, unless display is none.
+				s := styleFor.Get(el, "")
+				if s != nil && Equal(s.Get("display"), displayNone) {
+					continue
+				}
+				still = false
+			}
+			stack = append(stack, el.Children...)
+		}
+		for i := b.lo; i < b.hi && own; i++ {
+			if el := t.elements[i]; el != nil && in[el] != k+1 {
+				own = false
+			}
+			if still && changesBuild(t.boxes[i], t.styles[i]) {
+				still = false
+			}
+		}
+		b.own, b.still = own, own && still
+	}
+}
+
+// changesBuild reports whether the build of a box can change the build of
+// the boxes after it: a pseudo-element, whose content can hold a counter
+// or a quote, a counter, a list item, an anchor or a footnote.
+func changesBuild(box *Box, style *Style) bool {
+	if strings.Contains(box.ElementTag, "::") {
+		return true
+	}
+	if style == nil {
+		return false
+	}
+	for _, name := range [...]string{"counter_reset", "counter_set", "counter_increment"} {
+		if t, ok := style.Get(name).(Tuple); ok && len(t) > 0 {
+			return true
+		}
+	}
+	return tupleHas(style.Get("display"), "list-item") || truthy(style.Get("anchor")) ||
+		isStr(style.Get("float"), "footnote")
 }
 
 // keep removes from the box of index i the descendants that are out of the

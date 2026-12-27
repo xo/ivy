@@ -515,8 +515,11 @@ func inlineLineWidths(lc *layoutContext, box *Box, outer, isLineStart, minimum b
 					// Port: upstream fails to decode a text cut in the middle
 					// of a character. The port cuts at the byte.
 					resumeIndex = min(resumeIndex, len(childText))
-					metrics := SplitFirstLine(childText[resumeIndex:], child.Style, maxWidth,
-						child.JustificationSpacing, isLineStart, true)
+					// Port: upstream has no context of the shaper, see
+					// text_shape_context.go.
+					ctx := textContext(child, len(child.Text)-len(childText)+resumeIndex)
+					metrics := splitFirstLine(childText[resumeIndex:], child.Style, maxWidth,
+						child.JustificationSpacing, isLineStart, true, true, ctx)
 					newResumeIndex, hasNewResume = metrics.ResumeIndex, metrics.HasResume
 					lines = append(lines, orNoLine(metrics.Width))
 					if firstLine {
@@ -1294,7 +1297,7 @@ func trailingSpaceSize(lc *layoutContext, box *Box, hanging bool) float64 {
 		return oldBox.Width - strippedBox.Width
 	}
 	// Stripped text is empty, render spaces to get width.
-	width := SplitFirstLine(box.Text, box.Style, nil, box.JustificationSpacing, true, false).Width
+	width := splitFirstLine(box.Text, box.Style, nil, box.JustificationSpacing, true, false, true, textContext(box, 0)).Width
 	// Remove possible trailing spaces from previous child.
 	if lastParent != nil && len(lastParent.Children) >= 2 {
 		width += trailingSpaceSize(lc, lastParent.Children[len(lastParent.Children)-2], hanging)

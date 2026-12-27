@@ -175,6 +175,9 @@ type Stroke struct {
 	// flat line cap under round dashes, which Play shortens by half a
 	// width (change 29)
 	flatEnds [2]bool
+	// ivy: triDashes says that each dash has a triangle at each end, half
+	// a width long, which Play fills after the stroke (change 30)
+	triDashes bool
 }
 
 // ImageDraw places Source pixels from Image. Transform maps image pixel

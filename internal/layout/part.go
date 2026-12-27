@@ -214,6 +214,27 @@ func (d *Document) Probe(ctx context.Context) (ok bool, row int, err error) {
 	return ok, row, err
 }
 
+// pageStarts returns, for each page that the part keeps, the row that the
+// page starts at, or -1 for a page that does not start at a row, such as a
+// page that starts in the middle of a row. Probe must have laid out the
+// whole part. It returns nil for a document that is not a part.
+func (d *Document) pageStarts() []int {
+	if d.part == nil {
+		return nil
+	}
+	first, last, _, _, _ := d.span(len(d.pages))
+	starts := make([]int, 0, max(0, last-first))
+	for k := first; k < last; k++ {
+		r := d.part.pages[k]
+		if r.first < 0 || r.continued {
+			starts = append(starts, -1)
+			continue
+		}
+		starts = append(starts, r.first)
+	}
+	return starts
+}
+
 // totalPages returns the value of the counter pages for the pages of the
 // current pass: the pages before the document, the pages of the document
 // and the pages after it. A part of a long document counts only the pages
@@ -282,7 +303,7 @@ func (l *bookLines) TextLines(f LineFont, text string, width float64) int {
 	maxWidth := width * lengthsToPixels["pt"]
 	n := 0
 	for n < maxTextLines {
-		m := splitFirstLine(text, style, &maxWidth, 0, true, false, true)
+		m := splitFirstLine(text, style, &maxWidth, 0, true, false, true, nil)
 		n++
 		// a new line at the end of the text makes no line
 		if !m.HasResume || m.ResumeIndex <= 0 || m.ResumeIndex >= len(text) {

@@ -369,6 +369,16 @@ func TestWrapFlowColumns(t *testing.T) {
 			`<p>aaa bbb ccc ddd eee fff ggg hhh</p>`,
 		"aaa@50,50 bbb@50,70 ccc@50,90 ddd@50,110 eee@170,50 fff@170,70 ggg@170,90 hhh@170,110",
 	}, {
+		// The float of the first column is in the second one, from x =
+		// 140 to x = 200 with its distance. The justified lines of
+		// pre-wrap of the first column, on a line grid as in Word, fill
+		// it, and their spaces hang past its end, so they stay beside the
+		// float.
+		"hanging spaces", "",
+		`<p style="white-space: pre-wrap; text-align: justify; -ivy-line-grid: 16.3pt">` +
+			`<span class=f style="-ivy-wrap-flow: both 10px; margin-left: 100px"></span>a bb c dd e ff</p>`,
+		"a bb @50,50.866666666666674 c dd @50,72.6 e ff@50,94.33333333333334",
+	}, {
 		// From right to left, the first column is on the right. The float
 		// cuts the lines from x = 130 to x = 190, and the text of the
 		// second column is at the right of its room.

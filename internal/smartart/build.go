@@ -253,12 +253,22 @@ func (b *builder) forEachNode(n *node, el roxmltree.Node, pt *point) {
 	pts := b.selectPoints(pt, el)
 	hide := attrOr(el, "hideLastTrans", "true")
 	pos, cnt := b.pos, b.cnt
+	// pos and revPos count the points in the order of the data model,
+	// also when a negative step walks them from the end: PowerPoint gives
+	// the box of the layout process4, which walks its nodes back from the
+	// last, to the last node, whose revPos is 1 (page 28 of
+	// poi/pptx/stress022.pptx).
+	steps := strings.Fields(attr(el, "step"))
+	back := len(steps) > 0 && atoiOr(steps[len(steps)-1], 1) < 0
 	b.depth++
 	for i, p := range pts {
 		if (hide == "true" || hide == "1") && isLastTrans(p) {
 			continue
 		}
 		b.pos, b.cnt = i+1, len(pts)
+		if back {
+			b.pos = len(pts) - i
+		}
 		b.content(n, el, p)
 	}
 	b.depth--

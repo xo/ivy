@@ -277,21 +277,34 @@ func (e *Engine) doMultline(name string, numbered bool) {
 		}
 	}
 
+	// ivy: amsmath indents the first line by \multlinegap from the left
+	// margin, and the last line by \multlinegap from the right margin. A
+	// number on the last line follows it after \multlinetaggap. Both are
+	// 10pt (amsmath.sty). pdfLaTeX gives the multline of testmath.tex these
+	// gaps.
+	gap := e.multlineDimen("multlinegap")
 	last := len(lines) - 1
 	var rowBoxes []*boxNode
 	for i, m := range lines {
 		var row []node
 		switch {
-		case i == 0: // first line flush left
+		case i == 0 && last > 0: // first line flush left
+			row = append(row, kernNode{width: gap}, m, e.hfil())
+		case i == 0: // ivy: one line keeps its place
 			row = append(row, m, e.hfil())
-		case i == last: // last line flush right (+ number)
-			row = append(row, e.hfil(), m)
+		case i == last && number != "": // last line flush right, with its number
+			row = append(row, e.hfil(), m, kernNode{width: e.multlineDimen("multlinetaggap")})
+		case i == last: // last line flush right
+			row = append(row, e.hfil(), m, kernNode{width: gap})
 		default: // centred
 			row = append(row, e.hfil(), m, e.hfil())
 		}
 		if i == last && number != "" {
 			// ivy: the number is in \normalfont (ivy_math.go).
-			row = append(row, e.hfil(), e.eqNumberHbox("("+number+")"))
+			if last == 0 {
+				row = append(row, e.hfil())
+			}
+			row = append(row, e.eqNumberHbox("("+number+")"))
 		}
 		rowBoxes = append(rowBoxes, hpackSP(row, packTo, e.hsize))
 	}
@@ -448,4 +461,13 @@ func rowEmpty(r alignRow) bool {
 		}
 	}
 	return true
+}
+
+// multlineDimen returns \multlinegap or \multlinetaggap of amsmath. A name
+// that the document did not define gives 10pt, the value of amsmath.sty.
+func (e *Engine) multlineDimen(name string) int {
+	if v, ok := e.namedDimen(name); ok {
+		return v
+	}
+	return 10 * unity
 }

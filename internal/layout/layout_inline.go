@@ -1585,8 +1585,11 @@ func splitTextBoxWidth(lc *layoutContext, box *Box, availableWidth *float64, ski
 		return nil, 0, false, false
 	}
 	// Port: upstream has no -ivy-hyphenate-limit-lines.
+	// Port: upstream has no context of the shaper, see
+	// text_shape_context.go.
+	ctx := textContext(box, skip)
 	m := splitFirstLine(text, box.Style, availableWidth, box.JustificationSpacing, isLineStart, false,
-		!hyphenLimitReached(lc, box.Style))
+		!hyphenLimitReached(lc, box.Style), ctx)
 	resumeIndex, hasResume = m.ResumeIndex, m.HasResume
 	if hasResume && resumeIndex <= 0 {
 		// Port: upstream asserts that the resume index is not 0. The port
@@ -1598,6 +1601,12 @@ func splitTextBoxWidth(lc *layoutContext, box *Box, availableWidth *float64, ski
 
 	if length > 0 {
 		box = box.CopyWithText(m.Layout.Text)
+		if ctx != nil {
+			// The part of the text takes the runes around it as its
+			// context, for a later split.
+			e := box.ownExtra()
+			e.shapeBefore, e.shapeAfter = ctx.around(box.Text)
+		}
 		box.Width = m.Width
 		box.TextLayout = m.Layout
 		// "The height of the content area should be based on the font,
@@ -2052,6 +2061,9 @@ func addWordSpacingFixed(lc *layoutContext, box *Box, justificationSpacing, xAdv
 		}
 		if nbSpaces -= skip; nbSpaces > 0 {
 			layout := CreateLayout(box.Text, box.Style, nil, box.JustificationSpacing)
+			if box.TextLayout != nil {
+				layout.ctx = box.TextLayout.ctx
+			}
 			layout.FixedSpaces = skip
 			layout.Deactivate()
 			extraSpace := justificationSpacing * float64(nbSpaces)

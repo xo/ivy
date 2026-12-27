@@ -474,7 +474,10 @@ type StyleFor struct {
 }
 
 // newStyleFor is StyleFor.__init__ in weasyprint/css/__init__.py.
-func newStyleFor(html *HTML, sheets []sheetOrigin, presentationalHints bool, ctx *StyleContext, targetCollector *TargetCollector) (*StyleFor, error) {
+//
+// The elements of skip and their descendants get no style, so that the
+// builder makes no box for them. skip is nil for none.
+func newStyleFor(html *HTML, sheets []sheetOrigin, presentationalHints bool, ctx *StyleContext, targetCollector *TargetCollector, skip map[*Element]bool) (*StyleFor, error) {
 	sf := &StyleFor{
 		Context:     ctx,
 		cascaded:    newCascadedStyles(),
@@ -543,9 +546,20 @@ func newStyleFor(html *HTML, sheets []sheetOrigin, presentationalHints bool, ctx
 	var key, cascadedKey []byte
 	var pseudos []string
 	elementIndex := 0
+	// skipped holds the elements of skip and their descendants.
+	var skipped map[*Element]bool
+	if len(skip) > 0 {
+		skipped = map[*Element]bool{}
+	}
 	for element := range html.WrapperElement.IterSubtree() {
 		elementIndex++
 		etreeElement := wrapperElement(element)
+		// Port: upstream styles every element. A part of the galley styles
+		// only the elements of its boxes (D57).
+		if skipped != nil && (skip[etreeElement] || element.Parent != nil && skipped[wrapperElement(element.Parent)]) {
+			skipped[etreeElement] = true
+			continue
+		}
 		var parent *Element
 		var parentStyle *Style
 		if element.Parent != nil {
@@ -3978,6 +3992,11 @@ type ComputedStylesOptions struct {
 	// the 8 pixels of calibre (computeCalibreFontSize). Upstream has no such
 	// option.
 	MediumFontSize float64
+
+	// skip holds the elements that get no style, with their descendants,
+	// or is nil. A part of the galley skips the blocks out of the part
+	// (D57).
+	skip map[*Element]bool
 }
 
 // GetAllComputedStyles is get_all_computed_styles in
@@ -4057,5 +4076,5 @@ func GetAllComputedStyles(html *HTML, opts ComputedStylesOptions) (sf *StyleFor,
 	if m := opts.MediumFontSize; m > 0 && !math.IsInf(m, 0) {
 		styleContext.MediumFontSize = m
 	}
-	return newStyleFor(html, sheets, opts.PresentationalHints, styleContext, opts.TargetCollector)
+	return newStyleFor(html, sheets, opts.PresentationalHints, styleContext, opts.TargetCollector, opts.skip)
 }

@@ -486,7 +486,7 @@ func TestPlayEMFPlusPens(t *testing.T) {
 		{plusPen(2|32, 0, 2, dwords(2, 1), red), "dashed pen with non-flat line caps"},
 		{plusPen(8, 0, 2, dwords(3), red), "clipped miter"},
 		{plusPen(512, 0, 2, dwords(1), red), "alignment"},
-		{plusPen(32|64, 0, 2, dwords(1, 3), red), "dash caps other than round"},
+		{plusPen(32|64, 0, 2, dwords(1, 1), red), "dash caps other than round"},
 		{plusPen(2|32|64, 0, 2, dwords(1, 1, 2), red), "round dash caps with line caps that are not flat or round"},
 		{plusPen(32, 0, 0, dwords(1), red), "dashed zero-width"},
 		{plusPen(0, 4, 2, nil, red), "unit"},

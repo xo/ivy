@@ -141,6 +141,9 @@ type Book struct {
 	toc   map[string][]TOCBookmark
 	// formulas keeps the formulas of MathML of the documents.
 	formulas FormulaCache
+	// fakeMargins keeps the styles with fake margins of the documents
+	// (removeFakeMargins).
+	fakeMargins fakeMargins
 }
 
 // maxRecordings is the number of recorded pages that a book keeps.
@@ -196,6 +199,16 @@ type bookDocument struct {
 	// scale is the scale of the pages of the document, more than 1 when
 	// the book shrinks it (D92), or 0 when it is not known yet.
 	scale float64
+
+	// pageRows holds the row that each page of a part starts at, or -1,
+	// when the layout of the whole part found it (Document.pageStarts).
+	pageRows []int
+	// tail is the part that starts at the page tailFrom of the part and
+	// ends where the part ends, or nil (tailPage). parent is the part of a
+	// tail.
+	tail     *bookDocument
+	tailFrom int
+	parent   *bookDocument
 }
 
 // NewBook returns the book of the documents of src. It reads no document
@@ -417,6 +430,13 @@ func (b *Book) keepLoaded(bd *bookDocument) {
 // it need its end (D55), and the number of pages does not change its
 // layout.
 func (b *Book) setAfter(ctx context.Context, bd *bookDocument) error {
+	if p := bd.parent; p != nil && bd.after < 0 {
+		// A tail ends where its part ends.
+		if err := b.countAfter(ctx, p); err != nil {
+			return err
+		}
+		bd.after = p.after
+	}
 	if bd.after < 0 {
 		doc := bd.doc
 		if !doc.pagesInContent && bd.count < 0 {
@@ -584,6 +604,7 @@ func (b *Book) countAll(ctx context.Context, docs []*bookDocument, next *bookDoc
 		if c.count >= 0 {
 			bd.count = c.count
 			bd.probed, bd.probeOK, bd.probeRow = c.probed, c.ok, c.row
+			bd.pageRows = c.pageRows
 		}
 	}
 	// The kept layouts go before the documents that the program asked for,
@@ -606,6 +627,9 @@ func (b *Book) nextDocument() *bookDocument {
 		return b.docs[0]
 	}
 	last := b.loaded[len(b.loaded)-1]
+	if last.parent != nil {
+		last = last.parent
+	}
 	for i, bd := range b.docs {
 		if bd == last && i+1 < len(b.docs) {
 			return b.docs[i+1]
@@ -682,6 +706,8 @@ type counted struct {
 	before int
 	// taken is the number of lines that the pages took from the galley.
 	taken int
+	// pageRows is what Document.pageStarts gives for a part.
+	pageRows []int
 }
 
 // countAlone lays out a document with fc, and returns its number of pages,
@@ -722,7 +748,7 @@ func (b *Book) countAlone(ctx context.Context, bd *bookDocument, fc *FontConfigu
 	if err != nil {
 		return c
 	}
-	c = counted{count: n, probed: bd.part != nil, ok: ok, row: row, scale: c.scale, taken: doc.lc.lines.taken}
+	c = counted{count: n, probed: bd.part != nil, ok: ok, row: row, scale: c.scale, taken: doc.lc.lines.taken, pageRows: doc.pageStarts()}
 	if before >= 0 {
 		c.doc, c.before = doc, before
 	}
@@ -782,11 +808,16 @@ func (b *Book) build(bd *bookDocument) (*Document, error) {
 // buildGalley is buildTree, and gives a large document the plan of its
 // galley, whose goroutines take the CPUs of budget when it is not nil.
 func (b *Book) buildGalley(path string, etree *Element, before int, part *Part, fc *FontConfiguration, scale float64, budget cpuBudget) (*Document, error) {
-	doc, err := b.buildTree(path, etree, before, part, fc, scale)
+	doc, err := b.buildTree(path, etree, before, part, fc, scale, nil)
 	if err == nil {
 		etree := doc.html.EtreeElement
-		doc.prepareGalley(func(fc *FontConfiguration) (*Document, error) {
-			return b.buildTree(path, etree, before, part, fc, scale)
+		doc.prepareGalley(func(fc *FontConfiguration, skip map[*Element]bool) (*Document, error) {
+			if b.src.RemoveFakeMargins {
+				// The fake margins of an element depend on the styles of
+				// the elements around it.
+				skip = nil
+			}
+			return b.buildTree(path, etree, before, part, fc, scale, skip)
 		}, budget)
 	}
 	return doc, err
@@ -836,8 +867,9 @@ func (b *Book) fetcher() *URLFetcher {
 // and the scale of its pages, which is 1 when it is 0 (D92). When etree is
 // not nil, it holds the elements of the document that an earlier build
 // read. The layout does not change the elements, so the builds on several
-// goroutines can share them (D57).
-func (b *Book) buildTree(path string, etree *Element, before int, p *Part, fc *FontConfiguration, scale float64) (doc *Document, err error) {
+// goroutines can share them (D57). The elements of skip and their
+// descendants get no style and no box. skip is nil for none.
+func (b *Book) buildTree(path string, etree *Element, before int, p *Part, fc *FontConfiguration, scale float64, skip map[*Element]bool) (doc *Document, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			doc, err = nil, fmt.Errorf("%w: panic in %s: %v", ivy.ErrFormat, path, r)
@@ -865,13 +897,16 @@ func (b *Book) buildTree(path string, etree *Element, before int, p *Part, fc *F
 		CounterStyle:        counterStyle,
 		TargetCollector:     targetCollector,
 		MediumFontSize:      b.src.FontSize,
+		skip:                skip,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("styling %s: %w", path, err)
 	}
 	if b.src.RemoveFakeMargins {
-		removeFakeMargins(h.EtreeElement, styleFor)
+		keys := b.fakeMarginKeys(path, h.EtreeElement, styleFor, p == nil)
+		removeFakeMargins(h.EtreeElement, styleFor, keys)
 	}
+	keepBrowserFallbacks(h.EtreeElement, styleFor, fc)
 	root, footnotes, err := BuildFormattingStructure(h, styleFor, BuildOptions{
 		TargetCollector: targetCollector,
 		CounterStyle:    counterStyle,
@@ -936,6 +971,9 @@ func (b *Book) page(ctx context.Context, bd *bookDocument, i int) (*Box, error) 
 	if bd.count >= 0 && i >= bd.count {
 		return nil, ErrNoPage
 	}
+	if box, ok, err := b.tailPage(ctx, bd, i); ok || err != nil {
+		return box, err
+	}
 	ok, err := b.load(ctx, bd, true)
 	if err != nil {
 		return nil, err
@@ -978,6 +1016,49 @@ func (b *Book) page(ctx context.Context, bd *bookDocument, i int) (*Box, error) 
 	bd.failed = true
 	b.ended(bd)
 	return nil, ErrNoPage
+}
+
+// tailPage returns page i of the part bd from its tail, and true, when the
+// layout of the part is not kept and its page i starts at a row. The tail
+// is the part that Splitter.Recut gives from that row to the end of bd. So
+// a page far into a long sheet, after PageCount dropped the layout of its
+// part, lays out its tail and not the pages of the part before it. The
+// tail is one of the loaded documents, and the next pages of the part come
+// from it. It returns false when bd has its layout, or when the page does
+// not start at a row: the book then lays out the whole part.
+func (b *Book) tailPage(ctx context.Context, bd *bookDocument, i int) (*Box, bool, error) {
+	if bd.doc != nil || bd.part == nil || bd.failed || bd.count < 0 || b.src.Splitter == nil {
+		return nil, false, nil
+	}
+	t := bd.tail
+	if t == nil || t.doc == nil || i < bd.tailFrom || t.before != bd.before+bd.tailFrom || t.scale != bd.scale {
+		if i <= 0 || i >= len(bd.pageRows) || bd.pageRows[i] < 0 {
+			return nil, false, nil
+		}
+		next := b.src.Splitter.Recut(*bd.part, *bd.part, bd.pageRows[i])
+		if next.Path == bd.part.Path {
+			return nil, false, nil
+		}
+		if t != nil {
+			b.unload(t)
+		}
+		t = &bookDocument{
+			path: next.Path, count: -1, after: -1, part: &next, source: bd.source, starts: true,
+			before: bd.before + i, scale: bd.scale, parent: bd,
+		}
+		bd.tail, bd.tailFrom = t, i
+	}
+	box, err := b.page(ctx, t, i-bd.tailFrom)
+	switch {
+	case err == nil:
+		return box, true, nil
+	case isStop(err):
+		return nil, true, err
+	}
+	// The tail does not give the page: lay out the whole part.
+	b.unload(t)
+	bd.tail = nil
+	return nil, false, nil
 }
 
 // cmpErr returns err, or def when err is nil.
@@ -1024,6 +1105,9 @@ func (b *Book) count(ctx context.Context, bd *bookDocument) (int, error) {
 			// The layout of the part is complete, so its end is known.
 			ok, row, err := bd.doc.Probe(ctx)
 			bd.probed, bd.probeOK, bd.probeRow = true, ok || err != nil, row
+			if err == nil {
+				bd.pageRows = bd.doc.pageStarts()
+			}
 		}
 		return n, nil
 	case isStop(err):

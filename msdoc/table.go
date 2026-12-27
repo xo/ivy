@@ -1197,8 +1197,25 @@ func rowBorders(rows []tableRow, r int) (above, below float64) {
 }
 
 // paddingOf returns the padding of the cell c of the row t at the side
-// k, top, left, bottom or right, in points.
+// k, top, left, bottom or right, in points. Every cell of a row takes the
+// largest top padding of the row, as Word puts the text of every cell
+// below it: on page 1 of libreoffice/doc/tdf91632-layout-in-cell-d.doc,
+// only the left cell has a top padding, and the text of the right cell
+// starts at the same height.
 func paddingOf(t *tap, c tableCell, k int) float64 {
+	if k != 0 {
+		return sidePadding(t, c, k)
+	}
+	top := sidePadding(t, c, 0)
+	for _, o := range t.cells {
+		top = max(top, sidePadding(t, o, 0))
+	}
+	return top
+}
+
+// sidePadding returns the padding of the cell c of the row t at the side
+// k, in points, from the cell or else from the row.
+func sidePadding(t *tap, c tableCell, k int) float64 {
 	pad := [4]int{0, t.gapHalf, 0, t.gapHalf}[k]
 	switch {
 	case c.hasPadding[k]:

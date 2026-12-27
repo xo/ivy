@@ -410,8 +410,15 @@ func (d *diagram) write() (string, bool) {
 		}
 		shapes[i].st = sty.of(lbl, idx, cnt)
 	}
+	// a shape that zOrderOff moves onto the place of another shape goes
+	// past it: the text of the layout process4, with a zOrderOff of 1,
+	// draws over the arrow that follows it (page 28 of
+	// poi/pptx/stress022.pptx)
 	slices.SortStableFunc(shapes, func(a, b shapeOut) int {
-		return cmp.Compare(a.z, b.z)
+		if c := cmp.Compare(a.z, b.z); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.n.shape.zOrderOff, b.n.shape.zOrderOff)
 	})
 	var w writer
 	w.begin()

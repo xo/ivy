@@ -719,8 +719,9 @@ func breakBefore(row string) string {
 type splitter struct {
 	fs     *memfs.FS
 	sheets map[string]*parted
-	// recuts counts the calls of Recut, for the tests.
-	recuts atomic.Int64
+	// recuts counts the calls of Recut for a probe row that fails, and
+	// tails the calls for the tail of a part, for the tests.
+	recuts, tails atomic.Int64
 }
 
 // The interfaces that splitter satisfies.
@@ -755,7 +756,11 @@ func (s *splitter) Split(path string, lines layout.LineHeights) []layout.Part {
 
 // Recut satisfies the layout.Splitter interface.
 func (s *splitter) Recut(part, next layout.Part, row int) layout.Part {
-	s.recuts.Add(1)
+	if part.Path == next.Path {
+		s.tails.Add(1)
+	} else {
+		s.recuts.Add(1)
+	}
 	p := s.sheetOf(part.Path)
 	if p == nil {
 		return next

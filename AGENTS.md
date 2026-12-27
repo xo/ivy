@@ -138,6 +138,10 @@ question 41.
     and do not write `_ = f.Close()`. The configuration of golangci-lint
     lets errcheck accept an unchecked `Close`. A closure is right only when
     it checks the error, such as in a test.
+15. Do not write a `Claude-Session:` line, or any other link or ID of a
+    claude.ai session, in a commit message, a pull request, an issue, the
+    notes of a release or a comment. Such a line lets a third party link
+    and track the sessions.
 
 When the maintainers answer a new question, the answer becomes a decision,
 and a rule that comes from it goes here.

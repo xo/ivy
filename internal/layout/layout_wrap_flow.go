@@ -307,7 +307,11 @@ func (row *lineRow) after(r room, ltr bool) bool {
 func (lc *layoutContext) avoidRooms(box, containingBlock *Box, row *lineRow) (positionX, positionY, availableWidth float64) {
 	ltr := containingDirection(containingBlock) == "ltr"
 	positionY = box.BorderBoxY()
-	boxWidth, boxHeight := box.BorderWidth(), box.BorderHeight()
+	// The spaces at the end of a line of pre-wrap hang past the end of
+	// its room, as at the end of a column, so a room holds a line that
+	// fits without them, such as a line of a word processor beside a shape
+	// in another column (libreoffice/docx/mixed-orientation.docx).
+	boxWidth, boxHeight := max(box.BorderWidth()-lineHang(lc, box), 0), box.BorderHeight()
 	var chosen room
 	for {
 		lc.spend(1)

@@ -292,17 +292,17 @@ func (l *layout) composite(n *node) {
 	// gx and gy are the room that the growth of n gives its children
 	// around the box without the growth
 	gx, gy := 0.0, 0.0
-	if n.growX > 1 {
+	if n.growX > 0 && n.growX != 1 {
 		bw /= n.growX
 		fx /= n.growX
-		gx = (n.w - bw) / 2
-		ox = gx
+		gx = math.Abs(n.w-bw) / 2
+		ox = (n.w - bw) / 2
 	}
-	if n.growY > 1 {
+	if n.growY > 0 && n.growY != 1 {
 		bh /= n.growY
 		fy /= n.growY
-		gy = (n.h - bh) / 2
-		oy = gy
+		gy = math.Abs(n.h-bh) / 2
+		oy = (n.h - bh) / 2
 	}
 	if ar := parseFloat(n.param("ar", "0"), 0); ar > 0 && bw > 0 && bh > 0 {
 		// the children take the box of the ratio ar in the box of n
@@ -520,8 +520,12 @@ func (l *layout) lin(n *node) {
 			// shrinks with it
 			q *= scale
 		}
-		if !ok || math.IsInf(q, 0) || q < 0 || q > availCross {
+		given := ok && !math.IsInf(q, 0) && q >= 0 && q <= availCross
+		if !given {
 			q = availCross
+		}
+		if d, ok := l.s.defs[key{c, cross}]; ok && d.c.refType == "primFontSz" {
+			given = false
 		}
 		if horz {
 			q *= c.cust.scaleY
@@ -531,7 +535,19 @@ func (l *layout) lin(n *node) {
 		if n.fill > 0 {
 			q /= n.fill
 		}
-		qs[i] = min(q, availCross)
+		// a shape whose constraint gives its size across the line, and
+		// that the user made larger, can be wider than the line:
+		// PowerPoint draws the texts of the layout pyramid2 2.4 times as
+		// wide as their list, and the child texts of the layout process4
+		// 1.33 times as tall as their row (pages 3 and 28 of
+		// poi/pptx/stress022.pptx). The parent texts of the layout list1,
+		// whose height comes from the size of their text, stay in their
+		// row (page 14).
+		limit := availCross
+		if given {
+			limit *= max(1, crossScale(c, horz))
+		}
+		qs[i] = min(q, limit)
 	}
 	// a line that does not fill the box starts where linDir starts it,
 	// unless horzAlign or vertAlign aligns it
@@ -559,9 +575,70 @@ func (l *layout) lin(n *node) {
 		default:
 			x, y, w, h = n.x+off, n.y+n.h-at-ps[i], qs[i], ps[i]
 		}
+		x, y = l.move(n, kids, ps, qs, i, horz, x, y, w, h)
 		l.place(c, x, y, w, h)
 		at += ps[i]
 	}
+}
+
+// crossScale returns the custom scale of c across a line, horizontal or
+// not.
+func crossScale(c *node, horz bool) float64 {
+	if horz {
+		return c.cust.scaleY
+	}
+	return c.cust.scaleX
+}
+
+// move returns the place x, y of the child i of kids, the nodes of the
+// line of n with the sizes ps along it and qs across it, moved as its
+// user moved it. PowerPoint moves a shape by custLinFactX and custLinFactY
+// times its own size before its custom scale, and by custLinFactNeighborX
+// and custLinFactNeighborY times the size of the next node of the line,
+// or of the node before the last one, before its custom scale. It keeps
+// the box w by h of a moved shape in the frame of the diagram. The test
+// files that PowerPoint drew on the Windows VM in round 29 of the review
+// show this: the moves of the texts of the layout pyramid2 of page 3 of
+// poi/pptx/stress022.pptx add up, and the move of a text of the layout
+// process4 of page 28 out of the frame stops at its edge.
+func (l *layout) move(n *node, kids []*node, ps, qs []float64, i int, horz bool, x, y, w, h float64) (float64, float64) {
+	c := kids[i]
+	cu := c.cust
+	if cu.linX == 0 && cu.linY == 0 && cu.nearX == 0 && cu.nearY == 0 {
+		return x, y
+	}
+	j := i + 1
+	if j >= len(kids) {
+		j = i - 1
+	}
+	// own and near give the sizes of c and of its neighbor along x and y,
+	// before their custom scales
+	size := func(k int) (float64, float64) {
+		cs := kids[k].cust
+		along, across := ps[k], qs[k]
+		if horz {
+			return along / cs.scaleX, across / cs.scaleY
+		}
+		return across / cs.scaleX, along / cs.scaleY
+	}
+	ownW, ownH := size(i)
+	nearW, nearH := 0.0, 0.0
+	if j >= 0 {
+		nearW, nearH = size(j)
+	}
+	nx := x + cu.linX*ownW + cu.nearX*nearW
+	ny := y + cu.linY*ownH + cu.nearY*nearH
+	root := n
+	for root.parent != nil {
+		root = root.parent
+	}
+	if nx != x {
+		nx = max(min(nx, root.x+root.w-w), root.x)
+	}
+	if ny != y {
+		ny = max(min(ny, root.y+root.h-h), root.y)
+	}
+	return finite(nx), finite(ny)
 }
 
 // grow makes each composite of kids, the nodes of a line of the sizes ps
@@ -570,18 +647,25 @@ func (l *layout) lin(n *node) {
 // composites share the room that the other nodes leave, as PowerPoint
 // makes the rows of the layout vList3 as tall as their texts that the
 // user made 1.26 to 2.04 times as tall, and keeps the spaces between them
-// (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx).
+// (poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx). When the
+// custom scales only make children smaller, the composites take the sizes
+// of their scaled children and still fill the line: PowerPoint gives the
+// rows of the layout process4 of page 11 of poi/pptx/stress022.pptx,
+// whose texts the user made 0.09 to 0.25 times as tall, 0.16 to 0.42 of
+// the line, in the test files of round 29 of the review.
 func (l *layout) grow(kids []*node, ps []float64, total, room float64, horz bool) float64 {
 	gs := make([]float64, len(kids))
 	pool, grown, fixed := 0.0, 0.0, 0.0
-	larger := false
+	larger, smaller := false, false
 	for i, c := range kids {
 		c.growX, c.growY = 0, 0
 		if c.alg != "composite" {
 			fixed += ps[i]
 			continue
 		}
-		g := 1.0
+		// g is the largest custom scale of the children, which is
+		// below 1 only when each child is smaller
+		g := 0.0
 		for _, k := range c.children {
 			if isConn(k) {
 				continue
@@ -592,16 +676,20 @@ func (l *layout) grow(kids []*node, ps []float64, total, room float64, horz bool
 				g = max(g, k.cust.scaleY)
 			}
 		}
+		if g == 0 {
+			g = 1
+		}
 		gs[i] = g
 		larger = larger || g > 1
+		smaller = smaller || g < 1
 		pool += ps[i]
 		grown += ps[i] * g
 	}
-	if !larger || !(grown > 0) {
+	if !larger && !smaller || !(grown > 0) {
 		return total
 	}
 	f := 1.0
-	if left := room - fixed; grown > left {
+	if left := room - fixed; grown > left || !larger {
 		f = max(left, pool) / grown
 	}
 	total = fixed

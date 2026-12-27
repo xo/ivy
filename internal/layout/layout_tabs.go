@@ -346,6 +346,9 @@ func shiftAfter(parent, tab *Box, dx float64) bool {
 // k of its text.
 func textWidthTo(box *Box, k int) float64 {
 	layout := newTextLayout(box.Style, box.JustificationSpacing, nil)
+	if box.TextLayout != nil {
+		layout.ctx = box.TextLayout.ctx
+	}
 	layout.SetText(box.Text[:min(k, len(box.Text))], false)
 	line, _, _ := layout.FirstLine()
 	return line.Width

@@ -24,8 +24,12 @@ import (
 //     clockwise is a hole in the cap, as on a solid pen. A gap under the
 //     cap leaves the cap filled.
 
-// plusDashCapRound is the round dash cap of MS-EMFPLUS 2.1.1.4.
-const plusDashCapRound = 2
+// plusDashCapRound and plusDashCapTriangle are the round and the
+// triangle dash caps of MS-EMFPLUS 2.1.1.4.
+const (
+	plusDashCapRound    = 2
+	plusDashCapTriangle = 3
+)
 
 // maxDashSpans is the largest number of dashes under a cap that cut a
 // hole in it. A cap over more dashes is filled.
@@ -40,6 +44,24 @@ func flatOrRound(c LineCap) bool { return c == CapFlat || c == CapRound }
 // flatEnd say that the start and the end of each figure keep a flat line
 // cap.
 func roundDashes(s *Stroke, flatStart, flatEnd bool) {
+	shortenDashes(s)
+	s.Cap, s.EndCap = CapRound, 0
+	s.flatEnds = [2]bool{flatStart, flatEnd}
+}
+
+// triangleDashes gives the dashes of s the triangle dash cap. The dashes
+// are as short as round dashes, and the triangles take the place of the
+// round caps. The stroke draws the dashes with flat caps, and
+// fillDashTriangles fills the triangles. GDI+ gives the triangles the
+// same extents as the round caps in round 29 of the review (change 30).
+func triangleDashes(s *Stroke) {
+	shortenDashes(s)
+	s.triDashes = true
+}
+
+// shortenDashes makes each dash of s one width shorter, and the gap after
+// it one width longer.
+func shortenDashes(s *Stroke) {
 	if len(s.Dashes)%2 == 1 {
 		s.Dashes = append(s.Dashes, s.Dashes...)
 	}
@@ -49,8 +71,15 @@ func roundDashes(s *Stroke, flatStart, flatEnd bool) {
 		s.Dashes[i+1] = max(s.Dashes[i+1]+s.Dashes[i]-body, 0)
 		s.Dashes[i] = body
 	}
-	s.Cap, s.EndCap = CapRound, 0
-	s.flatEnds = [2]bool{flatStart, flatEnd}
+}
+
+// dashCapExtent returns how far the cap of each dash of s goes past the
+// end of the dash: half a width for the round and the triangle dash caps.
+func (s *Stroke) dashCapExtent() float64 {
+	if s.Cap == CapRound || s.triDashes {
+		return s.Width / 2
+	}
+	return 0
 }
 
 // trimFlatEnds returns path with the ends of its open figures that keep a
@@ -133,10 +162,7 @@ func dashSpans(s *Stroke, from, to float64, body [2]float64) ([][2]float64, bool
 	if !(period > 0) || !finite(period) || !(from < to) {
 		return nil, false
 	}
-	ext := 0.0
-	if s.Cap == CapRound {
-		ext = s.Width / 2
-	}
+	ext := s.dashCapExtent()
 	var spans [][2]float64
 	for j := math.Floor((from-ext)/period) * period; j < to+ext; j += period {
 		at := j
@@ -173,4 +199,293 @@ func (p *player) anchorScale(s *Stroke) float64 {
 		return s.Width
 	}
 	return max(s.Width, 2*pixel/pen)
+}
+
+// plusCappedDashes strokes path with the pen s, whose dashes have the
+// round or the triangle dash cap, and fills the triangles. The open
+// figures keep the dashes of an open line. On a closed figure, GDI+ draws
+// each dash one width later, as round 29 of the review measured on
+// rectangles. The stroke and the triangles of a translucent pen go onto a
+// layer with the opacity of the paint, so that they do not blend with each
+// other where they overlap.
+func (p *player) plusCappedDashes(r Record, path Path, s *Stroke) (err error) {
+	if s.triDashes && paintTranslucent(&s.Paint) {
+		gb, ok := backendAs[GroupBackend](p.backend)
+		if !ok || s.Paint.Kind != PaintSolid {
+			return p.unsupported(r, "EMF+ triangle dash cap with translucent paint")
+		}
+		opaque := *s
+		opaque.Paint.Color.A = 255
+		if err := gb.BeginGroup(float64(s.Paint.Color.A) / 255); err != nil {
+			return err
+		}
+		defer func() {
+			if e := gb.EndGroup(); err == nil {
+				err = e
+			}
+		}()
+		s = &opaque
+	}
+	open, closed := splitClosed(path)
+	if len(open.Verbs) != 0 && s.flatEnds != ([2]bool{}) {
+		// ivy: change 29
+		var start float64
+		o := *s
+		open, start = trimFlatEnds(open, &o, [2]bool{})
+		o.DashOffset += start
+		return p.strokeCappedDashes(r, open, closed, &o, s.DashOffset, [2]bool{})
+	}
+	return p.strokeCappedDashes(r, open, closed, s, s.DashOffset, [2]bool{})
+}
+
+// strokeCappedDashes strokes the open figures of a path with the pen s,
+// and its closed figures with the dash offset offset less one width, and
+// fills the triangles of a pen with the triangle dash cap. capped says
+// that the start or the end of each open figure has a custom cap.
+func (p *player) strokeCappedDashes(r Record, open, closed Path, s *Stroke, offset float64, capped [2]bool) error {
+	clip := p.plusCurrentClip()
+	if len(open.Verbs) != 0 {
+		if err := p.backend.StrokePath(open, *s, clip); err != nil {
+			return err
+		}
+		if s.triDashes {
+			if err := p.fillDashTriangles(r, open, s, capped, clip); err != nil {
+				return err
+			}
+		}
+	}
+	if len(closed.Verbs) == 0 {
+		return nil
+	}
+	c := *s
+	c.DashOffset = offset - s.Width
+	if err := p.backend.StrokePath(closed, c, clip); err != nil {
+		return err
+	}
+	if s.triDashes {
+		return p.fillDashTriangles(r, closed, &c, [2]bool{}, clip)
+	}
+	return nil
+}
+
+// splitClosed returns the open figures and the closed figures of path.
+func splitClosed(path Path) (open, closed Path) {
+	k := 0
+	for i := 0; i < len(path.Verbs); {
+		j, n, shut := i+1, 1, false
+		for ; j < len(path.Verbs) && path.Verbs[j] != PathMoveTo; j++ {
+			switch path.Verbs[j] {
+			case PathLineTo:
+				n++
+			case PathCubicTo:
+				n += 3
+			case PathClose:
+				shut = true
+			}
+		}
+		out := &open
+		if shut {
+			out = &closed
+		}
+		out.Verbs = append(out.Verbs, path.Verbs[i:j]...)
+		out.Points = append(out.Points, path.Points[k:k+n]...)
+		i, k = j, k+n
+	}
+	return open, closed
+}
+
+// fillDashTriangles fills the triangles of the dashes of s on path. capped
+// says that the start or the end of each open figure has a custom cap.
+func (p *player) fillDashTriangles(r Record, path Path, s *Stroke, capped [2]bool, clip Clip) error {
+	tri, ok := dashTriangles(path, s, capped, p.options.MaxPathPoints)
+	if !ok {
+		return failure(r.Offset, "path points", ErrLimit)
+	}
+	if len(tri.Points) == 0 {
+		return nil
+	}
+	return p.backend.FillPath(tri, NonZero, s.Paint, clip)
+}
+
+// dashTriangles returns the triangles of the triangle dash cap of s on
+// path, as GDI+ draws them in round 29 of the review: one at each end of a
+// dash, which points out of the dash and is half a width long. Each
+// triangle goes on into its dash by a little, so that no seam shows
+// between the two. The ends of an open figure stay flat and cut the
+// triangles that go past them, but a dash takes its triangle at an end
+// that capped names. A closed figure joins its last dash to its first, as the stroke
+// does, and the dashes start again at the start of each figure. It
+// returns false when the triangles need more than limit points.
+func dashTriangles(path Path, s *Stroke, capped [2]bool, limit uint64) (Path, bool) {
+	toPen, ok := invertMatrix(s.Transform)
+	pattern := s.Dashes
+	if !ok || len(pattern) < 2 || len(pattern)%2 != 0 || !(s.Width > 0) {
+		return Path{}, true
+	}
+	period := 0.0
+	for _, v := range pattern {
+		if !(v >= 0) {
+			return Path{}, true
+		}
+		period += v
+	}
+	if !(period > 0) || !finite(period) || !finite(s.DashOffset) {
+		return Path{}, true
+	}
+	half := s.Width / 2
+	b := pathBuilder{limit: limit}
+	sh := shape{&b, s.Transform}
+	// emit adds the triangle at the point at of the pen space, which
+	// points along the unit u, and goes back into its dash by into. room
+	// is the length of the figure past at: a flat end of the figure cuts
+	// the triangle there.
+	emit := func(at, u Point, into, room float64) {
+		if !(room > s.Width*1e-6) {
+			return
+		}
+		n := Point{-u.Y * half, u.X * half}
+		back := Point{at.X - u.X*into, at.Y - u.Y*into}
+		sh.moveTo(Point{back.X + n.X, back.Y + n.Y})
+		sh.lineTo(Point{at.X + n.X, at.Y + n.Y})
+		if room < half {
+			// the side of the cut is narrower than the base by the part of
+			// the triangle that it leaves out
+			f := 1 - room/half
+			tip := Point{at.X + u.X*room, at.Y + u.Y*room}
+			sh.lineTo(Point{tip.X + n.X*f, tip.Y + n.Y*f})
+			sh.lineTo(Point{tip.X - n.X*f, tip.Y - n.Y*f})
+		} else {
+			sh.lineTo(Point{at.X + u.X*half, at.Y + u.Y*half})
+		}
+		sh.lineTo(Point{at.X - n.X, at.Y - n.Y})
+		sh.lineTo(Point{back.X - n.X, back.Y - n.Y})
+		b.close()
+	}
+	figure := func(pts []Point, closed bool) bool {
+		if closed && len(pts) > 0 && pts[len(pts)-1] != pts[0] {
+			pts = append(pts, pts[0])
+		}
+		// the segments of a length, with the length of the figure at the
+		// end of each
+		type seg struct {
+			from, dir Point
+			end, len  float64
+		}
+		var segs []seg
+		total := 0.0
+		for i := 1; i < len(pts); i++ {
+			d := Point{pts[i].X - pts[i-1].X, pts[i].Y - pts[i-1].Y}
+			l := math.Hypot(d.X, d.Y)
+			if !(l > 0) || !finite(l) {
+				continue
+			}
+			total += l
+			segs = append(segs, seg{pts[i-1], Point{d.X / l, d.Y / l}, total, l})
+		}
+		if len(segs) == 0 {
+			return true
+		}
+		if float64(len(pattern))*(total/period+1) > float64(limit) {
+			return false
+		}
+		// at returns the point at t and the direction of the figure there,
+		// from the segment after t for a start, and before it for an end.
+		at := func(t float64, start bool) (Point, Point) {
+			k, _ := slices.BinarySearchFunc(segs, t, func(g seg, t float64) int {
+				if g.end < t || start && g.end == t {
+					return -1
+				}
+				return 1
+			})
+			k = min(k, len(segs)-1)
+			g := segs[k]
+			f := t - (g.end - g.len)
+			return Point{g.from.X + g.dir.X*f, g.from.Y + g.dir.Y*f}, g.dir
+		}
+		into := func(l float64) float64 { return min(s.Width/8, l) }
+		// the room before the start and after the end of the figure: none
+		// at a flat end, and no limit at a capped end or on a closed figure
+		rooms := [2]float64{0, 0}
+		for i := range rooms {
+			if closed || capped[i] {
+				rooms[i] = math.Inf(1)
+			}
+		}
+		startIn, endIn := false, false
+		var firstLen, lastLen float64
+		// a dash that ends or starts within eps of an end of the figure
+		// ends or starts there
+		eps := s.Width * 1e-6
+		pos := -math.Mod(math.Mod(s.DashOffset, period)+period, period)
+		for i := 0; pos < total-eps; i = (i + 2) % len(pattern) {
+			a, e := pos, pos+pattern[i]
+			pos = e + pattern[i+1]
+			if e <= eps {
+				continue
+			}
+			if a <= eps {
+				startIn, firstLen = true, e
+			} else {
+				q, u := at(a, true)
+				emit(q, Point{-u.X, -u.Y}, into(pattern[i]), a+rooms[0])
+			}
+			if e >= total-eps {
+				endIn, lastLen = true, total-a
+			} else {
+				q, u := at(e, false)
+				emit(q, u, into(pattern[i]), total-e+rooms[1])
+			}
+			if b.err {
+				return false
+			}
+		}
+		if startIn && (closed && !endIn || !closed && capped[0]) {
+			q, u := at(0, true)
+			emit(q, Point{-u.X, -u.Y}, into(firstLen), rooms[0])
+		}
+		if endIn && (closed && !startIn || !closed && capped[1]) {
+			q, u := at(total, false)
+			emit(q, u, into(lastLen), rooms[1])
+		}
+		return !b.err
+	}
+	var pts []Point
+	k := 0
+	var cur Point
+	for _, v := range path.Verbs {
+		switch v {
+		case PathMoveTo:
+			if !figure(pts, false) {
+				return Path{}, false
+			}
+			cur = path.Points[k]
+			pts = append(pts[:0], toPen.Apply(cur))
+			k++
+		case PathLineTo:
+			cur = path.Points[k]
+			pts = append(pts, toPen.Apply(cur))
+			k++
+		case PathCubicTo:
+			c1, c2, end := path.Points[k], path.Points[k+1], path.Points[k+2]
+			n := cubicSteps(cur, c1, c2, end)
+			for j := 1; j <= n; j++ {
+				pts = append(pts, toPen.Apply(cubicAt(cur, c1, c2, end, float64(j)/float64(n))))
+			}
+			cur = end
+			k += 3
+		case PathClose:
+			if !figure(pts, true) {
+				return Path{}, false
+			}
+			// a line after the close starts a figure at the start of
+			// the closed one
+			if len(pts) > 0 {
+				pts = append(pts[:0], pts[0])
+			}
+		}
+	}
+	if !figure(pts, false) {
+		return Path{}, false
+	}
+	return b.path, true
 }

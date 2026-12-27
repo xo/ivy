@@ -247,6 +247,9 @@ func (b *builder) buildFormattingStructure(elementTree *Element) (*Box, error) {
 	splitTabs(box)
 	// Port: upstream gets the synthetic small capitals from Pango.
 	splitSmallCaps(box)
+	// Port: Pango shapes each text box by itself. The letters of Arabic
+	// join across the boxes, as in Chromium.
+	setTextContexts(box)
 
 	box.IsForRootElement = true
 	// If this is changed, maybe update weasy.layout.page.make_margin_boxes()

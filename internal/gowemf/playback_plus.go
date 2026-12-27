@@ -855,8 +855,8 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		return nil, p.unsupported(r, "EMF+ pen alignment other than center")
 	case pen.LineStyle > 5:
 		return nil, malformed(r.Offset, "EMF+ line style")
-	case pen.LineStyle != 0 && pen.DashCap != 0 && pen.DashCap != plusDashCapRound:
-		return nil, p.unsupported(r, "EMF+ dash caps other than round")
+	case pen.LineStyle != 0 && pen.DashCap != 0 && pen.DashCap != plusDashCapRound && pen.DashCap != plusDashCapTriangle:
+		return nil, p.unsupported(r, "EMF+ dash caps other than round and triangle")
 	case pen.LineStyle != 0 && pen.Width == 0:
 		return nil, p.unsupported(r, "EMF+ dashed zero-width pen")
 	case pen.Unit != 0 && pen.Unit != 2:
@@ -917,8 +917,12 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 			s.Dashes[i] = d * s.Width
 		}
 		s.DashOffset = pen.DashOffset * s.Width
-		if pen.DashCap == plusDashCapRound {
+		switch pen.DashCap {
+		case plusDashCapRound:
 			roundDashes(s, startCap == CapFlat && caps[0] == nil, endCap == CapFlat && caps[1] == nil)
+		case plusDashCapTriangle:
+			// ivy: change 30
+			triangleDashes(s)
 		}
 	}
 	if !s.Transform.Finite() || !finite(s.DashOffset) {
@@ -960,11 +964,9 @@ func (p *player) plusDraw(r Record, path Path, id uint32, m Matrix) error {
 	if caps[0] != nil || caps[1] != nil {
 		return p.plusDrawCaps(r, path, s, caps)
 	}
-	if s.flatEnds != ([2]bool{}) {
-		// ivy: change 29
-		var start float64
-		path, start = trimFlatEnds(path, s, [2]bool{})
-		s.DashOffset += start
+	if s.Dash != DashSolid && s.dashCapExtent() > 0 {
+		// ivy: changes 29 and 30
+		return p.plusCappedDashes(r, path, s)
 	}
 	return p.backend.StrokePath(path, *s, p.plusCurrentClip())
 }

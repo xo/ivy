@@ -613,6 +613,7 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 	} else {
 		c.w.WriteString("<tr>")
 	}
+	top := rowTop(st, tp, rows, r, cols)
 	next := 0
 	for _, cell := range row.cells {
 		if cell.col > next {
@@ -625,7 +626,7 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 		if cell.rowSpan == 0 {
 			continue
 		}
-		c.cell(st, tp, rows, r, cols, cell, exact)
+		c.cell(st, tp, rows, r, cols, cell, exact, top)
 	}
 	c.w.WriteString("</tr>")
 }
@@ -728,9 +729,27 @@ func cellBorders(tp, tc props, rows []*tableRow, r, cols int, cell *tableCell) m
 	return sides
 }
 
+// rowTop returns the largest top margin of the cells that start in row r
+// of a table, in twips. Word puts the text of every cell of a row below
+// the largest top margin of the row, as on page 1 of
+// libreoffice/doc/tdf91632-layout-in-cell-d.doc, where only the left cell
+// has a top margin.
+func rowTop(st *style, tp props, rows []*tableRow, r, cols int) float64 {
+	top := 0.0
+	for _, cell := range rows[r].cells {
+		if cell.rowSpan == 0 {
+			continue
+		}
+		_, tc := cellProps(st, tp, rows, r, cols, cell)
+		top = max(top, tc.num("mar.top", tp.num("mar.top", 0)))
+	}
+	return top
+}
+
 // cell converts a cell of row r of a table. exact is the height of a row
-// of an exact height in the layout, or 0.
-func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cell *tableCell, exact float64) {
+// of an exact height in the layout, or 0, and top is the largest top
+// margin of the cells of the row, in twips, which every cell takes.
+func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cell *tableCell, exact, top float64) {
 	cs, tc := cellProps(st, tp, rows, r, cols, cell)
 	var s css
 	sides := cellBorders(tp, tc, rows, r, cols, cell)
@@ -750,6 +769,9 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 		}
 		m := tp.num("mar."+side, def)
 		m = tc.num("mar."+side, m)
+		if side == "top" {
+			m = max(m, top)
+		}
 		if m > 0 {
 			s.set("padding-"+side, pt(m/20))
 			if side == "top" || side == "bottom" {

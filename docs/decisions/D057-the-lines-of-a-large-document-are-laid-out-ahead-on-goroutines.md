@@ -390,3 +390,26 @@ of each document of the kinds that use the layout.
 
 On 2 CPUs, the count of `pg24264.txt` went from 3.2 s to 1.6 s, and the
 count of `pg1342-images.html` from 1.3 s to 0.7 s.
+
+## The change of round 29
+
+Round 29 of the review, on 2026-12-27, changed what a part styles and
+builds. The pages stay the same.
+
+1. A part does not style and does not build a block of the plan when the
+   block is out of the part, and the boxes of the block are all the boxes
+   of its element and of the descendants of that element. The part always
+   skips such a block after it. The part skips such a block before it only
+   when the build of the block changes nothing that a later block reads:
+   no counter, no list item, no pseudo-element, no anchor and no footnote.
+2. The part compares its boxes with the boxes of the pages, box by box,
+   without the skipped blocks. This replaces the hash of the whole tree.
+   When the boxes differ, the part builds the whole document again.
+3. A book that removes the fake margins of calibre skips no block,
+   because these margins depend on the elements around an element.
+
+The part of `pg24264.txt` skipped 16,199 blocks. On 2 CPUs, the count of
+`pg24264.txt` and of `pg1342-images.html` did not change more than the
+noise of the runs, about 15%. On 2 CPUs a document has one part only, and
+that part ends at the end of the document. `perf -hash` gave the same
+pixels for every page of 13 long documents with this change alone.

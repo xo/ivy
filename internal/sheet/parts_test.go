@@ -475,3 +475,49 @@ func TestPartsBottomBorder(t *testing.T) {
 	}
 	noRecuts(t, checkParts(t, &Workbook{Styles: styles, Sheets: []*Sheet{sh}, Excel: true}, Options{}))
 }
+
+func TestPartsFarPages(t *testing.T) {
+	// after PageCount, the book keeps the layouts of the first parts only.
+	// A page far into the sheet comes from the tail of its part, which
+	// starts at the page, and its pixels, its page number and the number
+	// of pages of its footer are those of the whole sheet
+	sheets := []*Sheet{mergedSheet(700)}
+	if !raceDetector {
+		sheets = append(sheets, picturesSheet(700))
+	}
+	for _, sh := range sheets {
+		t.Run(sh.Name, func(t *testing.T) {
+			ctx := t.Context()
+			wb := &Workbook{Styles: partStyles(), Sheets: []*Sheet{sh}}
+			whole, err := wb.Source(WithPartPages(ctx, 0), Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := pageHashes(t, whole)
+			src, err := wb.Source(WithPartPages(ctx, 4), Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, _ := src.Splitter.(*splitter)
+			if s == nil {
+				t.Fatal("expected parts")
+			}
+			book := layout.NewBook(src, layout.BookOptions{FontFiles: officeFonts(t)})
+			n, err := book.PageCount(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n != len(want) {
+				t.Fatalf("expected %d pages, got: %d", len(want), n)
+			}
+			for i := n - 1; i >= 0; i-- {
+				if got := pageHash(ctx, t, book, i); got != want[i] {
+					t.Errorf("page %d of %d differs", i+1, n)
+				}
+			}
+			if s.tails.Load() == 0 {
+				t.Error("expected the tails of the parts")
+			}
+		})
+	}
+}

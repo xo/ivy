@@ -78,11 +78,16 @@ func TestFixedTableWord(t *testing.T) {
 }
 
 // TestDashDotStrokedBorder checks that a border of the style dashDotStroked
-// is a dotted line of half its width, which looks like the thin slanted
-// strokes of Word.
+// takes its whole width, as in the layout of Word, and is a solid line of
+// half the tone, which looks like the thin slanted strokes of Word.
 func TestDashDotStrokedBorder(t *testing.T) {
-	if got, _ := border("dashDotStroked 24 auto 0"); got != "1.5pt dotted #000000" {
-		t.Errorf("expected a dotted border of 1.5 points, got %q", got)
+	for _, tt := range []struct{ in, want string }{
+		{"dashDotStroked 24 auto 0", "3pt solid rgba(128,128,128,1.000)"},
+		{"dashDotStroked 8 FF0000 0", "1pt solid rgba(255,128,128,1.000)"},
+	} {
+		if got, _ := border(tt.in); got != tt.want {
+			t.Errorf("border(%q) = %q, want %q", tt.in, got, tt.want)
+		}
 	}
 }
 

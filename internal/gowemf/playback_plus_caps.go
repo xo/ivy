@@ -217,6 +217,7 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 	// their place at the start of each figure. The ends of round dashes
 	// that keep a flat line cap are shorter (change 29)
 	dashed := s.Dash != DashSolid
+	offset := s.DashOffset
 	phase := 0.0
 	if dashed {
 		phase = s.DashOffset - dashOrigin(caps[0], s.Width)
@@ -314,10 +315,7 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 					}
 					// the dashes end at the end of the figure, with
 					// their round caps beyond it
-					ext := 0.0
-					if s.Cap == CapRound {
-						ext = s.Width / 2
-					}
+					ext := s.dashCapExtent()
 					body := [2]float64{math.Inf(-1), place(-dc.BaseInset)}
 					from, to := place(low), body[1]+ext
 					if i == 0 {
@@ -336,11 +334,9 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 					if !ok {
 						holes = nil
 					}
-					if s.Cap == CapRound {
-						// a dash that the cut ends has its round cap
-						// above the cut
-						cut -= s.Width / 2 / scale
-					}
+					// a dash that the cut ends has its round or
+					// triangle cap above the cut
+					cut -= ext / scale
 				}
 				if area < 0 && low < -dc.BaseInset && len(holes) > 0 && segLen > -cut*scale {
 					back := s.Transform.Apply(Point{u.X * cut * scale, u.Y * cut * scale})
@@ -369,7 +365,15 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 		s.DashOffset = phase + math.Hypot(d.X, d.Y)
 	}
 	clip := p.plusCurrentClip()
-	if err := p.backend.StrokePath(trimmed, *s, clip); err != nil {
+	if dashed && s.dashCapExtent() > 0 {
+		// ivy: the closed figures keep their own dashes, and the end of a
+		// figure under a custom cap takes the triangle dash cap (change
+		// 30)
+		open, closed := splitClosed(trimmed)
+		if err := p.strokeCappedDashes(r, open, closed, s, offset, [2]bool{caps[0] != nil, caps[1] != nil}); err != nil {
+			return err
+		}
+	} else if err := p.backend.StrokePath(trimmed, *s, clip); err != nil {
 		return err
 	}
 	for _, d := range draws {

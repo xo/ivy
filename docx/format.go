@@ -827,7 +827,20 @@ func border(v string) (string, float64) {
 	if !ok {
 		color = "#000000"
 	}
+	if f[0] == "dashDotStroked" {
+		color = halfTone(f[2])
+	}
 	return pt(width) + " " + style + " " + color, min(number(f[3], 0), 31)
+}
+
+// halfTone returns the color of CSS of a color of WordprocessingML, such as
+// "FF0000" or "auto" for black, mixed half and half with white.
+func halfTone(v string) string {
+	c := drawingml.Black
+	if n, ok := drawingml.ParseHex(v); ok {
+		c = drawingml.RGBAFrom(n)
+	}
+	return drawingml.RGBA{R: (c.R + 1) / 2, G: (c.G + 1) / 2, B: (c.B + 1) / 2, A: 1}.CSS()
 }
 
 // borderLine returns the width in points and the style of CSS of a border
@@ -849,12 +862,11 @@ func borderLine(v string) (float64, string) {
 	case strings.HasPrefix(f[0], "dot") && !strings.HasPrefix(f[0], "dotDash"):
 		style = "dotted"
 	case f[0] == "dashDotStroked":
-		// Word fills the width of the border with thin slanted strokes,
-		// which look like a gray line of half the width, as the cells of
-		// page 2 of libreoffice/docx/tdf104061-table-section-columns.docx
-		// show. A dotted line of half the width looks the same.
-		style = "dotted"
-		width /= 2
+		// Word fills the whole width of the border with thin slanted
+		// strokes, which look like a line of half the tone, as the cells
+		// of libreoffice/docx/tdf104061-table-section-columns.docx show.
+		// The border takes its whole width in the layout of Word, so
+		// border draws a solid line of half the tone.
 	case strings.HasPrefix(f[0], "dash"):
 		style = "dashed"
 	case strings.HasPrefix(f[0], "basicWide"):

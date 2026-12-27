@@ -149,6 +149,14 @@ func TestRunningSections(t *testing.T) {
 	if secs[1].name != "s1" {
 		t.Errorf("expected the continuous section on the page s1, got %s", secs[1].name)
 	}
+	// a continuous section of other page borders takes a page of its own,
+	// so that the pages that it starts show its borders
+	secs[1].name = "s2"
+	secs[1].page.borders[0] = brc{width: 1, typ: 1, set: true}
+	nameSections(secs, sectionList{{cp: 0, bkc: bkcNewPage}, {cp: 5, bkc: bkcContinuous}})
+	if secs[1].name != "s2" {
+		t.Errorf("expected the continuous section of other page borders on the page s2, got %s", secs[1].name)
+	}
 }
 
 // TestShading checks the colors of the patterns of shading.

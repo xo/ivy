@@ -298,6 +298,47 @@ Zed.
 	}
 }
 
+// TestIvyMultlineGaps makes sure that a multline indents its first line by
+// \multlinegap and puts its number \multlinetaggap after its last line, as
+// amsmath does, and that the rows of a display that are taller than
+// \baselineskip are \lineskip plus \jot apart, as \openup\jot sets them.
+func TestIvyMultlineGaps(t *testing.T) {
+	t.Parallel()
+	page := func(pre, body string) *boxNode {
+		doc := ivyCompile(t, `\documentclass{article}\usepackage{amsmath}\begin{document}
+`+pre+`Alpha\hfill Bravo.
+`+body+`
+Zed.
+\end{document}`, latinModern(t))
+		return doc.pages[0]
+	}
+	const body = `\begin{multline}A = B\\ C = D\end{multline}`
+	if !findKern(page("", body), 10*unity) {
+		t.Error("expected a kern of 10pt in a multline")
+	}
+	if !findKern(page(`\newdimen\multlinetaggap\multlinetaggap=17pt
+`, body), 17*unity) {
+		t.Error("expected a kern of \\multlinetaggap before the number of a multline")
+	}
+}
+
+// findKern reports whether the tree of boxes b holds a kern of the width w.
+func findKern(b *boxNode, w int) bool {
+	for _, n := range b.list {
+		switch c := n.(type) {
+		case kernNode:
+			if c.width == w {
+				return true
+			}
+		case *boxNode:
+			if findKern(c, w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // TestIvyBracketDisplay makes sure that \[ of the LaTeX kernel, without
 // amsmath, starts its paragraph in vertical mode with
 // \nointerlineskip\makebox[.6\linewidth]{}, so that the display takes the

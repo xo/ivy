@@ -134,3 +134,33 @@ func TestRunText(t *testing.T) {
 		t.Errorf("expected the text and the offsets of the units, got %q %v", text, offsets)
 	}
 }
+
+// TestDrawTextStandardGlyphs checks that the glyph indexes of Times New
+// Roman, which the database does not hold, draw their characters with its
+// substitute, and that the glyph indexes of Calibri draw nothing.
+func TestDrawTextStandardGlyphs(t *testing.T) {
+	rec := &runRecorder{}
+	dst, _ := okage.RectFromXYWH(0, 0, 100, 100)
+	pic := &Picture{lim: ivy.Limits{}.WithDefaults(), log: ivy.Config{}.Log()}
+	b := newBackend(t.Context(), rec, dst, pic)
+	b.pic.fonts = newFontSet(nil, officeFonts(t))
+	paint := gowemf.Paint{Kind: gowemf.PaintSolid, Color: color.NRGBA{A: 255}}
+	draw := func(face string, glyphs []uint16) {
+		t.Helper()
+		run := gowemf.TextRun{Font: gowemf.FontRequest{FaceName: face, Height: -10}, Text: glyphs, Glyphs: true, Transform: gowemf.Identity(), Paint: paint}
+		for i := range glyphs {
+			run.Origins = append(run.Origins, gowemf.Point{X: float64(10 * i)})
+			run.Advances = append(run.Advances, 10)
+		}
+		if err := b.DrawText(run, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// "Gl" in the standard order
+	draw("Times New Roman", []uint16{0x2a, 0x4f})
+	draw("Calibri", []uint16{0x2a, 0x4f})
+	draw("Arial", []uint16{0x2a, 300})
+	if len(rec.runs) != 1 || rec.runs[0].Text != "Gl" {
+		t.Fatalf("expected the run \"Gl\", got %+v", rec.runs)
+	}
+}

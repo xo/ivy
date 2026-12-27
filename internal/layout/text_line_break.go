@@ -66,12 +66,14 @@ const (
 	maxShapedBytes = 1 << 22
 )
 
-// shapeKey is the key of a shaped text: the font of a style, the direction
-// and the text.
+// shapeKey is the key of a shaped text: the font of a style, the direction,
+// the text and the runes of its context, which text_shape_context.go
+// gives.
 type shapeKey struct {
-	font string
-	rtl  bool
-	text string
+	font          string
+	rtl           bool
+	text          string
+	before, after string
 }
 
 // shapedText is a text shaped with the fonts of a style, in units of em.
@@ -199,10 +201,22 @@ func isWhite(r rune) bool {
 // shape shapes a text with the fonts of a style, from the cache when it
 // can.
 func (fc *FontConfiguration) shape(text string, style *Style) *shapedText {
+	return fc.shapeIn(text, "", "", style)
+}
+
+// shapeIn is shape for a text with the runes before and after it as the
+// context of the shaper. A text with a context takes no glyphs of a
+// parent and is the parent of no text.
+func (fc *FontConfiguration) shapeIn(text, before, after string, style *Style) *shapedText {
 	rtl := isStr(style.Get("direction"), "rtl")
 	font := fontStyleCacheKey(style, false)
-	key := shapeKey{font, rtl, text}
+	key := shapeKey{font, rtl, text, before, after}
 	if s, ok := fc.shaped[key]; ok {
+		return s
+	}
+	if before != "" || after != "" {
+		s, _ := fc.shapeTextIn(text, before, after, style, rtl)
+		fc.keepShaped(key, s, nil)
 		return s
 	}
 	// A part of the last long text of the font takes its glyphs, in
@@ -223,6 +237,14 @@ func (fc *FontConfiguration) shape(text string, style *Style) *shapedText {
 			fc.keepParent(pkey, p)
 		}
 	}
+	fc.keepShaped(key, s, from)
+	return s
+}
+
+// keepShaped keeps s in the cache of the shaped texts. from is the parent
+// whose glyphs s takes, or nil.
+func (fc *FontConfiguration) keepShaped(key shapeKey, s *shapedText, from *shapedParent) {
+	text := key.text
 	if len(fc.shaped) >= maxShapedTexts || fc.shapedBytes+len(text) > maxShapedBytes {
 		fc.clearShaped()
 	}
@@ -234,7 +256,6 @@ func (fc *FontConfiguration) shape(text string, style *Style) *shapedText {
 		from.counted = fc.shapedGen
 		fc.shapedBytes += len(from.text)
 	}
-	return s
 }
 
 // clearShaped clears the cache of the shaped texts.
@@ -247,7 +268,23 @@ func (fc *FontConfiguration) clearShaped() {
 // shapeText shapes a text. It also returns the text as a parent when later
 // texts can take its glyphs, or nil.
 func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *shapedText, p *shapedParent) {
+	return fc.shapeTextIn(text, "", "", style, rtl)
+}
+
+// shapeTextIn is shapeText for a text with the runes before and after it
+// as the context of the shaper. A text with a context gives no parent.
+func (fc *FontConfiguration) shapeTextIn(text, before, after string, style *Style, rtl bool) (s *shapedText, p *shapedParent) {
 	runes := textRunes(&fc.shapeRunes, text, maxShapedRunes)
+	// all holds the runes of the context around the runes of the text, and
+	// off is the index of the first rune of the text in all.
+	all, off := runes, 0
+	if before != "" || after != "" {
+		all = make([]rune, 0, len(runes)+2*contextRunes)
+		all = append(all, []rune(before)...)
+		off = len(all)
+		all = append(all, runes...)
+		all = append(all, []rune(after)...)
+	}
 	// runeToByte maps the index of each rune, and the end, to its byte.
 	runeToByte := scratch(&fc.shapeBytes, len(runes)+1)
 	offset := 0
@@ -300,9 +337,9 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 		direction = di.DirectionRTL
 	}
 	input := shaping.Input{
-		Text:      runes,
-		RunStart:  0,
-		RunEnd:    len(runes),
+		Text:      all,
+		RunStart:  off,
+		RunEnd:    off + len(runes),
 		Direction: direction,
 		Face:      primary,
 		Size:      fixed.I(int(primary.Upem())),
@@ -334,7 +371,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 				end++
 			}
 		}
-		input.RunStart, input.RunEnd = start, end
+		input.RunStart, input.RunEnd = off+start, off+end
 		start = end
 		paragraphs++
 		for _, item := range fc.segmenter.Split(input, faces) {
@@ -343,7 +380,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 				continue
 			}
 			items = append(items, parentRun{
-				start: int32(item.RunStart), end: int32(item.RunEnd),
+				start: int32(item.RunStart - off), end: int32(item.RunEnd - off),
 				face: item.Face, script: item.Script, dir: item.Direction,
 			})
 			id := m.byFace[item.Face]
@@ -365,12 +402,12 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 			scale := m.widthScale(id)
 			run := shapedRun{id: id, hasID: true, widthScale: scale, ascent: ascent, descent: descent, gap: gap}
 			if cap(glyphs)-len(glyphs) < len(out.Glyphs) {
-				glyphs = make([]shapedGlyph, 0, max(len(out.Glyphs), len(runes)-input.RunStart))
+				glyphs = make([]shapedGlyph, 0, max(len(out.Glyphs), len(runes)+off-input.RunStart))
 			}
 			first := len(glyphs)
 			runIndex := int32(len(s.runs))
 			for _, g := range out.Glyphs {
-				ci := g.TextIndex()
+				ci := g.TextIndex() - off
 				if ci < 0 || ci >= len(runes) {
 					continue
 				}
@@ -459,7 +496,7 @@ func (fc *FontConfiguration) shapeText(text string, style *Style, rtl bool) (s *
 	if cap(items) <= maxScratch {
 		fc.shapeItems = items[:0]
 	}
-	if paragraphs == 1 && !faceless && gaps == 0 && int(runeToByte[len(runes)]) == len(text) {
+	if off == 0 && len(all) == len(runes) && paragraphs == 1 && !faceless && gaps == 0 && int(runeToByte[len(runes)]) == len(text) {
 		p = newShapedParent(text, s, items)
 	}
 	return s, p
@@ -659,6 +696,9 @@ type TextLayout struct {
 	wrapChar bool
 	justify  bool
 	shaped   *shapedText
+	// ctx is the context of the text for the shaper, or nil. See
+	// text_shape_context.go.
+	ctx      *shapeContext
 	attrs    []LogAttr
 	tabWidth float64
 	// autospace holds, for each cluster, whether the space of
@@ -780,7 +820,12 @@ func (l *TextLayout) Reactivate(style *Style) {
 // shapedText returns the shaped text of the layout.
 func (l *TextLayout) shapedText() *shapedText {
 	if l.shaped == nil {
-		l.shaped = l.fc.shape(l.Text, l.Style)
+		if l.ctx != nil {
+			before, after := l.ctx.around(l.Text)
+			l.shaped = l.fc.shapeIn(l.Text, before, after, l.Style)
+		} else {
+			l.shaped = l.fc.shape(l.Text, l.Style)
+		}
 	}
 	return l.shaped
 }
@@ -1470,13 +1515,14 @@ func runeSlice(s string, start, end int) string {
 // the hyphenation. The port takes the patterns of internal/hyphenation,
 // which are shared.
 func SplitFirstLine(text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum bool) FirstLineMetrics {
-	return splitFirstLine(text, style, maxWidth, justificationSpacing, isLineStart, minimum, true)
+	return splitFirstLine(text, style, maxWidth, justificationSpacing, isLineStart, minimum, true, nil)
 }
 
 // splitFirstLine is SplitFirstLine. With autoHyphens false, the line does
 // not hyphenate a word with the patterns of hyphens: auto, because the
-// lines before it reach the limit of hyphenate-limit-lines.
-func splitFirstLine(text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum, autoHyphens bool) FirstLineMetrics {
+// lines before it reach the limit of hyphenate-limit-lines. ctx is the
+// context of the text for the shaper, or nil.
+func splitFirstLine(text string, style *Style, maxWidth *float64, justificationSpacing float64, isLineStart, minimum, autoHyphens bool, ctx *shapeContext) FirstLineMetrics {
 	// See https://www.w3.org/TR/css-text-3/#white-space-property
 	whiteSpace := style.Get("white_space")
 	textWrap := isStrIn(whiteSpace, "normal", "pre-wrap", "pre-line")
@@ -1519,7 +1565,7 @@ func splitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 		}
 		draft := false
 		if wideText != "" {
-			layout, firstLine, resumeIndex, draft = wideDraft(wideText, style, *maxWidth, justificationSpacing)
+			layout, firstLine, resumeIndex, draft = wideDraft(wideText, style, *maxWidth, justificationSpacing, ctx)
 		}
 		if draft {
 			// The text of the wide characters has the first line and the
@@ -1527,6 +1573,7 @@ func splitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 			shortText, text, hasResume = wideText, wideText, true
 		} else {
 			layout = CreateLayout(shortText, style, maxWidth, justificationSpacing)
+			layout.ctx = ctx
 			if shortText != text {
 				// Port: the short text shapes the whole text, which the
 				// next lines take their glyphs from (text_shape_slice.go).
@@ -1561,6 +1608,7 @@ func splitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 		}
 	} else {
 		layout = CreateLayout(text, style, originalMaxWidth, justificationSpacing)
+		layout.ctx = ctx
 		firstLine, resumeIndex, hasResume = layout.FirstLine()
 	}
 
@@ -1732,6 +1780,7 @@ func splitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 			newFirstLineText = firstLineText + firstWordPart
 			hyphenatedFirstLineText = newFirstLineText + hyphenateCharacter
 			newLayout := CreateLayout(hyphenatedFirstLineText, style, maxWidth, justificationSpacing)
+			newLayout.ctx = ctx
 			newFirstLine, _, hasIndex := newLayout.FirstLine()
 			newFirstLineWidth, _ := lineSize(newFirstLine, style)
 			newSpace := *maxWidth - newFirstLineWidth
@@ -1930,8 +1979,9 @@ func shortWideText(text string, width float64) string {
 // The first line must fit in the width. Then each step of SplitFirstLine
 // reads the same characters of this text as of the short text of upstream,
 // and the results are the same.
-func wideDraft(text string, style *Style, maxWidth, justificationSpacing float64) (layout *TextLayout, line *TextLine, resume int, ok bool) {
+func wideDraft(text string, style *Style, maxWidth, justificationSpacing float64, ctx *shapeContext) (layout *TextLayout, line *TextLine, resume int, ok bool) {
 	layout = CreateLayout(text, style, &maxWidth, justificationSpacing)
+	layout.ctx = ctx
 	line, resume, hasResume := layout.FirstLine()
 	if !hasResume || resume >= len(text) {
 		return nil, nil, 0, false

@@ -967,6 +967,7 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 			nested = append(nested, q)
 			continue
 		}
+		afterNested := len(nested) > 0
 		flushNested()
 		if para.pap.ttp && para.end == 0x07 {
 			// the mark of the end of a row, with the properties of the row
@@ -984,10 +985,15 @@ func (p *parser) body(paras []paragraph, section func(b *strings.Builder, para p
 		case rowKeep == 0:
 			rowKeep = 1
 		}
-		inCell := p.inCell
-		p.inCell = true
-		p.writeParagraph(&cell, para)
-		p.inCell = inCell
+		// The empty mark of the end of a cell after a table in the cell
+		// takes no line, as in Word and LibreOffice (page 1 of
+		// poi/doc/bug51890.doc).
+		if !afterNested || para.end != 0x07 || len(para.runs) > 0 {
+			inCell := p.inCell
+			p.inCell = true
+			p.writeParagraph(&cell, para)
+			p.inCell = inCell
+		}
 		if para.end == 0x07 && para.pap.itap <= 1 {
 			cells = append(cells, p.cellHTML(&cell))
 			cell.Reset()
@@ -1541,6 +1547,22 @@ func (p *parser) writeRun(b *strings.Builder, r run) {
 	if r.pic != nil {
 		b.WriteString(`<img src="` + html.EscapeString(r.pic.name) + `" alt=""`)
 		switch pad := r.pic.pad; {
+		case r.pic.rule > 0 && r.pic.width > 0:
+			// a horizontal rule is as wide as its part of the width of
+			// the text of the page, and its alignment places it in the
+			// line, past the ends of the line when it is wider
+			w := r.pic.width
+			if pg := p.page; pg.width > pg.left+pg.right {
+				w = r.pic.rule * float64(pg.width-pg.left-pg.right) / 20
+			}
+			left := fmt.Sprintf("calc(50%% - %.2fpt)", w/2+pad)
+			switch r.pic.ruleAlign {
+			case 0:
+				left = fmt.Sprintf("-%.2fpt", pad)
+			case 2:
+				left = fmt.Sprintf("calc(100%% - %.2fpt)", w+pad)
+			}
+			fmt.Fprintf(b, ` style="width: %.2fpt; height: %.2fpt; margin: -%.2fpt -%.2fpt -%.2fpt %s"`, w+2*pad, r.pic.height+2*pad, pad, pad, pad, left)
 		case r.pic.width > 0 && pad == 0 && r.chp.hpsPos != 0:
 			// the picture of sprmCHpsPos goes up or down from the
 			// baseline, as the equations of

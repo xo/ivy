@@ -511,9 +511,36 @@ func (b *backend) MeasureText(run gowemf.TextRun) (gowemf.TextMetrics, error) {
 	}, nil
 }
 
+// standardFaces are the fonts of Windows whose first glyphs have the
+// standard order of the Macintosh, in which the glyph of a character from
+// U+0020 to U+007E is the code of the character less 29. The fonts of
+// Liberation that take their place (D24) have the same order.
+var standardFaces = []string{"Arial", "Times New Roman", "Courier New"}
+
+// standardGlyphText returns the characters of the glyph indexes glyphs of
+// the font face, when face is one of standardFaces and each glyph is that
+// of a character from U+0020 to U+007E. GDI+ draws such a run of
+// emfplus-driverstring.emf in Times New Roman, and a database without that
+// font draws the characters with its substitute.
+func standardGlyphText(face string, glyphs []uint16) ([]uint16, bool) {
+	face = strings.TrimSpace(face)
+	if !slices.ContainsFunc(standardFaces, func(f string) bool { return strings.EqualFold(f, face) }) {
+		return nil, false
+	}
+	text := make([]uint16, len(glyphs))
+	for i, g := range glyphs {
+		if g < 0x20-29 || g > 0x7e-29 {
+			return nil, false
+		}
+		text[i] = g + 29
+	}
+	return text, true
+}
+
 // DrawText satisfies the gowemf.TextBackend interface. A run of the glyphs of
 // a font that the database does not hold draws nothing, because the indexes
-// of the glyphs belong to that font.
+// of the glyphs belong to that font, unless standardGlyphText gives its
+// characters.
 func (b *backend) DrawText(run gowemf.TextRun, clip gowemf.Clip) error {
 	if err := b.begin(); err != nil {
 		return err
@@ -524,8 +551,12 @@ func (b *backend) DrawText(run gowemf.TextRun, clip gowemf.Clip) error {
 		return nil
 	}
 	if run.Glyphs && !strings.EqualFold(tf.family, strings.TrimSpace(run.Font.FaceName)) {
-		b.skip("glyph indexes of font " + run.Font.FaceName)
-		return nil
+		text, ok := standardGlyphText(run.Font.FaceName, run.Text)
+		if !ok {
+			b.skip("glyph indexes of font " + run.Font.FaceName)
+			return nil
+		}
+		run.Text, run.Glyphs = text, false
 	}
 	// text is the text of the run for a writer of PDF, and offsets holds
 	// the byte of text where each element starts (D58). A run of glyph

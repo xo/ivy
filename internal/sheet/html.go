@@ -1283,7 +1283,7 @@ func (w *writer) css(b *strings.Builder) {
 	// alignment
 	w.styleCSS(b, def, false)
 	b.WriteString("}\n")
-	b.WriteString("td.c{overflow:hidden}\ntd.a{position:relative}\n")
+	b.WriteString("td.c{overflow:hidden}\ntd.a{position:relative}\ndiv.fb{position:absolute;z-index:-1}\n")
 	if w.sh.Headings {
 		b.WriteString("td.hd{padding:0;text-align:center;overflow:hidden;background-color:transparent;border:" +
 			pt(max(0.5, headingBorder*s)) + " solid #000000}\n")
@@ -2408,10 +2408,18 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		if normal && wrap && box.n == 0 && lineH == 0 && shrunk == 0 && len(imgs) == 0 {
 			w.cellWrap(cell, st, band[k:k+colspan])
 		}
+		// fill is the block that paints the fill of a positioned cell
+		// (fillBlock), or ""
+		fill := ""
+		if (len(imgs) > 0 || marks) && st.Fill.A != 0 {
+			fill = w.fillBlock(st, geo, h)
+			inline = append(inline, "background-color:transparent")
+		}
 		if len(inline) > 0 {
 			b.WriteString(` style="` + strings.Join(inline, ";") + `"`)
 		}
 		b.WriteString(">")
+		b.WriteString(fill)
 		over := false
 		if marks {
 			markHeight := w.rowHeight(srcRowp)
@@ -3276,6 +3284,34 @@ func (w *writer) image(p placed) {
 		return
 	}
 	w.imageTag(img, pos)
+}
+
+// fillBlock returns the block that paints the fill of the style st in a
+// cell that holds a picture or a mark, whose position is relative and whose
+// height is h at the scale of the rows, with the borders of geo. In a sheet
+// of Excel, the layout paints the background of such a cell over the
+// collapsed borders of the table, which is positioned for its grid (grid),
+// so the fill covered the inner half of the thick borders of the merged
+// cells of libreoffice/xlsx/cell-anchored-hidden-shapes.xlsx. Excel paints
+// the borders over the fill. The block takes the place of the background:
+// it covers the cell to the middle of its borders, as the background does,
+// under the table (z-index -1). It has the height of the cell, because the
+// layout places the positioned boxes of a cell before the cell takes the
+// height of its row.
+func (w *writer) fillBlock(st, geo *Style, h float64) string {
+	s := w.scale
+	var half [4]float64
+	for k, bd := range geo.Borders {
+		switch {
+		case bd.Width > 0:
+			half[k] = w.borderWidth(bd, s) / 2
+		case w.sh.Gridlines:
+			half[k] = max(0.5, 0.5*s) / 2
+		}
+	}
+	// 0 - v, and not -v, so that a side without a border is 0 and not -0
+	return `<div class="fb" style="top:` + pt(0-half[0]) + ";right:" + pt(0-half[1]) + ";left:" + pt(0-half[3]) +
+		";height:" + pt(h*s) + ";background-color:" + hex(st.Fill) + `"></div>`
 }
 
 // side returns the property of the place of a picture across its cell:

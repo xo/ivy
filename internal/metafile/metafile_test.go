@@ -316,9 +316,23 @@ func TestGlyphText(t *testing.T) {
 	if n := dark(pm); n < 50 {
 		t.Errorf("glyphs with their text: %d dark pixels, want 50 or more", n)
 	}
-	// without the text, the indexes of Arial are not drawn
+	// without the text, the indexes of Arial draw their characters, "HI",
+	// because Arial has the standard order of glyphs
 	e = fixture.NewEMF(100, 100)
 	e.Select(e.Font(-60, 400, false, "Arial"))
+	e.Transparent()
+	e.TextColor(black)
+	pm, err = render(t, glyphs(e).Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := dark(pm); n < 50 {
+		t.Errorf("glyphs of Arial alone: %d dark pixels, want 50 or more", n)
+	}
+	// the indexes of a font that the program does not have, and whose order
+	// is not known, are not drawn
+	e = fixture.NewEMF(100, 100)
+	e.Select(e.Font(-60, 400, false, "No Such Face"))
 	e.Transparent()
 	e.TextColor(black)
 	pm, err = render(t, glyphs(e).Bytes())

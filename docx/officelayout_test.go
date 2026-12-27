@@ -249,3 +249,17 @@ func TestVMLPicture(t *testing.T) {
 		}
 	}
 }
+
+// TestRowTopMargin checks that every cell of a row takes the largest top
+// margin of the row, as Word 2024 on the Windows VM puts the text of every
+// cell below it.
+func TestRowTopMargin(t *testing.T) {
+	doc := `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>` +
+		`<w:tc><w:tcPr><w:tcMar><w:top w:w="720" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:r><w:t>Left</w:t></w:r></w:p></w:tc>` +
+		`<w:tc><w:tcPr><w:tcMar><w:top w:w="100" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:tc>` +
+		`</w:tr></w:tbl>`
+	html, _ := convertHTML(t, fixture.DOCX(doc))
+	if n := strings.Count(html, "padding-top: 36pt"); n != 2 {
+		t.Errorf("expected 2 cells with a top margin of 36 points, got %d:\n%s", n, html)
+	}
+}
