@@ -95,3 +95,34 @@ func BenchmarkSceneText(b *testing.B) {
 		renderScene(b, s, w, h)
 	}
 }
+
+// TestFigureBackdrop checks that a figure with a Backdrop shows its fill
+// where it is on the backdrop, as a shape with useBgFill shows the
+// gradient of the background of the slide: the turned square in the middle
+// draws the colors of the gradient around it.
+func TestFigureBackdrop(t *testing.T) {
+	const w, h = 300, 75
+	bg := Paint{Kind: PaintGradient, Gradient: Gradient{Stops: []Stop{
+		{Pos: 0, Color: RGBA{R: 1, A: 1}},
+		{Pos: 1, Color: RGBA{B: 1, A: 1}},
+	}}}
+	page, _ := okage.RectFromXYWH(0, 0, w, h)
+	square, _ := okage.RectFromXYWH(0, 0, 30, 30)
+	plain := NewScene(ivy.Config{})
+	plain.AddFigure(&Figure{Transform: okage.IdentityTransform(), W: w, H: h, Paths: []Path{{Path: okage.PathFromRect(page)}}, Fill: bg})
+	shown := NewScene(ivy.Config{})
+	shown.AddFigure(&Figure{Transform: okage.IdentityTransform(), W: w, H: h, Paths: []Path{{Path: okage.PathFromRect(page)}}, Fill: bg})
+	shown.AddFigure(&Figure{
+		Transform: ShapeTransform(135, 22, 30, 30, 30, false, false),
+		W:         30, H: 30,
+		Paths:    []Path{{Path: okage.PathFromRect(square)}},
+		Fill:     bg,
+		Backdrop: &page,
+	})
+	a, b := renderScene(t, plain, w, h), renderScene(t, shown, w, h)
+	for i := range a {
+		if d := int(a[i]) - int(b[i]); d > 8 || d < -8 {
+			t.Fatalf("byte %d: got %d, want %d of the backdrop", i, b[i], a[i])
+		}
+	}
+}

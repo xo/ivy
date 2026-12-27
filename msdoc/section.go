@@ -533,6 +533,20 @@ func (p *parser) expandBreaks() bool {
 	return len(dop) > 9 && dop[9]&0x20 != 0
 }
 
+// shrinkSpaces reports whether Word shrinks the spaces of a justified line
+// before it breaks the line earlier: a file of Word 6 or Word 95 with the
+// flag fDntBlnSbDbWid of the Copts60 of the Dop, bit 7 of its byte 9
+// (MS-DOC 2.7.2), which does not balance the widths of the characters of
+// one byte and two bytes. The Dop of Word 6 and Word 95 has the Copts60 at
+// the same place. Word 2024 on the Windows VM breaks the lines of
+// poi/doc/bug51944.doc, a file of Word 95 with the flag, as ivy does only
+// when the flag is off. Most files of Word 97 set the flag too, and Word
+// keeps their spaces (poi/doc/64132.doc).
+func (p *parser) shrinkSpaces() bool {
+	dop := p.s.part(fcDop)
+	return p.s.fib.nFib < nFibWord97 && len(dop) > 9 && dop[9]&0x80 != 0
+}
+
 // noExtLeading reports whether Word leaves the external leading of the
 // fonts out of the height of a line: the flag fNoExtLeading of the Copts80
 // of the Dop, bit 3 of its byte 86 (MS-DOC 2.7.3). The package does not

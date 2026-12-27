@@ -30,6 +30,13 @@ type cellStyle struct {
 	text    RunStyle
 }
 
+// rowParts and colParts are the parts of a table style that cover one row
+// or one column of the table.
+var (
+	rowParts = map[string]bool{"band1H": true, "band2H": true, "lastRow": true, "firstRow": true}
+	colParts = map[string]bool{"band1V": true, "band2V": true, "lastCol": true, "firstCol": true}
+)
+
 // tablePart is a part of a table style, such as a:firstRow.
 type tablePart struct {
 	fill Opt[Paint]
@@ -92,7 +99,11 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 		return
 	}
 	var list ListStyle
-	if t.TextStyle != nil {
+	if t.TableTextStyle != nil {
+		if s := t.TableTextStyle(); s != nil {
+			list = *s
+		}
+	} else if t.TextStyle != nil {
 		if s := t.TextStyle(nil); s != nil {
 			list = *s
 		}
@@ -124,7 +135,19 @@ func (t *Tree) table(tbl roxmltree.Node, m okage.Transform, w, h float64, pics P
 			if cells > maxTableCells {
 				break
 			}
-			style := cellStyleAt(parts, flags, ri, col, len(rows), len(cols))
+			// the borders of the table style at the edges of a cell that
+			// spans rows or columns are those of its last row or column:
+			// PowerPoint 2024 draws the right border of the table at a cell
+			// of gridSpan="2" that ends in the last column
+			// (libreoffice/pptx/tdf135843-inside-h.pptx)
+			lastCol, lastRow := col, ri
+			if v, ok := number(attr(c, "gridSpan", "")); ok && v > 1 {
+				lastCol += min(int(min(v, maxSpan)), 1+mergedAfter(tcs[col+1:])) - 1
+			}
+			if v, ok := number(attr(c, "rowSpan", "")); ok && v > 1 {
+				lastRow += int(min(v, maxSpan)) - 1
+			}
+			style := cellStyleAt(parts, flags, ri, col, lastRow, lastCol, len(rows), len(cols))
 			cell := t.cell(c, &style, &list, pics)
 			cell.ColSpan = min(cell.ColSpan, 1+mergedAfter(tcs[col+1:]))
 			row.Cells = append(row.Cells, cell)
@@ -164,8 +187,9 @@ func mergedAfter(tcs []roxmltree.Node) int {
 }
 
 // cellStyleAt returns the style of the cell in the row r and the column c
-// of a table of rows by cols, from the parts of its table style.
-func cellStyleAt(parts map[string]*tablePart, f tableFlags, r, c, rows, cols int) cellStyle {
+// of a table of rows by cols, from the parts of its table style. The cell
+// ends in the row r2 and the column c2.
+func cellStyleAt(parts map[string]*tablePart, f tableFlags, r, c, r2, c2, rows, cols int) cellStyle {
 	var s cellStyle
 	if parts == nil {
 		return s
@@ -197,19 +221,24 @@ func cellStyleAt(parts map[string]*tablePart, f tableFlags, r, c, rows, cols int
 		}
 		s.fill.over(p.fill)
 		s.text.Over(&p.text)
-		// a border of the table is an outside border at the edge, and an
-		// inside border between two cells
+		// a border of a part is an outside border at the edge of the part,
+		// and an inside border between two of its cells. A part of a row,
+		// such as a:lastRow, has its top and its bottom at each of its
+		// cells, and a part of a column has its left and its right there:
+		// PowerPoint 2024 draws the top of a:lastRow of "Medium Style 4"
+		// 2 points wide, over the inside border of a:wholeTbl
 		left, top, right, bottom := p.borders[0], p.borders[1], p.borders[2], p.borders[3]
-		if c > 0 {
+		row, col := rowParts[name], colParts[name]
+		if c > 0 && !col {
 			left = p.borders[5]
 		}
-		if c < cols-1 {
+		if c2 < cols-1 && !col {
 			right = p.borders[5]
 		}
-		if r > 0 {
+		if r > 0 && !row {
 			top = p.borders[4]
 		}
-		if r < rows-1 {
+		if r2 < rows-1 && !row {
 			bottom = p.borders[4]
 		}
 		s.borders[0].over(left)
@@ -613,6 +642,7 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 	// span of rows leaves free
 	busy := make([]int, len(tab.Cols))
 	heights := rowHeights(tab)
+	edges := collapsedBorders(tab)
 	// ends holds the rows where a cell with a span of rows ends
 	ends := make([]bool, len(tab.Rows))
 	for ri, r := range tab.Rows {
@@ -655,7 +685,7 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 			if cellHeight && rows == 1 {
 				least = max(r.Height-c.Insets[1]-c.Insets[3], 0)
 			}
-			writeCell(&sb, c, cw, ch, least, theme)
+			writeCell(&sb, c, cw, ch, least, edges[ri][i], theme)
 		}
 		sb.WriteString("</tr>")
 	}
@@ -686,6 +716,90 @@ func outerBorders(tab *Table) (left, top float64) {
 	return left, top
 }
 
+// borderWidth returns the width of a border in the layout, or 0 if it is
+// not drawn.
+func borderWidth(l *Line) float64 {
+	if l == nil || !l.Visible() {
+		return 0
+	}
+	return max(l.Width, 0.5)
+}
+
+// collapsedBorders returns, for each cell of each row of a table, the
+// width of its left, top, right and bottom borders in the collapsed
+// borders of CSS: the widest of its own border and of the borders of the
+// cells next to it on that side. The layout puts half of that width in the
+// cell. The cells go in the grid as Table.html puts them.
+func collapsedBorders(tab *Table) [][][4]float64 {
+	edges := make([][][4]float64, len(tab.Rows))
+	cols := len(tab.Cols)
+	// busy holds, for each column, the first row that a cell above with a
+	// span of rows leaves free. at holds the row and the index of the cell
+	// in the column, and end the last row of that cell.
+	type place struct{ r, i int }
+	busy := make([]int, cols)
+	at := make([]place, cols)
+	end := make([]int, cols)
+	for x := range end {
+		end[x] = -1
+	}
+	width := func(p place, side int) float64 {
+		return borderWidth(tab.Rows[p.r].Cells[p.i].Borders[side])
+	}
+	grow := func(p place, side int, w float64) {
+		e := &edges[p.r][p.i][side]
+		*e = max(*e, w)
+	}
+	for ri, r := range tab.Rows {
+		edges[ri] = make([][4]float64, len(r.Cells))
+		for i, c := range r.Cells {
+			for side, l := range c.Borders {
+				edges[ri][i][side] = borderWidth(l)
+			}
+		}
+		col := 0
+		var placed []int
+		for i, c := range r.Cells {
+			for col < cols && busy[col] > ri {
+				col++
+			}
+			span := min(max(c.ColSpan, 1), cols-min(col, cols))
+			rows := min(max(c.RowSpan, 1), len(tab.Rows)-ri)
+			p := place{ri, i}
+			for x := col; x < col+span; x++ {
+				// the cell above
+				if end[x] == ri-1 {
+					a := at[x]
+					grow(a, 3, width(p, 1))
+					grow(p, 1, width(a, 3))
+				}
+				busy[x], at[x], end[x] = ri+rows, p, ri+rows-1
+			}
+			if span > 0 {
+				placed = append(placed, col, col+span-1)
+			}
+			col += span
+		}
+		// the cells on the left and on the right, which can be cells
+		// above with a span of rows
+		for k := 0; k < len(placed); k += 2 {
+			x0, x1 := placed[k], placed[k+1]
+			p := at[x0]
+			if x0 > 0 && end[x0-1] >= ri {
+				a := at[x0-1]
+				grow(a, 2, width(p, 0))
+				grow(p, 0, width(a, 2))
+			}
+			if x1+1 < cols && end[x1+1] >= ri && at[x1+1].r < ri {
+				a := at[x1+1]
+				grow(a, 0, width(p, 2))
+				grow(p, 2, width(a, 0))
+			}
+		}
+	}
+	return edges
+}
+
 // rowHeights returns the heights of the rows of a table, for the length of
 // the lines of a vertical text: the height of the row in the file, or the
 // height of the text of its horizontal cells, if it is more. A row grows
@@ -708,8 +822,8 @@ func rowHeights(tab *Table) []float64 {
 
 // writeCell writes a cell as an element td. w and h are the size of the
 // columns and the rows of the cell. least is the least height of the text
-// of the cell, or 0.
-func writeCell(sb *strings.Builder, c *TableCell, w, h, least float64, theme *Theme) {
+// of the cell, or 0. edges are the widths of its collapsed borders.
+func writeCell(sb *strings.Builder, c *TableCell, w, h, least float64, edges [4]float64, theme *Theme) {
 	sb.WriteString("<td")
 	if c.ColSpan > 1 {
 		fmt.Fprintf(sb, ` colspan="%d"`, min(c.ColSpan, maxSpan))
@@ -725,18 +839,25 @@ func writeCell(sb *strings.Builder, c *TableCell, w, h, least float64, theme *Th
 		anchor = "bottom"
 	}
 	// PowerPoint draws a border on the line of the grid, over the inset of
-	// the cell, and the collapsed border of CSS puts half of it in the
-	// cell. So the padding is the inset without half of the border. An
-	// inset that is narrower than half of the border gives the rest to a
-	// negative margin of the text.
+	// the cell. The collapsed border of CSS puts half of it in the cell,
+	// and it is the wider of the borders of the two cells. So the padding
+	// is the inset without half of the collapsed border: the cells under
+	// the first row of "Medium Style 2", with its bottom of 3 points, keep
+	// the inset of PowerPoint 2024 (page 30 of
+	// poi/pptx/custom-geometry.pptx). An inset that is narrower than half
+	// of the own border of the cell gives the rest to a negative margin of
+	// the text. A wider border of the cell next to it pushes the text: the
+	// cells of marT="0" under the first row of 3 points of page 9 of
+	// poi/pptx/stress022.pptx.
 	in := c.Insets
 	var over [4]float64
-	for i, l := range c.Borders {
-		if l != nil && l.Visible() {
-			in[i] -= max(l.Width, 0.5) / 2
-			if in[i] < 0 {
-				over[i], in[i] = -in[i], 0
+	for i, e := range edges {
+		if e > 0 {
+			own := borderWidth(c.Borders[i])
+			if in[i] < own/2 {
+				over[i] = own/2 - in[i]
 			}
+			in[i] = max(in[i]-e/2, 0)
 		}
 	}
 	fmt.Fprintf(sb, ` style="vertical-align:%s;padding:%spt %spt %spt %spt`, anchor, num(in[1]), num(in[2]), num(in[3]), num(in[0]))
@@ -752,11 +873,16 @@ func writeCell(sb *strings.Builder, c *TableCell, w, h, least float64, theme *Th
 			continue
 		}
 		kind := "solid"
-		if len(l.Dash) >= 2 {
+		switch {
+		case len(l.Dash) >= 2:
 			kind = "dashed"
 			if l.Dash[0] <= 1 {
 				kind = "dotted"
 			}
+		case l.Compound == "dbl" && l.Width >= 1.5:
+			// two lines of a third of the width, as PowerPoint 2024 draws
+			// the top of a:lastRow of "Medium Style 3"
+			kind = "double"
 		}
 		fmt.Fprintf(sb, ";border-%s:%spt %s %s", side, num(max(l.Width, 0.5)), kind, l.Paint.Mean().CSS())
 	}

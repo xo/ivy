@@ -194,11 +194,17 @@ func (c *converter) table(t roxmltree.Node) {
 	if rtl {
 		s.set("direction", "rtl")
 	}
-	if !c.floatTable(&s, t, tp, total) {
-		c.alignTable(&s, tp, rtl, c.tableRoom(t, tp, total))
-	}
+	floats := c.floatTable(&s, t, tp, total)
 	if v, ok := hexColor(tp["shd"]); ok {
 		s.set("background-color", v)
+	}
+	if !floats {
+		if starts := rowRuns(tp, rows); starts != nil {
+			c.tableRuns(st, tp, rows, grid, starts, s.String(), rtl, c.tableRoom(t, tp, total), c.columnRoom(t, tp, total))
+			c.markFloat(t)
+			return
+		}
+		c.alignTable(&s, tp, rtl, c.tableRoom(t, tp, total), c.columnRoom(t, tp, total))
 	}
 	if c.keepsWithNext(rows[len(rows)-1]) {
 		s.set("break-after", "avoid")
@@ -240,12 +246,101 @@ func (c *converter) table(t roxmltree.Node) {
 	} else {
 		c.w.WriteString("</tbody></table>")
 	}
+	c.markFloat(t)
+}
+
+// markFloat marks the place of the table t for the paragraphs after it,
+// when the table has a w:tblpPr. Word floats the table, also at a
+// position from its paragraph, where ivy keeps it in the flow.
+func (c *converter) markFloat(t roxmltree.Node) {
 	if pr, ok := child(t, "tblPr"); ok {
 		if _, ok := child(pr, "tblpPr"); ok {
-			// Word floats the table, also at a position from its
-			// paragraph, where ivy keeps it in the flow.
 			c.floatSeq = c.paraSeq
 		}
+	}
+}
+
+// rowAlign returns the alignment of the row of a table of the properties
+// tp, from the w:jc of the table or of the w:tblPrEx of the row: left,
+// center or right.
+func rowAlign(tp props, row *tableRow) string {
+	switch v := tp.over(row.ex)["jc"]; v {
+	case "center":
+		return v
+	case "right", "end":
+		return "right"
+	}
+	return "left"
+}
+
+// rowRuns returns the first row of each run of rows of the same alignment
+// of a table of the properties tp, when the w:tblPrEx of its rows give
+// them more than one alignment, or nil. Word aligns each row by itself,
+// with the columns of w:gridBefore and w:gridAfter, as the rows Diary
+// Dates of page 2 of
+// libreoffice/docx/tdf104061-table-section-columns.docx and tables of
+// Word 2024 on the Windows VM show. A run does not start inside the rows
+// of a cell that spans more rows, and a table with header rows has one
+// run.
+func rowRuns(tp props, rows []*tableRow) []int {
+	starts := []int{0}
+	end := 0
+	for r, row := range rows {
+		if row.header {
+			return nil
+		}
+		if r > 0 && end <= r && rowAlign(tp, row) != rowAlign(tp, rows[r-1]) {
+			starts = append(starts, r)
+		}
+		for _, cell := range row.cells {
+			if cell.rowSpan > 1 {
+				end = max(end, r+cell.rowSpan)
+			}
+		}
+	}
+	if len(starts) == 1 {
+		return nil
+	}
+	return starts
+}
+
+// tableRuns writes the rows of a table as one table for each run of rows
+// of the same alignment, which starts at the rows of starts. base holds
+// the declarations of the table without its alignment, and room and
+// colRoom are those of alignTable. The last table keeps the table with
+// the block after it, as table does.
+func (c *converter) tableRuns(st *style, tp props, rows []*tableRow, grid []float64, starts []int, base string, rtl bool, room, colRoom float64) {
+	total := 0.0
+	for _, w := range grid {
+		total += w
+	}
+	for i, start := range starts {
+		end := len(rows)
+		if i+1 < len(starts) {
+			end = starts[i+1]
+		}
+		var s css
+		s.b.WriteString(base)
+		c.alignTable(&s, tp.over(rows[start].ex), rtl, room, colRoom)
+		if end == len(rows) && c.keepsWithNext(rows[end-1]) {
+			s.set("break-after", "avoid")
+		}
+		c.w.WriteString(`<table` + pick(rtl, ` class="rtl"`, "") + ` style="` + attrText(s.String()) + `">`)
+		if total > 0 {
+			c.w.WriteString("<colgroup>")
+			for _, w := range grid {
+				c.w.WriteString(`<col style="width: ` + pt(w) + `"/>`)
+			}
+			c.w.WriteString("</colgroup>")
+		}
+		c.w.WriteString("<tbody>")
+		for r := start; r < end; r++ {
+			if c.check() != nil {
+				return
+			}
+			c.row(st, tp, rows, r, len(grid))
+		}
+		c.w.WriteString("</tbody></table>")
 	}
 }
 
@@ -272,6 +367,23 @@ func (c *converter) keepsWithNext(row *tableRow) bool {
 	return n > 0
 }
 
+// columnRoom returns the width of the column of the body less the width
+// of the table t of the properties tp, whose grid is total points wide, as
+// tableRoom, also in a section of columns, or NaN.
+func (c *converter) columnRoom(t roxmltree.Node, tp props, total float64) float64 {
+	if c.margin != "" || !inMainBody(t) || c.section >= len(c.sections) {
+		return math.NaN()
+	}
+	w := total
+	if tw := tp.num("tblW", 0); tp["tblW.type"] == "dxa" && tw > 0 {
+		w = tw / 20
+	}
+	if tp["tblW.type"] == "pct" || !(w > 0) {
+		return math.NaN()
+	}
+	return c.sections[c.section].columnWidth() - w
+}
+
 // tableRoom returns the width of the column of the body less the width of
 // the table t of the properties tp, whose grid is total points wide, or NaN
 // for a table in a cell, in a header or in a section of columns, or of a
@@ -292,20 +404,26 @@ func (c *converter) tableRoom(t roxmltree.Node, tp props, total float64) float64
 }
 
 // alignTable sets the alignment of a table of the properties tp in its
-// column. The start of a table whose columns run from right to left, rtl,
+// column. A table in the center that is wider than its column passes both
+// sides of the column by the same width, as in Word, when colRoom, the
+// width of the column less the width of the table, is known, and not NaN. The start of a table whose columns run from right to left, rtl,
 // is at the right, and Word reads left and right of w:jc as start and end,
 // as for a paragraph of w:bidi. Such a table at its start takes the margin
 // at the left of room, the width of the column less the width of the
 // table, so that it ends at the right of the column also when it is wider
 // than the column, as in libreoffice/docx/table-rtl.docx. The margin is
 // auto when room is NaN.
-func (c *converter) alignTable(s *css, tp props, rtl bool, room float64) {
+func (c *converter) alignTable(s *css, tp props, rtl bool, room, colRoom float64) {
 	start, side := "margin-left", "mar.left"
 	if rtl {
 		start, side = "margin-right", "mar.right"
 	}
 	switch tp["jc"] {
 	case "center":
+		if colRoom < 0 {
+			s.set("margin-left", pt(colRoom/2))
+			break
+		}
 		s.set("margin-left", "auto")
 		s.set("margin-right", "auto")
 	case "right", "end":
@@ -372,18 +490,30 @@ func (c *converter) floatTable(s *css, t roxmltree.Node, tp props, total float64
 		w = tw / 20
 	}
 	x := anchorX(attrOf(pp, "horzAnchor"), attrOf(pp, "tblpXSpec"), number(attrOf(pp, "tblpX"), 0)/20, w, colWidth, sec)
-	// Before Word 2013, the text of the first cell lines up with the place
-	// of the table, so the table starts a cell margin to the left, as a
+	// Before Word 2013, the text of the cells lines up with the place of
+	// the table, so the table starts a cell margin to the left, as a
 	// table in the flow, as in libreoffice/docx/floattable-compat14.docx.
 	// The text beside the table does not move with it: it starts
 	// rightFromText after the place of the table and its width. Word 2013
 	// and later put the edge of the table at its place, and so does Word
 	// for a file that names no compatibility mode, such as the test files
-	// float-t-*.docx.
+	// float-t-*.docx. A table at the right ends a right cell margin past
+	// its place, and a table in the center moves by half the difference
+	// of the two margins, as tables of Word 2024 on the Windows VM show in
+	// the modes 12 and 14, and the table of page 1 of
+	// libreoffice/docx/tdf97090.docx.
 	shift := 0.0
 	if c.compatMode > 0 && c.compatMode < 15 {
-		shift = tp.num("mar.left", 108) / 20
-		x -= shift
+		left, right := tp.num("mar.left", 108)/20, tp.num("mar.right", 108)/20
+		switch attrOf(pp, "tblpXSpec") {
+		case "right", "outside":
+			x += right
+		case "center":
+			x -= (left - right) / 2
+		default:
+			shift = left
+			x -= shift
+		}
 	}
 	var dist [4]float64
 	for i, name := range [...]string{"topFromText", "rightFromText", "bottomFromText", "leftFromText"} {
@@ -613,7 +743,7 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 	} else {
 		c.w.WriteString("<tr>")
 	}
-	top := rowTop(st, tp, rows, r, cols)
+	top, bottom := rowPadding(st, tp, rows, r, cols)
 	next := 0
 	for _, cell := range row.cells {
 		if cell.col > next {
@@ -626,7 +756,7 @@ func (c *converter) row(st *style, tp props, rows []*tableRow, r, cols int) {
 		if cell.rowSpan == 0 {
 			continue
 		}
-		c.cell(st, tp, rows, r, cols, cell, exact, top)
+		c.cell(st, tp, rows, r, cols, cell, exact, top, bottom)
 	}
 	c.w.WriteString("</tr>")
 }
@@ -652,17 +782,17 @@ func exactRowHeight(st *style, table, tp props, rows []*tableRow, r, cols int, h
 	return min(max(h+min(bottom, 1584)+below-above, 0.05), 3168)
 }
 
-// rowMargins returns the largest sum of the top and the bottom margins of
-// the cells of the row, in points, from the properties tp of the table and
-// the properties of each cell.
+// rowMargins returns the sum of the largest top and the largest bottom
+// margins of the cells of the row, in points, from the properties tp of
+// the table and the properties of each cell, as every cell of a row takes
+// them in Word (see rowPadding).
 func rowMargins(tp props, row *tableRow) float64 {
-	m := 0.0
+	top, bottom := 0.0, 0.0
 	for _, cell := range row.cells {
-		top := cell.tc.num("mar.top", tp.num("mar.top", 0))
-		bottom := cell.tc.num("mar.bottom", tp.num("mar.bottom", 0))
-		m = max(m, (top+bottom)/20)
+		top = max(top, cell.tc.num("mar.top", tp.num("mar.top", 0)))
+		bottom = max(bottom, cell.tc.num("mar.bottom", tp.num("mar.bottom", 0)))
 	}
-	return min(m, 1584)
+	return min((top+bottom)/20, 1584)
 }
 
 // rowBorders returns half of the widest border above row r of a table and
@@ -729,27 +859,34 @@ func cellBorders(tp, tc props, rows []*tableRow, r, cols int, cell *tableCell) m
 	return sides
 }
 
-// rowTop returns the largest top margin of the cells that start in row r
-// of a table, in twips. Word puts the text of every cell of a row below
+// rowPadding returns the largest top margin of the cells that start in
+// row r of a table, and the largest bottom margin of the cells that start
+// and end in it, in twips. Word puts the text of every cell of a row below
 // the largest top margin of the row, as on page 1 of
 // libreoffice/doc/tdf91632-layout-in-cell-d.doc, where only the left cell
-// has a top margin.
-func rowTop(st *style, tp props, rows []*tableRow, r, cols int) float64 {
-	top := 0.0
+// has a top margin. Word 2024 on the Windows VM keeps the largest bottom
+// margin of the row below the text of every cell too: the text of a cell
+// aligned to the bottom ends above the bottom margin of the cell beside
+// it, and a row is as high as its highest text and that margin.
+func rowPadding(st *style, tp props, rows []*tableRow, r, cols int) (top, bottom float64) {
 	for _, cell := range rows[r].cells {
 		if cell.rowSpan == 0 {
 			continue
 		}
 		_, tc := cellProps(st, tp, rows, r, cols, cell)
 		top = max(top, tc.num("mar.top", tp.num("mar.top", 0)))
+		if cell.rowSpan == 1 {
+			bottom = max(bottom, tc.num("mar.bottom", tp.num("mar.bottom", 0)))
+		}
 	}
-	return top
+	return top, bottom
 }
 
 // cell converts a cell of row r of a table. exact is the height of a row
-// of an exact height in the layout, or 0, and top is the largest top
-// margin of the cells of the row, in twips, which every cell takes.
-func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cell *tableCell, exact, top float64) {
+// of an exact height in the layout, or 0. top and bottom are the largest
+// top and bottom margins of the cells of the row, in twips, which every
+// cell takes. A cell that spans more rows keeps its own bottom margin.
+func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cell *tableCell, exact, top, bottom float64) {
 	cs, tc := cellProps(st, tp, rows, r, cols, cell)
 	var s css
 	sides := cellBorders(tp, tc, rows, r, cols, cell)
@@ -769,8 +906,11 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 		}
 		m := tp.num("mar."+side, def)
 		m = tc.num("mar."+side, m)
-		if side == "top" {
+		switch {
+		case side == "top":
 			m = max(m, top)
+		case side == "bottom" && cell.rowSpan == 1:
+			m = max(m, bottom)
 		}
 		if m > 0 {
 			s.set("padding-"+side, pt(m/20))

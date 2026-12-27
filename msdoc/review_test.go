@@ -773,9 +773,9 @@ func TestAutoSpacing(t *testing.T) {
 }
 
 // TestRowTopPadding checks that every cell of a row takes the largest top
-// padding of the row, as Word does on page 1 of
-// libreoffice/doc/tdf91632-layout-in-cell-d.doc, and that the other sides
-// keep their own padding.
+// and bottom paddings of the row, as Word does on page 1 of
+// libreoffice/doc/tdf91632-layout-in-cell-d.doc and in a table of Word
+// 2024 on the Windows VM, and that the other sides keep their own padding.
 func TestRowTopPadding(t *testing.T) {
 	row := &tap{gapHalf: 108, cells: []tableCell{
 		{padding: [4]int{720, 0, 720, 0}, hasPadding: [4]bool{true, false, true}},
@@ -784,8 +784,8 @@ func TestRowTopPadding(t *testing.T) {
 	if got := paddingOf(row, row.cells[1], 0); got != 36 {
 		t.Errorf("expected a top padding of 36 points, got %g", got)
 	}
-	if got := paddingOf(row, row.cells[1], 2); got != 0 {
-		t.Errorf("expected no bottom padding, got %g", got)
+	if got := paddingOf(row, row.cells[1], 2); got != 36 {
+		t.Errorf("expected a bottom padding of 36 points, got %g", got)
 	}
 	if got := paddingOf(row, row.cells[1], 1); got != 5.4 {
 		t.Errorf("expected a left padding of 5.4 points, got %g", got)

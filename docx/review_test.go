@@ -369,6 +369,29 @@ func TestVMLShapes(t *testing.T) {
 	}
 }
 
+// TestVMLGradient checks that a VML text box with a gradient of the focus
+// 50 % draws its color at both ends and color2 in the middle, that a text
+// box with text around it is drawn over the text box of the paragraph
+// before it, and that a paragraph of only text boxes keeps its line, as
+// Word draws libreoffice/docx/textframe-gradient.docx.
+func TestVMLGradient(t *testing.T) {
+	shape := func(style string) string {
+		return `<w:p><w:r><w:pict><v:rect style="position:absolute;margin-left:0;margin-top:5pt;width:100pt;height:50pt" fillcolor="#d99594" stroked="f">` +
+			`<v:fill color2="#c0504d" focus="50%" type="gradient"/>` +
+			`<w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word"` + style + `/></v:rect></w:pict></w:r></w:p>`
+	}
+	html, _ := convertHTML(t, fixture.DOCX(shape("")+shape(` type="square"`)))
+	if got := strings.Count(html, "background-image: linear-gradient(180deg, rgba(217,149,148,1.000), rgba(192,80,77,1.000), rgba(217,149,148,1.000))"); got != 2 {
+		t.Errorf("got %d gradients, want 2:\n%s", got, html)
+	}
+	if !strings.Contains(html, "float: left; margin-left: 0pt; margin-right: 9pt; margin-top: 5pt; -ivy-wrap-flow: both 9pt; position: relative;") {
+		t.Errorf("expected a float over the boxes out of the flow:\n%s", html)
+	}
+	if got := strings.Count(html, "</span><br/></p>"); got != 2 {
+		t.Errorf("got %d paragraphs with a line, want 2:\n%s", got, html)
+	}
+}
+
 // TestStyleWithoutID checks that a paragraph can name a style that has no
 // id by its name without the spaces, as in Word
 // (poi/docx/landscape-letter.docx).

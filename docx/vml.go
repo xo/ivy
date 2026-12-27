@@ -308,6 +308,12 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 				s.set("-ivy-wrap-shape", v)
 			}
 		}
+		// Word draws a shape over the shapes of the anchors before it.
+		// A float is drawn below the boxes out of the flow, unless it is
+		// positioned too. The text box "bar" of
+		// libreoffice/docx/textframe-gradient.docx is over the text box
+		// of the paragraph before it.
+		s.set("position", "relative")
 	case "topAndBottom":
 		if position != "" {
 			s.set("float", "left")
@@ -375,6 +381,7 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 	s.set("text-indent", "0")
 	if fill != "" {
 		s.set("background-color", fill)
+		s.set("background-image", vmlGradient(shape, fill))
 	}
 	if stroke != "" {
 		s.set("border", stroke)
@@ -528,6 +535,48 @@ func vmlFill(shape roxmltree.Node) string {
 		return v
 	}
 	return "#ffffff"
+}
+
+// vmlGradient returns the image of CSS of the gradient of the fill of a
+// VML shape of the color fill, or "" for another fill. Only a gradient
+// with the focus of 50 % or -50 % and an angle of a multiple of 90 degrees
+// has an image: the color of the shape at both ends and color2 in the
+// middle, or the reverse for -50 %, as Word draws the text boxes of
+// libreoffice/docx/textframe-gradient.docx. The angle 0 runs from the
+// top to the bottom.
+func vmlGradient(shape roxmltree.Node, fill string) string {
+	f, ok := child(shape, "fill")
+	if !ok || ooxml.Attr(f, "type") != "gradient" {
+		return ""
+	}
+	color2 := vmlColor(ooxml.Attr(f, "color2"))
+	if color2 == "" {
+		color2 = "#ffffff"
+	}
+	ends, middle := fill, color2
+	switch strings.TrimSpace(ooxml.Attr(f, "focus")) {
+	case "50%":
+	case "-50%":
+		ends, middle = middle, ends
+	default:
+		return ""
+	}
+	angle := "180deg"
+	a, err := strconv.ParseFloat(strings.TrimSpace(ooxml.Attr(f, "angle")), 64)
+	switch {
+	case err != nil:
+		a = 0
+	case math.IsNaN(a) || math.IsInf(a, 0):
+		return ""
+	}
+	switch math.Mod(math.Mod(a, 180)+180, 180) {
+	case 0:
+	case 90:
+		angle = "90deg"
+	default:
+		return ""
+	}
+	return "linear-gradient(" + angle + ", " + ends + ", " + middle + ", " + ends + ")"
 }
 
 // vmlStroke returns the border of CSS of the line of a VML shape and the

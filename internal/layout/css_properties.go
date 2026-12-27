@@ -341,6 +341,7 @@ var InitialValues = map[string]Value{
 	"text_turn":             String("none"),
 	"later_page":            String("auto"),
 	"later_background_size": String("none"),
+	"text_gradient":         Tuple{String("none"), nil},
 
 	"border_top_lines":    String("none"),
 	"border_right_lines":  String("none"),
@@ -413,6 +414,7 @@ var Inherited = map[string]bool{
 	"line_grid":               true,
 	"math_size":               true,
 	"segment_break":           true,
+	"text_gradient":           true,
 	"line_multiple":           true,
 	"line_normal":             true,
 	"line_numbers":            true,

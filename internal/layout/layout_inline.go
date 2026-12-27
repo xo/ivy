@@ -271,7 +271,7 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		// No float, width and height will be set by the lines
 		linebox.Width, linebox.Height = 0, 0
 	}
-	positionX, positionY, availableWidth, rooms := lc.lineCollisions(linebox, containingBlock, row)
+	positionX, positionY, availableWidth, rooms := lc.lineCollisions(linebox, containingBlock, row, false)
 
 	candidateHeight := linebox.Height
 
@@ -293,6 +293,7 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		originalPositionY := positionY
 		linebox.PositionX, linebox.PositionY = positionX, positionY
 		originalWidth := linebox.Width
+		originalAvailableWidth := availableWidth
 		maxX := positionX + availableWidth
 		roomStart, roomEnd = positionX, maxX
 		if isStr(containingBlock.Style.Get("direction"), "rtl") {
@@ -333,7 +334,7 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 			linebox.Width = inlineMinContentWidth(lc, linebox, true, skip, true, false)
 			linebox.Height, _ = strut(linebox.Style)
 			minWidth = linebox.Width
-			positionX, positionY, availableWidth, rooms = lc.lineCollisions(linebox, containingBlock, row)
+			positionX, positionY, availableWidth, rooms = lc.lineCollisions(linebox, containingBlock, row, false)
 			continue
 		}
 		// Port: upstream has no -ivy-space-shrink. A justified line that
@@ -438,11 +439,20 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		// puts the line beside it. So the line keeps its minimum width when
 		// it touches a page float, and the next try lays it out beside the
 		// float (D60).
+		//
+		// A word processor breaks a line beside a float of -ivy-wrap-flow
+		// in the room at the height of the taller line, and moves the line
+		// below the float only when that room does not hold its first
+		// word. So such a line also keeps its minimum width (D63).
+		// avoidRooms takes the spaces at the end of the line from its
+		// width, so they are added back here.
 		lineWidth := line.Width
 		if lc.touchesPageFloat(positionY, line.Height) {
 			line.Width = minWidth
+		} else if rooms {
+			line.Width = minWidth + lineHang(lc, line)
 		}
-		positionX, positionY, availableWidth, rooms = lc.lineCollisions(line, containingBlock, row)
+		positionX, positionY, availableWidth, rooms = lc.lineCollisions(line, containingBlock, row, true)
 		line.Width = lineWidth
 
 		if firstLineStyle != nil {
@@ -461,6 +471,12 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 			condition = positionX == originalPositionX && positionY == originalPositionY
 		} else {
 			condition = positionX+line.Width == originalPositionX+originalWidth && positionY == originalPositionY
+		}
+		// Port: upstream has no -ivy-wrap-flow. A room at the same place
+		// that is narrower at the height of the taller line lays the line
+		// out again.
+		if rooms && availableWidth < originalAvailableWidth {
+			condition = false
 		}
 		if condition {
 			lc.swapExcludedShapes(newExcludedShapes)

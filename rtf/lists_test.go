@@ -64,11 +64,10 @@ func TestLineGrid(t *testing.T) {
 \pard\nosnaplinegrid d\par
 \sect\sectd\sectlinegrid360 e\par}`))
 	paras := strings.Split(html, "<p ")[1:]
-	if len(paras) != 6 {
-		t.Fatalf("got %d paragraphs, want 6:\n%s", len(paras), html)
+	// the \sect right after a \par writes no empty paragraph
+	if len(paras) != 5 {
+		t.Fatalf("got %d paragraphs, want 5:\n%s", len(paras), html)
 	}
-	// the paragraph that \sect ends is empty
-	paras = append(paras[:4], paras[5])
 	for i, want := range []string{
 		"line-height: 1.2207; -ivy-line-grid: 18pt",
 		"line-height: 1.2207; -ivy-line-grid: 18pt",

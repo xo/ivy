@@ -83,7 +83,14 @@ func drawStackingContext(s *stream, stackingContext *StackingContext) {
 			setMaskBorder(s, box)
 			// The canvas background was removed by layout_backgrounds.
 			drawBackground(s, box.Background, true)
-			drawBorder(s, box)
+			// Port: upstream draws the borders of a positioned cell of a
+			// table whose borders collapse a second time, after the table
+			// drew all of them (drawCollapsedBorders). The second line
+			// covers the smoothed edges of the first and makes them darker,
+			// as in the cells with pictures of the sheets of Excel.
+			if !box.Is(KindTableCell) || !isStr(box.Style.Get("border_collapse"), "collapse") {
+				drawBorder(s, box)
+			}
 		}
 
 		s.stacked(func() {
@@ -794,6 +801,10 @@ func drawInlineLevel(s *stream, sc *StackingContext, box *Box, offsetX float64, 
 		if box.Kind == KindLine {
 			textOverflow = box.extra().TextOverflow
 			blockEllipsis = box.extra().BlockEllipsis
+			// Port: upstream has no -ivy-text-gradient.
+			saved := s.textLine
+			s.textLine = textGradientBox(box)
+			defer func() { s.textLine = saved }()
 		}
 		var ellipsis Value
 		for i, child := range box.Children {

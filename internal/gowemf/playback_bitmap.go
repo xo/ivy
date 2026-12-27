@@ -123,6 +123,16 @@ type GroupBackend interface {
 	EndGroup() error
 }
 
+// ivy: KnockoutBackend is a Backend that draws the shapes between
+// BeginKnockout and EndKnockout as a knockout group: where shapes overlap,
+// the last shape replaces the shapes before it. GDI+ draws a pen whose
+// translucent paint is not a solid color so, as one shape (change 31).
+type KnockoutBackend interface {
+	Backend
+	BeginKnockout() error
+	EndKnockout() error
+}
+
 func (p *player) blit(b blit) error {
 	op := RasterOperation(b.rop >> 16)
 	_, hasRaster := backendAs[RasterBackend](p.backend)

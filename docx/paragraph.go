@@ -951,12 +951,20 @@ func hasSectPr(p roxmltree.Node) bool {
 }
 
 // endsBeforePage reports whether the paragraph p only ends a section of
-// the body, with nothing in it, and the next section starts a new page or
-// has another number of columns. Its line shows nothing, and the layout
-// leaves it out. Word keeps such a
-// paragraph on the page of its section, even when the bottom of the page
-// has no room for its line, and the line would otherwise make a blank page
-// before the next section.
+// the body, with nothing in it. Its line shows nothing, and the layout
+// leaves it out. Word keeps such a paragraph on the page of its section,
+// even when the bottom of the page has no room for its line, and the line
+// would otherwise make a blank page before the next section. Word gives
+// no line to such a paragraph before a continuous section either, of
+// another number of columns
+// (libreoffice/docx/tdf135343-column-section-break-c15.docx) or of the
+// same, as Word 2024 on the Windows VM shows in the modes 11, 12 and 15.
+// Before a continuous section of the same number of columns, such a
+// paragraph keeps its line when it is the whole section, as the empty
+// section of page 2 of aspose/docx/rendering.docx, or when it follows a
+// table, as the paragraph after the first table of
+// libreoffice/docx/floattable-next-leaf-in-section.docx, which Word puts
+// on 4 pages.
 func (c *converter) endsBeforePage(p roxmltree.Node) bool {
 	if c.margin != "" || c.nested > 0 || c.section+1 >= len(c.sections) || !hasSectPr(p) || !empty(p) {
 		return false
@@ -964,11 +972,11 @@ func (c *converter) endsBeforePage(p roxmltree.Node) bool {
 	if parent, ok := p.ParentElement(); !ok || parent.TagName().Name() != "body" {
 		return false
 	}
-	next := c.sections[c.section+1]
-	// Word gives no line to such a paragraph before a continuous section
-	// of another number of columns either
-	// (libreoffice/docx/tdf135343-column-section-break-c15.docx).
-	return next.typ != "continuous" || next.cols != c.sections[c.section].cols
+	if next := c.sections[c.section+1]; next.typ == "continuous" && next.cols == c.sections[c.section].cols {
+		prev, ok := p.PrevSiblingElement()
+		return ok && prev.TagName().Name() == "p" && !hasSectPr(prev)
+	}
+	return true
 }
 
 // endPageBreak returns the page break at the end of the paragraph p, after
@@ -1171,7 +1179,12 @@ func floatsOnly(p roxmltree.Node) bool {
 					return false
 				}
 				n++
-			case contentNames[name] || name == "pict" || name == "object":
+			case name == "pict":
+				if !vmlFloats(d) {
+					return false
+				}
+				n++
+			case contentNames[name] || name == "object":
 				return false
 			default:
 				if !walk(d) {
@@ -1182,6 +1195,35 @@ func floatsOnly(p roxmltree.Node) bool {
 		return true
 	}
 	return walk(p) && n > 0
+}
+
+// vmlFloats reports whether the VML picture pict holds only shapes out of
+// the flow: shapes at an absolute position that the text does not go
+// above and below. A paragraph of such shapes keeps its line in Word, as
+// the paragraphs of the text boxes of
+// libreoffice/docx/textframe-gradient.docx do.
+func vmlFloats(pict roxmltree.Node) bool {
+	n := 0
+	for e := range pict.Children() {
+		if !e.IsElement() {
+			continue
+		}
+		switch e.TagName().Name() {
+		case "shapetype":
+			continue
+		case "rect", "roundrect", "oval", "shape", "group", "line":
+		default:
+			return false
+		}
+		if vmlStyle(e)["position"] != "absolute" {
+			return false
+		}
+		if w, ok := child(e, "wrap"); ok && ooxml.Attr(w, "type") == "topAndBottom" {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 // inDrawing reports whether the run r of the paragraph p is in a drawing or

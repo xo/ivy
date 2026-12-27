@@ -171,13 +171,11 @@ type Stroke struct {
 	Gap         *Paint
 	PixelCenter Point
 
-	// ivy: flatEnds says that the start and the end of the figures keep a
-	// flat line cap under round dashes, which Play shortens by half a
-	// width (change 29)
-	flatEnds [2]bool
-	// ivy: triDashes says that each dash has a triangle at each end, half
-	// a width long, which Play fills after the stroke (change 30)
-	triDashes bool
+	// ivy: dashCap is the round or the triangle dash cap of an EMF+ pen,
+	// or 0. Cap and EndCap are then the line caps of the ends of its open
+	// figures, and Play gives each end of a dash its cap (changes 29, 30
+	// and 31)
+	dashCap uint8
 }
 
 // ImageDraw places Source pixels from Image. Transform maps image pixel

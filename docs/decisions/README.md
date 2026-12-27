@@ -97,7 +97,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D75 | [The module fonts holds the slanted and the small capital faces of Latin Modern](D075-the-module-fonts-holds-the-slanted-and-the-small-capital-faces-of-latin-modern.md) | Decided |
 | D76 | [SmartArt without a drawing is a phase of its own](D076-smartart-without-a-drawing-is-a-phase-of-its-own.md) | Decided. Amended by D89 |
 | D77 | [The layout takes four rules of Word](D077-the-layout-takes-four-rules-of-word.md) | Decided. Amended by D116 |
-| D78 | [A fix that PDFium and pdf.js agree on can differ from hayro](D078-a-fix-that-pdfium-and-pdfjs-agree-on-can-differ-from-hayro.md) | Decided. Amends D14 |
+| D78 | [A fix that PDFium and pdf.js agree on can differ from hayro](D078-a-fix-that-pdfium-and-pdfjs-agree-on-can-differ-from-hayro.md) | Decided. Amends D14. Amended by D129 |
 | D79 | [The art borders of Word are a module of their own](D079-the-art-borders-of-word-are-a-module-of-their-own.md) | Decided |
 | D80 | [The review compares pages by their content and the agreement of the references](D080-the-review-compares-pages-by-their-content-and-the-agreement-of-the-references.md) | Decided. Amends D69. Amended by D81. Amended by D96. Amended by D103. Amended by D106 |
 | D81 | [The review counts one vote for each conversion](D081-the-review-counts-one-vote-for-each-conversion.md) | Decided. Amends D80. Amended by D86 |
@@ -148,3 +148,5 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D126 | [The package icc reads the profile that an image embeds](D126-the-package-icc-reads-the-profile-that-an-image-embeds.md) | Decided. Amends D61 |
 | D127 | [The ebooks keep a line feed between CJK characters as a space](D127-the-ebooks-keep-a-line-feed-between-cjk-characters-as-a-space.md) | Decided. Amends D68 |
 | D128 | [The package comic reads CBR with the RAR reader of magic](D128-the-package-comic-reads-cbr-with-the-rar-reader-of-magic.md) | Decided |
+| D129 | [PDF fills a shading to whole pixels and floors the pixel grid](D129-pdf-fills-a-shading-to-whole-pixels-and-floors-the-pixel-grid.md) | Decided. Amends D78 |
+| D130 | [A page can give its size in pixels](D130-a-page-can-give-its-size-in-pixels.md) | Decided |

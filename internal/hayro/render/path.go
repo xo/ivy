@@ -156,29 +156,100 @@ func (r *renderer) fillPath(path *okage.Path, bbox func() kurbo.Rect, props inte
 func (r *renderer) drawPath(path *kurboext.BezPath, props interpret.DrawProps, mode interpret.DrawMode) {
 	switch m := mode.(type) {
 	case interpret.DrawModeFill:
-		r.fillPath(toPath(path), path.BoundingBox, props, m.Rule)
+		r.fillPathOrRect(path, props, m.Rule)
 	case interpret.DrawModeStroke:
 		r.strokePath(path, props, &m.Props, false)
 	case interpret.DrawModeFillAndStroke:
-		r.fillPath(toPath(path), path.BoundingBox, props, m.Rule)
+		r.fillPathOrRect(path, props, m.Rule)
 		r.strokePath(path, props, &m.Props, false)
 	}
 }
 
+// fillPathOrRect fills path. A path that is one rectangle and that a
+// shading pattern fills fills as fillRect does. Any other path fills as
+// fillPath does.
+func (r *renderer) fillPathOrRect(path *kurboext.BezPath, props interpret.DrawProps, fillRule interpret.FillRule) {
+	if _, ok := props.Paint.(*interpret.ShadingPattern); ok {
+		if rect, ok := pathRect(path); ok {
+			r.fillRect(rect, props, fillRule)
+			return
+		}
+	}
+	r.fillPath(toPath(path), path.BoundingBox, props, fillRule)
+}
+
 // drawRect is Renderer::draw_rect in hayro src/path.rs.
 func (r *renderer) drawRect(rect kurbo.Rect, props interpret.DrawProps, mode interpret.DrawMode) {
-	bbox := func() kurbo.Rect { return rect }
 	switch m := mode.(type) {
 	case interpret.DrawModeFill:
-		r.fillPath(rectPath(rect), bbox, props, m.Rule)
+		r.fillRect(rect, props, m.Rule)
 	case interpret.DrawModeStroke:
 		path := kurboext.RectToPath(rect, 0.1)
 		r.strokePath(&path, props, &m.Props, false)
 	case interpret.DrawModeFillAndStroke:
-		r.fillPath(rectPath(rect), bbox, props, m.Rule)
+		r.fillRect(rect, props, m.Rule)
 		path := kurboext.RectToPath(rect, 0.1)
 		r.strokePath(&path, props, &m.Props, false)
 	}
+}
+
+// fillRect fills the rectangle rect of the user space.
+//
+// Port: upstream fills the exact rectangle. When a shading pattern fills
+// the rectangle on the page, outside a tiling pattern and a glyph of Type
+// 3, and the transform keeps it straight, ivy fills the whole pixels that
+// it touches, rounded out, as MuPDF and Chrome do (D129,
+// hayro/pdf/pattern-shading-type2-many.pdf).
+func (r *renderer) fillRect(rect kurbo.Rect, props interpret.DrawProps, fillRule interpret.FillRule) {
+	if _, ok := props.Paint.(*interpret.ShadingPattern); ok && !r.insidePattern && !r.inType3Glyph {
+		rect = wholePixels(rect, props.Transform)
+	}
+	r.fillPath(rectPath(rect), func() kurbo.Rect { return rect }, props, fillRule)
+}
+
+// wholePixels returns the rectangle of the user space that covers the
+// whole pixels of the device that rect touches, when transform keeps rect
+// straight. Otherwise it returns rect. An edge less than 1/256 of a pixel
+// into a pixel does not touch it.
+func wholePixels(rect kurbo.Rect, transform kurbo.Affine) kurbo.Rect {
+	a, b, c, d := transform[0], transform[1], transform[2], transform[3]
+	if !(b == 0 && c == 0) && !(a == 0 && d == 0) || !invertible(transform) {
+		return rect
+	}
+	dev := transform.TransformRectBbox(rect)
+	if kurboext.RectIsZeroArea(dev) {
+		return rect
+	}
+	whole := kurboext.RectExpand(kurboext.RectInflate(dev, -1.0/256, -1.0/256))
+	return transform.Inverse().TransformRectBbox(whole)
+}
+
+// pathRect returns the rectangle of path when path is one rectangle with
+// straight sides: a move, three or four lines, and a close at most.
+func pathRect(path *kurboext.BezPath) (kurbo.Rect, bool) {
+	els := path.Elements()
+	if n := len(els); n > 0 && els[n-1].Kind == kurbo.PathElClosePath {
+		els = els[:n-1]
+	}
+	if len(els) == 5 && els[4].Kind == kurbo.PathElLineTo && els[4].P[0] == els[0].P[0] {
+		els = els[:4]
+	}
+	if len(els) != 4 || els[0].Kind != kurbo.PathElMoveTo {
+		return kurbo.Rect{}, false
+	}
+	var p [4]kurbo.Point
+	for i, el := range els {
+		if i > 0 && el.Kind != kurbo.PathElLineTo {
+			return kurbo.Rect{}, false
+		}
+		p[i] = el.P[0]
+	}
+	across := p[0].Y == p[1].Y && p[1].X == p[2].X && p[2].Y == p[3].Y && p[3].X == p[0].X
+	down := p[0].X == p[1].X && p[1].Y == p[2].Y && p[2].X == p[3].X && p[3].Y == p[0].Y
+	if !across && !down {
+		return kurbo.Rect{}, false
+	}
+	return kurbo.NewRect(min(p[0].X, p[2].X), min(p[0].Y, p[2].Y), max(p[0].X, p[2].X), max(p[0].Y, p[2].Y)), true
 }
 
 // maxFactor is max_factor in hayro src/path.rs. It returns the largest

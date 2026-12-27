@@ -202,6 +202,23 @@ func (b *backend) EndGroup() error {
 	return nil
 }
 
+// BeginKnockout satisfies the gowemf.KnockoutBackend interface: the shapes
+// up to EndKnockout go into a knockout group, so that a paint covers each
+// pixel once where they overlap.
+func (b *backend) BeginKnockout() error {
+	if err := b.begin(); err != nil {
+		return err
+	}
+	b.d.BeginGroup(display.Group{Opacity: 1, Isolated: true, Knockout: true})
+	return nil
+}
+
+// EndKnockout satisfies the gowemf.KnockoutBackend interface.
+func (b *backend) EndKnockout() error {
+	b.d.EndGroup()
+	return nil
+}
+
 // FillPath satisfies the gowemf.Backend interface.
 func (b *backend) FillPath(p gowemf.Path, r gowemf.FillRule, paint gowemf.Paint, clip gowemf.Clip) error {
 	if err := b.begin(); err != nil {

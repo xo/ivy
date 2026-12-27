@@ -53,6 +53,9 @@ import (
 //     space, as in Chromium, not removed as CSS Text 3 says
 //     (-ivy-segment-break: space, D127).
 //   - A pre element wraps its long lines (PreStyle).
+//   - A blockquote has a margin of 1em on each side, as the style sheet of
+//     calibre gives it, and not the margin of 40px at the left and at the
+//     right of Chromium. A rule of the book wins.
 //   - The code of the generic monospace family is 16/15 of the text, as
 //     Chromium draws it.
 //   - An image is at most as wide as the page area, not as its block, so
@@ -87,6 +90,9 @@ html {
 }
 ` + BrowserStyle + BodyStyle + PreStyle + `pre, code, kbd, samp, tt {
   font-size: 1.0667em;
+}
+blockquote {
+  margin: 1em;
 }
 video {
   max-width: 100%;

@@ -1173,6 +1173,16 @@ style sheet names each one with the prefix `-ivy-`, such as
     `poi/pptx/ae-ac-uaeu-faculty-nafaachbili-geom-lec1.pptx`).
     `internal/drawingml` gives it to such a paragraph. The property is
     inherited. See `keepFirstLineSpaces`.
+33. `-ivy-text-gradient` is `none`, the initial value, or a
+    `linear-gradient()` or a `radial-gradient()`. With a gradient, the
+    layout fills the glyphs of the text with the gradient in place of
+    `color`. The gradient covers the box of the texts of the line that have
+    a gradient: from the start of the first such text to the end of the
+    last, and over the height of the line box. PowerPoint 2024 stretches a
+    gradient fill of text over each line in this way. The glyphs clip the
+    gradient, so the writer of PDF gets no text for them (D58). Only
+    `internal/drawingml` sets it, for a run with a linear gradient. The
+    property is inherited. See `textGradientBox`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the

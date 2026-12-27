@@ -60,7 +60,8 @@ func TestFrameBorderBox(t *testing.T) {
 // TestSectionBreakColumns checks that the empty paragraph that holds the
 // break of a section of one column takes no line before a continuous
 // section of two columns, as in Word
-// (libreoffice/docx/tdf135343-column-section-break-c15.docx).
+// (libreoffice/docx/tdf135343-column-section-break-c15.docx), nor before a
+// continuous section of one column, as Word 2024 on the Windows VM shows.
 func TestSectionBreakColumns(t *testing.T) {
 	sect := func(typ, cols string) string {
 		return `<w:sectPr><w:type w:val="` + typ + `"/><w:pgSz w:w="12240" w:h="15840"/>` +
@@ -70,7 +71,7 @@ func TestSectionBreakColumns(t *testing.T) {
 		name, cols string
 		want       int
 	}{
-		{"same", "1", 3},
+		{"same", "1", 2},
 		{"other", "2", 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,6 +82,22 @@ func TestSectionBreakColumns(t *testing.T) {
 				t.Errorf("expected %d paragraphs, got %d:\n%s", tt.want, n, html)
 			}
 		})
+	}
+	// A section of only an empty paragraph keeps its line, as the empty
+	// section of page 2 of aspose/docx/rendering.docx.
+	body := `<w:p><w:pPr>` + sect("continuous", "1") + `</w:pPr><w:r><w:t>One</w:t></w:r></w:p><w:p><w:pPr>` + sect("continuous", "1") + `</w:pPr></w:p>` +
+		`<w:p><w:r><w:t>Two</w:t></w:r></w:p>` + sect("continuous", "1")
+	html, _ := convertHTML(t, fixture.DOCX(body))
+	if n := strings.Count(html, "<p "); n != 3 {
+		t.Errorf("expected 3 paragraphs in a document with an empty section, got %d:\n%s", n, html)
+	}
+	// The paragraph after a table keeps its line, as in
+	// libreoffice/docx/floattable-next-leaf-in-section.docx.
+	body = `<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>One</w:t></w:r></w:p></w:tc></w:tr></w:tbl>` +
+		`<w:p><w:pPr>` + sect("continuous", "1") + `</w:pPr></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p>` + sect("continuous", "1")
+	html, _ = convertHTML(t, fixture.DOCX(body))
+	if n := strings.Count(html, "<p "); n != 3 {
+		t.Errorf("expected 3 paragraphs in a document with a table, got %d:\n%s", n, html)
 	}
 }
 

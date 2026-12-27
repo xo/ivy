@@ -426,8 +426,24 @@ func (b *builder) elementToBox(element *Element, quoteDepth *int, counterValues 
 		children = append(children, b.textFrom(box, text))
 	}
 
+	// Port: upstream adds each tail to the text of the last text box. A
+	// part of the galley skips many elements in a row, whose tails then
+	// join one text box, so the port joins them in tails and sets the
+	// text once (D57).
+	var tails strings.Builder
+	var tailBox *Box
+	flushTails := func() {
+		if tailBox != nil {
+			tailBox.Text = tails.String()
+			tailBox = nil
+			tails.Reset()
+		}
+	}
 	for _, childElement := range childElements {
 		childBoxes := b.elementToBox(childElement, quoteDepth, counterValues, counterScopes)
+		if len(childBoxes) > 0 {
+			flushTails()
+		}
 
 		if len(childBoxes) > 0 && isStr(childBoxes[0].Style.Get("float"), "footnote") {
 			footnote := childBoxes[0]
@@ -462,13 +478,20 @@ func (b *builder) elementToBox(element *Element, quoteDepth *int, counterValues 
 		if text := childElement.Tail; text != "" {
 			// Port: upstream makes the text box before it checks the last
 			// child. The port does not make a box that it drops.
-			if len(children) > 0 && children[len(children)-1].Kind == KindText {
-				children[len(children)-1].Text += text
+			if last := len(children) - 1; last >= 0 && children[last].Kind == KindText {
+				if tailBox != children[last] {
+					flushTails()
+					tailBox = children[last]
+					tails.WriteString(tailBox.Text)
+				}
+				tails.WriteString(text)
 			} else {
 				children = append(children, b.textFrom(box, text))
 			}
 		}
 	}
+
+	flushTails()
 
 	children = append(children, b.beforeAfterToBox(element, "after", quoteDepth, counterValues, counterScopes)...)
 

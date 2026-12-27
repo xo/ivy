@@ -527,3 +527,23 @@ func TestHyphenate(t *testing.T) {
 		t.Errorf("expected no hyphenation and no language:\n%s", box.HTML)
 	}
 }
+
+// TestTextGradient checks the declaration of -ivy-text-gradient of a run
+// with a linear gradient, and that a gradient along a path has none.
+func TestTextGradient(t *testing.T) {
+	stops := []Stop{{Pos: 0, Color: RGBA{R: 1, A: 1}}, {Pos: 1, Color: RGBA{B: 1, A: 1}}}
+	for _, tt := range []struct {
+		g    Gradient
+		want string
+	}{
+		{Gradient{Stops: stops, Angle: 90}, "-ivy-text-gradient:linear-gradient(180deg,rgba(255,0,0,1.000) 0%,rgba(0,0,255,1.000) 100%);"},
+		{Gradient{Stops: stops}, "-ivy-text-gradient:linear-gradient(90deg,"},
+		{Gradient{Stops: stops, Angle: 45, Scaled: true}, "-ivy-text-gradient:linear-gradient(to bottom right,"},
+		{Gradient{Stops: stops, Path: "circle"}, ""},
+	} {
+		got, ok := textGradient(Paint{Kind: PaintGradient, Gradient: tt.g})
+		if ok != (tt.want != "") || !strings.HasPrefix(got, tt.want) {
+			t.Errorf("%+v: got %q, want %q", tt.g, got, tt.want)
+		}
+	}
+}

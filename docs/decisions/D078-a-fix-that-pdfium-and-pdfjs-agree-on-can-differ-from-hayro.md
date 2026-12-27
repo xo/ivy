@@ -1,6 +1,6 @@
 # D78. A fix that PDFium and pdf.js agree on can differ from hayro
 
-Status: Decided. Amends D14.
+Status: Decided. Amends D14. Amended by D129.
 
 `docs/UPSTREAM.md` says that a deliberate difference from the source of a
 port is a decision of the maintainers. On 2026-11-29 commit 1ffe62d made two

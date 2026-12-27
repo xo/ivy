@@ -558,9 +558,32 @@ const (
 func (pl *plane) tickOut(a axis) float64 {
 	switch pl.tick(a.majorTick) {
 	case "out", "cross":
-		return tickLen
+		return pl.tickLength(a, false)
 	}
 	return 0
+}
+
+// officeTick is the length of a major tick mark of a chart of Office, in
+// ems of the labels of its axis. PowerPoint 2024 draws the tick marks of
+// the axes with labels of 18 points 7 to 8 pixels long at 96 dots per inch
+// (poi/pptx/scatter-chart.pptx).
+const officeTick = 0.3
+
+// tickLength returns the length of a major tick mark of the axis a, or of a
+// minor one: tickLen and minorLen, or for a chart of Office, officeTick
+// ems of its labels, and half of it for a minor tick mark.
+func (pl *plane) tickLength(a axis, minor bool) float64 {
+	if pl.c.look == lookOffice && a.text.size > 0 {
+		l := officeTick * a.text.size
+		if minor {
+			l /= 2
+		}
+		return l
+	}
+	if minor {
+		return minorLen
+	}
+	return tickLen
 }
 
 // tick returns the tick marks of an axis, with the default of the look.
@@ -1217,7 +1240,7 @@ func (pl *plane) catAxis(at float64) {
 		// the lines of the data table take the place of the tick marks
 		return
 	}
-	pl.ticks(ticks, at, pl.tick(a.majorTick), tickLen, !pl.horizontal, false, tickCol)
+	pl.ticks(ticks, at, pl.tick(a.majorTick), pl.tickLength(a, false), !pl.horizontal, false, tickCol)
 	if !a.shown() {
 		return
 	}
@@ -1326,7 +1349,7 @@ func (pl *plane) valueAxis(a axis, s scale, format string, at float64, end bool)
 	if tickCol.A == 0 {
 		tickCol = pl.axisColor(axis{}, false)
 	}
-	pl.ticks(coords, at, pl.tick(a.majorTick), tickLen, pl.horizontal, end, tickCol)
+	pl.ticks(coords, at, pl.tick(a.majorTick), pl.tickLength(a, false), pl.horizontal, end, tickCol)
 	if mt := pl.tick(a.minorTick); a.minorTick != "" && mt != "none" {
 		var minor []float64
 		for _, v := range s.ticks(true) {
@@ -1336,7 +1359,7 @@ func (pl *plane) valueAxis(a axis, s scale, format string, at float64, end bool)
 				minor = append(minor, in.y1-s.frac(v)*in.h())
 			}
 		}
-		pl.ticks(minor, at, mt, minorLen, pl.horizontal, end, tickCol)
+		pl.ticks(minor, at, mt, pl.tickLength(a, true), pl.horizontal, end, tickCol)
 	}
 	if !a.shown() {
 		return

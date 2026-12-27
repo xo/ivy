@@ -332,7 +332,8 @@ func (e *ExcelRows) Line(f Font) float64 {
 // Fit sets the height of each row of sh whose Fit is set to the height of
 // its cells, as Excel fits it when it opens the file: the highest cell, in
 // lines of the screen height of its font. An empty cell takes one line. A
-// row of a small font is lower than the default height. A row without cells
+// row is not lower than one line of the font of its style, or of the
+// styles of the columns when it has none (colsLine). A row without cells
 // keeps its height, and so does a row whose height is close to the
 // estimate (fitSlack) and, with Refit, a whole number of pixels. Fit leaves out a merged cell of more than one row, and takes
 // one line of a merged cell of one row. styles are the styles of the
@@ -363,6 +364,8 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 		}
 		merged[[2]int{m.Row0, m.Col0}] = m.Row1 > m.Row0
 	}
+	// colLine is the result of colsLine, or -1 before the first call
+	colLine := -1.0
 	for i := range sh.Rows {
 		r := &sh.Rows[i]
 		if !r.Fit {
@@ -411,6 +414,24 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 			// a row without cells keeps its height
 			continue
 		}
+		if !grow {
+			// the cells that the row does not hold take the style of the
+			// row, or the styles of their columns, and a row is never
+			// lower than one line of their fonts. Excel 2024 opens and
+			// fits rows of Aptos Narrow of 9 points, empty or not, merged
+			// or not, 15 points high, as the rows 6, 8 and 9 of
+			// poi/xlsx/61605.xlsx. The sheet "Banded rows" of
+			// poi/xlsx/conditional-formatting-samples.xlsx gives each
+			// column a style of a small font, and its rows are lower.
+			if r.Style > 0 && r.Style < len(styles) {
+				px = max(px, e.fontLine(styles[r.Style].Font))
+			} else {
+				if colLine < 0 {
+					colLine = e.colsLine(sh, styles)
+				}
+				px = max(px, colLine)
+			}
+		}
 		// a height of the file close to the estimate is the height that
 		// Excel fitted with the fonts of Windows when it saved the file.
 		// Excel gives a row a whole number of pixels, and fits again a
@@ -441,6 +462,39 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 		}
 		r.Height = e.printed(min(px, maxRowPixels))
 	}
+}
+
+// colsLine returns the height on the screen, in pixels, of the highest
+// line of the fonts of the cells that a row of sh does not hold: the
+// fonts of the styles of the columns, and the default font when a column
+// has no style.
+func (e *ExcelRows) colsLine(sh *Sheet, styles []Style) float64 {
+	line, styled := 0.0, 0
+	for _, c := range sh.Cols {
+		if c.Style <= 0 || c.Style >= len(styles) || c.Max < c.Min {
+			continue
+		}
+		styled += c.Max - c.Min + 1
+		line = max(line, e.fontLine(styles[c.Style].Font))
+	}
+	if styled < MaxCols {
+		line = max(line, e.fontLine(e.def))
+	}
+	return line
+}
+
+// fontLine returns the height of one line of the font f on the screen, in
+// pixels. A size of 0 is the size of the default font, and an empty
+// family the family of the default font.
+func (e *ExcelRows) fontLine(f Font) float64 {
+	if !(f.Size > 0) {
+		f.Size = e.def.Size
+	}
+	if f.Family == "" {
+		f.Family = e.def.Family
+	}
+	f.Size = min(f.Size, 409)
+	return float64(e.metrics(f).screen)
 }
 
 // cellPixels returns the height of the text of a cell on the screen, in

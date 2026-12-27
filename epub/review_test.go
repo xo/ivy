@@ -161,19 +161,19 @@ func TestImageWiderThanBlock(t *testing.T) {
 	}
 }
 
-// TestFakeMargins checks the fake margins of calibre: a block that holds 5
+// TestFakeMargins checks the fake margins of calibre: a div that holds 5
 // paragraphs loses its left margin, and the paragraphs and a group of
 // sibling divs keep their margins.
 func TestFakeMargins(t *testing.T) {
 	const span = `<span style="display: inline-block; width: 40px; height: 20px; background: black"></span>`
 	doc := `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title><style>
 div, p { margin: 0 0 4px 2em; height: 20px }
-section { margin-left: 100px }
+div.s { margin-left: 100px; height: auto }
 p { margin-left: 0 }
 p.i { margin-left: 50px }
 </style></head><body>
 ` + strings.Repeat(`<div>`+span+`</div>`, 6) + `
-<section>` + strings.Repeat(`<p>`+span+`</p>`, 4) + `<p class="i">` + span + `</p></section>
+<div class="s">` + strings.Repeat(`<p>`+span+`</p>`, 4) + `<p class="i">` + span + `</p></div>
 </body></html>`
 	img := ebooktest.RenderPage(t, mustOpen(t, oneDocumentBook(doc)), 0)
 	// the six divs keep their margin of 2em at 15px, 30px
@@ -183,7 +183,7 @@ p.i { margin-left: 50px }
 			t.Errorf("div %d: expected it to keep its margin, got %d pixels of ink at the edge", i, ink)
 		}
 	}
-	// the paragraphs of the section start at the left edge of the page
+	// the paragraphs of the div start at the left edge of the page
 	// area
 	for i := range 4 {
 		y := bookArea.Min.Y + 24*(i+6) + 4

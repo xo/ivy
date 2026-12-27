@@ -350,7 +350,10 @@ func drawFirstLine(s *stream, textbox *Box, textOverflow string, blockEllipsis V
 				outlines = append(outlines, p)
 			}
 		}
-		if fc.syntheticBold(run.Font, style) {
+		if img, ok := textGradient(style); ok && s.textLine != nil {
+			// Port: upstream has no -ivy-text-gradient.
+			s.fillGlyphsGradient(glyphRun, img, *s.textLine, style)
+		} else if fc.syntheticBold(run.Font, style) {
 			// Port: upstream has no synthetic bold, see syntheticBold.
 			s.fillBoldGlyphs(glyphRun, run.Size*syntheticBoldWidth(style))
 		} else {
@@ -401,6 +404,75 @@ func textOutline(style *Style) (float64, bool) {
 		return float64(v), v > 0
 	}
 	return 0, false
+}
+
+// textGradient returns the gradient of -ivy-text-gradient of style, and
+// true. It returns false for a text without a gradient.
+func textGradient(style *Style) (Image, bool) {
+	t, ok := style.Get("text_gradient").(Tuple)
+	if !ok || len(t) != 2 {
+		return nil, false
+	}
+	switch img := t[1].(type) {
+	case *LinearGradient:
+		return img, true
+	case *RadialGradient:
+		return img, true
+	}
+	return nil, false
+}
+
+// textGradientBox returns the box (x, y, width, height) of the texts of the
+// line box line that have a -ivy-text-gradient: from the start of the first
+// such text to the end of the last, over the height of the line box. It
+// returns nil for a line without such a text. PowerPoint 2024 stretches a
+// gradient fill of text in this way: a gradient from the left to the right
+// goes from the start of the text of each line, at the inset of the text
+// box, to the end of its advances, and a gradient from the top to the
+// bottom goes over the height of each line, 1.2 em.
+func textGradientBox(line *Box) *[4]float64 {
+	x0, x1 := math.Inf(1), math.Inf(-1)
+	var walk func(b *Box, depth int)
+	walk = func(b *Box, depth int) {
+		for _, c := range b.Children {
+			switch c.Kind {
+			case KindText:
+				if _, ok := textGradient(c.Style); ok && c.TextLayout != nil {
+					x0, x1 = min(x0, c.PositionX), max(x1, c.PositionX+c.Width)
+				}
+			case KindInline:
+				if depth < maxTextGradientDepth {
+					walk(c, depth+1)
+				}
+			}
+		}
+	}
+	walk(line, 0)
+	if !(x1 > x0) || !(line.Height > 0) {
+		return nil
+	}
+	return &[4]float64{x0, line.PositionY, x1 - x0, line.Height}
+}
+
+// maxTextGradientDepth is the depth of the inline boxes of a line in which
+// textGradientBox looks for the texts of a gradient.
+const maxTextGradientDepth = 64
+
+// fillGlyphsGradient fills the glyphs of run with the gradient img,
+// stretched over box, the box of the text of the line. The glyphs clip
+// the gradient, so a writer of PDF gets no text for them (D58).
+//
+// Port: upstream has no -ivy-text-gradient.
+func (s *stream) fillGlyphsGradient(run display.GlyphRun, img Image, box [4]float64, style *Style) {
+	p := run.Path()
+	if p == nil || !(box[2] > 0) || !(box[3] > 0) {
+		return
+	}
+	s.stacked(func() {
+		s.record(func(d display.Device) { d.ClipPath(p, okage.FillRuleWinding) })
+		s.translate(box[0], box[1])
+		paintImage(s, img, box[2], box[3], style)
+	})
 }
 
 // textStroke returns the width and the color of the stroke of the glyphs

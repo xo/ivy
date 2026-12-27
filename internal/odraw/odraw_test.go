@@ -650,3 +650,19 @@ func TestWrapPolygon(t *testing.T) {
 		}
 	}
 }
+
+// TestShadeShapeCircle checks that a fill of the type msofillShadeShape is
+// the path gradient "circle", as Excel 2024 draws it.
+func TestShadeShapeCircle(t *testing.T) {
+	var s Style
+	var p Props
+	p.Set(PropFillType, FillShadeShape)
+	p.Set(PropFillToLeft, 0x8000)
+	p.Set(PropFillToTop, 0x8000)
+	p.Set(PropFillToRight, 0x8000)
+	p.Set(PropFillToBottom, 0x8000)
+	pt := s.Fill(Chain{&p})
+	if g := pt.Gradient; pt.Kind != drawingml.PaintGradient || g.Path != "circle" || !near(g.Focus.L, 0.5) || !near(g.Focus.R, 0.5) {
+		t.Errorf("got %+v, want the path circle with its focus in the middle", pt)
+	}
+}

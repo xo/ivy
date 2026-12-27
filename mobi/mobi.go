@@ -387,6 +387,8 @@ func (d *Document) convert() (layout.Source, error) {
 		Title:       info.Title,
 		FontSize:    ebook.BookFontSize,
 		MaxShrink:   layout.ShrinkFactor,
+		// calibre removes the fake margins of every book by default
+		RemoveFakeMargins: true,
 	}
 	res := newResources(d, fsys, d.firstResource)
 	switch d.kind {

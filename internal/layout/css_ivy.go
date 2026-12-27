@@ -150,6 +150,9 @@
 //     split box after its first part another size, as Word draws the
 //     separator of the continued notes across the column, see
 //     laterStyle.
+//   - -ivy-text-gradient fills the glyphs of a text with a gradient that
+//     stretches over the text of each line, as PowerPoint draws a gradient
+//     fill of text, see drawFirstLine.
 //
 // It also adds the keyword -ivy-internal-center of text-align, which
 // centers a th as Chromium does, see computeTextAlign.
@@ -223,6 +226,33 @@ var ivyProperties = map[string]bool{
 	"later-page":            true,
 
 	"later-background-size": true,
+	"text-gradient":         true,
+}
+
+// validateTextGradient validates -ivy-text-gradient: 'none', or a
+// linear-gradient() or a radial-gradient(). The layout fills the glyphs of
+// a text with the gradient, stretched over the box of the text of each line
+// that has the gradient: from the start of its first such text to the end
+// of its last, and over the height of the line box. The property is
+// inherited.
+var validateTextGradient = singleToken(func(token tinycss2.Node, baseURL string) (Value, error) {
+	if getKeyword(token) == "none" {
+		return Tuple{String("none"), nil}, nil
+	}
+	image, err := getImage(token, baseURL)
+	if err != nil {
+		return nil, err
+	}
+	if t, ok := image.(Tuple); ok && len(t) == 2 && (isStr(t[0], "linear-gradient") || isStr(t[0], "radial-gradient")) {
+		return t, nil
+	}
+	return nil, nil
+})
+
+// computeTextGradient computes -ivy-text-gradient: the lengths of its
+// gradient.
+func computeTextGradient(style *Style, name string, value Value) Value {
+	return computeImage(style, name, value)
 }
 
 // validateMarginBoxFit validates -ivy-margin-box-fit: 'none' or 'grow'.

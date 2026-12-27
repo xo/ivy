@@ -177,7 +177,8 @@ func TestFit(t *testing.T) {
 			// pixels, and a row without cells keeps its height
 			{Index: 5, Fit: true, Cells: []Cell{{Col: 0, Style: 1}}},
 			{Index: 8, Height: 30, Fit: true},
-			// a line of Calibri of 8 points: 15 pixels
+			// a line of Calibri of 8 points: the row keeps one line of
+			// the default font, 20 pixels, as Excel does
 			{Index: 7, Fit: true, Cells: []Cell{{Col: 0, Text: "f", Style: 3}}},
 			// a height of 21 pixels in the file is close to the fit of 20
 			// pixels, and stays
@@ -185,12 +186,14 @@ func TestFit(t *testing.T) {
 			// a height of 19.6 pixels is not a height of Excel, and the
 			// row fits with Refit
 			{Index: 9, Height: e.printed(19.6), Fit: true, Cells: []Cell{{Col: 0, Text: "g"}}},
+			// a row of the style of Calibri of 8 points: 15 pixels
+			{Index: 10, Fit: true, Style: 3, Cells: []Cell{{Col: 0, Text: "h", Style: 3}}},
 		},
 		Merges: []Range{{Row0: 3, Col0: 0, Row1: 4, Col1: 1}},
 	}
 	e.Refit = true
 	e.Fit(sh, styles)
-	for i, want := range []float64{14.52, e.printed(28), e.printed(60), 0, 29.04, e.printed(28), 30, e.printed(15), e.printed(21), 14.52} {
+	for i, want := range []float64{14.52, e.printed(28), e.printed(60), 0, 29.04, e.printed(28), 30, e.printed(20), e.printed(21), 14.52, e.printed(15)} {
 		if got := sh.Rows[i].Height; got != want {
 			t.Errorf("row %d: expected %v, got: %v", i, want, got)
 		}
@@ -290,6 +293,33 @@ func TestWrappedLines(t *testing.T) {
 	}
 }
 
+// TestFitColumnStyles checks that a row of a small font is lower than the
+// default height only when the styles of all the columns have small fonts,
+// as in the sheet "Banded rows" of
+// poi/xlsx/conditional-formatting-samples.xlsx.
+func TestFitColumnStyles(t *testing.T) {
+	e := NewExcelRows(nil, Font{Family: "Calibri", Size: 11})
+	styles := []Style{DefaultStyle, {Font: Font{Family: "Calibri", Size: 8}}}
+	for _, test := range []struct {
+		cols []Col
+		want float64
+	}{
+		{nil, e.printed(20)},
+		{[]Col{{Min: 0, Max: 9, Style: 1}}, e.printed(20)},
+		{[]Col{{Min: 0, Max: 9, Style: 1}, {Min: 10, Max: MaxCols - 1, Style: 1}}, e.printed(15)},
+	} {
+		sh := &Sheet{
+			DefaultColWidth: 48,
+			Cols:            test.cols,
+			Rows:            []Row{{Index: 0, Fit: true, Cells: []Cell{{Col: 0, Text: "a", Style: 1}}}},
+		}
+		e.Fit(sh, styles)
+		if got := sh.Rows[0].Height; got != test.want {
+			t.Errorf("%v: expected %v, got: %v", test.cols, test.want, got)
+		}
+	}
+}
+
 func TestFitPixels(t *testing.T) {
 	// Excel wraps on the screen: a column of 148.25 points of Arial of 10
 	// points is 188 pixels, and "Total Revenue / Total Assets CmB" in
@@ -311,7 +341,10 @@ func TestFitPixels(t *testing.T) {
 	}
 	e.Fit(sh, styles)
 	line := float64(e.metrics(Font{Family: "Arial", Size: 9}).screen)
-	for i, want := range []float64{e.printed(2 * line), e.printed(line)} {
+	// one line of Arial of 9 points is lower than a line of the default
+	// font, which the row keeps
+	def := float64(e.metrics(Font{Family: "Arial", Size: 10}).screen)
+	for i, want := range []float64{e.printed(2 * line), e.printed(def)} {
 		if got := sh.Rows[i].Height; got != want {
 			t.Errorf("row %d: expected %v, got: %v", i, want, got)
 		}

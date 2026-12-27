@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 )
 
 // minRoomWidth is the width in pixels of the narrowest room that holds
@@ -154,8 +155,9 @@ func collides(top, bottom, y, h float64) bool {
 // -ivy-wrap-shape next to the text of the line (textBand) and its
 // distance. A room narrower than minRoomWidth next to
 // such a float holds no text. bounds is the room of the line without the
-// floats of -ivy-wrap-flow.
-func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64) (rooms []room, bottoms []float64, bounds room) {
+// floats of -ivy-wrap-flow. laidOut reports that box is a line that the
+// layout laid out, whose text has its place in the line (lineTextBand).
+func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laidOut bool) (rooms []room, bottoms []float64, bounds room) {
 	ltr := containingDirection(containingBlock) == "ltr"
 	left, right := containingBlock.ContentBoxX(), containingBlock.ContentBoxX()+containingBlock.Width
 	left += box.MarginLeft
@@ -187,6 +189,9 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64) (roo
 		if points := wrapShape(shape); points != nil {
 			var ok bool
 			ty, th := textBand(box, y, h)
+			if laidOut {
+				ty, th = lineTextBand(box, y, h)
+			}
 			if start, end, bottom, ok = polygonSpan(points, x, top, ty, th); !ok {
 				continue
 			}
@@ -274,6 +279,40 @@ func textBand(box *Box, y, h float64) (float64, float64) {
 	return y + h - textHeight, textHeight
 }
 
+// lineTextBand is textBand for the line box line that the layout laid
+// out, at the height y and h high: the top and the height of its text and
+// of its atomic inline boxes. Word cuts a line beside the polygon of a
+// picture only next to its text. The text of a line can sit higher than
+// textBand gives, such as the text of a line that the strut of a font of
+// East Asia makes higher. Its line then holds a word that fits beside the
+// polygon at the height of the text, as in column 3 of
+// libreoffice/docx/mixed-orientation.docx. A line without text returns
+// textBand.
+func lineTextBand(line *Box, y, h float64) (float64, float64) {
+	top, bottom := math.Inf(1), math.Inf(-1)
+	for _, d := range line.descendantsList() {
+		var t, b float64
+		switch {
+		case d.Kind == KindText && strings.TrimSpace(d.Text) != "":
+			t, b = d.PositionY, d.PositionY+d.Height
+		case d.IsAtomicInlineLevel():
+			t, b = d.PositionY, d.PositionY+d.MarginHeight()
+		default:
+			continue
+		}
+		top, bottom = min(top, t), max(bottom, b)
+	}
+	if top >= bottom {
+		return textBand(line, y, h)
+	}
+	top = min(max(top-line.PositionY, 0), h)
+	bottom = min(max(bottom-line.PositionY, top), h)
+	if bottom <= top {
+		return textBand(line, y, h)
+	}
+	return y + top, bottom - top
+}
+
 // paragraphMargins returns the margins at the left and at the right of the
 // block of the lines of containingBlock: its own margins, or the margins of
 // its parent when it is an anonymous block, such as the block of the lines
@@ -303,8 +342,8 @@ func (row *lineRow) after(r room, ltr bool) bool {
 // the room is after the room of the last line of the row. When no such
 // room holds the line box, the line box goes to the bottom of the row.
 // When no room holds it, it goes below the floats next to it, as in
-// avoidCollisions.
-func (lc *layoutContext) avoidRooms(box, containingBlock *Box, row *lineRow) (positionX, positionY, availableWidth float64) {
+// avoidCollisions. laidOut is the argument of lineRooms.
+func (lc *layoutContext) avoidRooms(box, containingBlock *Box, row *lineRow, laidOut bool) (positionX, positionY, availableWidth float64) {
 	ltr := containingDirection(containingBlock) == "ltr"
 	positionY = box.BorderBoxY()
 	// The spaces at the end of a line of pre-wrap hang past the end of
@@ -316,7 +355,7 @@ func (lc *layoutContext) avoidRooms(box, containingBlock *Box, row *lineRow) (po
 	for {
 		lc.spend(1)
 		inRow := row != nil && positionY == row.y
-		rooms, bottoms, bounds := lc.lineRooms(box, containingBlock, positionY, boxHeight)
+		rooms, bottoms, bounds := lc.lineRooms(box, containingBlock, positionY, boxHeight, laidOut)
 		found := false
 		for _, r := range rooms {
 			if (!inRow || row.after(r, ltr)) && r.end-r.start >= boxWidth {
@@ -362,10 +401,10 @@ func (lc *layoutContext) avoidRooms(box, containingBlock *Box, row *lineRow) (po
 
 // lineCollisions is avoidCollisions for a line box, or avoidRooms when a
 // float of the formatting context has -ivy-wrap-flow. rooms reports the
-// second case.
-func (lc *layoutContext) lineCollisions(box, containingBlock *Box, row *lineRow) (positionX, positionY, availableWidth float64, rooms bool) {
+// second case. laidOut is the argument of lineRooms.
+func (lc *layoutContext) lineCollisions(box, containingBlock *Box, row *lineRow, laidOut bool) (positionX, positionY, availableWidth float64, rooms bool) {
 	if lc.wrapsFlow() {
-		positionX, positionY, availableWidth = lc.avoidRooms(box, containingBlock, row)
+		positionX, positionY, availableWidth = lc.avoidRooms(box, containingBlock, row, laidOut)
 		return positionX, positionY, availableWidth, true
 	}
 	positionX, positionY, availableWidth = avoidCollisions(lc, box, containingBlock, false)
@@ -381,7 +420,7 @@ func (lc *layoutContext) rowAfter(line, containingBlock *Box, start, end float64
 	}
 	ltr := containingDirection(containingBlock) == "ltr"
 	row := &lineRow{y: line.PositionY, start: start, end: end}
-	rooms, _, _ := lc.lineRooms(line, containingBlock, line.PositionY, line.Height)
+	rooms, _, _ := lc.lineRooms(line, containingBlock, line.PositionY, line.Height, true)
 	for _, r := range rooms {
 		if row.after(r, ltr) {
 			return row

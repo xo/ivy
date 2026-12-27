@@ -47,6 +47,7 @@ type Page struct {
 // The interfaces that a Page implements.
 var (
 	_ ivy.Page       = (*Page)(nil)
+	_ ivy.PixelSizer = (*Page)(nil)
 	_ display.Drawer = (*Page)(nil)
 )
 
@@ -111,6 +112,22 @@ func (p *Page) Size() (float32, float32) {
 	return p.w, p.h
 }
 
+// PixelSize satisfies the ivy.PixelSizer interface (D130). At a
+// resolution below the resolution of the page, it returns the size that
+// ddjvu gives the page, after its rotation. Otherwise it returns a zero
+// size, and ivy.RenderImage gives the page its own size.
+func (p *Page) PixelSize(dpi float32) image.Point {
+	in := p.p.Info
+	if p.p.Err != nil || in.Width <= 0 || in.Height <= 0 || in.DPI <= 0 {
+		return image.Point{}
+	}
+	size := ddjvuSize(okage.TransformFromScale(dpi/72, dpi/72), in)
+	if in.Rotate == 90 || in.Rotate == 270 {
+		size.X, size.Y = size.Y, size.X
+	}
+	return size
+}
+
 // Render satisfies the ivy.Page interface. It composites the layers of the
 // page at the resolution that t gives, up to the resolution of the page,
 // and draws the composite as one image. A layer that does not decode is
@@ -163,7 +180,7 @@ func (p *Page) draw(ctx context.Context, dev display.Device, t okage.Transform, 
 	}
 	// when the target has the size that ddjvu gives the page, the page
 	// reduces as ddjvu reduces it
-	like := !full && size == want && size == ddjvuSize(page, in)
+	like := !full && size == want && (size == ddjvuSize(page, in) || ddjvuShaped(page, in, size))
 	img, partial, err := p.composite(ctx, size, like)
 	if err != nil {
 		return err
@@ -242,6 +259,23 @@ func ddjvuSize(t okage.Transform, in doc.Info) image.Point {
 		w = int(float64(in.Width) / dh)
 	}
 	return image.Pt(w, h)
+}
+
+// ddjvuShaped reports whether the transform t, from the points of the page
+// before its rotation to the target, maps the page onto exactly size
+// pixels, and whether size reduces the page and keeps its aspect as
+// ddjvuSize does. ivy.RenderImage maps a page onto the size of PixelSize
+// in this way (D130).
+func ddjvuShaped(t okage.Transform, in doc.Info, size image.Point) bool {
+	if size.X < 1 || size.Y < 1 || size.X >= in.Width || size.Y >= in.Height {
+		return false
+	}
+	sx, sy := scales(t, in)
+	if math.Abs(float64(in.Width)*sx-float64(size.X)) > 1e-2 || math.Abs(float64(in.Height)*sy-float64(size.Y)) > 1e-2 {
+		return false
+	}
+	dw, dh := float64(in.Width)/float64(size.X), float64(in.Height)/float64(size.Y)
+	return size.Y == int(float64(in.Height)/dw) || size.X == int(float64(in.Width)/dh)
 }
 
 // aligned reports whether t maps the pixels of an image of size onto the

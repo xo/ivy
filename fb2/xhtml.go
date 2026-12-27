@@ -241,6 +241,10 @@ func (d *Document) convert(ctx context.Context) (layout.Source, error) {
 		FontSize:    ebook.BookFontSize,
 		MaxShrink:   layout.ShrinkFactor,
 		NoShrink:    noShrink,
+		// calibre removes the fake margins of every book by default, but
+		// the HTML of calibre for FictionBook gives a margin to no div,
+		// and a poem is a blockquote, which keeps its margin. ivy makes a
+		// poem a div, so it does not remove fake margins.
 	}, nil
 }
 

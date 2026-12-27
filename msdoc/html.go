@@ -314,6 +314,12 @@ func pt(twips int) string {
 	return strconv.FormatFloat(float64(twips)/20, 'f', -1, 64) + "pt"
 }
 
+// spaceShrink is the largest part of the width of a space by which Word
+// shrinks each space of a justified line, see shrinkSpaces. The spaces of
+// poi/doc/bug51944.doc in Word 2024 on the Windows VM shrink by 18 % in a
+// line that fits, and not by 33 % in a line that breaks earlier.
+const spaceShrink = "20%"
+
 // css returns the style sheet of the document: the page of the first
 // section and the default font. The separator of the footnotes is a line
 // 144 points long, as Word draws it.
@@ -322,7 +328,8 @@ func pt(twips int) string {
 // the lines of a file of Word 97 to 2003 together after a slash
 // (poi/doc/53379.doc), and justifies a line that ends in a break of text
 // wrapping when the Dop asks for it. Word keeps the width of the spaces of
-// a justified line of such a file (poi/doc/bug50955.doc). Word draws no
+// a justified line of such a file (poi/doc/bug50955.doc). It shrinks the
+// spaces of some files of Word 95, see shrinkSpaces. Word draws no
 // ligature, and breaks a word longer than the line at the end of the line
 // (poi/doc/bug46610-2.doc). In a table, it breaks such a word only when
 // the columns do not fit their content, see cellStyle. The last line of a
@@ -334,6 +341,9 @@ func (p *parser) css(pg page) string {
 	breakJustify := ""
 	if p.expandBreaks() {
 		breakJustify = "\n  -ivy-break-justify: justify;"
+	}
+	if p.shrinkSpaces() {
+		breakJustify += "\n  -ivy-space-shrink: " + spaceShrink + ";"
 	}
 	breakJustify += p.hyphenationCSS()
 	family := "serif"

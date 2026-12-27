@@ -369,6 +369,7 @@ func init() {
 	registerComputer(computeVerticalAlign, "vertical-align")
 	registerComputer(computeWordSpacing, "word-spacing")
 	registerComputer(computeTextStroke, "text-stroke")
+	registerComputer(computeTextGradient, "text-gradient")
 	registerComputer(computeLengthTuple, "border-top-lines", "border-right-lines",
 		"border-bottom-lines", "border-left-lines")
 	// The table needs the physical properties and the size of the page of

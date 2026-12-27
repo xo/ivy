@@ -841,12 +841,6 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		// ivy: the mask of the anchors, 0xF0, is not a cap that GDI+
 		// draws (change 23).
 		return nil, p.unsupported(r, "EMF+ anchor mask line cap")
-	case pen.LineStyle != 0 && pen.DashCap == plusDashCapRound && (!flatOrRound(startCap) || !flatOrRound(endCap)):
-		return nil, p.unsupported(r, "EMF+ round dash caps with line caps that are not flat or round")
-	case pen.LineStyle != 0 && pen.DashCap != plusDashCapRound && (startCap != CapFlat || endCap != CapFlat):
-		// Line caps apply at the figure ends and the dash cap at dash ends,
-		// which Stroke cannot express separately.
-		return nil, p.unsupported(r, "EMF+ dashed pen with non-flat line caps")
 	case pen.Join > 3:
 		return nil, malformed(r.Offset, "EMF+ line join")
 	case pen.Join == 3:
@@ -873,14 +867,11 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 	if err := p.plusComposite(r, paint); err != nil {
 		return nil, err
 	}
-	if custom && paintTranslucent(paint) {
+	if custom && !p.canShape(paint) {
 		// ivy: GDI+ draws the line and its caps as one shape, so the paint
 		// does not blend with itself where they overlap. A backend draws
-		// them so onto a layer with the opacity of a solid color (change
-		// 26).
-		if _, ok := backendAs[GroupBackend](p.backend); !ok || paint.Kind != PaintSolid {
-			return nil, p.unsupported(r, "EMF+ custom line cap with translucent paint")
-		}
+		// them so in a group of beginShape (changes 26 and 31).
+		return nil, p.unsupported(r, "EMF+ custom line cap with translucent paint")
 	}
 	miter := 10.0 // GDI+'s default
 	if pen.Flags&16 != 0 {
@@ -917,12 +908,10 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 			s.Dashes[i] = d * s.Width
 		}
 		s.DashOffset = pen.DashOffset * s.Width
-		switch pen.DashCap {
-		case plusDashCapRound:
-			roundDashes(s, startCap == CapFlat && caps[0] == nil, endCap == CapFlat && caps[1] == nil)
-		case plusDashCapTriangle:
-			// ivy: change 30
-			triangleDashes(s)
+		if pen.DashCap == plusDashCapRound || pen.DashCap == plusDashCapTriangle {
+			// ivy: changes 29, 30 and 31
+			shortenDashes(s)
+			s.dashCap = uint8(pen.DashCap)
 		}
 	}
 	if !s.Transform.Finite() || !finite(s.DashOffset) {
@@ -964,9 +953,9 @@ func (p *player) plusDraw(r Record, path Path, id uint32, m Matrix) error {
 	if caps[0] != nil || caps[1] != nil {
 		return p.plusDrawCaps(r, path, s, caps)
 	}
-	if s.Dash != DashSolid && s.dashCapExtent() > 0 {
-		// ivy: changes 29 and 30
-		return p.plusCappedDashes(r, path, s)
+	if s.Dash != DashSolid {
+		// ivy: changes 29, 30 and 31
+		return p.plusDashes(r, path, s, [2]bool{}, s.DashOffset, false)
 	}
 	return p.backend.StrokePath(path, *s, p.plusCurrentClip())
 }

@@ -58,6 +58,12 @@ type Figure struct {
 	// "circle", "rect" and "shape", over the box of the outline of a
 	// blockArc or of a custom geometry that fills a part of its box.
 	OutlineBox bool
+	// Backdrop is the box in the space of the scene over which the fill
+	// stretches, or nil for the box of the shape. A shape with useBgFill
+	// shows the background of the slide through it in this way:
+	// PowerPoint 2024 draws a gradient or a picture of the background
+	// under the shape as it draws it around the shape.
+	Backdrop *okage.Rect
 }
 
 // Shadow is the outer shadow (a:outerShdw) or the inner shadow
@@ -190,13 +196,16 @@ func (s *Scene) AddFigure(f *Figure) {
 			return nil
 		})
 	}
-	fill := f.Fill
-	if g := &fill.Gradient; fill.Kind == PaintGradient && g.Fixed && g.Path == "" {
-		g.frame = fixedFrame(f.Transform, float64(box.Width()), float64(box.Height()))
-	}
 	gbox := box
 	if f.OutlineBox {
 		gbox = outlineBox(paths, box)
+	}
+	fill := f.Fill
+	if g := &fill.Gradient; fill.Kind == PaintGradient && g.Fixed && g.Path == "" {
+		// the frame holds the box of the filled paths: Excel 2024 stretches
+		// the gradient of a shape of an xls file, which has no
+		// fUseShapeAnchor, over the box of its outline
+		g.frame = fixedFrame(f.Transform, gbox)
 	}
 	// paintBox returns the box over which the paint pt stretches
 	paintBox := func(pt Paint) okage.Rect {
@@ -230,7 +239,11 @@ func (s *Scene) AddFigure(f *Figure) {
 					dev.BeginGroup(display.Group{Opacity: 1, Isolated: true})
 				}
 				pt := shadeFill(fill, p.Fill)
-				if err := pt.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, paintBox(pt), scale); err != nil {
+				if f.Backdrop != nil {
+					if err := fillBackdrop(ctx, dev, &pt, p.Path, f.Transform, *f.Backdrop, scale); err != nil {
+						errs = append(errs, err)
+					}
+				} else if err := pt.FillPath(ctx, dev, p.Path, okage.FillRuleEvenOdd, paintBox(pt), scale); err != nil {
 					errs = append(errs, err)
 				}
 				if f.Overlay != nil {
@@ -275,6 +288,20 @@ func (s *Scene) AddFigure(f *Figure) {
 		s.ops = append(s.ops, s.reflect(f, ops)...)
 	}
 	s.ops = append(s.ops, ops...)
+}
+
+// fillBackdrop fills the path p of a shape of the transform m with the
+// paint pt stretched over box, a box in the space of the scene.
+func fillBackdrop(ctx context.Context, dev display.Device, pt *Paint, p *okage.Path, m okage.Transform, box okage.Rect, scale float64) error {
+	inv, ok := m.Invert()
+	if !ok {
+		return nil
+	}
+	dev.Save()
+	defer dev.Restore()
+	dev.ClipPath(p, okage.FillRuleEvenOdd)
+	dev.Concat(inv)
+	return pt.FillPath(ctx, dev, okage.PathFromRect(box), okage.FillRuleWinding, box, scale)
 }
 
 // shadeFill returns the paint of a path with the fill mode mode: lighter or

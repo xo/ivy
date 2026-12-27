@@ -185,6 +185,11 @@ func (s *slide) tree(pics *partPictures, master bool) *drawingml.Tree {
 			return s.drawChart(frame, pics, m, w, h)
 		},
 	}
+	// PowerPoint LTSC 2024 sets the text of a table with the other style of
+	// the master over the default text style, where a text box takes the
+	// default text style alone: 13.5 and 18 points in a deck that it made
+	// with slides of 10 by 7.5 inches
+	t.TableTextStyle = func() *drawingml.ListStyle { return s.textStyle(nil) }
 	if pics != nil {
 		t.Pictures = pics
 		t.Diagram = func(frame roxmltree.Node) (drawingml.DiagramDrawing, bool) {
@@ -198,8 +203,11 @@ func (s *slide) tree(pics *partPictures, master bool) *drawingml.Tree {
 		t.Inherit = s.inherit
 		t.TextStyle = s.slideTextStyle
 	}
-	if pt, ok := s.backgroundFill(); ok && pt.Kind == drawingml.PaintSolid {
+	if pt, ok := s.backgroundFill(); ok {
 		t.Background = &pt
+		if box, ok := okage.RectFromXYWH(0, 0, float32(s.p.width), float32(s.p.height)); ok {
+			t.BackgroundBox = box
+		}
 	}
 	return t
 }
@@ -368,9 +376,9 @@ func (s *slide) textStyle(ph *drawingml.Placeholder) *drawingml.ListStyle {
 
 // slideTextStyle returns the list style of the text of a placeholder of a
 // slide, or of a shape of a slide that is not a placeholder. PowerPoint
-// gives such a shape, a text box or a table, the default text style of the
+// gives such a shape, a text box, the default text style of the
 // presentation, without the other style of the master, which is for the
-// shapes of the master and of the layouts.
+// shapes of the master and of the layouts, and for the tables.
 func (s *slide) slideTextStyle(ph *drawingml.Placeholder) *drawingml.ListStyle {
 	if ph != nil || !s.p.hasDefaults {
 		return s.textStyle(ph)

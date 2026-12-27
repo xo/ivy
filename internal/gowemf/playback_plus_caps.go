@@ -33,8 +33,8 @@ import "math"
 //     figure under a filled path cap whose path turns clockwise is a hole
 //     in the cap, as GDI+ fills the figure and the cap together with the
 //     nonzero winding rule. Under a dashed pen, only the dashes are holes
-//     (ivy: change 29). A translucent pen draws the figure and its caps as one shape
-//     (ivy: change 26).
+//     (ivy: change 29). A translucent pen draws the figure and its caps as
+//     one shape (ivy: changes 26 and 31).
 
 // plusCustomCaps checks a pen's custom caps and returns the base caps used
 // for the figure's own ends.
@@ -190,23 +190,20 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 		return nil // a degenerate pen draws nothing
 	}
 	if paintTranslucent(&s.Paint) {
-		// ivy: the figure and its caps go onto a layer with the opacity of
-		// the paint, so that they do not blend with each other where they
-		// overlap (change 26). plusStroke checked the backend and the paint.
-		gb, ok := backendAs[GroupBackend](p.backend)
-		if !ok || s.Paint.Kind != PaintSolid {
-			return p.unsupported(r, "EMF+ custom line cap with translucent paint")
-		}
-		opaque := *s
-		opaque.Paint.Color.A = 255
-		if err := gb.BeginGroup(float64(s.Paint.Color.A) / 255); err != nil {
+		// ivy: the figure and its caps go into a group, so that they do
+		// not blend with each other where they overlap (changes 26 and
+		// 31). plusStroke checked the backend.
+		paint, end, err := p.beginShape(r, s.Paint, "EMF+ custom line cap with translucent paint")
+		if err != nil {
 			return err
 		}
 		defer func() {
-			if e := gb.EndGroup(); err == nil {
+			if e := end(); err == nil {
 				err = e
 			}
 		}()
+		opaque := *s
+		opaque.Paint = paint
 		s = &opaque
 	}
 	// ivy: the caps of a dashed or a compound pen are solid (change 26)
@@ -214,14 +211,12 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 	solid.Dash, solid.Dashes, solid.DashOffset, solid.Compound = DashSolid, nil, 0, nil
 	trimmed := Path{Verbs: path.Verbs, Points: append([]Point(nil), path.Points...)}
 	// ivy: the dashes start at the base of the start cap, and phase is
-	// their place at the start of each figure. The ends of round dashes
-	// that keep a flat line cap are shorter (change 29)
+	// their place at the start of each figure (change 29)
 	dashed := s.Dash != DashSolid
 	offset := s.DashOffset
 	phase := 0.0
 	if dashed {
 		phase = s.DashOffset - dashOrigin(caps[0], s.Width)
-		trimmed, _ = trimFlatEnds(trimmed, s, [2]bool{caps[0] != nil, caps[1] != nil})
 	}
 	type capDraw struct {
 		cap   *PlusCustomLineCap
@@ -365,12 +360,10 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 		s.DashOffset = phase + math.Hypot(d.X, d.Y)
 	}
 	clip := p.plusCurrentClip()
-	if dashed && s.dashCapExtent() > 0 {
+	if dashed {
 		// ivy: the closed figures keep their own dashes, and the end of a
-		// figure under a custom cap takes the triangle dash cap (change
-		// 30)
-		open, closed := splitClosed(trimmed)
-		if err := p.strokeCappedDashes(r, open, closed, s, offset, [2]bool{caps[0] != nil, caps[1] != nil}); err != nil {
+		// figure under a custom cap takes the dash cap (changes 30 and 31)
+		if err := p.plusDashes(r, trimmed, s, [2]bool{caps[0] != nil, caps[1] != nil}, offset, true); err != nil {
 			return err
 		}
 	} else if err := p.backend.StrokePath(trimmed, *s, clip); err != nil {

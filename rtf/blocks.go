@@ -1410,9 +1410,10 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 	}
 	out.WriteString(`<tr style="` + attrText(rs.String()) + `">`)
 	// Word puts the text of every cell of a row below the largest top
-	// padding of the row, as a table of Word 2024 on the Windows VM shows,
-	// with a top padding in one cell only
-	top := -1
+	// padding of the row, and above its largest bottom padding, as tables
+	// of Word 2024 on the Windows VM show, with a padding in one cell only.
+	// A cell that merges down keeps its own bottom padding
+	top, bottom := -1, -1
 	for i, def := range r.cells {
 		if i < len(row.cells) && !def.merged && def.vmerge != 'r' {
 			v := def.pad[2]
@@ -1420,6 +1421,13 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 				v = r.pad[2]
 			}
 			top = max(top, v)
+			if def.vmerge != 'f' {
+				v = def.pad[3]
+				if v < 0 {
+					v = r.pad[3]
+				}
+				bottom = max(bottom, v)
+			}
 		}
 	}
 	at := 0
@@ -1492,8 +1500,11 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 				if v < 0 && k < 2 {
 					v = r.gap
 				}
-				if k == 2 {
+				switch {
+				case k == 2:
 					v = max(v, top)
+				case k == 3 && def.vmerge != 'f':
+					v = max(v, bottom)
 				}
 				if k < 2 {
 					// Word draws a border on the line between two cells,

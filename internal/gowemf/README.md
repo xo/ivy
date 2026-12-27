@@ -273,3 +273,21 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     width later than on an open line, and ivy does so too. Before this
     change, ivy reported the triangle dash cap, and drew the dashes of a
     closed figure as on an open line.
+31. `playback_plus_dasher.go`, `playback_plus_dash.go`, `playback_plus.go`,
+    `playback_plus_caps.go`, `playback_bitmap.go` and `playback_nested.go`
+    draw the dashes of an EMF+ pen as GDI+ draws them in round 30 of the
+    review. GDI+ dashes a closed figure as an open figure that starts at
+    the start of its closing side, the line from its last point to its
+    first point. Its two ends take the dash cap. A dash ends where its
+    figure ends, and GDI+ leaves out a dash that has no length on the
+    figure. An end of a dash that is less than half a width from an end of
+    an open figure takes the line cap of that end, and the other ends of
+    the dashes take the dash cap. So the flat, round and square line caps
+    now draw with each dash cap. The backend strokes such dashes with flat
+    caps, and Play fills the round, square and triangle caps. A pen whose
+    translucent paint is not a solid color draws its line, its dashes and
+    its caps in a group of the new interface `KnockoutBackend`, as one
+    shape. Before this change, ivy dashed a closed figure from its first
+    point, shortened the flat ends of round dashes, dropped a round dash
+    that started near a flat end, and reported the line caps of a dashed
+    pen and the translucent paint that is not solid.

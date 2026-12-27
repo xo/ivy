@@ -347,6 +347,17 @@ func TestContinuousSection(t *testing.T) {
 	}
 }
 
+// TestSectAfterPar checks that a \sect right after a \par writes no empty
+// paragraph, as Word 2024 on the Windows VM shows no line for it, and that
+// a \sect after an empty paragraph keeps that paragraph.
+func TestSectAfterPar(t *testing.T) {
+	src := `{\rtf1\ansi One\par\sect\sectd\sbknone Two\par\par\sect\sectd\sbknone Three\sect\sectd\sbknone Four\par}`
+	html, _ := convertHTML(t, []byte(src))
+	if n := strings.Count(html, "<p "); n != 5 {
+		t.Errorf("expected 5 paragraphs, with one empty, got %d:\n%s", n, html)
+	}
+}
+
 // TestContinuousSectionBorders checks that the pages that a continuous
 // section starts show the borders of its pages, and that the page of the
 // section before keeps its own.
@@ -376,6 +387,23 @@ func TestRowTopPadding(t *testing.T) {
 	}
 }
 
+// TestRowBottomPadding checks that every cell of a row takes the largest
+// bottom padding of the row, of a cell or of the row, as Word 2024 on the
+// Windows VM keeps it below the text of a cell aligned to the bottom, and
+// that a cell that merges down keeps its own.
+func TestRowBottomPadding(t *testing.T) {
+	src := `{\rtf1\ansi\trowd\trpaddb200\trpaddfb3\clpadb720\clpadfb3\cellx2000\clvertalb\cellx4000\clvmgf\cellx6000` +
+		`\pard\intbl Left\cell Right\cell Down\cell\row` +
+		`\trowd\cellx2000\cellx4000\clvmrg\cellx6000\pard\intbl A\cell B\cell\cell\row}`
+	html, _ := convertHTML(t, []byte(src))
+	if n := strings.Count(html, "padding-bottom: 36pt"); n != 2 {
+		t.Errorf("expected 2 cells with a bottom padding of 36 points, got %d:\n%s", n, html)
+	}
+	if n := strings.Count(html, "padding-bottom: 10pt"); n != 1 {
+		t.Errorf("expected the cell that merges down to keep the bottom padding of the row, got %d:\n%s", n, html)
+	}
+}
+
 // TestRowTopPaddingOverRow checks that the top padding of the cells comes
 // over the top padding of the row, so that cells of a top padding of 0 in
 // a row of another top padding keep 0, as in libreoffice/rtf/165717.rtf.
@@ -384,5 +412,20 @@ func TestRowTopPaddingOverRow(t *testing.T) {
 	html, _ := convertHTML(t, []byte(src))
 	if strings.Contains(html, "padding-top: 10pt") {
 		t.Errorf("expected no top padding of the row in the cells:\n%s", html)
+	}
+}
+
+// TestHeaderTextBox checks that a text box without wrap in a header, from
+// its paragraph, is out of the flow, as Word puts the text box of the
+// header of libreoffice/rtf/tdf107413.rtf above the text of the header and
+// not before it.
+func TestHeaderTextBox(t *testing.T) {
+	src := `{\rtf1\ansi{\header\pard {\shp{\*\shpinst\shpleft0\shptop100\shpright2000\shpbottom1000\shpbxcolumn\shpbypara\shpwr3` +
+		`{\shptxt\pard Box\par}}}Head\par}\pard Body\par}`
+	html, _ := convertHTML(t, []byte(src))
+	_, header, _ := strings.Cut(html, "running(hf1)")
+	before, _, ok := strings.Cut(header, "Box")
+	if !ok || !strings.Contains(before, "position: absolute") || strings.Contains(before, "Head") {
+		t.Errorf("expected the text box out of the flow of the header:\n%s", html)
 	}
 }

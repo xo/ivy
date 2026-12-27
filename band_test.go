@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
+	"math"
 	"sync/atomic"
 	"testing"
 
@@ -77,7 +79,7 @@ func TestRenderBandsWorkers(t *testing.T) {
 			t.Fatal("making the pixmap")
 		}
 		dst.Fill(okage.ColorWhite)
-		if err := renderBands(t.Context(), page, dst, 4.0/3, workers); err != nil {
+		if err := renderBands(t.Context(), page, dst, 4.0/3, 4.0/3, workers); err != nil {
 			t.Fatalf("workers %d: %v", workers, err)
 		}
 		return dst.Data()
@@ -97,7 +99,7 @@ func TestRenderBandsSmall(t *testing.T) {
 	// a page of fewer than minBandPixels pixels renders in one call
 	page := &bandPage{w: 300, h: 300}
 	dst, _ := okage.NewPixmap(400, 400)
-	if err := renderBands(t.Context(), page, dst, 4.0/3, 8); err != nil {
+	if err := renderBands(t.Context(), page, dst, 4.0/3, 4.0/3, 8); err != nil {
 		t.Fatal(err)
 	}
 	if n := page.calls.Load(); n != 1 {
@@ -109,14 +111,54 @@ func TestRenderBandsErrors(t *testing.T) {
 	partial := &PartialError{Err: errors.New("left out a shape")}
 	page := &bandPage{w: 750, h: 975, err: partial, errRow: 700}
 	dst, _ := okage.NewPixmap(1000, 1300)
-	err := renderBands(t.Context(), page, dst, 4.0/3, 4)
+	err := renderBands(t.Context(), page, dst, 4.0/3, 4.0/3, 4)
 	if !errors.Is(err, partial) {
 		t.Errorf("expected the *PartialError of the band, got: %v", err)
 	}
 	failed := errors.New("failed")
 	page = &bandPage{w: 750, h: 975, err: failed, errRow: 100}
-	if err := renderBands(t.Context(), page, dst, 4.0/3, 4); !errors.Is(err, failed) {
+	if err := renderBands(t.Context(), page, dst, 4.0/3, 4.0/3, 4); !errors.Is(err, failed) {
 		t.Errorf("expected the error of the band, got: %v", err)
+	}
+}
+
+// sizedPage is a bandPage that gives its size in pixels (D130), and keeps
+// the transform of its last call of Render.
+type sizedPage struct {
+	bandPage
+	size image.Point
+	last okage.Transform
+}
+
+func (p *sizedPage) PixelSize(float32) image.Point { return p.size }
+
+func (p *sizedPage) Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform) error {
+	p.last = t
+	return p.bandPage.Render(ctx, dst, t)
+}
+
+func TestRenderImagePixelSize(t *testing.T) {
+	// at 96 dpi, a page of 275.52 by 329.52 points is 368 by 440 pixels,
+	// and the page asks for 367 by 438, as ddjvu gives it
+	page := &sizedPage{bandPage: bandPage{w: 275.52, h: 329.52}, size: image.Pt(367, 438)}
+	img, err := RenderImage(t.Context(), page, 96, color.White)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := img.Bounds().Size(); got != page.size {
+		t.Errorf("expected an image of %v, got %v", page.size, got)
+	}
+	// the page fills the whole image
+	if x, y := page.w*page.last.SX, page.h*page.last.SY; math.Abs(float64(x)-367) > 1e-3 || math.Abs(float64(y)-438) > 1e-3 {
+		t.Errorf("expected the page to map onto 367 by 438 pixels, got %g by %g", x, y)
+	}
+	// a zero size keeps the size of RenderImage
+	page.size = image.Point{}
+	if img, err = RenderImage(t.Context(), page, 96, color.White); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := img.Bounds().Size(), image.Pt(368, 440); got != want {
+		t.Errorf("expected an image of %v, got %v", want, got)
 	}
 }
 

@@ -66,6 +66,16 @@ type Page interface {
 	Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform) error
 }
 
+// PixelSizer is a page that gives its size in pixels at a resolution
+// (D130). RenderImage and RenderPages make the image of such a page that
+// size, and map the page onto the whole image.
+type PixelSizer interface {
+	// PixelSize returns the size of the page in pixels at dpi dots per
+	// inch, after its rotation. A zero size keeps the size that
+	// RenderImage gives a page.
+	PixelSize(dpi float32) image.Point
+}
+
 // Preview is one image that a document carries.
 type Preview struct {
 	// Kind is the kind of the preview.

@@ -120,17 +120,17 @@ type gradientFrame struct {
 }
 
 // fixedFrame returns the frame of a gradient that does not turn with the
-// shape of the size w by h, whose transform m maps its box onto the page:
-// the box on the page that holds the turned box, with the axes of the
-// page. It returns nil when m has no inverse.
-func fixedFrame(m okage.Transform, w, h float64) *gradientFrame {
+// shape, over the box r in the space of the shape, whose transform m maps
+// it onto the page: the box on the page that holds the turned box r, with
+// the axes of the page. It returns nil when m has no inverse.
+func fixedFrame(m okage.Transform, r okage.Rect) *gradientFrame {
 	inv, ok := m.Invert()
 	if !ok {
 		return nil
 	}
 	pts := []okage.Point{
-		okage.PointFromXY(0, 0), okage.PointFromXY(float32(w), 0),
-		okage.PointFromXY(0, float32(h)), okage.PointFromXY(float32(w), float32(h)),
+		okage.PointFromXY(r.Left(), r.Top()), okage.PointFromXY(r.Right(), r.Top()),
+		okage.PointFromXY(r.Left(), r.Bottom()), okage.PointFromXY(r.Right(), r.Bottom()),
 	}
 	m.MapPoints(pts)
 	x0, y0, x1, y1 := pts[0].X, pts[0].Y, pts[0].X, pts[0].Y

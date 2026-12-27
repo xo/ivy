@@ -286,12 +286,12 @@ func (p *presentation) readTableStyles(name string) {
 }
 
 // tableStyle returns the table style with the ID: the style of the
-// package, or the default table style of PowerPoint.
+// package, or the built-in table style of PowerPoint with the ID.
 func (p *presentation) tableStyle(id string) (roxmltree.Node, bool) {
 	if n, ok := p.tableStyles[id]; ok {
 		return n, true
 	}
-	return builtinTableStyle(id)
+	return drawingml.BuiltinTableStyle(id)
 }
 
 // partPictures gives the pictures of the relationships of a part.

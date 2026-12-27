@@ -209,6 +209,11 @@ type stream struct {
 	// clipRule is the rule of the clip that the next painting of the path
 	// applies, or nil.
 	clipRule *okage.FillRule
+	// textLine is the box (x, y, width, height) of the text of the line
+	// that is being drawn that has a -ivy-text-gradient, or nil.
+	//
+	// Port: upstream has no -ivy-text-gradient.
+	textLine *[4]float64
 }
 
 // newStream returns the stream of a page, whose user space maps to the

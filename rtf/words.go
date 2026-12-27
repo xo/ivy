@@ -967,7 +967,16 @@ func (c *converter) special(s *state, t token) {
 		c.endRow(s, t.word == "nestrow")
 	case "sect":
 		if s.target == c.body {
-			c.endParagraph(s)
+			// Word writes no empty paragraph for a \sect right after the
+			// \par of the last paragraph of a section, also before a
+			// continuous section, as Word 2024 on the Windows VM shows.
+			// A section that holds nothing yet keeps its paragraph.
+			c.flushBytes(s)
+			c.flushRun(s.target)
+			t := s.target
+			if !c.open || t.para.Len() > 0 || t.marker != "" || t.breakNext != "" || t.join != nil || paraLevel(s.par) > 0 {
+				c.endParagraph(s)
+			}
 			c.endTarget(c.body)
 			c.closeSection()
 		}

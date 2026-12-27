@@ -1,42 +1,166 @@
 // This file is not in github.com/mgilbir/gowemf. It holds the tests of
-// change 29 of ivy (internal/gowemf/README.md).
+// changes 29, 30 and 31 of ivy (internal/gowemf/README.md).
 
 package gowemf
 
 import (
 	"math"
+	"slices"
+	"strings"
 	"testing"
 )
 
 // TestPlayEMFPlusRoundDashes checks the round dash cap, and the dashes of
-// a pen of the dash style Custom without its line style.
+// a pen of the dash style Custom without its line style. The dashes of 6
+// and the gaps of 2 become dashes of 4 and gaps of 4. The backend strokes
+// them with flat caps, and Play fills the round caps. An end of a dash
+// within half a width of a flat end of the line stays flat (change 31).
 func TestPlayEMFPlusRoundDashes(t *testing.T) {
 	half := plusRec(PlusSetPixelOffsetModeRecord, 4)
-	line := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, 50, 10))
 	black := solidBrush(0xff000000)
 	for _, c := range []struct {
 		name   string
 		pen    []byte
-		dashes []float64
-		offset float64
-		from   Point
-		to     Point
+		end    float64
+		dashes []float64 // the starts and the ends of the dashes along x
+		caps   int
 	}{
-		// the dashes of 6 and the gaps of 2 become 4 and 4, and the flat
-		// ends move in by half a width
-		{"flat ends", plusPen(32|64, 0, 2, dwords(1, 2), black), []float64{4, 4}, 1, Point{11, 10}, Point{49, 10}},
-		{"round ends", plusPen(2|4|32|64, 0, 2, dwords(2, 2, 1, 2), black), []float64{4, 4}, 0, Point{10, 10}, Point{50, 10}},
-		{"custom pattern", plusPen(256, 0, 2, cat(dwords(2), fl(1, 3)), black), []float64{2, 6}, 0, Point{10, 10}, Point{50, 10}},
+		{"flat ends", plusPen(32|64, 0, 2, dwords(1, 2), black), 50, []float64{10, 14, 18, 22, 26, 30, 34, 38, 42, 46}, 9},
+		// the dash [42, 46] ends half a unit from the end of the line
+		{"near the end", plusPen(32|64, 0, 2, dwords(1, 2), black), 46.5, []float64{10, 14, 18, 22, 26, 30, 34, 38, 42, 46}, 8},
+		// the dash from 50 is half a unit long, with a flat end
+		{"cut", plusPen(32|64, 0, 2, dwords(1, 2), black), 50.5, []float64{10, 14, 18, 22, 26, 30, 34, 38, 42, 46, 50, 50.5}, 10},
+		{"round ends", plusPen(2|4|32|64, 0, 2, dwords(2, 2, 1, 2), black), 50, []float64{10, 14, 18, 22, 26, 30, 34, 38, 42, 46}, 10},
+		// flat dashes on an open line: the stroke of the backend gives
+		// the dashes
+		{"custom pattern", plusPen(256, 0, 2, cat(dwords(2), fl(1, 3)), black), 50, []float64{10, 50}, 0},
 	} {
+		line := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, c.end, 10))
 		b, skipped := plusPlay(t, plusScene(96, 64, half, plusObj(1, 2, c.pen), line), PlayOptions{})
 		if len(skipped) != 0 || len(b.strokes) != 1 {
 			t.Fatalf("%s: %v %v", c.name, skipped, b.strokes)
 		}
-		s := b.strokes[0]
-		if s.stroke.Dash != DashUser || !pointsNear([]Point{{s.stroke.Dashes[0], s.stroke.Dashes[1]}}, Point{c.dashes[0], c.dashes[1]}) ||
-			math.Abs(s.stroke.DashOffset-c.offset) > 1e-9 || !pointsNear(s.path.Points, c.from, c.to) {
-			t.Errorf("%s: %+v %v", c.name, s.stroke, s.path.Points)
+		var want []Point
+		for _, x := range c.dashes {
+			want = append(want, Point{x, 10})
 		}
+		if s := b.strokes[0]; !pointsNear(s.path.Points, want...) {
+			t.Errorf("%s: dashes %v, want %v", c.name, s.path.Points, want)
+		}
+		figures := 0
+		for _, f := range b.fills {
+			for _, v := range f.path.Verbs {
+				if v == PathMoveTo {
+					figures++
+				}
+			}
+		}
+		if figures != c.caps {
+			t.Errorf("%s: %d caps, want %d", c.name, figures, c.caps)
+		}
+	}
+}
+
+// TestPlayEMFPlusDashLineCaps checks the line caps of a dashed pen. An end
+// of a dash at most half a width from an end of the line takes the line
+// cap of that end, and the other ends of the dashes keep the flat dash cap
+// (change 31).
+func TestPlayEMFPlusDashLineCaps(t *testing.T) {
+	half := plusRec(PlusSetPixelOffsetModeRecord, 4)
+	// round line caps, and dashes of 6 and gaps of 2
+	pen := plusObj(1, 2, plusPen(2|4|32, 0, 2, dwords(2, 2, 1), solidBrush(0xff000000)))
+	for _, c := range []struct {
+		name   string
+		end    float64
+		lo, hi float64 // the extent of the caps along x
+	}{
+		{"in a dash", 43, 9, 44},
+		{"near a dash", 40.5, 9, 41},
+	} {
+		line := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, c.end, 10))
+		b, skipped := plusPlay(t, plusScene(96, 64, half, pen, line), PlayOptions{})
+		if len(skipped) != 0 || len(b.strokes) != 1 || len(b.fills) != 1 {
+			t.Fatalf("%s: %v %v %v", c.name, skipped, b.strokes, b.fills)
+		}
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for _, q := range b.fills[0].path.Points {
+			lo, hi = min(lo, q.X), max(hi, q.X)
+		}
+		if math.Abs(lo-c.lo) > 1e-6 || math.Abs(hi-c.hi) > 1e-6 {
+			t.Errorf("%s: caps from %v to %v, want %v to %v", c.name, lo, hi, c.lo, c.hi)
+		}
+	}
+}
+
+// TestPlayEMFPlusClosedDashes checks that the dashes of a closed figure
+// start at the start of its closing side (change 31).
+func TestPlayEMFPlusClosedDashes(t *testing.T) {
+	half := plusRec(PlusSetPixelOffsetModeRecord, 4)
+	sq := plusRec(PlusDrawRectsRecord, 1, dwords(1), fl(10, 10, 16, 16))
+	b, skipped := plusPlay(t, plusScene(96, 64, half, plusObj(1, 2, plusPen(32, 0, 2, dwords(1), solidBrush(0xff000000))), sq), PlayOptions{})
+	if len(skipped) != 0 || len(b.strokes) != 1 {
+		t.Fatalf("%v %v", skipped, b.strokes)
+	}
+	s := b.strokes[0]
+	if !pointsNear(s.path.Points, Point{10, 26}, Point{10, 10}, Point{26, 10}, Point{26, 26}, Point{10, 26}) || slices.Contains(s.path.Verbs, PathClose) {
+		t.Errorf("square %v %v", s.path.Verbs, s.path.Points)
+	}
+	// a closed figure whose last point is its first: the last line is
+	// the closing side
+	gp := plusPathObj([]float64{10, 10, 26, 10, 26, 26, 10, 26, 10, 10}, []byte{0, 1, 1, 1, 0x81})
+	draw := plusRec(PlusDrawPathRecord, 2, dwords(1))
+	b, skipped = plusPlay(t, plusScene(96, 64, half, plusObj(1, 2, plusPen(32, 0, 2, dwords(1), solidBrush(0xff000000))), plusObj(2, 3, gp), draw), PlayOptions{})
+	if len(skipped) != 0 || len(b.strokes) != 1 {
+		t.Fatalf("path: %v %v", skipped, b.strokes)
+	}
+	if s := b.strokes[0]; !pointsNear(s.path.Points, Point{10, 26}, Point{10, 10}, Point{26, 10}, Point{26, 26}, Point{10, 26}) {
+		t.Errorf("path %v %v", s.path.Verbs, s.path.Points)
+	}
+}
+
+// knockoutRecorder is a recordingBackend that also keeps the groups of a
+// KnockoutBackend.
+type knockoutRecorder struct {
+	recordingBackend
+	groups, open int
+}
+
+func (k *knockoutRecorder) BeginKnockout() error {
+	k.groups++
+	k.open++
+	return nil
+}
+
+func (k *knockoutRecorder) EndKnockout() error {
+	k.open--
+	return nil
+}
+
+// TestPlayEMFPlusTranslucentGradientPen checks that a pen with a custom
+// cap and a translucent gradient draws in a knockout group (change 31).
+func TestPlayEMFPlusTranslucentGradientPen(t *testing.T) {
+	arrow := arrowCapObj(3, 3, 0, 1)
+	grad := linearBrush(0, 0, [4]float64{0, 0, 50, 10}, 0x80000000, 0x800000ff)
+	scene := plusScene(96, 64, plusObj(1, 2, plusPen(4|0x1000, 0, 2, cat(dwords(0xff), dwords(uint32(len(arrow))), arrow), grad)),
+		plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, 50, 10)))
+	play := func(b Backend) []string {
+		t.Helper()
+		var skipped []string
+		o := PlayOptions{CustomLineCaps: true, Destination: Box{Width: 96, Height: 64}, Unsupported: func(u UnsupportedOperation) error {
+			skipped = append(skipped, u.Reason)
+			return nil
+		}}
+		if _, err := Play(scene, o, b); err != nil {
+			t.Fatal(err)
+		}
+		return skipped
+	}
+	k := &knockoutRecorder{}
+	if skipped := play(k); len(skipped) != 0 || k.groups != 1 || k.open != 0 || len(k.strokes) != 1 || len(k.fills) != 1 {
+		t.Fatal(skipped, k.groups, k.open, k.strokes, k.fills)
+	}
+	if skipped := play(&recordingBackend{}); len(skipped) != 1 || !strings.Contains(skipped[0], "translucent") {
+		t.Fatal(skipped)
 	}
 }
 
@@ -164,10 +288,10 @@ func apexes(t *testing.T, f recordedFill) []Point {
 	return out
 }
 
-// TestPlayEMFPlusTriangleDashes checks the triangle dash cap of change 30.
-// The dashes of 6 and the gaps of 2 become dashes of 4 and gaps of 4, with
-// a triangle of half a width at each end of a dash. The ends of the line
-// stay flat, and the end under a custom cap takes a triangle.
+// TestPlayEMFPlusTriangleDashes checks the triangle dash cap of changes 30
+// and 31. The dashes of 6 and the gaps of 2 become dashes of 4 and gaps of
+// 4, with a triangle of half a width at each end of a dash. The ends of
+// the line stay flat, and the end under a custom cap takes a triangle.
 func TestPlayEMFPlusTriangleDashes(t *testing.T) {
 	half := plusRec(PlusSetPixelOffsetModeRecord, 4)
 	line := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, 50, 10))
@@ -177,8 +301,8 @@ func TestPlayEMFPlusTriangleDashes(t *testing.T) {
 		t.Fatalf("%v %v %v", skipped, b.strokes, b.fills)
 	}
 	s := b.strokes[0]
-	if s.stroke.Cap != CapFlat || s.stroke.EndCap != 0 || !pointsNear([]Point{{s.stroke.Dashes[0], s.stroke.Dashes[1]}}, Point{4, 4}) ||
-		!pointsNear(s.path.Points, Point{10, 10}, Point{50, 10}) {
+	if s.stroke.Cap != CapFlat || s.stroke.EndCap != 0 || s.stroke.Dash != DashSolid ||
+		!pointsNear(s.path.Points, Point{10, 10}, Point{14, 10}, Point{18, 10}, Point{22, 10}, Point{26, 10}, Point{30, 10}, Point{34, 10}, Point{38, 10}, Point{42, 10}, Point{46, 10}) {
 		t.Errorf("stroke %+v %v", s.stroke, s.path.Points)
 	}
 	// the dashes are [10, 14], [18, 22], [26, 30], [34, 38] and [42, 46]
@@ -201,30 +325,28 @@ func TestPlayEMFPlusTriangleDashes(t *testing.T) {
 		t.Errorf("arrow: tips %v, want %v", got, want)
 	}
 
-	// the line to 46.5 ends half a unit after the dash [42, 46], and cuts
-	// its triangle half a unit from the tip
+	// the line to 46.5 ends half a unit after the dash [42, 46], which
+	// keeps a flat end there (change 31)
 	long := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, 46.5, 10))
 	b, skipped = plusPlay(t, plusScene(96, 64, half, plusObj(1, 2, plusPen(32|64, 0, 2, dwords(1, 3), black)), long), PlayOptions{})
 	if len(skipped) != 0 || len(b.fills) != 1 {
 		t.Fatalf("cut: %v %v", skipped, b.fills)
 	}
-	want = []Point{{15, 10}, {17, 10}, {23, 10}, {25, 10}, {31, 10}, {33, 10}, {39, 10}, {41, 10}, {46.5, 10}}
+	want = []Point{{15, 10}, {17, 10}, {23, 10}, {25, 10}, {31, 10}, {33, 10}, {39, 10}, {41, 10}}
 	if got := apexes(t, b.fills[0]); !pointsNear(got, want...) {
 		t.Errorf("cut: tips %v, want %v", got, want)
 	}
 
-	// a closed square of 16 by 16 draws each dash one width later: the
+	// a closed square of 16 by 16 draws each dash one width later, from
+	// the start of its closing side, the left side from the bottom: the
 	// dashes are [2, 6], [10, 14] and on, and the last, [58, 62], ends
-	// before the close
+	// before the end
 	sq := plusRec(PlusDrawRectsRecord, 1, dwords(1), fl(10, 10, 16, 16))
 	b, skipped = plusPlay(t, plusScene(96, 64, half, plusObj(1, 2, plusPen(32|64, 0, 2, dwords(1, 3), black)), sq), PlayOptions{})
 	if len(skipped) != 0 || len(b.strokes) != 1 || len(b.fills) != 1 {
 		t.Fatalf("square: %v %v %v", skipped, b.strokes, b.fills)
 	}
-	if o := b.strokes[0].stroke.DashOffset; math.Abs(o+2) > 1e-9 {
-		t.Errorf("square: dash offset %v", o)
-	}
-	if got := apexes(t, b.fills[0]); len(got) != 16 || !pointsNear(got[:2], Point{11, 10}, Point{17, 10}) || !pointsNear(got[15:], Point{10, 11}) {
+	if got := apexes(t, b.fills[0]); len(got) != 16 || !pointsNear(got[:2], Point{10, 25}, Point{10, 19}) || !pointsNear(got[15:], Point{11, 26}) {
 		t.Errorf("square: tips %v", got)
 	}
 }

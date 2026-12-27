@@ -113,7 +113,9 @@ func sortPreviews(previews []Preview, want image.Point) {
 
 // RenderImage renders p at dpi dots per inch over bg, and returns the image
 // (D11). A nil bg leaves the background transparent. A page of a raster
-// image renders at its own size at 72 dots per inch.
+// image renders at its own size at 72 dots per inch. The image is
+// ceil(points × dpi / 72) pixels wide and high, or the size that a
+// PixelSizer gives, onto which the page is stretched (D130).
 //
 // A large page renders in bands of rows, on up to one goroutine for each
 // CPU and at most 8 (D47). Each band calls Render with a pixmap of its own,
@@ -134,6 +136,13 @@ func renderImage(ctx context.Context, p Page, dpi float32, bg color.Color, worke
 	scale := dpi / 72
 	w, h := p.Size()
 	pw, ph := math.Ceil(float64(w*scale)), math.Ceil(float64(h*scale))
+	sx, sy := scale, scale
+	if ps, ok := p.(PixelSizer); ok {
+		if size := ps.PixelSize(dpi); size.X > 0 && size.Y > 0 && w > 0 && h > 0 {
+			pw, ph = float64(size.X), float64(size.Y)
+			sx, sy = float32(pw)/w, float32(ph)/h
+		}
+	}
 	if pw < 1 || ph < 1 {
 		return nil, ErrFormat
 	}
@@ -147,7 +156,7 @@ func renderImage(ctx context.Context, p Page, dpi float32, bg color.Color, worke
 	if bg != nil {
 		dst.Fill(okageColor(bg))
 	}
-	err := renderBands(ctx, p, dst, scale, workers)
+	err := renderBands(ctx, p, dst, sx, sy, workers)
 	if err != nil {
 		if _, partial := errors.AsType[*PartialError](err); !partial {
 			return nil, err
@@ -249,20 +258,20 @@ const (
 	maxBandWorkers = 8
 )
 
-// renderBands renders p onto dst at scale (D47). A page of minBandPixels
-// pixels or more renders as horizontal bands of bandRows rows, on workers
-// goroutines. Each band draws the page into a pixmap of its own, with
-// bandMargin rows more above and below and the transform moved up by its
-// top, and then copies its own rows into dst. The bands do not depend on
+// renderBands renders p onto dst at the scale sx by sy (D47). A page of
+// minBandPixels pixels or more renders as horizontal bands of bandRows
+// rows, on workers goroutines. Each band draws the page into a pixmap of
+// its own, with bandMargin rows more above and below and the transform
+// moved up by its top, and then copies its own rows into dst. The bands do not depend on
 // workers, so a page gives the same pixels on each computer. Page.Render is
 // safe for concurrent use when each call has its own pixmap (D11).
 // renderBands returns the first error that is not a *PartialError, or else
 // the first *PartialError, in the order of the bands.
-func renderBands(ctx context.Context, p Page, dst *okage.Pixmap, scale float32, workers int) error {
+func renderBands(ctx context.Context, p Page, dst *okage.Pixmap, sx, sy float32, workers int) error {
 	w, h := int(dst.Width()), int(dst.Height())
 	n := (h + bandRows - 1) / bandRows
 	if n < 2 || w*h < minBandPixels {
-		return p.Render(ctx, dst, okage.TransformFromScale(scale, scale))
+		return p.Render(ctx, dst, okage.TransformFromScale(sx, sy))
 	}
 	workers = max(min(workers, n), 1)
 	// The bands start from a copy of dst, because a band draws over the
@@ -279,7 +288,7 @@ func renderBands(ctx context.Context, p Page, dst *okage.Pixmap, scale float32, 
 				if i >= n {
 					return
 				}
-				errs[i] = renderBand(ctx, p, start, data, w, h, i, scale)
+				errs[i] = renderBand(ctx, p, start, data, w, h, i, sx, sy)
 			}
 		})
 	}
@@ -304,7 +313,7 @@ func renderBands(ctx context.Context, p Page, dst *okage.Pixmap, scale float32, 
 // of the page before the bands, and writes only its own rows of data. It
 // draws bandMargin rows more above and below, which it does not keep, so
 // that a drawing near its edges is the same as in the middle of a band.
-func renderBand(ctx context.Context, p Page, start, data []byte, w, h, i int, scale float32) error {
+func renderBand(ctx context.Context, p Page, start, data []byte, w, h, i int, sx, sy float32) error {
 	y0, y1 := i*bandRows, min((i+1)*bandRows, h)
 	m0, m1 := max(y0-bandMargin, 0), min(y1+bandMargin, h)
 	band, ok := okage.NewPixmap(uint32(w), uint32(m1-m0))
@@ -312,7 +321,7 @@ func renderBand(ctx context.Context, p Page, start, data []byte, w, h, i int, sc
 		return ErrLimit
 	}
 	copy(band.DataMut(), start[m0*w*4:m1*w*4])
-	err := p.Render(ctx, band, okage.TransformFromRow(scale, 0, 0, scale, 0, -float32(m0)))
+	err := p.Render(ctx, band, okage.TransformFromRow(sx, 0, 0, sy, 0, -float32(m0)))
 	copy(data[y0*w*4:y1*w*4], band.Data()[(y0-m0)*w*4:(y1-m0)*w*4])
 	return err
 }

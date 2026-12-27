@@ -296,3 +296,52 @@ func TestCropBoxWholePixels(t *testing.T) {
 		t.Errorf("expected an alpha of 48 to 100 in the last column, got: %d", a)
 	}
 }
+
+func TestShadingRectWholePixels(t *testing.T) {
+	// at 96 dpi, the rectangle covers the pixels 13.6 to 66.93 across and
+	// 8.93 to 22.27 down. A shading pattern fills the whole pixels that it
+	// touches (D129). A color fills the parts of the pixels at its edges.
+	pattern := "/Pattern << /P0 << /PatternType 2 /Shading << /ShadingType 2 " +
+		"/ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << /FunctionType 2 " +
+		"/Domain [0 1] /C0 [0 0 1] /C1 [1 0 0] /N 1 >> /Extend [true true] >> >> >>"
+	tests := []struct {
+		name, content string
+		whole         bool
+	}{
+		{"re", "/Pattern cs /P0 scn 10.2 3.3 40 10 re f", true},
+		{"path", "/Pattern cs /P0 scn 10.2 3.3 m 50.2 3.3 l 50.2 13.3 l 10.2 13.3 l h f", true},
+		{"color", "1 0 0 rg 10.2 3.3 40 10 re f", false},
+	}
+	for _, test := range tests {
+		pdf, err := syntax.NewPdf(onePagePDF(test.content, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := pdf.Pages().Slice()[0]
+		pix, ok := okage.NewPixmap(134, 27)
+		if !ok {
+			t.Fatal("expected a pixmap")
+		}
+		transform := kurbo.AffineScale(96.0 / 72).Mul(interpret.TransformToKurbo(page.InitialTransform(true)))
+		dev := display.NewOkage(pix, okage.IdentityTransform())
+		if err := RenderInto(page, NewRenderCache(), interpret.DefaultInterpreterSettings(), &RenderSettings{}, dev, 134, 27, transform); err != nil {
+			t.Fatal(err)
+		}
+		// the pixel column 66 is 93 % inside, which a color can fill in full
+		edges := [][2]uint32{{13, 15}, {40, 8}, {40, 22}}
+		if test.whole {
+			edges = append(edges, [2]uint32{66, 15})
+		}
+		for _, p := range edges {
+			c, _ := pix.Pixel(p[0], p[1])
+			if full := c.Alpha() == 255; full != test.whole {
+				t.Errorf("%s: at %v, expected a whole pixel %t, got an alpha of %d", test.name, p, test.whole, c.Alpha())
+			}
+		}
+		for _, p := range [][2]uint32{{12, 15}, {67, 15}, {40, 7}, {40, 23}} {
+			if c, _ := pix.Pixel(p[0], p[1]); c.Alpha() != 0 {
+				t.Errorf("%s: at %v, expected no ink, got an alpha of %d", test.name, p, c.Alpha())
+			}
+		}
+	}
+}

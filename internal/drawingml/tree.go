@@ -52,6 +52,9 @@ type Tree struct {
 	// TextStyle returns the list style of the text of a placeholder, or of
 	// a shape that is not a placeholder for a nil ph, or is nil.
 	TextStyle func(ph *Placeholder) *ListStyle
+	// TableTextStyle returns the list style of the text of a table, or is
+	// nil. Without it, a table takes TextStyle(nil).
+	TableTextStyle func() *ListStyle
 	// TableStyles gives the table styles of the package, or is nil.
 	TableStyles TableStyles
 	// SkipPlaceholders leaves out the placeholders, as on a master or a
@@ -76,10 +79,13 @@ type Tree struct {
 	// legacy VML drawing of the slide, and not in the frame. Object is nil
 	// when the format gives no such picture.
 	Object func(obj roxmltree.Node) *Picture
-	// Background is the solid fill of the background of the slide, which
-	// a shape with useBgFill takes, or nil. Without it, such a shape
-	// takes the color bg1.
+	// Background is the fill of the background of the slide, which a
+	// shape with useBgFill takes, or nil. Without it, such a shape takes
+	// the color bg1.
 	Background *Paint
+	// BackgroundBox is the box of the slide in the space of the scene,
+	// over which a background that is not solid stretches.
+	BackgroundBox okage.Rect
 
 	// shapes counts the shapes that the tree drew, within the limits.
 	shapes int
@@ -649,6 +655,14 @@ func (t *Tree) shape(n roxmltree.Node, gs space, groupFill Paint, pics Pictures,
 		// background of the master
 		if t.Background != nil {
 			f.Fill = *t.Background
+			if f.Fill.Kind != PaintSolid && t.BackgroundBox.Width() > 0 && t.BackgroundBox.Height() > 0 {
+				// PowerPoint 2024 draws a gradient or a picture of the
+				// background under the shape where it is on the slide,
+				// so the shape shows the background through it
+				box := t.BackgroundBox
+				f.Backdrop = &box
+				f.Fill.Gradient.Fixed = false
+			}
 		} else if v, ok := t.Colors.scheme("bg1"); ok {
 			f.Fill = Solid(v)
 		}

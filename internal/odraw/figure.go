@@ -183,9 +183,15 @@ func (s *Style) gradient(c Chain, col, back drawingml.RGBA, alpha float64) drawi
 			g.Stops = []drawingml.Stop{{Pos: 0, Color: edge}, {Pos: pos, Color: peak}, {Pos: 1, Color: edge}}
 		}
 	}
-	switch c.Value(PropFillType, 0) {
+	switch typ := c.Value(PropFillType, 0); typ {
 	case FillShadeCenter, FillShadeShape, FillShadeTitle:
 		g.Path = "rect"
+		if typ == FillShadeShape {
+			// Excel 2024 draws msofillShadeShape with a fillTo of 50
+			// percent as circles, as the path "circle" of DrawingML
+			// (the probes of round 30 of the review)
+			g.Path = "circle"
+		}
 		g.Focus = drawingml.Insets{
 			L: Unit(Fixed(c.Value(PropFillToLeft, 0))),
 			T: Unit(Fixed(c.Value(PropFillToTop, 0))),

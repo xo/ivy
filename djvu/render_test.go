@@ -2,10 +2,12 @@ package djvu
 
 import (
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/xo/okage"
 
+	"github.com/xo/ivy"
 	"github.com/xo/ivy/djvu/internal/doc"
 )
 
@@ -49,6 +51,55 @@ func TestDdjvuSize(t *testing.T) {
 		if got := ddjvuSize(okage.TransformFromScale(test.res/72, test.res/72), in); got != test.want {
 			t.Errorf("%dx%d at %g dpi: expected %v, got: %v", test.w, test.h, test.res, test.want, got)
 		}
+	}
+}
+
+func TestDdjvuShaped(t *testing.T) {
+	// ivy.RenderImage maps a page of 1148 by 1373 pixels at 300 dpi onto
+	// the 367 by 438 pixels of PixelSize, which is a ddjvu size. At 96 dpi
+	// with one scale, the page covers 367.36 by 439.36 pixels, which is not
+	in := doc.Info{Width: 1148, Height: 1373, DPI: 300}
+	w, h := float32(1148)*72/300, float32(1373)*72/300
+	if !ddjvuShaped(okage.TransformFromScale(367/w, 438/h), in, image.Pt(367, 438)) {
+		t.Error("expected the stretched page to have the ddjvu shape")
+	}
+	if ddjvuShaped(okage.TransformFromScale(96.0/72, 96.0/72), in, image.Pt(368, 440)) {
+		t.Error("expected the page at one scale not to have the ddjvu shape")
+	}
+	if ddjvuShaped(okage.TransformFromScale(1148/w, 1373/h), in, image.Pt(1148, 1373)) {
+		t.Error("expected the page at its own size not to have the ddjvu shape")
+	}
+}
+
+func TestPixelSize(t *testing.T) {
+	d := open(t, "bundled.djvu", ivy.Config{})
+	defer d.Close()
+	page, err := d.Page(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := page.(*Page)
+	in := p.p.Info
+	want := ddjvuSize(okage.TransformFromScale(96.0/72, 96.0/72), in)
+	if in.Rotate == 90 || in.Rotate == 270 {
+		want.X, want.Y = want.Y, want.X
+	}
+	if want == (image.Point{}) {
+		t.Fatalf("expected page 1 of %dx%d at %d dpi to reduce at 96 dpi", in.Width, in.Height, in.DPI)
+	}
+	if got := p.PixelSize(96); got != want {
+		t.Errorf("expected %v, got: %v", want, got)
+	}
+	img, err := ivy.RenderImage(t.Context(), page, 96, color.White)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := img.Bounds().Size(); got != want {
+		t.Errorf("expected an image of %v, got: %v", want, got)
+	}
+	// above the resolution of the page, the page keeps its own size
+	if got := p.PixelSize(float32(2 * in.DPI)); got != (image.Point{}) {
+		t.Errorf("expected a zero size at %d dpi, got: %v", 2*in.DPI, got)
 	}
 }
 

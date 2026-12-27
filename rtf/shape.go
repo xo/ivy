@@ -291,10 +291,20 @@ func (c *converter) shapeEMU(name string, def int, most float64) float64 {
 }
 
 // floatsShape reports whether a shape in the group s floats on the page: a
-// shape in the text of the body, not in a footnote, a header, a footer, a
-// text box or a group of shapes. Another shape stays in its line.
+// shape in the text of the body, not in a footnote, a text box or a group
+// of shapes. A shape of a header or a footer without wrap, from its
+// paragraph, floats too, and takes no room in the text, as the text box of
+// the header of libreoffice/rtf/tdf107413.rtf in Word. Another shape stays
+// in its line.
 func (c *converter) floatsShape(s *state) bool {
-	return s.dest == destText && s.target == c.body && !s.shapeGroup && !c.inNote()
+	if s.dest != destText || s.shapeGroup || c.inNote() {
+		return false
+	}
+	if s.target == c.body {
+		return true
+	}
+	_, by := c.origins()
+	return s.target.margin && c.shape.wr == 3 && by == originColumn
 }
 
 // shapeParent returns the group around the current shape: the group of

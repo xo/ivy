@@ -382,6 +382,7 @@ func init() {
 	property("text-turn", validateTextTurn)
 	property("page-align", validatePageAlign)
 	property("text-stroke", validateTextStroke)
+	property("text-gradient", validateTextGradient)
 	for _, side := range sides {
 		property("border-"+side+"-lines", validateBorderLines)
 	}

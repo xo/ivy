@@ -314,3 +314,13 @@ func (n *nestedBackend) BeginGroup(opacity float64) error {
 func (n *nestedBackend) EndGroup() error {
 	return n.inner.(GroupBackend).EndGroup()
 }
+
+// ivy: BeginKnockout and EndKnockout satisfy the KnockoutBackend interface
+// (change 31).
+func (n *nestedBackend) BeginKnockout() error {
+	return n.inner.(KnockoutBackend).BeginKnockout()
+}
+
+func (n *nestedBackend) EndKnockout() error {
+	return n.inner.(KnockoutBackend).EndKnockout()
+}

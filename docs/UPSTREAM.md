@@ -101,11 +101,10 @@ ivy also keeps files that are data, not code:
    `xlsx/testdata/ecma` keeps `presetTableStyles.xml` of ECMA-376 in the
    same way, for the built-in table styles of Excel. A standard is not a
    project, so it has no row in `upstream/upstreams.tsv`.
-3. `pptx/tablestyles` keeps the default table style of PowerPoint, "Medium
-   Style 2 - Accent 1". It is a copy from a test file of Apache POI, which
-   PowerPoint wrote. The folder keeps the `LICENSE` and the `NOTICE` of
-   Apache POI, and its `README.md` names the file and the commit. It has a
-   row in `upstream/upstreams.tsv` of the kind `copy`. The ports of the
-   stream layers of HDGF and HPBF of Apache POI, in `vsdx/internal/hdgf`
-   and `pub/internal/quill`, have the rows `poi-hdgf` and `poi-hpbf` of the
-   kind `port`, each with its ledger.
+3. `internal/drawingml/tablestyles.xml` keeps the 74 built-in table styles
+   of PowerPoint. PowerPoint LTSC 2024 on the Windows VM of the review
+   wrote it in round 30, in a deck with a table in each style. It comes
+   from no project, so it has no row in `upstream/upstreams.tsv`. The
+   ports of the stream layers of HDGF and HPBF of Apache POI, in
+   `vsdx/internal/hdgf` and `pub/internal/quill`, have the rows `poi-hdgf`
+   and `poi-hpbf` of the kind `port`, each with its ledger.

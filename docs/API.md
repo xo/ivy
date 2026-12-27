@@ -159,7 +159,21 @@ type Page interface {
 	// returns a *PartialError, and dst holds the part.
 	Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform) error
 }
+
+// PixelSizer is a page that gives its size in pixels at a resolution
+// (D130). RenderImage and RenderPages make the image of such a page that
+// size, and map the page onto the whole image.
+type PixelSizer interface {
+	// PixelSize returns the size of the page in pixels at dpi dots per
+	// inch, after its rotation. A zero size keeps the size that
+	// RenderImage gives a page.
+	PixelSize(dpi float32) image.Point
+}
 ```
+
+`RenderImage` makes the image of a page `ceil(points × dpi / 72)` pixels
+wide and high. Only `djvu` implements `PixelSizer`, with the size that
+ddjvu gives a scaled page, which is 1 or 2 pixels smaller (D130).
 
 ### Previews and information
 

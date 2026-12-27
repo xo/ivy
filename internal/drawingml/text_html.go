@@ -877,6 +877,9 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 		color = RGBA{}
 	}
 	sb.WriteString("color:" + color.CSS() + ";")
+	if v, ok := textGradient(paint); ok {
+		sb.WriteString(v)
+	}
 	if v, ok := textStroke(s, scale); ok {
 		sb.WriteString(v)
 	}
@@ -886,6 +889,50 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 	if h := s.Highlight; h.OK {
 		sb.WriteString("background-color:" + h.V.CSS() + ";")
 	}
+}
+
+// textGradient returns the declaration of -ivy-text-gradient of a run whose
+// paint is a linear gradient, and true. PowerPoint 2024 stretches the
+// gradient over the text of each line: across the advances of the text of
+// the line, and over the height of the line. It returns false for another
+// paint, which draws its mean color, such as a gradient along a path.
+func textGradient(pt Paint) (string, bool) {
+	g := pt.Gradient
+	if pt.Kind != PaintGradient || g.Path != "" || len(g.Stops) < 2 {
+		return "", false
+	}
+	var sb strings.Builder
+	sb.WriteString("-ivy-text-gradient:linear-gradient(")
+	sb.WriteString(gradientDirection(g.Angle, g.Scaled))
+	for _, s := range g.Stops {
+		sb.WriteString("," + s.Color.CSS() + " " + num(100*unit(s.Pos)) + "%")
+	}
+	sb.WriteString(");")
+	return sb.String(), true
+}
+
+// gradientDirection returns the direction of CSS of a linear gradient at
+// the angle of DrawingML, in degrees clockwise from the x axis. A diagonal
+// of a scaled gradient goes from corner to corner of the box, as a corner
+// keyword of CSS does.
+func gradientDirection(angle float64, scaled bool) string {
+	a := math.Mod(angle, 360)
+	if a < 0 {
+		a += 360
+	}
+	if scaled {
+		switch a {
+		case 45:
+			return "to bottom right"
+		case 135:
+			return "to bottom left"
+		case 225:
+			return "to top left"
+		case 315:
+			return "to top right"
+		}
+	}
+	return num(a+90) + "deg"
 }
 
 // thinTextStroke is the width in points of the stroke of a text whose line

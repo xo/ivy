@@ -196,6 +196,27 @@ func TestWrapFlow(t *testing.T) {
 			`<p style="line-height: 40px">aaaa bbbb cccc</p>`,
 		"aaaa@50,50 bbbb@170,50 cccc@50,90",
 	}, {
+		// The empty span makes the first line 40px high, and its text
+		// stays at the top of the line. The polygon is next to the bottom
+		// half of the line only, so the line takes the whole width, as
+		// Word keeps the line beside the ellipse in column 3 of
+		// libreoffice/docx/mixed-orientation.docx.
+		"polygon below the text",
+		float("both", "margin-left: 80px; margin-top: 20px; height: 20px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 20px, 0 20px)") +
+			`<p><span style="line-height: 40px; vertical-align: top"></span>aaaa bbbb cccc</p>`,
+		"aaaa bbbb@50,50 cccc@50,90",
+	}, {
+		// The same line with its text at the bottom is next to the
+		// polygon. The line fits the whole width at the height of the
+		// strut, but not beside the polygon. Its first word fits in the
+		// room on the left, so the line breaks again in that room, and
+		// does not go below the polygon. The next line sees the polygon
+		// only at the height of its strut, so it goes below the row.
+		"polygon beside the taller line",
+		float("both", "margin-left: 80px; margin-top: 20px; height: 20px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 20px, 0 20px)") +
+			`<p><span style="line-height: 40px; vertical-align: top"></span><span style="vertical-align: bottom">aaaa bbbb cccc</span></p>`,
+		"aaaa@50,70 bbbb cccc@50,90",
+	}, {
 		// The same diamond in percentages of the border box.
 		"polygon percentages",
 		float("both", "margin-left: 80px; height: 80px; -ivy-wrap-shape: polygon(50% 0, 100% 50%, 50% 100%, 0 50%)") +

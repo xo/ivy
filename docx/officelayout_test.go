@@ -109,6 +109,19 @@ func TestFloatTableCompat(t *testing.T) {
 	if strings.Contains(html, "66.6pt") || !strings.Contains(html, " 72pt;") {
 		t.Errorf("expected the table at tblpX without a mode:\n%s", html)
 	}
+	// In mode 14, a table at the right ends its right cell margin past
+	// the margin, as Word 2024 on the Windows VM puts the table of
+	// libreoffice/docx/tdf97090.docx, and in mode 15 it ends at the
+	// margin.
+	right := strings.Replace(body, `w:tblpX="1440"`, `w:tblpXSpec="right"`, 1)
+	html, _ = convertHTML(t, fixture.DOCX(right, settings("14")))
+	if !strings.Contains(html, "float: right; margin: 0pt -5.4pt") {
+		t.Errorf("expected the table a cell margin past the right margin in mode 14:\n%s", html)
+	}
+	html, _ = convertHTML(t, fixture.DOCX(right, settings("15")))
+	if !strings.Contains(html, "float: right; margin: 0pt 0pt") {
+		t.Errorf("expected the table at the right margin in mode 15:\n%s", html)
+	}
 }
 
 // TestRunBorderOutline checks that the runs of the same border have one
@@ -261,5 +274,53 @@ func TestRowTopMargin(t *testing.T) {
 	html, _ := convertHTML(t, fixture.DOCX(doc))
 	if n := strings.Count(html, "padding-top: 36pt"); n != 2 {
 		t.Errorf("expected 2 cells with a top margin of 36 points, got %d:\n%s", n, html)
+	}
+}
+
+// TestRowBottomMargin checks that every cell of a row takes the largest
+// bottom margin of the row, as Word 2024 on the Windows VM keeps it below
+// the text of a cell aligned to the bottom, and that a row of a least
+// height grows by the largest top and bottom margins of its cells.
+func TestRowBottomMargin(t *testing.T) {
+	doc := `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>` +
+		`<w:trPr><w:trHeight w:val="400"/></w:trPr>` +
+		`<w:tc><w:tcPr><w:tcMar><w:top w:w="200" w:type="dxa"/><w:bottom w:w="720" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:r><w:t>Left</w:t></w:r></w:p></w:tc>` +
+		`<w:tc><w:tcPr><w:tcMar><w:top w:w="400" w:type="dxa"/></w:tcMar><w:vAlign w:val="bottom"/></w:tcPr><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:tc>` +
+		`</w:tr></w:tbl>`
+	html, _ := convertHTML(t, fixture.DOCX(doc))
+	if n := strings.Count(html, "padding-bottom: 36pt"); n != 2 {
+		t.Errorf("expected 2 cells with a bottom margin of 36 points, got %d:\n%s", n, html)
+	}
+	// 20 points of height, 20 points of top margin and 36 of bottom margin
+	if !strings.Contains(html, "height: 76pt") {
+		t.Errorf("expected a row of 76 points:\n%s", html)
+	}
+}
+
+// TestRowAlignRuns checks that the rows of a table whose w:tblPrEx give
+// them another alignment are a table of their own, aligned by itself with
+// its w:gridBefore, as Word 2024 on the Windows VM aligns each row, and
+// that a table in the center that is wider than its column passes both
+// sides of the column by the same width.
+func TestRowAlignRuns(t *testing.T) {
+	row := func(ex, text string) string {
+		return `<w:tr>` + ex + `<w:trPr><w:gridBefore w:val="1"/></w:trPr><w:tc><w:p><w:r><w:t>` + text + `</w:t></w:r></w:p></w:tc></w:tr>`
+	}
+	center := `<w:tblPrEx><w:jc w:val="center"/></w:tblPrEx>`
+	doc := `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="400"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+		row("", "A") + row(center, "B") + row(center, "C") + `</w:tbl>`
+	html, _ := convertHTML(t, fixture.DOCX(doc))
+	if n := strings.Count(html, "<table"); n != 2 {
+		t.Fatalf("expected 2 tables, got %d:\n%s", n, html)
+	}
+	second := html[strings.LastIndex(html, "<table"):]
+	if !strings.Contains(second, "margin-left: auto; margin-right: auto") || !strings.Contains(second, ">B<") || !strings.Contains(second, ">C<") || strings.Contains(second, ">A<") {
+		t.Errorf("expected the rows B and C in a table in the center:\n%s", html)
+	}
+	wide := `<w:tbl><w:tblPr><w:jc w:val="center"/></w:tblPr><w:tblGrid><w:gridCol w:w="10000"/></w:tblGrid>` +
+		`<w:tr><w:tc><w:p><w:r><w:t>W</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
+	html, _ = convertHTML(t, fixture.DOCX(wide))
+	if !strings.Contains(html, "margin-left: -") {
+		t.Errorf("expected the wide table to pass the left side of the column:\n%s", html)
 	}
 }
