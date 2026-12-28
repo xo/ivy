@@ -349,7 +349,7 @@ func (c *converter) floatShape(parent *state) {
 	place := c.inline
 	switch {
 	case box && c.floatsShape(parent) && c.shapeInt("fPseudoInline", 0) == 0:
-		c.floatCSS(&s, float64(w)/20, float64(h)/20, sh.pic != "")
+		c.floatCSS(&s, float64(w)/20, float64(h)/20, sh.pic != "", float64(max(parent.par.before, 0))/20)
 		place = c.paraStart
 	case sh.pic != "":
 		if !box {
@@ -498,7 +498,7 @@ func (c *converter) textBoxCSS(s *css) {
 // the sides of its \shpwrk, so that the text is on both sides of a shape
 // in the middle of the column (D63). pic is set for a picture and not for
 // a text box.
-func (c *converter) floatCSS(s *css, w, h float64, pic bool) {
+func (c *converter) floatCSS(s *css, w, h float64, pic bool, before float64) {
 	sh := &c.shape
 	sec := c.section
 	cols := max(sec.cols, 1)
@@ -545,6 +545,11 @@ func (c *converter) floatCSS(s *css, w, h float64, pic bool) {
 			position = area + num(y) + "pt"
 		}
 	}
+	// Word measures a place from the paragraph from the top of the
+	// paragraph, above its spacing before, as the c183 probe of round 31
+	// shows. paraY is the place from the top of the lines of the
+	// paragraph, which the float starts.
+	paraY := y - before
 	wr := sh.wr
 	if wr != 1 && wr != 3 && max(x, col-x-w) < 36 {
 		// Word puts the text below a shape that leaves less than half an
@@ -574,7 +579,7 @@ func (c *converter) floatCSS(s *css, w, h float64, pic bool) {
 		s.set("position", "absolute")
 		s.set("left", num(x)+"pt")
 		if by == originColumn {
-			s.set("margin-top", num(y)+"pt")
+			s.set("margin-top", num(paraY)+"pt")
 		} else {
 			// the top from the area of the page inside its margins
 			origin, area := 0.0, float64(sec.height-sec.top-sec.bottom)/20
@@ -610,9 +615,9 @@ func (c *converter) floatCSS(s *css, w, h float64, pic bool) {
 			s.set("-ivy-float-position", position)
 		case by == originColumn && cols == 1:
 			s.set("margin-top", num(distT)+"pt")
-			s.set("-ivy-float-position", "block "+num(y)+"pt")
-		case by == originColumn && y > 0:
-			s.set("margin-top", num(y)+"pt")
+			s.set("-ivy-float-position", "block "+num(paraY)+"pt")
+		case by == originColumn && paraY > 0:
+			s.set("margin-top", num(paraY)+"pt")
 		}
 		s.set("margin-bottom", num(distB)+"pt")
 		s.set("-ivy-wrap-flow", wrapSide(sh.wrk)+" "+num(max(distL, distR))+"pt")

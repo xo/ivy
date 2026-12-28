@@ -29,9 +29,16 @@ const minRoomWidth = 24
 // y of the row, the room from start to end of the last line of the row,
 // and the bottom of the row. The next line of the row goes in a room after
 // that one, at the height y. When no such room holds the line, the line
-// goes to the bottom of the row.
+// goes to the bottom of the row. bandY and bandH are the top and the
+// height of the text of the first line of the row (lineTextBand), and
+// baseline is the height of its baseline. A word processor sets the parts
+// of a row on one baseline. So each line of the row is cut next to that
+// text, and a line with a lower strut sees the rooms of the row and goes
+// down to the baseline of the row.
 type lineRow struct {
 	y, start, end, bottom float64
+	bandY, bandH          float64
+	baseline              float64
 }
 
 // room is a part of a line between the floats, from start to end.
@@ -157,7 +164,9 @@ func collides(top, bottom, y, h float64) bool {
 // such a float holds no text. bounds is the room of the line without the
 // floats of -ivy-wrap-flow. laidOut reports that box is a line that the
 // layout laid out, whose text has its place in the line (lineTextBand).
-func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laidOut bool) (rooms []room, bottoms []float64, bounds room) {
+// When row is not nil, the line is a part of the row, and a polygon cuts
+// it next to the text of the row.
+func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laidOut bool, row *lineRow) (rooms []room, bottoms []float64, bounds room) {
 	ltr := containingDirection(containingBlock) == "ltr"
 	left, right := containingBlock.ContentBoxX(), containingBlock.ContentBoxX()+containingBlock.Width
 	left += box.MarginLeft
@@ -189,13 +198,16 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laid
 		if points := wrapShape(shape); points != nil {
 			var ok bool
 			ty, th := textBand(box, y, h)
-			if laidOut {
+			switch {
+			case row != nil:
+				ty, th = row.bandY, row.bandH
+			case laidOut:
 				ty, th = lineTextBand(box, y, h)
 			}
 			if start, end, bottom, ok = polygonSpan(points, x, top, ty, th); !ok {
 				continue
 			}
-		} else if !collides(top, bottom, y, h) {
+		} else if by, bh := multipleBand(box, y, h); !collides(top, bottom, by, bh) {
 			continue
 		}
 		bottoms = append(bottoms, bottom)
@@ -266,17 +278,35 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laid
 // higher than its text, such as a line of at least a height of Word, has
 // all its extra space above the text (leadingShift). Word keeps such a
 // line at full width beside the polygon of a picture that only that space
-// overlaps (libreoffice/docx/tdf97090.docx). Another line returns y and h.
+// overlaps (libreoffice/docx/tdf97090.docx). Another line returns
+// multipleBand.
 func textBand(box *Box, y, h float64) (float64, float64) {
 	m, _, ok := lineMultipleOf(box.Style)
 	if !ok || m != 1 || lineMultipleHas(box.Style, "center") {
-		return y, h
+		return multipleBand(box, y, h)
 	}
 	textHeight := strutTextHeight(box.Style)
 	if textHeight <= 0 || textHeight >= h {
 		return y, h
 	}
 	return y + h - textHeight, textHeight
+}
+
+// multipleBand returns the top and the height of the line box box at the
+// height y and h high without the extra space of -ivy-line-multiple below
+// its text. A line of a multiple m above 1 has the part of its height above
+// a single line below its text, see lastLineSpace. Word keeps a line at
+// full width beside a float that only that space overlaps, for a
+// rectangle and for a polygon, as the c183 probe of round 31 shows for
+// lines of 1.5 and 2. Another line returns y and h. A line of an exact
+// height or of at least a height is cut by a rectangle next to its whole
+// height, also above its text.
+func multipleBand(box *Box, y, h float64) (float64, float64) {
+	m, _, ok := lineMultipleOf(box.Style)
+	if !ok || m <= 1 || lineMultipleHas(box.Style, "center") {
+		return y, h
+	}
+	return y, h / m
 }
 
 // lineTextBand is textBand for the line box line that the layout laid
@@ -311,6 +341,23 @@ func lineTextBand(line *Box, y, h float64) (float64, float64) {
 		return textBand(line, y, h)
 	}
 	return y + top, bottom - top
+}
+
+// textBaseline returns the height of the lowest baseline of the text of
+// the line box line, or the baseline of the line when it has no text. The
+// text of a line can sit below the baseline of the line, such as a text
+// of vertical-align bottom beside a taller inline box.
+func textBaseline(line *Box) float64 {
+	baseline := math.Inf(-1)
+	for _, d := range line.descendantsList() {
+		if d.Kind == KindText && strings.TrimSpace(d.Text) != "" {
+			baseline = max(baseline, d.PositionY+d.Baseline)
+		}
+	}
+	if math.IsInf(baseline, -1) {
+		return line.PositionY + line.Baseline
+	}
+	return baseline
 }
 
 // paragraphMargins returns the margins at the left and at the right of the
@@ -355,7 +402,14 @@ func (lc *layoutContext) avoidRooms(box, containingBlock *Box, row *lineRow, lai
 	for {
 		lc.spend(1)
 		inRow := row != nil && positionY == row.y
-		rooms, bottoms, bounds := lc.lineRooms(box, containingBlock, positionY, boxHeight, laidOut)
+		var bandRow *lineRow
+		h := boxHeight
+		if inRow {
+			// The line goes down to the baseline of the row, so it is
+			// next to the floats of the whole row.
+			bandRow, h = row, max(boxHeight, row.bottom-row.y)
+		}
+		rooms, bottoms, bounds := lc.lineRooms(box, containingBlock, positionY, h, laidOut, bandRow)
 		found := false
 		for _, r := range rooms {
 			if (!inRow || row.after(r, ltr)) && r.end-r.start >= boxWidth {
@@ -413,14 +467,22 @@ func (lc *layoutContext) lineCollisions(box, containingBlock *Box, row *lineRow,
 
 // rowAfter returns the row of the line when a room after the room from
 // start to end of the line is next to a float of -ivy-wrap-flow, at the
-// height of the line, or nil.
-func (lc *layoutContext) rowAfter(line, containingBlock *Box, start, end float64) *lineRow {
+// height of the line, or nil. last is the row of the line, or nil. A
+// line that is a part of the row last keeps the text of its first line.
+func (lc *layoutContext) rowAfter(line, containingBlock *Box, start, end float64, last *lineRow) *lineRow {
 	if line.Height <= 0 {
 		return nil
 	}
 	ltr := containingDirection(containingBlock) == "ltr"
 	row := &lineRow{y: line.PositionY, start: start, end: end}
-	rooms, _, _ := lc.lineRooms(line, containingBlock, line.PositionY, line.Height, true)
+	if last != nil && last.y == line.PositionY {
+		row.bandY, row.bandH, row.baseline = last.bandY, last.bandH, last.baseline
+	} else {
+		last = nil
+		row.bandY, row.bandH = lineTextBand(line, line.PositionY, line.Height)
+		row.baseline = textBaseline(line)
+	}
+	rooms, _, _ := lc.lineRooms(line, containingBlock, line.PositionY, line.Height, true, last)
 	for _, r := range rooms {
 		if row.after(r, ltr) {
 			return row

@@ -527,6 +527,8 @@ func lineJoin(j gowemf.LineJoin) okage.LineJoin {
 		return okage.LineJoinRound
 	case gowemf.JoinBevel:
 		return okage.LineJoinBevel
+	case gowemf.JoinMiterClip:
+		return okage.LineJoinMiterClip
 	}
 	return okage.LineJoinMiter
 }

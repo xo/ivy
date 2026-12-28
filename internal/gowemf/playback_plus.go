@@ -654,6 +654,12 @@ func (p *player) plusComposite(r Record, paint *Paint) error {
 // as playback_plus_anchor.go draws it (change 23).
 var plusCaps = map[uint32]LineCap{0: CapFlat, 1: CapSquare, 2: CapRound, 0x10: CapFlat}
 
+// plusJoins maps the line joins of MS-EMFPLUS 2.1.1.18. ivy: GDI+ cuts the
+// miter of the join Miter (0) at the miter limit, and bevels the miter of
+// the join MiterClipped (3) there, as round 31 of the review measures
+// (change 32).
+var plusJoins = [...]LineJoin{JoinMiterClip, JoinBevel, JoinRound, JoinMiter}
+
 // plusCompound validates a compound line (MS-EMFPLUS 2.2.2.9). Which side
 // of the line fraction 0 lies on is not specified, so only arrays symmetric
 // about the center are drawn. How bands meet at joins is not specified: each
@@ -713,7 +719,7 @@ func compoundDrawable(path Path, s *Stroke) (string, bool) {
 		if closed {
 			joins = n
 		}
-		if s.Join != JoinMiter {
+		if s.Join != JoinMiter && s.Join != JoinMiterClip {
 			joins = 0
 		}
 		for i := 0; i < joins; i++ {
@@ -822,12 +828,22 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		okStart = okStart || caps[0] != nil
 		okEnd = okEnd || caps[1] != nil
 	}
+	if pen.LineStyle != 0 {
+		// ivy: the triangle of a dashed pen is a line cap of its dashes,
+		// as the flat, the round and the square caps are (change 32)
+		if pen.StartCap == plusCapTriangle && caps[0] == nil {
+			startCap, okStart = capTriangle, true
+		}
+		if pen.EndCap == plusCapTriangle && caps[1] == nil {
+			endCap, okEnd = capTriangle, true
+		}
+	}
 	// ivy: the triangle and the anchors take the shapes that GDI+ draws
 	// (change 23).
-	if c := anchorCap(pen.StartCap); c != nil && caps[0] == nil {
+	if c := anchorCap(pen.StartCap); c != nil && caps[0] == nil && startCap != capTriangle {
 		caps[0], startCap, okStart, custom = c, CapFlat, true, true
 	}
-	if c := anchorCap(pen.EndCap); c != nil && caps[1] == nil {
+	if c := anchorCap(pen.EndCap); c != nil && caps[1] == nil && endCap != capTriangle {
 		caps[1], endCap, okEnd, custom = c, CapFlat, true, true
 	}
 	switch {
@@ -843,8 +859,6 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 		return nil, p.unsupported(r, "EMF+ anchor mask line cap")
 	case pen.Join > 3:
 		return nil, malformed(r.Offset, "EMF+ line join")
-	case pen.Join == 3:
-		return nil, p.unsupported(r, "EMF+ clipped miter join")
 	case pen.Alignment != 0:
 		return nil, p.unsupported(r, "EMF+ pen alignment other than center")
 	case pen.LineStyle > 5:
@@ -875,9 +889,10 @@ func (p *player) plusPen(r Record, id uint32, m Matrix, caps *[2]*PlusCustomLine
 	}
 	miter := 10.0 // GDI+'s default
 	if pen.Flags&16 != 0 {
-		miter = pen.MiterLimit
+		// ivy: GDI+ draws a miter limit below 1 as 1 (change 32)
+		miter = max(pen.MiterLimit, 1)
 	}
-	s := &Stroke{Paint: *paint, Cap: startCap, Join: [...]LineJoin{JoinMiter, JoinBevel, JoinRound}[pen.Join], MiterLimit: miter, Dash: DashSolid}
+	s := &Stroke{Paint: *paint, Cap: startCap, Join: plusJoins[pen.Join], MiterLimit: miter, Dash: DashSolid}
 	if endCap != startCap {
 		s.EndCap = endCap
 	}

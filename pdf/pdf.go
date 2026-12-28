@@ -118,6 +118,9 @@ type Document struct {
 	log         *slog.Logger
 	annotations bool
 	pages       []*syntax.Page
+	// crops holds the CropBox of each page, cut to the MediaBox, when the
+	// pages render another page box, or else nil.
+	crops []syntax.Rect
 
 	// linksMu guards linkIdx, the links of the file, which the first Draw
 	// onto a device that takes them reads.
@@ -172,8 +175,11 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 	if len(pages) > lim.MaxObjects {
 		return nil, fmt.Errorf("pdf of more than %d pages: %w", lim.MaxObjects, ivy.ErrLimit)
 	}
+	var crops []syntax.Rect
 	if o.box != CropBox {
-		for _, page := range pages {
+		crops = make([]syntax.Rect, len(pages))
+		for i, page := range pages {
+			crops[i] = page.IntersectedCropBox()
 			page.SetCropBox(pageBox(page, o.box))
 		}
 	}
@@ -185,6 +191,7 @@ func Open(ctx context.Context, src ivy.Source, opts ...Option) (d *Document, err
 		log:         o.cfg.Log(),
 		annotations: o.annotations,
 		pages:       pages,
+		crops:       crops,
 	}, nil
 }
 
@@ -255,7 +262,11 @@ func (d *Document) Page(ctx context.Context, n int) (ivy.Page, error) {
 	if n < 0 || n >= len(d.pages) {
 		return nil, ivy.ErrPageRange
 	}
-	return &Page{doc: d, page: d.pages[n], n: n}, nil
+	p := &Page{doc: d, page: d.pages[n], n: n}
+	if d.crops != nil {
+		p.crop = &d.crops[n]
+	}
+	return p, nil
 }
 
 // Previews satisfies the ivy.Previewer interface. It lists the thumbnail
@@ -463,16 +474,122 @@ func (d *Document) settings(ctx context.Context) interpret.InterpreterSettings {
 	return settings
 }
 
+// gridEps is the part of a pixel under which a page box is on the pixel
+// grid of the CropBox.
+const gridEps = 1.0 / 256
+
+// cropGrid returns the size of the image of the page at scale pixels for
+// each point, and the shift of the page box in that image, when the page
+// renders a page box other than the CropBox. ok is false when the page
+// renders its CropBox, or when the size is not finite.
+//
+// Port: upstream starts the pixel grid at the page box. MuPDF puts the
+// origin of the CropBox at the origin of its device, and rounds the page
+// box out from there, as D129 and the note of D130 say. So the image is up
+// to 1 pixel larger, and the page box starts less than a pixel into it.
+func (p *Page) cropGrid(scale float64) (size image.Point, shift kurbo.Vec2, ok bool) {
+	if p.crop == nil || !(scale > 0) || math.IsInf(scale, 0) {
+		return image.Point{}, kurbo.Vec2{}, false
+	}
+	transform := kurbo.AffineScale(scale).Mul(interpret.TransformToKurbo(p.page.InitialTransform(true)))
+	crop := transform.TransformRectBbox(interpret.RectToKurbo(*p.crop))
+	box := transform.TransformRectBbox(interpret.RectToKurbo(p.page.IntersectedCropBox()))
+	// axis returns the pixels of the page box on one axis, from v0 to v1 on
+	// the grid that starts at c, and its shift in them.
+	axis := func(c, v0, v1 float64) (int, float64, bool) {
+		lo, hi := math.Floor(v0-c+gridEps), math.Ceil(v1-c-gridEps)
+		n := hi - lo
+		if math.IsNaN(n) || n < 1 || n > math.MaxInt32 {
+			return 0, 0, false
+		}
+		s := v0 - c - lo
+		if s < gridEps {
+			s = 0
+		}
+		return int(n), s, true
+	}
+	w, dx, okx := axis(crop.X0, box.X0, box.X1)
+	h, dy, oky := axis(crop.Y0, box.Y0, box.Y1)
+	if !okx || !oky {
+		return image.Point{}, kurbo.Vec2{}, false
+	}
+	return image.Point{X: w, Y: h}, kurbo.Vec2{X: dx, Y: dy}, true
+}
+
+// PixelSize satisfies the ivy.PixelSizer interface (D130). When the page
+// renders a page box other than the CropBox, it returns the size that
+// MuPDF gives: the page box rounded out on the pixel grid of the CropBox.
+// Otherwise it returns a zero size, and ivy.RenderImage gives the page its
+// own size.
+func (p *Page) PixelSize(dpi float32) image.Point {
+	scale := float64(dpi) / 72
+	size, _, ok := p.cropGrid(scale)
+	if !ok {
+		return image.Point{}
+	}
+	p.gridMu.Lock()
+	defer p.gridMu.Unlock()
+	if p.grids == nil || len(p.grids) >= maxGrids {
+		p.grids = make(map[image.Point]float64)
+	}
+	p.grids[size] = scale
+	return size
+}
+
+// maxGrids is the most scales that a page keeps from PixelSize.
+const maxGrids = 8
+
+// gridTransform returns t, from the space of the page to the pixels of the
+// target, for a page that renders a page box other than the CropBox. The
+// page box then starts on the pixel grid of the CropBox. ivy.RenderImage
+// stretches the page onto the size of PixelSize, so the scale of t is a
+// little too large. gridTransform then takes the scale that PixelSize got,
+// so that the page keeps its size, as in MuPDF. Only a transform that keeps
+// the axes and does not flip them moves.
+func (p *Page) gridTransform(t okage.Transform) kurbo.Affine {
+	affine := kurbo.NewAffine([6]float64{
+		float64(t.SX), float64(t.KY), float64(t.KX), float64(t.SY), float64(t.TX), float64(t.TY),
+	})
+	if p.crop == nil || t.KX != 0 || t.KY != 0 || !(t.SX > 0) || !(t.SY > 0) {
+		return affine
+	}
+	scale := float64(t.SX)
+	w, h := p.Size()
+	key := image.Point{X: int(math.Round(float64(t.SX * w))), Y: int(math.Round(float64(t.SY * h)))}
+	p.gridMu.Lock()
+	s, found := p.grids[key]
+	p.gridMu.Unlock()
+	switch {
+	case found:
+		scale = s
+	case t.SX != t.SY:
+		return affine
+	}
+	size, shift, ok := p.cropGrid(scale)
+	if !ok || found && size != key {
+		return affine
+	}
+	return kurbo.NewAffine([6]float64{scale, 0, 0, scale, float64(t.TX) + shift.X, float64(t.TY) + shift.Y})
+}
+
 // Page is a page of a PDF file.
 type Page struct {
 	doc  *Document
 	page *syntax.Page
 	n    int
+	// crop is the CropBox of the page, cut to the MediaBox, when the page
+	// renders another page box, or else nil.
+	crop *syntax.Rect
+
+	// gridMu guards grids, the scale of each size that PixelSize returned.
+	gridMu sync.Mutex
+	grids  map[image.Point]float64
 }
 
 // The interfaces that a Page implements.
 var (
 	_ ivy.Page       = (*Page)(nil)
+	_ ivy.PixelSizer = (*Page)(nil)
 	_ display.Drawer = (*Page)(nil)
 )
 
@@ -485,9 +602,10 @@ func (p *Page) Size() (float32, float32) {
 
 // Render satisfies the ivy.Page interface. It draws the content of the page
 // inside the page box of WithPageBox, by default the CropBox, rotated by the
-// entry Rotate of the page.
+// entry Rotate of the page. A page box other than the CropBox starts on the
+// pixel grid of the CropBox, at the scale of PixelSize (D129, D130).
 func (p *Page) Render(ctx context.Context, dst *okage.Pixmap, t okage.Transform) error {
-	return p.draw(ctx, display.NewOkage(dst, okage.IdentityTransform()), int(dst.Width()), int(dst.Height()), t, &render.RenderSettings{})
+	return p.draw(ctx, display.NewOkage(dst, okage.IdentityTransform()), int(dst.Width()), int(dst.Height()), p.gridTransform(t), &render.RenderSettings{})
 }
 
 // Draw satisfies the display.Drawer interface (D58). It draws the page as
@@ -507,13 +625,13 @@ func (p *Page) Draw(ctx context.Context, d display.Device, res float32) error {
 	defer d.Restore()
 	p.drawLinks(ctx, d)
 	d.Concat(okage.TransformFromScale(1/res, 1/res))
-	return p.draw(ctx, d, int(pw), int(ph), okage.TransformFromScale(res, res), &render.RenderSettings{KeepGlyphImages: true})
+	return p.draw(ctx, d, int(pw), int(ph), kurbo.AffineScale(float64(res)), &render.RenderSettings{KeepGlyphImages: true})
 }
 
 // draw draws the page onto dev, whose user space is the space of the pixels
 // of a target of width by height pixels, with the settings. t maps the
 // points of the page onto those pixels.
-func (p *Page) draw(ctx context.Context, dev display.Device, width, height int, t okage.Transform, settings *render.RenderSettings) (err error) {
+func (p *Page) draw(ctx context.Context, dev display.Device, width, height int, t kurbo.Affine, settings *render.RenderSettings) (err error) {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("rendering pdf page %d: %w", p.n+1, err)
 	}
@@ -522,9 +640,7 @@ func (p *Page) draw(ctx context.Context, dev display.Device, width, height int, 
 			err = &ivy.PartialError{Err: fmt.Errorf("rendering pdf page %d: panic: %v: %w", p.n+1, r, ivy.ErrFormat)}
 		}
 	}()
-	transform := kurbo.NewAffine([6]float64{
-		float64(t.SX), float64(t.KY), float64(t.KX), float64(t.SY), float64(t.TX), float64(t.TY),
-	}).Mul(interpret.TransformToKurbo(p.page.InitialTransform(true)))
+	transform := t.Mul(interpret.TransformToKurbo(p.page.InitialTransform(true)))
 	err = render.RenderInto(p.page, p.doc.cache, p.doc.settings(ctx), settings, dev,
 		width, height, transform)
 	switch {

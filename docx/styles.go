@@ -619,9 +619,11 @@ func parseStyles(doc *roxmltree.Document, maxDepth int) *styles {
 	}
 	// Without a default style of a type, Word takes the style of the
 	// built-in name, such as Normal, as the default
-	// (libreoffice/docx/no-default.docx).
+	// (libreoffice/docx/no-default.docx). A table style named Normal
+	// Table that is not the default does not give its cell margins to
+	// a table without a style, as the c183 probe of round 31 shows.
 	for typ, id := range builtin {
-		if s.defaults[typ] == "" {
+		if s.defaults[typ] == "" && typ != "table" {
 			s.defaults[typ] = id
 		}
 	}

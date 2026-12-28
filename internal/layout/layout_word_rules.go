@@ -221,6 +221,14 @@ func snapLine(style *Style, top, bottom float64) (float64, float64) {
 	return top, top + grid
 }
 
+// exactBaseline is the place of the baseline of a line of -ivy-line-rule
+// 'exact', as a part of the height of the line from its top. Word puts the
+// baseline of an exact line 80% of its height below its top, whatever its
+// fonts and their sizes: lines of 10 to 48 points with Arial and Times New
+// Roman of 10 to 20 points in the c183 probe of round 31. CSS puts the
+// half-leading of the strut above the text.
+const exactBaseline = 0.8
+
 // exactLine reports whether the lines of style have the exact height of
 // their line height, with -ivy-line-rule 'exact'.
 func exactLine(style *Style) bool {

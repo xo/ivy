@@ -1,6 +1,6 @@
 # D113. The ebooks follow calibre at the cover and at a Chinese indent
 
-Status: Decided. Amends D68.
+Status: Decided. Amends D68. Amended by D131.
 
 On 2026-12-09 the review of the ebooks found three places where ivy and
 calibre differ:

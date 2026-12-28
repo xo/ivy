@@ -459,13 +459,23 @@ func textGradientBox(line *Box) *[4]float64 {
 const maxTextGradientDepth = 64
 
 // fillGlyphsGradient fills the glyphs of run with the gradient img,
-// stretched over box, the box of the text of the line. The glyphs clip
-// the gradient, so a writer of PDF gets no text for them (D58).
+// stretched over box, the box of the text of the line. A gradient whose
+// stops are opaque fills the glyphs as a shader, so a writer of PDF keeps
+// their text (D58), and the glyphs that pass the box take the color of the
+// nearest end of the gradient. Another gradient is painted through the
+// glyphs as a clip, and a writer of PDF gets no text for them.
 //
 // Port: upstream has no -ivy-text-gradient.
 func (s *stream) fillGlyphsGradient(run display.GlyphRun, img Image, box [4]float64, style *Style) {
+	if len(run.Glyphs) == 0 || run.Face == nil || !(box[2] > 0) || !(box[3] > 0) {
+		return
+	}
+	if shader, ok := textGradientShader(img, box, style, s.state.fill.alpha); ok {
+		s.record(func(d display.Device) { d.FillGlyphs(run, shader) })
+		return
+	}
 	p := run.Path()
-	if p == nil || !(box[2] > 0) || !(box[3] > 0) {
+	if p == nil {
 		return
 	}
 	s.stacked(func() {
@@ -473,6 +483,33 @@ func (s *stream) fillGlyphsGradient(run display.GlyphRun, img Image, box [4]floa
 		s.translate(box[0], box[1])
 		paintImage(s, img, box[2], box[3], style)
 	})
+}
+
+// textGradientShader returns the shader of the gradient img stretched over
+// box, at the alpha, in the user space of the box, and true. It returns
+// false for a gradient that a shader cannot hold, such as one with a stop
+// that is not opaque, which needs a soft mask.
+func textGradientShader(img Image, box [4]float64, style *Style, alpha float64) (okage.Shader, bool) {
+	var layout GradientLayout
+	var repeating bool
+	switch g := img.(type) {
+	case *LinearGradient:
+		layout, repeating = g.Layout(box[2], box[3], style), g.Repeating
+	case *RadialGradient:
+		layout, repeating = g.Layout(box[2], box[3], style), g.Repeating
+	default:
+		return nil, false
+	}
+	if layout.Type != "linear" && layout.Type != "radial" {
+		return nil, false
+	}
+	f, ok := gradientFunctionsOf(layout, repeating)
+	if !ok || !f.opaque || !(alpha > 0) {
+		return nil, false
+	}
+	sh := &shading{shadingType: f.shadingType, domain: f.domain, coords: layout.Points, extend: f.extend, function: f.color}
+	t := Matrix{A: 1, D: layout.ScaleY, E: box[0], F: box[1]}
+	return sh.gradientShader(alpha).Transform(t.transform()), true
 }
 
 // textStroke returns the width and the color of the stroke of the glyphs

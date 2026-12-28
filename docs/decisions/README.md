@@ -132,7 +132,7 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D110 | [Arial Narrow is Liberation Sans at 82 percent of its width](D110-arial-narrow-is-liberation-sans-at-82-percent-of-its-width.md) | Decided. Amends D24. Amended by D111 |
 | D111 | [The table of Windows fonts keeps their widths and lines](D111-the-table-of-windows-fonts-keeps-their-widths-and-lines.md) | Decided. Amends D91. Amends D110. Amended by D114. Amended by D119 |
 | D112 | [Word documents hyphenate with the patterns of TeX](D112-word-documents-hyphenate-with-the-patterns-of-tex.md) | Decided. Amends D15 |
-| D113 | [The ebooks follow calibre at the cover and at a Chinese indent](D113-the-ebooks-follow-calibre-at-the-cover-and-at-a-chinese-indent.md) | Decided. Amends D68 |
+| D113 | [The ebooks follow calibre at the cover and at a Chinese indent](D113-the-ebooks-follow-calibre-at-the-cover-and-at-a-chinese-indent.md) | Decided. Amends D68. Amended by D131 |
 | D114 | [The fonts hold DejaVu Sans, and a width comes from the drawn face](D114-the-fonts-hold-dejavu-sans-and-a-width-comes-from-the-drawn-face.md) | Decided. Amends D24. Amends D111 |
 | D115 | [The module fonts holds the IR fonts and Literata](D115-the-module-fonts-holds-the-ir-fonts-and-literata.md) | Decided |
 | D116 | [The text of PowerPoint breaks its lines as Word 97](D116-the-text-of-powerpoint-breaks-its-lines-as-word-97.md) | Decided. Amends D77 |
@@ -150,3 +150,4 @@ The decisions were consolidated on 2026-11-16, before the first commit (D4).
 | D128 | [The package comic reads CBR with the RAR reader of magic](D128-the-package-comic-reads-cbr-with-the-rar-reader-of-magic.md) | Decided |
 | D129 | [PDF fills a shading to whole pixels and floors the pixel grid](D129-pdf-fills-a-shading-to-whole-pixels-and-floors-the-pixel-grid.md) | Decided. Amends D78 |
 | D130 | [A page can give its size in pixels](D130-a-page-can-give-its-size-in-pixels.md) | Decided |
+| D131 | [A book takes the whole pixels of its area and 1px](D131-a-book-takes-the-whole-pixels-of-its-area-and-1px.md) | Decided. Amends D113 |

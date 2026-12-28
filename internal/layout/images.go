@@ -1654,7 +1654,7 @@ func (rg *RadialGradient) draw(s *stream, concreteWidth, concreteHeight float64,
 // drawGradient is the body of Gradient.draw in weasyprint/images.py, with
 // the layout of the gradient.
 func drawGradient(s *stream, layout GradientLayout, repeating bool, concreteWidth, concreteHeight float64) {
-	scaleY, colors, positions := layout.ScaleY, layout.Colors, layout.Positions
+	scaleY, colors := layout.ScaleY, layout.Colors
 
 	if layout.Type == "solid" {
 		s.rectangle(0, 0, concreteWidth, concreteHeight)
@@ -1664,9 +1664,48 @@ func drawGradient(s *stream, layout GradientLayout, repeating bool, concreteWidt
 		s.fill(false)
 		return
 	}
+	f, ok := gradientFunctionsOf(layout, repeating)
+	if !ok {
+		return
+	}
+	sh := s.addShading(f.shadingType, f.domain, layout.Points, f.extend, f.color)
+	// Port: upstream paints the shading over the whole clip, so a gradient
+	// with a background-size and no-repeat covers the whole painting area.
+	// The port clips the shading to the size of the image.
+	s.rectangle(0, 0, concreteWidth, concreteHeight)
+	s.clip(false)
+	s.end()
+	s.transform(1, 0, 0, scaleY, 0, 0)
+
+	if !f.opaque {
+		alphaStream := s.setAlphaState(0, 0, concreteWidth, concreteHeight/scaleY, "luminosity")
+		alphaShading := alphaStream.addShading(f.shadingType, f.domain, layout.Points, f.extend, f.alpha)
+		alphaStream.transform(1, 0, 0, scaleY, 0, 0)
+		alphaStream.paintShading(alphaShading)
+	}
+
+	s.paintShading(sh)
+}
+
+// gradientFunctions are the functions of PDF of the colors and the alphas
+// of a gradient, with the type, the domain and the extend of its shading.
+type gradientFunctions struct {
+	shadingType  int
+	domain       [2]float64
+	extend       bool
+	color, alpha pdfFunction
+	// opaque is true when every stop has an alpha of 1.
+	opaque bool
+}
+
+// gradientFunctionsOf returns the functions of the gradient of layout, and
+// true. It returns false for a layout without two stops. It is the part of
+// Gradient.draw in weasyprint/images.py that makes the functions.
+func gradientFunctionsOf(layout GradientLayout, repeating bool) (gradientFunctions, bool) {
+	scaleY, colors, positions := layout.ScaleY, layout.Colors, layout.Positions
 	// Port: upstream fails on a layout without two stops.
 	if len(colors) < 2 || len(positions) != len(colors) || scaleY == 0 {
-		return
+		return gradientFunctions{}, false
 	}
 
 	hint := func(i int) float64 {
@@ -1727,27 +1766,16 @@ func drawGradient(s *stream, layout GradientLayout, repeating bool, concreteWidt
 		subFunctions[i] = createInterpolationFunction([2]float64{0, 1}, cc.c0, cc.c1, cc.hint)
 	}
 	function := createStitchingFunction(domain, encode, bounds, subFunctions)
-	sh := s.addShading(shadingType, domain, layout.Points, extend, function)
-	// Port: upstream paints the shading over the whole clip, so a gradient
-	// with a background-size and no-repeat covers the whole painting area.
-	// The port clips the shading to the size of the image.
-	s.rectangle(0, 0, concreteWidth, concreteHeight)
-	s.clip(false)
-	s.end()
-	s.transform(1, 0, 0, scaleY, 0, 0)
-
-	if slices.ContainsFunc(alphas, func(alpha float64) bool { return alpha != 1 }) {
-		alphaStream := s.setAlphaState(0, 0, concreteWidth, concreteHeight/scaleY, "luminosity")
-
-		alphaFunctions := make([]pdfFunction, len(alphaCouples))
-		for i, ac := range alphaCouples {
-			alphaFunctions[i] = createInterpolationFunction([2]float64{0, 1}, ac.c0, ac.c1, ac.hint)
-		}
-		function := createStitchingFunction(domain, encode, bounds, alphaFunctions)
-		alphaShading := alphaStream.addShading(shadingType, domain, layout.Points, extend, function)
-		alphaStream.transform(1, 0, 0, scaleY, 0, 0)
-		alphaStream.paintShading(alphaShading)
+	alphaFunctions := make([]pdfFunction, len(alphaCouples))
+	for i, ac := range alphaCouples {
+		alphaFunctions[i] = createInterpolationFunction([2]float64{0, 1}, ac.c0, ac.c1, ac.hint)
 	}
-
-	s.paintShading(sh)
+	return gradientFunctions{
+		shadingType: shadingType,
+		domain:      domain,
+		extend:      extend,
+		color:       function,
+		alpha:       createStitchingFunction(domain, encode, bounds, alphaFunctions),
+		opaque:      !slices.ContainsFunc(alphas, func(alpha float64) bool { return alpha != 1 }),
+	}, true
 }

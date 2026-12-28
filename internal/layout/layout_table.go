@@ -87,6 +87,41 @@ func pyIndex(i, n int) (int, bool) {
 	return i, i >= 0 && i < n
 }
 
+// collapsedBorder returns the border of a side of the style of a box, with
+// its score in the conflict resolution of the collapsing border model. It
+// is the start of set_one_border in collapse_table_borders of
+// weasyprint/layout/table.py.
+func collapsedBorder(boxStyle *Style, side string) CollapsedBorder {
+	style := str(boxStyle.Get("border_" + side + "_style"))
+	width := num(boxStyle.Get("border_" + side + "_width"))
+	color := getColor(boxStyle, "border_"+side+"_color")
+	adjust := isStr(boxStyle.Get("stroke_adjust"), "pixels")
+	var lines *borderLines
+	if l, ok := sideBorderLines(boxStyle.Get("border_" + side + "_lines")); ok && style == "double" {
+		// The lines go from the outside of the side, which is at the
+		// bottom or at the right of a cell for those sides.
+		if side == "bottom" || side == "right" {
+			l = l.reversed()
+		}
+		lines = &l
+	}
+
+	// See https://www.w3.org/TR/CSS21/tables.html#border-conflict-resolution.
+	hidden := 0.0
+	if style == "hidden" {
+		hidden = 1
+	}
+	score := [3]float64{hidden, width, borderStyleScores[style]}
+
+	switch style {
+	case "inset":
+		style = "ridge"
+	case "outset":
+		style = "groove"
+	}
+	return CollapsedBorder{score: score, Style: style, Width: width, Color: color, adjust: adjust, lines: lines}
+}
+
 // collapseTableBorders is collapse_table_borders in
 // weasyprint/layout/table.py. It resolves the conflicts of the borders of a
 // table in the collapsing border model: it sets the widths of the borders
@@ -101,7 +136,6 @@ func collapseTableBorders(table *Box, gridWidth, gridHeight int) *CollapsedBorde
 		return &CollapsedBorderGrid{}
 	}
 
-	styleMap := map[string]string{"inset": "ridge", "outset": "groove"}
 	weakNullBorder := CollapsedBorder{score: [3]float64{0, 0, borderStyleScores["none"]}, Style: "none", Width: 0, Color: transparent}
 
 	// Borders are always stored left to right, top to bottom.
@@ -121,30 +155,7 @@ func collapseTableBorders(table *Box, gridWidth, gridHeight int) *CollapsedBorde
 	}
 
 	setOneBorder := func(borderGrid [][]CollapsedBorder, boxStyle *Style, side string, gridX, gridY int) {
-		style := str(boxStyle.Get("border_" + side + "_style"))
-		width := num(boxStyle.Get("border_" + side + "_width"))
-		color := getColor(boxStyle, "border_"+side+"_color")
-		adjust := isStr(boxStyle.Get("stroke_adjust"), "pixels")
-		var lines *borderLines
-		if l, ok := sideBorderLines(boxStyle.Get("border_" + side + "_lines")); ok && style == "double" {
-			// The lines go from the outside of the side, which is at the
-			// bottom or at the right of a cell for those sides.
-			if side == "bottom" || side == "right" {
-				l = l.reversed()
-			}
-			lines = &l
-		}
-
-		// See https://www.w3.org/TR/CSS21/tables.html#border-conflict-resolution.
-		hidden := 0.0
-		if style == "hidden" {
-			hidden = 1
-		}
-		score := [3]float64{hidden, width, borderStyleScores[style]}
-
-		if mapped, ok := styleMap[style]; ok {
-			style = mapped
-		}
+		b := collapsedBorder(boxStyle, side)
 		y, ok := pyIndex(gridY, len(borderGrid))
 		if !ok {
 			return
@@ -154,8 +165,8 @@ func collapseTableBorders(table *Box, gridWidth, gridHeight int) *CollapsedBorde
 			return
 		}
 		// Strict < so that the earlier call wins in case of a tie.
-		if lessScore(borderGrid[y][x].score, score) {
-			borderGrid[y][x] = CollapsedBorder{score: score, Style: style, Width: width, Color: color, adjust: adjust, lines: lines}
+		if lessScore(borderGrid[y][x].score, b.score) {
+			borderGrid[y][x] = b
 		}
 	}
 

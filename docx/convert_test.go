@@ -561,7 +561,7 @@ func TestBidiVisualTable(t *testing.T) {
 	body := `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblInd w:w="0" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3000"/></w:tblGrid>` +
 		`<w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>` +
 		`<w:sectPr><w:pgSz w:w="8392" w:h="11907"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360"/></w:sectPr>`
-	html, _ := convertHTML(t, fixture.DOCX(body))
+	html, _ := convertHTML(t, fixture.DOCX(body, tableNormalPart))
 	i := strings.Index(html, "<table")
 	if i < 0 {
 		t.Fatalf("expected a table, got:\n%s", html)

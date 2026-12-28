@@ -365,6 +365,7 @@ func init() {
 	property("font-charset", validateFontCharset)
 	property("math-size", validateMathSize)
 	property("segment-break", validateSegmentBreak)
+	property("letter-join", validateLetterJoin)
 	property("hyphenate-limit-lines", validateHyphenateLimitLines)
 	property("hyphenate-caps", validateHyphenateCaps)
 	property("orphans-widows", validateOrphansWidowsMode)
@@ -383,6 +384,7 @@ func init() {
 	property("page-align", validatePageAlign)
 	property("text-stroke", validateTextStroke)
 	property("text-gradient", validateTextGradient)
+	property("break-borders", validateBreakBorders)
 	for _, side := range sides {
 		property("border-"+side+"-lines", validateBorderLines)
 	}

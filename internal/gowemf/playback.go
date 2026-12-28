@@ -117,6 +117,10 @@ const (
 	JoinRound LineJoin = iota + 1
 	JoinBevel
 	JoinMiter
+	// JoinMiterClip cuts a miter that goes past the miter limit at the
+	// limit, at MiterLimit half widths from the corner. JoinMiter bevels
+	// it (ivy: change 32).
+	JoinMiterClip
 )
 
 // Dash styles are GDI pen styles. Predefined patterns are device dependent and
@@ -150,7 +154,7 @@ const (
 // non-empty Compound divides the pen across its width into parallel bands
 // (MS-EMFPLUS 2.2.2.9): pairs of fractions [a,b] of the width. Play passes
 // only arrays symmetric about the center, so each band is a difference of
-// ordinary strokes with the pen's Join (miter or round): a band with b <= 1/2 covers the
+// ordinary strokes with the pen's Join (miter, clipped miter or round): a band with b <= 1/2 covers the
 // stroke of width (1-2a)*Width minus the stroke of width (1-2b)*Width, and a
 // band containing the center covers the stroke of width (1-2a)*Width; open
 // figures then have flat caps and no dashes, and miter joins stay within

@@ -52,6 +52,8 @@ import (
 //   - A line feed between two characters of Chinese or Japanese is a
 //     space, as in Chromium, not removed as CSS Text 3 says
 //     (-ivy-segment-break: space, D127).
+//   - The letters of Arabic join across spans of different fonts, as in
+//     Chromium (-ivy-letter-join: any).
 //   - A pre element wraps its long lines (PreStyle).
 //   - A blockquote has a margin of 1em on each side, as the style sheet of
 //     calibre gives it, and not the margin of 40px at the left and at the
@@ -87,6 +89,7 @@ html {
   overflow-wrap: break-word;
   -ivy-math-size: x-height;
   -ivy-segment-break: space;
+  -ivy-letter-join: any;
 }
 ` + BrowserStyle + BodyStyle + PreStyle + `pre, code, kbd, samp, tt {
   font-size: 1.0667em;
@@ -335,16 +338,19 @@ func calibreMarginRight(p ivy.Paper, m float64, book bool) float64 {
 // calibreBookArea returns the width in pixels of the page area of a book
 // in calibre 9.19, from the width area of step 3 of calibreMarginRight
 // before it is rounded. In most files of the books of the review, calibre
-// justifies the lines to the whole pixels of area and 63/64px more, and a
-// line fits in this width: 720.98px on US Letter, and not 720px, 697.98px
-// on A4 and 1025.98px on A4 in landscape. The PDF files show that a file
-// takes this width when a justified line of the file almost fills the
-// width of step 3. The other files, such as a file with no justified
-// text, keep the width of step 3. The style sheet cannot tell the two
-// apart, and a long book almost always has such a line, so a book takes
-// this width.
+// justifies the lines to the whole pixels of area and 63/64px more, such
+// as 720.98px on US Letter, and not 720px. But a line of 720.996px fits on
+// page 337 of gutenberg/epub/pg24264-images-3.epub in calibre on US
+// Letter: 47 ideographs of 15px, two quotation marks and a space of
+// Liberation Serif. So a line fits in the whole pixels of area and 1px
+// more: 721px on US Letter, 698px on A4 and 1026px on A4 in landscape. The
+// PDF files show that a file takes this width when a justified line of the
+// file almost fills the width of step 3. The other files, such as a file
+// with no justified text, keep the width of step 3. The style sheet cannot
+// tell the two apart, and a long book almost always has such a line, so a
+// book takes this width (D131).
 func calibreBookArea(area float64) float64 {
-	return math.Floor(area+1e-9) + 63.0/64
+	return math.Floor(area+1e-9) + 1
 }
 
 // calibrePoints returns the length v in points as calibre rounds the size

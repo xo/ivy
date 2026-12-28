@@ -112,6 +112,9 @@ type parser struct {
 	fonts  []font
 	// ansi maps a byte of a compressed piece to its character.
 	ansi [256]rune
+	// paraBefore is the spacing before the current paragraph at the top
+	// of its box, in points, which boxStyle sets.
+	paraBefore float64
 	// dbcs is the label of the code page of two bytes of a document of
 	// Word 6 for Chinese, Japanese or Korean, such as "big5", or "". pairs
 	// keeps the characters of the pairs of bytes that it decoded.

@@ -65,6 +65,38 @@ func TestTablePropertyExceptions(t *testing.T) {
 	}
 }
 
+// tableNormalPart is a styles.xml that has only the default table style
+// of Word, Normal Table, with its cell margins of 108 twips.
+var tableNormalPart = fixture.WordPart{ID: "rIdS", Type: "styles", Name: "word/styles.xml", Data: fixture.WordXML("w:styles",
+	`<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr>`+
+		`<w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>`)}
+
+// TestTableCellMarginsDefault checks that a table of a document without a
+// default table style has cells without margins, and that the default
+// style gives them 108 twips, also without w:tblCellMar, as in Word.
+func TestTableCellMarginsDefault(t *testing.T) {
+	body := `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
+	styles := func(inner string) fixture.WordPart {
+		return fixture.WordPart{ID: "rIdS", Type: "styles", Name: "word/styles.xml", Data: fixture.WordXML("w:styles", inner)}
+	}
+	for _, tt := range []struct {
+		name  string
+		parts []fixture.WordPart
+		want  bool
+	}{
+		{"no styles", nil, false},
+		{"default style", []fixture.WordPart{tableNormalPart}, true},
+		{"default style without margins", []fixture.WordPart{styles(`<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>`)}, true},
+		{"style that is not the default", []fixture.WordPart{styles(`<w:style w:type="table" w:styleId="Grid"><w:name w:val="Normal Table"/><w:tblPr>` +
+			`<w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>`)}, false},
+	} {
+		html, _ := convertHTML(t, fixture.DOCX(body, tt.parts...))
+		if got := strings.Contains(html, "padding-left: 5.4pt"); got != tt.want {
+			t.Errorf("%s: cell margin = %t, want %t:\n%s", tt.name, got, tt.want, html)
+		}
+	}
+}
+
 // TestTableIndentCompat checks that Word 2013 and later put the edge of a
 // table at its indent, and earlier versions put the text of its first
 // cell there (libreoffice/docx/landscape-a4-table.docx).
@@ -74,11 +106,11 @@ func TestTableIndentCompat(t *testing.T) {
 		return fixture.WordPart{ID: "rIdG", Type: "settings", Name: "word/settings.xml", Data: fixture.WordXML("w:settings",
 			`<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="`+mode+`"/></w:compat>`)}
 	}
-	html, _ := convertHTML(t, fixture.DOCX(body, settings("14")))
+	html, _ := convertHTML(t, fixture.DOCX(body, settings("14"), tableNormalPart))
 	if !strings.Contains(html, "margin-left: -5.4pt") {
 		t.Errorf("expected the table a cell margin to the left in mode 14:\n%s", html)
 	}
-	html, _ = convertHTML(t, fixture.DOCX(body, settings("15")))
+	html, _ = convertHTML(t, fixture.DOCX(body, settings("15"), tableNormalPart))
 	if strings.Contains(html, "margin-left: -5.4pt") {
 		t.Errorf("expected the table at the margin in mode 15:\n%s", html)
 	}
@@ -95,7 +127,7 @@ func TestFloatTableCompat(t *testing.T) {
 		return fixture.WordPart{ID: "rIdG", Type: "settings", Name: "word/settings.xml", Data: fixture.WordXML("w:settings",
 			`<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="`+mode+`"/></w:compat>`)}
 	}
-	html, _ := convertHTML(t, fixture.DOCX(body, settings("14")))
+	html, _ := convertHTML(t, fixture.DOCX(body, settings("14"), tableNormalPart))
 	if !strings.Contains(html, " 66.6pt;") {
 		t.Errorf("expected the table a cell margin to the left of tblpX in mode 14:\n%s", html)
 	}
@@ -114,7 +146,7 @@ func TestFloatTableCompat(t *testing.T) {
 	// libreoffice/docx/tdf97090.docx, and in mode 15 it ends at the
 	// margin.
 	right := strings.Replace(body, `w:tblpX="1440"`, `w:tblpXSpec="right"`, 1)
-	html, _ = convertHTML(t, fixture.DOCX(right, settings("14")))
+	html, _ = convertHTML(t, fixture.DOCX(right, settings("14"), tableNormalPart))
 	if !strings.Contains(html, "float: right; margin: 0pt -5.4pt") {
 		t.Errorf("expected the table a cell margin past the right margin in mode 14:\n%s", html)
 	}

@@ -652,6 +652,8 @@ func drawCollapsedBorders(s *stream, table *Box) {
 		return list[yy][x], true
 	}
 
+	breakTop, breakBottom := breakEdges(table, gridWidth, headerRows, footerRows, bodyRowsOffset, originalGridHeight)
+
 	var segments []collapsedSegment
 
 	halfMaxWidth := func(borderList [][]CollapsedBorder, yxPairs [][2]int, vertical bool) float64 {
@@ -704,6 +706,12 @@ func drawCollapsedBorders(s *stream, table *Box) {
 		}
 		yy := rowNumber(y, true)
 		b, ok := border(horizontalBorders, yy, x)
+		// Port: upstream has no -ivy-break-borders.
+		if y == headerRows && breakTop != nil {
+			b, ok = breakTop[x], true
+		} else if y == gridHeight-footerRows && breakBottom != nil {
+			b, ok = breakBottom[x], true
+		}
 		if !ok || b.Width == 0 || b.Color == nil || b.Color.Alpha == 0 {
 			return
 		}

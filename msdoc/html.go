@@ -1080,6 +1080,10 @@ func (p *parser) boxStyle(para paragraph) []string {
 	if pp.after > 0 && pp.after < 14400 {
 		after = pp.after
 	}
+	p.paraBefore = 0
+	if !para.joinPrev {
+		p.paraBefore = float64(before) / 20
+	}
 	var style []string
 	switch top := sides[sideTop]; {
 	case para.joinPrev:
@@ -1820,6 +1824,15 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 	if f.by == 1 {
 		y -= float64(pg.top) / 20
 	}
+	// Word measures a place from the paragraph from the top of the
+	// paragraph, above its spacing before, as the c183 probe of round 31
+	// shows. paraY is the place from the top of the lines of the
+	// paragraph of a shape of the paragraph. A text box goes before its
+	// paragraph, so its place is from the top of the paragraph already.
+	paraY := y
+	if f.by == 2 && !f.line && !f.textbox {
+		paraY -= p.paraBefore
+	}
 	wr := f.wr
 	if wr != 1 && wr != 3 && max(x, col-x-w) < 36 {
 		// Word puts the text below an object that leaves less than half
@@ -1865,7 +1878,7 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 		style = append(style, "position: absolute", "left: "+num(x)+"pt")
 		switch {
 		case f.by == 2:
-			style = append(style, "margin-top: "+num(y)+"pt")
+			style = append(style, "margin-top: "+num(paraY)+"pt")
 		case p.headerTop > 0:
 			// the box of a header is at the distance of the header from
 			// the top of the paper, and a shape of the header that the
@@ -1898,8 +1911,12 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 		switch {
 		case position != "":
 			style = append(style, position)
-		case f.by == 2 && y > 0:
-			style = append(style, "margin-top: "+num(y)+"pt")
+		case f.by == 2 && paraY > 0:
+			style = append(style, "margin-top: "+num(paraY)+"pt")
+		case f.by == 2 && paraY < 0:
+			// A shape above the top of the lines of its paragraph floats
+			// from the top of the paragraph, as in docx.
+			style = append(style, "-ivy-float-position: block "+num(paraY)+"pt")
 		}
 		style = append(style, "-ivy-wrap-flow: "+wrapSide(f.wrk)+" 9pt")
 	}

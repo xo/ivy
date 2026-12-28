@@ -754,13 +754,24 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 			padT, padB = effT, effB
 		}
 	}
+	// Word measures a place from the paragraph from the top of the
+	// paragraph, above its spacing before, as the c183 probe of round 31
+	// shows for a drawing and a VML shape. The layout puts the spacing
+	// before in the margin of the block, so paraOffset is the place from
+	// the top of the lines of the paragraph.
+	paraOffset := pv.offset
+	if pv.relative == "paragraph" {
+		paraOffset -= c.paraBefore
+	}
 	position := ""
 	if c.margin == "" {
 		position = c.position(pv.relative, pv.align, pv.offset-padT)
 		// A drawing with wrapTopAndBottom lower in its paragraph keeps the
 		// lines of the paragraph that fit above it there, as the c141
-		// probe of round 25 shows.
-		if (pv.offset < 0 || pv.offset > 0 && wrap == "wrapTopAndBottom") && pv.align == "" && wrap != "wrapNone" {
+		// probe of round 25 shows. A drawing above the top of the lines
+		// of its paragraph, also one in the spacing before, floats from
+		// the top of the paragraph.
+		if (paraOffset < 0 || pv.offset > 0 && wrap == "wrapTopAndBottom") && pv.align == "" && wrap != "wrapNone" {
 			switch v := ooxml.Attr(n, "layoutInCell"); {
 			case anchoredInCell(n) && v != "1" && v != "true":
 			case pv.relative == "line":
@@ -833,8 +844,8 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 			if avoid {
 				s.set("-ivy-float-overlap", "avoid")
 			}
-		case (pv.relative == "paragraph" || pv.relative == "line") && pv.offset > 0:
-			s.set("margin-top", pt(pv.offset-padT))
+		case (pv.relative == "paragraph" || pv.relative == "line") && paraOffset > 0:
+			s.set("margin-top", pt(paraOffset-padT))
 		case padT != 0:
 			s.set("margin-top", pt(-padT))
 		}
@@ -880,8 +891,8 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 		case "margin", "topMargin":
 			s.set("top", pt(pv.offset))
 		default:
-			if pv.offset != 0 {
-				s.set("margin-top", pt(pv.offset))
+			if paraOffset != 0 {
+				s.set("margin-top", pt(paraOffset))
 			}
 		}
 		if v := ooxml.Attr(n, "behindDoc"); v == "1" || v == "true" {
@@ -889,6 +900,10 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 		}
 	}
 	s.set("width", pt(w))
+	// The exact line height of the paragraph of the anchor holds only its
+	// lines. The box of the drawing keeps its own height, which the text
+	// wraps around.
+	s.set("-ivy-line-rule", "auto")
 	if data, ok := descendant(g, "graphicData"); ok {
 		if _, ok := child(data, "pic"); ok {
 			// The box of a picture is the picture, as in Word, and not a

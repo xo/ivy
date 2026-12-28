@@ -1179,10 +1179,33 @@ style sheet names each one with the prefix `-ivy-`, such as
     `color`. The gradient covers the box of the texts of the line that have
     a gradient: from the start of the first such text to the end of the
     last, and over the height of the line box. PowerPoint 2024 stretches a
-    gradient fill of text over each line in this way. The glyphs clip the
-    gradient, so the writer of PDF gets no text for them (D58). Only
-    `internal/drawingml` sets it, for a run with a linear gradient. The
-    property is inherited. See `textGradientBox`.
+    gradient fill of text over each line in this way. A gradient whose
+    stops are opaque fills the glyphs as a shader, so the writer of PDF
+    keeps their text (D58). The glyphs clip any other gradient, and the
+    writer of PDF then gets no text for them. Only `internal/drawingml`
+    sets it, for a run with a linear gradient or a gradient along the path
+    "circle". The property is inherited. See `textGradientBox` and
+    `textGradientShader`.
+34. `-ivy-letter-join` is `font`, the initial value, or `any`. It chooses
+    when the letters of a script that joins its letters, such as Arabic,
+    join across two text boxes of an inline flow. With `font`, they join
+    only when the two boxes have the same font, at any size. Word does
+    not join the letters of two runs of different fonts
+    (`poi/docx/stress004.docx`). With `any`, they join across boxes of
+    different fonts too, as Chromium of calibre joins them. Each box still
+    draws with its own font. The book style of `internal/ebook` sets
+    `any`, and the other formats keep `font`. The property is inherited.
+    See `canJoin`.
+35. `-ivy-break-borders` is `collapse`, the initial value, or `cell`. It
+    applies to a table whose borders collapse. With `collapse`, a page
+    break inside the body of the table draws the collapsed border between
+    the two rows at the bottom of the first page and again at the top of
+    the next page. With `cell`, the last row of the page draws at its
+    bottom only the bottom borders of its own cells, and the first row of
+    the next page draws at its top only the top borders of its own cells.
+    Excel 2024 prints a sheet in this way: each cell prints its own
+    borders on its own page. `internal/sheet` sets it for a workbook of
+    Excel. The property is not inherited. See `breakEdges`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the

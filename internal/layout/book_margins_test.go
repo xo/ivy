@@ -50,6 +50,13 @@ func TestRemoveFakeMargins(t *testing.T) {
 		{"headings", `<div class="n">` + ps(6, "h2") + `</div><div id="a" class="m">` + ps(6, "p") + `</div>`, map[string]float64{"a": 0}},
 		{"levels", `<div id="a" class="m">` + ps(6, "p") + `</div><div><div id="b" class="n">` + ps(6, "p") + `</div></div>`, map[string]float64{"a": 48, "b": 0}},
 		{"inside", `<div id="a" class="m">` + ps(6, "p") + `<div id="b" class="n">` + ps(6, "p") + `</div></div>`, map[string]float64{"a": 0, "b": 0}},
+		// calibre compares the margins as they are written: 3em and 48px
+		// differ, and the classes of the two margins differ.
+		{"written", `<div id="a" class="m">` + ps(6, "p") + `</div><div id="b" style="margin-left: 48px">` + ps(6, "p") + `</div>`, map[string]float64{"a": 48, "b": 48}},
+		{"written style", `<div class="m">` + ps(5, "p") + `</div><div id="a" style="margin-left: 48px">x</div>`, map[string]float64{"a": 48}},
+		// The class of a section in calibre has no display, so a section
+		// does not share the class of a div.
+		{"section style", `<div class="m">` + ps(5, "p") + `</div><section id="a" class="m">x</section><section id="b" class="m">` + ps(6, "p") + `</section>`, map[string]float64{"a": 48, "b": 48}},
 		{"own color", `<div class="m">` + ps(5, "p") + `</div><div id="a" class="m" style="color: red">x</div><div id="b" class="m" style="line-height: 2">x</div><div id="c" class="m" style="border: 1px solid">x</div>`, map[string]float64{"a": 48, "b": 48, "c": 48}},
 	}
 	for _, test := range tests {

@@ -155,6 +155,13 @@ func (c *converter) table(t roxmltree.Node) {
 		st = &style{ppr: props{}, rpr: props{}, tbl: props{}, tc: props{}}
 	}
 	tp := st.tbl.over(direct)
+	if c.styles.defaults["table"] == "" {
+		// Without a default table style, such as in a document without
+		// styles.xml, Word gives the cells no margins. The default style
+		// gives them 108 twips at the left and the right, also when it
+		// has no w:tblCellMar, as the c183 probe of round 31 shows.
+		tp = props{"mar.left": "0", "mar.right": "0"}.over(tp)
+	}
 	if _, ok := tp["look.firstRow"]; !ok {
 		tp = tp.over(props{"look.firstRow": "1", "look.firstColumn": "1", "look.noVBand": "1"})
 	}

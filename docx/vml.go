@@ -278,6 +278,19 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 			position = "line " + pt(y)
 		}
 	}
+	// Word measures a place from the paragraph from the top of the
+	// paragraph, above its spacing before, as the c183 probe of round 31
+	// shows. paraY is the place from the top of the lines of the
+	// paragraph. A shape that text wraps around above them floats from
+	// the top of the paragraph.
+	paraY := y
+	switch st["mso-position-vertical-relative"] {
+	case "", "text":
+		paraY -= c.paraBefore
+		if position == "" && paraY < 0 && (wrap == "square" || wrap == "tight" || wrap == "through") && st["mso-position-vertical"] == "" {
+			position = "block " + pt(paraY)
+		}
+	}
 	avoid := position != "" && vmlOff(ooxml.Attr(shape, "allowoverlap"))
 	fit := fitsText(st, hasText, src)
 	var s css
@@ -286,7 +299,11 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 		c.floatSeq = c.paraSeq
 		if x+w/2 > colWidth/2 && !crossesColumn(sec, x, w) && !fit {
 			s.set("float", "right")
-			s.set("margin-right", pt(max(colWidth-x-bw, 0)))
+			// A shape can pass the right of the column, as a drawing
+			// can (rightRoom). The text box "bar" of
+			// libreoffice/docx/textframe-gradient.docx ends in the right
+			// margin.
+			s.set("margin-right", pt(max(colWidth-x-bw, rightRoom(sec))))
 			s.set("margin-left", "9pt")
 		} else {
 			s.set("float", "left")
@@ -299,8 +316,8 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 			if avoid {
 				s.set("-ivy-float-overlap", "avoid")
 			}
-		case y > 0 && st["mso-position-vertical-relative"] != "page" && st["mso-position-vertical-relative"] != "margin":
-			s.set("margin-top", pt(y))
+		case paraY > 0 && st["mso-position-vertical-relative"] != "page" && st["mso-position-vertical-relative"] != "margin":
+			s.set("margin-top", pt(paraY))
 		}
 		s.set("-ivy-wrap-flow", wrapFlow(side)+" 9pt")
 		if wrap != "square" {
@@ -364,7 +381,7 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 		default:
 			// The shape is placed from the top of the part of its
 			// paragraph on the page of its anchor, as in Word.
-			s.set("margin-top", pt(y))
+			s.set("margin-top", pt(paraY))
 			s.set("-ivy-static-top", "block")
 		}
 		if strings.HasPrefix(strings.TrimSpace(st["z-index"]), "-") {

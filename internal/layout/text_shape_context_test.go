@@ -95,8 +95,16 @@ func TestJoinAcrossSpans(t *testing.T) {
 	}
 	// Word does not join the letters of two runs of different fonts.
 	fonts := renderArabic(t, `<p>بب<span style="font-family: serif">ب</span>ب</p>`)
-	if other := diffPixels(whole, fonts); other*2 < broken {
+	other := diffPixels(whole, fonts)
+	if other*2 < broken {
 		t.Errorf("the span of another font differs from one text in %d pixels, want about %d", other, broken)
+	}
+	// Chromium of calibre joins them, with -ivy-letter-join: any. No font
+	// of serif draws Arabic, so the span takes Noto Naskh Arabic too, and
+	// the text looks like one text.
+	anyFont := renderArabic(t, `<p style="-ivy-letter-join: any">بب<span style="font-family: serif">ب</span>ب</p>`)
+	if d := diffPixels(whole, anyFont); d*10 > broken {
+		t.Errorf("with -ivy-letter-join: any, the span of another font differs from one text in %d pixels, and the letters that do not join in %d", d, broken)
 	}
 }
 

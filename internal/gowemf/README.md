@@ -291,3 +291,19 @@ Each change is marked in the code with a comment that starts with `ivy:`.
     point, shortened the flat ends of round dashes, dropped a round dash
     that started near a flat end, and reported the line caps of a dashed
     pen and the translucent paint that is not solid.
+32. `playback.go`, `playback_plus.go`, `playback_plus_caps.go`,
+    `playback_plus_dasher.go` and `internal/raster/raster.go` draw the line
+    joins and the triangle cap of an EMF+ pen as GDI+ draws them in round
+    31 of the review. GDI+ cuts the miter of the join Miter (0) at the
+    miter limit, at the limit times half the width from the corner. It
+    bevels the miter of the join MiterClipped (3) there. The new join
+    `JoinMiterClip` of a stroke gives the first, and `JoinMiter` gives the
+    second. The joins of the arrow caps and of the custom caps follow the
+    same rule. GDI+ draws a miter limit below 1 as 1. The triangle cap of
+    a dashed pen is a line cap of its dashes, as the flat, the round and
+    the square caps are. Only an end of a dash that is less than half a
+    width from an end of the line takes it, so an end of the line in a gap
+    has no triangle. GDI+ draws the anchors at each end of a dashed line,
+    in a gap too, and ivy already did so. Before this change, ivy beveled
+    the miter of the join Miter, reported the join MiterClipped, and drew
+    the triangle of a dashed pen at each end of the line.

@@ -52,8 +52,8 @@ type fakeMarginDoc struct {
 type fakeMarginBlock struct {
 	// depth is the number of the ancestors of the div.
 	depth int
-	// left and right are the computed values of its left and right
-	// margins.
+	// left and right are its left and right margins as the book writes
+	// them (writtenMargin).
 	left, right string
 	// leftSet and rightSet report whether the margins are not zero and
 	// not auto.
@@ -273,10 +273,10 @@ func bookFakeMargins(docs ...[]fakeMarginBlock) fakeMarginSides {
 //
 // The key of a style is made of the properties of fakeMarginProperties
 // (fakeMarginStyleKey). calibre compares the margins as they are written,
-// so it keeps the margins of a div of 11px and a div of 0.6875em. ivy
-// compares the computed values. calibre gives a section a class without
-// display block, so a section does not share the class of a div. ivy does
-// not follow that.
+// so a div of 11px and a div of 0.6875em at 16px keep their margins, and
+// they do not share a class. calibre gives a section a class without
+// display block, so a section keeps a margin of 2em when a div with a
+// margin of 2em loses it. Probes of calibre of 2026-12-27 show both.
 func removeFakeMargins(root *Element, styleFor *StyleFor, sides fakeMarginSides) {
 	if len(sides.left) == 0 && len(sides.right) == 0 {
 		return
@@ -295,7 +295,7 @@ func removeFakeMargins(root *Element, styleFor *StyleFor, sides fakeMarginSides)
 		}
 		// The key reads the margins before they change, and the children
 		// do not inherit them.
-		key := fakeMarginStyleKey(style, it.parent)
+		key := fakeMarginStyleKey(it.e, style, it.parent)
 		for _, c := range it.e.Children {
 			stack = append(stack, item{c, style})
 		}
@@ -349,11 +349,11 @@ func findFakeMargins(root *Element, styleFor *StyleFor) []fakeMarginBlock {
 			right, rok := f.style.Get("margin_right").(Dimension)
 			found = append(found, fakeMarginBlock{
 				depth:    len(stack),
-				left:     ValueString(f.style.Get("margin_left")),
-				right:    ValueString(f.style.Get("margin_right")),
+				left:     writtenMargin(f.style, "margin_left"),
+				right:    writtenMargin(f.style, "margin_right"),
 				leftSet:  lok && rok && left.Value != 0,
 				rightSet: lok && rok && right.Value != 0,
-				key:      fakeMarginStyleKey(f.style, f.parent),
+				key:      fakeMarginStyleKey(f.e, f.style, f.parent),
 			})
 		}
 		if len(stack) > 0 {
@@ -402,25 +402,49 @@ func hasMargins(style *Style) bool {
 	return lok && rok && (left.Value != 0 || right.Value != 0)
 }
 
-// fakeMarginStyleKey returns the key of a style for removeFakeMargins: the
-// computed values of fakeMarginProperties. parent is the style of the
-// parent, or nil for the root. calibre gives each element a class of the
-// properties that its own rules set, and not of the properties that it
+// fakeMarginStyleKey returns the key of the style of e for
+// removeFakeMargins: the computed values of fakeMarginProperties, with the
+// margins as the book writes them (writtenMargin). parent is the style of
+// the parent, or nil for the root. calibre gives each element a class of
+// the properties that its own rules set, and not of the properties that it
 // inherits, so the key leaves out an inherited value that is the value of
 // the parent. Probes of calibre of 2026-12-27 show that a bold, centered,
 // italic or monospace parent does not change the class of a child, and
 // that a color, a font family, a line height, a border, a background, a
-// letter spacing, a text decoration or a width of its own does.
-func fakeMarginStyleKey(style, parent *Style) string {
+// letter spacing, a text decoration or a width of its own does. They also
+// show that the class of a section has no display, so the key of a
+// section is not the key of a div.
+func fakeMarginStyleKey(e *Element, style, parent *Style) string {
 	var b strings.Builder
 	for _, name := range fakeMarginProperties {
-		v := style.Get(name)
-		if parent != nil && name != "font_size" && Inherited[name] && ValueString(v) == ValueString(parent.Get(name)) {
-			b.WriteByte(0)
-			continue
+		switch {
+		case name == "display" && e.Tag == "section":
+			b.WriteString("section")
+		case name == "margin_left" || name == "margin_right":
+			b.WriteString(writtenMargin(style, name))
+		case parent != nil && name != "font_size" && Inherited[name] && ValueString(style.Get(name)) == ValueString(parent.Get(name)):
+		default:
+			b.WriteString(ValueString(style.Get(name)))
 		}
-		b.WriteString(ValueString(v))
 		b.WriteByte(0)
 	}
 	return b.String()
+}
+
+// writtenMargin returns the margin key of a style as the book writes it,
+// such as 11px or 0.6875em, as calibre compares the margins
+// (removeFakeMargins). A margin of zero gives "0", and a margin that the
+// cascade does not give as a length, such as auto or a value of var(),
+// gives its computed value.
+func writtenMargin(style *Style, key string) string {
+	computed := style.Get(key)
+	if d, ok := computed.(Dimension); ok && d.Value == 0 {
+		return "0"
+	}
+	if c, ok := style.cascaded[key]; ok {
+		if d, ok := c.value.(Dimension); ok {
+			return ValueString(d)
+		}
+	}
+	return ValueString(computed)
 }

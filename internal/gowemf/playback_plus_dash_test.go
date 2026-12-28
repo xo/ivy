@@ -1,5 +1,5 @@
 // This file is not in github.com/mgilbir/gowemf. It holds the tests of
-// changes 29, 30 and 31 of ivy (internal/gowemf/README.md).
+// changes 29, 30, 31 and 32 of ivy (internal/gowemf/README.md).
 
 package gowemf
 
@@ -348,5 +348,37 @@ func TestPlayEMFPlusTriangleDashes(t *testing.T) {
 	}
 	if got := apexes(t, b.fills[0]); len(got) != 16 || !pointsNear(got[:2], Point{10, 25}, Point{10, 19}) || !pointsNear(got[15:], Point{11, 26}) {
 		t.Errorf("square: tips %v", got)
+	}
+}
+
+// TestPlayEMFPlusTriangleLineCaps checks the triangle line cap of a dashed
+// pen (change 32). It is a line cap of the dashes: an end of a dash less
+// than half a width from an end of the line takes the triangle, and Play
+// draws no triangle at an end of the line that falls in a gap.
+func TestPlayEMFPlusTriangleLineCaps(t *testing.T) {
+	half := plusRec(PlusSetPixelOffsetModeRecord, 4)
+	// the triangle caps and the dash style Dash: dashes of 6 and gaps of 2
+	pen := plusObj(1, 2, plusPen(2|4|32, 0, 2, dwords(3, 3, 1), solidBrush(0xff000000)))
+	for _, c := range []struct {
+		name string
+		end  float64
+		tips []Point
+	}{
+		// the last dash is [42, 43]
+		{"in a dash", 43, []Point{{9, 10}, {44, 10}}},
+		// the last dash is [34, 40], 1.5 from the end
+		{"in a gap", 41.5, []Point{{9, 10}}},
+	} {
+		line := plusRec(PlusDrawLinesRecord, 1, dwords(2), fl(10, 10, c.end, 10))
+		b, skipped := plusPlay(t, plusScene(96, 64, half, pen, line), PlayOptions{})
+		if len(skipped) != 0 || len(b.strokes) != 1 || len(b.fills) != 1 {
+			t.Fatalf("%s: %v %v %v", c.name, skipped, b.strokes, b.fills)
+		}
+		if s := b.strokes[0].stroke; s.Cap != CapFlat || s.EndCap != 0 || s.Dash != DashSolid {
+			t.Errorf("%s: stroke %+v", c.name, s)
+		}
+		if got := apexes(t, b.fills[0]); !pointsNear(got, c.tips...) {
+			t.Errorf("%s: tips %v, want %v", c.name, got, c.tips)
+		}
 	}
 }

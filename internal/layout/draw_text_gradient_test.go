@@ -1,6 +1,12 @@
 package layout
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"testing/fstest"
+
+	"github.com/xo/okage"
+)
 
 // TestDrawTextGradient checks that -ivy-text-gradient fills the glyphs of
 // each line with the gradient, stretched over the text of that line: a
@@ -68,6 +74,41 @@ func TestTextGradientValues(t *testing.T) {
 			_, body := pageBody(t, pages[0])
 			if _, ok := textGradient(body.Children[0].Style); ok != tt.ok {
 				t.Errorf("got the gradient %t, want %t", ok, tt.ok)
+			}
+		})
+	}
+}
+
+// TestDrawTextGradientRuns checks that a gradient with opaque stops fills
+// the runs of glyphs as a shader, so that a writer of PDF keeps their text
+// (D58), and that a gradient with a stop that is not opaque paints through
+// the glyphs as a clip.
+func TestDrawTextGradientRuns(t *testing.T) {
+	for _, tt := range []struct {
+		gradient string
+		shader   bool
+	}{
+		{"linear-gradient(to right, red, blue)", true},
+		{"radial-gradient(circle farthest-corner at 0 0, red, blue)", true},
+		{"linear-gradient(to right, red, transparent)", false},
+	} {
+		t.Run(tt.gradient, func(t *testing.T) {
+			body := `<html xmlns="http://www.w3.org/1999/xhtml"><body><p style="-ivy-text-gradient: ` + tt.gradient + `">Gradient text</p></body></html>`
+			src := Source{
+				FS:          fstest.MapFS{"c.xhtml": &fstest.MapFile{Data: []byte(body)}},
+				Documents:   []string{"c.xhtml"},
+				StyleSheets: []string{bookStyle},
+			}
+			var r runRecorder
+			if err := NewBook(src, BookOptions{}).Draw(context.Background(), 0, &r, okage.IdentityTransform(), 1); err != nil {
+				t.Fatal(err)
+			}
+			var text string
+			for _, run := range r.runs {
+				text += run.Text
+			}
+			if got := text != ""; got != tt.shader {
+				t.Errorf("got the runs %q, want runs %t", text, tt.shader)
 			}
 		})
 	}

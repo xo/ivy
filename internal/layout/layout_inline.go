@@ -207,15 +207,22 @@ func (it *lineBoxIter) next() (line *Box, resumeAt skipStack, ok bool) {
 	it.firstLineStyle = nil
 	if line != nil {
 		handleLeader(lc, line, containingBlock)
-		it.positionY = line.PositionY + line.Height
 		if it.row != nil && line.PositionY == it.row.y {
 			line.ownExtra().rowPart = true
-			it.positionY = max(it.positionY, it.row.bottom)
+			// A later part of a row goes down to the baseline of the
+			// row, as a word processor sets the parts of a row on one
+			// baseline (D63).
+			if d := it.row.baseline - textBaseline(line); d > 0 {
+				line.Translate(0, d, false)
+			}
+			it.positionY = max(line.PositionY+line.Height, it.row.bottom)
+		} else {
+			it.positionY = line.PositionY + line.Height
 		}
 		it.row = next
 		if it.row != nil {
 			it.row.bottom = it.positionY
-			it.positionY = line.PositionY
+			it.positionY = it.row.y
 		}
 	}
 	if line == nil {
@@ -399,8 +406,9 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 		bottom = multipleExtent(line, bottom)
 		if exactLine(line.Style) {
 			// Port: upstream has no -ivy-line-rule. The line has the height
-			// of the strut of its block, whatever its inline boxes (D77).
-			top = -line.Baseline
+			// of the strut of its block, whatever its inline boxes (D77),
+			// and its baseline is at exactBaseline of that height.
+			top = -line.MarginHeight() * exactBaseline
 			bottom = top + line.MarginHeight()
 		} else {
 			// Port: upstream has no -ivy-line-grid.
@@ -536,7 +544,7 @@ func getNextLinebox(lc *layoutContext, linebox *Box, positionY, bottomSpace floa
 	// Port: upstream has no -ivy-wrap-flow. The row is set after the
 	// floats of the line, whose layout lays out other lines (D63).
 	if rooms && resumeAt != nil {
-		lc.nextRow = lc.rowAfter(line, containingBlock, roomStart, roomEnd)
+		lc.nextRow = lc.rowAfter(line, containingBlock, roomStart, roomEnd, row)
 	}
 
 	return line, resumeAt

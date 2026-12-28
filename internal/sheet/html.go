@@ -1251,6 +1251,11 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("html,body{margin:0;padding:0}\n")
 	b.WriteString("table.sh{table-layout:fixed;border-collapse:collapse;border-spacing:0;")
 	fontCSS(b, def.Font, def.Font, s)
+	if w.wb.Excel {
+		// Excel prints at a page break only the borders that the cells on
+		// each side of the break hold
+		b.WriteString("-ivy-break-borders:cell;")
+	}
 	if w.sh.Page.CenterH {
 		b.WriteString("margin-left:auto;margin-right:auto;")
 	}

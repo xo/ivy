@@ -63,6 +63,34 @@ func TestCellStyleBorders(t *testing.T) {
 	}
 }
 
+// TestCellStyleSpanLast checks that a cell that spans into the last column
+// or the last row takes the fill of a:lastCol or a:lastRow, as PowerPoint
+// 2024 draws it. A cell that ends before the last column and the last row
+// takes neither.
+func TestCellStyleSpanLast(t *testing.T) {
+	fill := func(c RGBA) *tablePart {
+		return &tablePart{fill: Opt[Paint]{V: Solid(c), OK: true}}
+	}
+	red, blue, white := RGBA{R: 1, A: 1}, RGBA{B: 1, A: 1}, White
+	parts := map[string]*tablePart{"wholeTbl": fill(white), "lastCol": fill(red), "lastRow": fill(blue)}
+	f := tableFlags{lastCol: true, lastRow: true}
+	cases := []struct {
+		r, c, r2, c2 int
+		want         RGBA
+	}{
+		{1, 2, 1, 3, red},
+		{2, 1, 3, 1, blue},
+		{2, 2, 3, 3, blue},
+		{1, 1, 1, 2, white},
+	}
+	for _, c := range cases {
+		s := cellStyleAt(parts, f, c.r, c.c, c.r2, c.c2, 4, 4)
+		if got := s.fill.V.Color; !s.fill.OK || got != c.want {
+			t.Errorf("cell %d,%d to %d,%d: got the fill %v, want %v", c.r, c.c, c.r2, c.c2, got, c.want)
+		}
+	}
+}
+
 // TestCollapsedBorders checks the widths of the collapsed borders of the
 // cells: the wider border of two cells next to each other counts for both,
 // also next to a cell with a span of rows.

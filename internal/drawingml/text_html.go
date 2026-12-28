@@ -892,18 +892,31 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 }
 
 // textGradient returns the declaration of -ivy-text-gradient of a run whose
-// paint is a linear gradient, and true. PowerPoint 2024 stretches the
-// gradient over the text of each line: across the advances of the text of
-// the line, and over the height of the line. It returns false for another
-// paint, which draws its mean color, such as a gradient along a path.
+// paint is a linear gradient or a gradient along the path "circle", and
+// true. PowerPoint 2024 stretches the gradient over the text of each line:
+// across the advances of the text of the line, and over the height of the
+// line. A gradient of the path "circle" is a circle around its focus that
+// reaches the farthest corner of that box. Along the diagonal from the
+// focus, it gives the colors of the circles that PowerPoint draws from the
+// focus to the circle through the corners. It returns false for another
+// paint, which draws its mean color, such as a gradient along the path
+// "rect".
 func textGradient(pt Paint) (string, bool) {
 	g := pt.Gradient
-	if pt.Kind != PaintGradient || g.Path != "" || len(g.Stops) < 2 {
+	if pt.Kind != PaintGradient || len(g.Stops) < 2 {
 		return "", false
 	}
 	var sb strings.Builder
-	sb.WriteString("-ivy-text-gradient:linear-gradient(")
-	sb.WriteString(gradientDirection(g.Angle, g.Scaled))
+	switch g.Path {
+	case "":
+		sb.WriteString("-ivy-text-gradient:linear-gradient(")
+		sb.WriteString(gradientDirection(g.Angle, g.Scaled))
+	case "circle":
+		fx, fy := focusPoint(g.Focus.L, g.Focus.R), focusPoint(g.Focus.T, g.Focus.B)
+		fmt.Fprintf(&sb, "-ivy-text-gradient:radial-gradient(circle farthest-corner at %s%% %s%%", num(100*unit(fx)), num(100*unit(fy)))
+	default:
+		return "", false
+	}
 	for _, s := range g.Stops {
 		sb.WriteString("," + s.Color.CSS() + " " + num(100*unit(s.Pos)) + "%")
 	}

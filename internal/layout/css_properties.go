@@ -335,6 +335,7 @@ var InitialValues = map[string]Value{
 	"line_grid":        String("none"),
 	"math_size":        String("auto"),
 	"segment_break":    String("auto"),
+	"letter_join":      String("font"),
 
 	"hyphenate_limit_lines": String("no-limit"),
 	"hyphenate_caps":        String("auto"),
@@ -342,6 +343,7 @@ var InitialValues = map[string]Value{
 	"later_page":            String("auto"),
 	"later_background_size": String("none"),
 	"text_gradient":         Tuple{String("none"), nil},
+	"break_borders":         String("collapse"),
 
 	"border_top_lines":    String("none"),
 	"border_right_lines":  String("none"),
@@ -414,6 +416,7 @@ var Inherited = map[string]bool{
 	"line_grid":               true,
 	"math_size":               true,
 	"segment_break":           true,
+	"letter_join":             true,
 	"text_gradient":           true,
 	"line_multiple":           true,
 	"line_normal":             true,

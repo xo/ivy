@@ -529,7 +529,8 @@ func TestHyphenate(t *testing.T) {
 }
 
 // TestTextGradient checks the declaration of -ivy-text-gradient of a run
-// with a linear gradient, and that a gradient along a path has none.
+// with a linear gradient or a gradient along the path "circle", and that a
+// gradient along the path "rect" has none.
 func TestTextGradient(t *testing.T) {
 	stops := []Stop{{Pos: 0, Color: RGBA{R: 1, A: 1}}, {Pos: 1, Color: RGBA{B: 1, A: 1}}}
 	for _, tt := range []struct {
@@ -539,7 +540,9 @@ func TestTextGradient(t *testing.T) {
 		{Gradient{Stops: stops, Angle: 90}, "-ivy-text-gradient:linear-gradient(180deg,rgba(255,0,0,1.000) 0%,rgba(0,0,255,1.000) 100%);"},
 		{Gradient{Stops: stops}, "-ivy-text-gradient:linear-gradient(90deg,"},
 		{Gradient{Stops: stops, Angle: 45, Scaled: true}, "-ivy-text-gradient:linear-gradient(to bottom right,"},
-		{Gradient{Stops: stops, Path: "circle"}, ""},
+		{Gradient{Stops: stops, Path: "circle", Focus: Insets{R: 1, B: 1}}, "-ivy-text-gradient:radial-gradient(circle farthest-corner at 0% 0%,rgba(255,0,0,1.000) 0%,"},
+		{Gradient{Stops: stops, Path: "circle"}, "-ivy-text-gradient:radial-gradient(circle farthest-corner at 50% 50%,"},
+		{Gradient{Stops: stops, Path: "rect"}, ""},
 	} {
 		got, ok := textGradient(Paint{Kind: PaintGradient, Gradient: tt.g})
 		if ok != (tt.want != "") || !strings.HasPrefix(got, tt.want) {

@@ -301,21 +301,26 @@ func TestFitColumnStyles(t *testing.T) {
 	e := NewExcelRows(nil, Font{Family: "Calibri", Size: 11})
 	styles := []Style{DefaultStyle, {Font: Font{Family: "Calibri", Size: 8}}}
 	for _, test := range []struct {
-		cols []Col
-		want float64
+		cols   []Col
+		height float64
+		want   float64
 	}{
-		{nil, e.printed(20)},
-		{[]Col{{Min: 0, Max: 9, Style: 1}}, e.printed(20)},
-		{[]Col{{Min: 0, Max: 9, Style: 1}, {Min: 10, Max: MaxCols - 1, Style: 1}}, e.printed(15)},
+		{nil, 0, e.printed(20)},
+		{[]Col{{Min: 0, Max: 9, Style: 1}}, 0, e.printed(20)},
+		{[]Col{{Min: 0, Max: 9, Style: 1}, {Min: 10, Max: MaxCols - 1, Style: 1}}, 0, e.printed(15)},
+		// a row with a height in the file that is close to its cells
+		// keeps it, as the row 3 of the second sheet of
+		// poi/xls/19599-2.xls
+		{nil, e.printed(15), e.printed(15)},
 	} {
 		sh := &Sheet{
 			DefaultColWidth: 48,
 			Cols:            test.cols,
-			Rows:            []Row{{Index: 0, Fit: true, Cells: []Cell{{Col: 0, Text: "a", Style: 1}}}},
+			Rows:            []Row{{Index: 0, Fit: true, Height: test.height, Cells: []Cell{{Col: 0, Text: "a", Style: 1}}}},
 		}
 		e.Fit(sh, styles)
 		if got := sh.Rows[0].Height; got != test.want {
-			t.Errorf("%v: expected %v, got: %v", test.cols, test.want, got)
+			t.Errorf("%v %v: expected %v, got: %v", test.cols, test.height, test.want, got)
 		}
 	}
 }

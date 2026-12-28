@@ -174,6 +174,82 @@ func TestRotateAndCropBox(t *testing.T) {
 	}
 }
 
+// TestPageBoxCropGrid checks that the pixel grid of the MediaBox starts at
+// the CropBox, as MuPDF draws it (D129). At 96 dpi, the CropBox starts at
+// 81.6 pixels, so the page moves by 0.4 pixels, and the bar from 93.33 to
+// 94.67 pixels covers 93.73 to 95.07.
+func TestPageBoxCropGrid(t *testing.T) {
+	t.Parallel()
+	buf := onePage("0 g 70 0 1 100 re f", "/CropBox [61.2 0 100 100]", "")
+	tests := []struct {
+		name string
+		opts []Option
+		// x is the column that the bar covers in full
+		x int
+	}{
+		{"MediaBox", []Option{WithPageBox(MediaBox)}, 94},
+		// the CropBox keeps its grid: the bar covers 11.73 to 13.07
+		{"CropBox", nil, 12},
+	}
+	for _, test := range tests {
+		p := page(t, open(t, buf, test.opts...), 0)
+		img, err := ivy.RenderImage(t.Context(), p, 96, color.White)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := rgba(img, test.x, 50); c.R != 0 {
+			t.Errorf("%s: expected black in column %d, got: %v", test.name, test.x, c)
+		}
+		if c := rgba(img, test.x-1, 50); c.R < 160 || c.R > 210 {
+			t.Errorf("%s: expected a light grey in column %d, got: %v", test.name, test.x-1, c)
+		}
+	}
+}
+
+// TestPageBoxPixelSize checks that the MediaBox gets the size of MuPDF, the
+// MediaBox rounded out on the pixel grid of the CropBox, and that the page
+// keeps its scale in that image (D130). At 96 dpi, the MediaBox of 612 by
+// 792 points of pdfjs/pdf/freeculture.pdf, with the CropBox at (61.2,
+// 28.8), is 817 by 1057 pixels, and it starts 0.4 pixels into the image.
+func TestPageBoxPixelSize(t *testing.T) {
+	t.Parallel()
+	buf := build(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [61.2 28.8 550.8 763.2] /Contents 4 0 R >>",
+		stream("", "0 g 400 0 1 792 re f"),
+	)
+	tests := []struct {
+		name string
+		opts []Option
+		size image.Point
+		// x is the column that the bar covers in full
+		x int
+	}{
+		// the bar from 533.33 to 534.67 pixels covers 533.73 to 535.07
+		{"MediaBox", []Option{WithPageBox(MediaBox)}, image.Pt(817, 1057), 534},
+		// the bar covers 451.73 to 453.07 pixels
+		{"CropBox", nil, image.Pt(653, 980), 452},
+	}
+	for _, test := range tests {
+		p := page(t, open(t, buf, test.opts...), 0)
+		img, err := ivy.RenderImage(t.Context(), p, 96, color.White)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size := img.Bounds().Size(); size != test.size {
+			t.Errorf("%s: expected a size of %v, got: %v", test.name, test.size, size)
+		}
+		if c := rgba(img, test.x, 500); c.R != 0 {
+			t.Errorf("%s: expected black in column %d, got: %v", test.name, test.x, c)
+		}
+		// a page stretched onto the image would leave this column white
+		if c := rgba(img, test.x-1, 500); c.R < 160 || c.R > 210 {
+			t.Errorf("%s: expected a light grey in column %d, got: %v", test.name, test.x-1, c)
+		}
+	}
+}
+
 // TestPageBox checks that WithPageBox renders the chosen page box, and that
 // a page box that the page does not have takes its default (D31).
 func TestPageBox(t *testing.T) {

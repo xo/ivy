@@ -414,15 +414,19 @@ func (e *ExcelRows) fit(sh *Sheet, styles []Style, grow bool) {
 			// a row without cells keeps its height
 			continue
 		}
-		if !grow {
+		if !grow && !(r.Height > 0) {
 			// the cells that the row does not hold take the style of the
-			// row, or the styles of their columns, and a row is never
-			// lower than one line of their fonts. Excel 2024 opens and
-			// fits rows of Aptos Narrow of 9 points, empty or not, merged
-			// or not, 15 points high, as the rows 6, 8 and 9 of
-			// poi/xlsx/61605.xlsx. The sheet "Banded rows" of
-			// poi/xlsx/conditional-formatting-samples.xlsx gives each
-			// column a style of a small font, and its rows are lower.
+			// row, or the styles of their columns, and a row without a
+			// height in the file is never lower than one line of their
+			// fonts. Excel 2024 opens and fits rows of Aptos Narrow of 9
+			// points, empty or not, merged or not, 15 points high, as the
+			// rows 6, 8 and 9 of poi/xlsx/61605.xlsx. The sheet "Banded
+			// rows" of poi/xlsx/conditional-formatting-samples.xlsx gives
+			// each column a style of a small font, and its rows are
+			// lower. A row with a height in the file does not take the
+			// fonts of its columns: Excel prints the row 3 of the second
+			// sheet of poi/xls/19599-2.xls 19 pixels high, as the file
+			// says, and a line of the fonts of its columns is higher.
 			if r.Style > 0 && r.Style < len(styles) {
 				px = max(px, e.fontLine(styles[r.Style].Font))
 			} else {

@@ -318,9 +318,42 @@ func TestFloatsOnly(t *testing.T) {
 			if got := strings.Contains(html, "</span><br/></p>"); got != tt.br {
 				t.Errorf("break = %t, want %t, in the xhtml:\n%s", got, tt.br, html)
 			}
-			if !strings.Contains(html, "width: 5pt; line-height: 0") {
+			if !strings.Contains(html, "width: 5pt; -ivy-line-rule: auto; line-height: 0") {
 				t.Errorf("expected a picture without a line in the xhtml:\n%s", html)
 			}
 		})
+	}
+}
+
+// TestParagraphPlaceSpaceBefore checks that a drawing and a VML shape at a
+// place from their paragraph are placed from the top of the paragraph,
+// above its spacing before, as Word places them
+// (libreoffice/docx/textframe-gradient.docx).
+func TestParagraphPlaceSpaceBefore(t *testing.T) {
+	anchor := func(wrap string) string {
+		return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0">` +
+			`<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+			`<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+			`<wp:extent cx="635000" cy="635000"/>` + wrap + `<wp:docPr id="1" name="Picture 1"/>` +
+			`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:blipFill><a:blip r:embed="rIdImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic>` +
+			`</wp:anchor></w:drawing></w:r>`
+	}
+	vml := func(wrap string) string {
+		return `<w:r><w:pict><v:rect style="position:absolute;margin-left:0;margin-top:0;width:100pt;height:36pt" fillcolor="#a0a0a0" stroked="f">` +
+			wrap + `</v:rect></w:pict></w:r>`
+	}
+	for _, tt := range []struct {
+		name, run, want string
+	}{
+		{"drawing without wrap", anchor(`<wp:wrapNone/>`), "margin-top: -24pt"},
+		{"drawing with wrap", anchor(`<wp:wrapSquare wrapText="bothSides"/>`), "-ivy-float-position: block -24pt"},
+		{"shape without wrap", vml(""), "margin-top: -24pt"},
+		{"shape with wrap", vml(`<w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="square"/>`), "-ivy-float-position: block -24pt"},
+	} {
+		body := `<w:p><w:pPr><w:spacing w:before="480"/></w:pPr>` + tt.run + `</w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`
+		html, _ := convertHTML(t, fixture.DOCX(body))
+		if !strings.Contains(html, tt.want) {
+			t.Errorf("%s: expected %q in the xhtml:\n%s", tt.name, tt.want, html)
+		}
 	}
 }

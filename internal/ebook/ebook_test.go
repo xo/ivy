@@ -572,7 +572,7 @@ func TestCalibreMarginBottom(t *testing.T) {
 // right. area is the width of a document of one file with no long line,
 // and book the width of a book.
 func TestCalibreMarginRight(t *testing.T) {
-	const f = 63.0 / 64
+	const f = 1
 	for _, c := range []struct {
 		name       string
 		paper      ivy.Paper

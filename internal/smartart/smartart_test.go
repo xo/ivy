@@ -898,3 +898,25 @@ func TestCompositeShrink(t *testing.T) {
 	checkBox(t, texts[0], 0, 0, 100, 50)
 	checkBox(t, texts[1], 0, 50, 100, 150)
 }
+
+// TestParagraphAlign checks that the alignment and the direction of a:pPr
+// of the data model win over the alignment of the layout, and that a
+// paragraph without them takes the alignment of the layout.
+func TestParagraphAlign(t *testing.T) {
+	for _, tt := range []struct {
+		pPr, want string
+	}{
+		{`<a:pPr algn="just"/>`, `algn="just"`},
+		{`<a:pPr algn="just" rtl="1"/>`, `algn="just" defTabSz="889000" rtl="1"`},
+		{`<a:pPr rtl="1"/>`, `algn="ctr" defTabSz="889000" rtl="1"`},
+		{`<a:pPr algn="bogus"/>`, `algn="ctr"`},
+		{``, `algn="ctr"`},
+	} {
+		p := root(t, `<a:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">`+tt.pPr+`<a:r><a:t>x</a:t></a:r></a:p>`)
+		var w writer
+		w.paragraph(para{src: p, size: 20}, "ctr")
+		if got := w.sb.String(); !strings.Contains(got, tt.want) {
+			t.Errorf("%s: got %s, want %s", tt.pPr, got, tt.want)
+		}
+	}
+}

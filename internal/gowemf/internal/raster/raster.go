@@ -68,6 +68,9 @@ const (
 	JoinRound Join = iota + 1
 	JoinBevel
 	JoinMiter
+	// JoinMiterClip cuts a miter past the limit at MiterLimit half widths
+	// from the corner (ivy: change 32 of internal/gowemf/README.md).
+	JoinMiterClip
 )
 
 // Paint is a solid color, a pattern repeated by Wrap through the inverse of
@@ -513,7 +516,7 @@ func strokeRings(rings []polygon, closed []bool, s Stroke) [][]polygon {
 			default:
 				add(polygon{v, {v.X + n1.X, v.Y + n1.Y}, {v.X + n2.X, v.Y + n2.Y}})
 				add(polygon{v, {v.X - n1.X, v.Y - n1.Y}, {v.X - n2.X, v.Y - n2.Y}})
-				if s.Join == JoinMiter {
+				if s.Join == JoinMiter || s.Join == JoinMiterClip {
 					for _, sign := range []float64{1, -1} {
 						a := Point{v.X + sign*n1.X, v.Y + sign*n1.Y}
 						b := Point{v.X + sign*n2.X, v.Y + sign*n2.Y}
@@ -525,8 +528,18 @@ func strokeRings(rings []polygon, closed []bool, s Stroke) [][]polygon {
 						}
 						t := ((b.X-a.X)*d2.Y - (b.Y-a.Y)*d2.X) / den
 						m := Point{a.X + t*d1.X, a.Y + t*d1.Y}
-						if math.Hypot(m.X-v.X, m.Y-v.Y) <= s.MiterLimit*half && t >= 0 {
+						lm := math.Hypot(m.X-v.X, m.Y-v.Y)
+						switch limit := s.MiterLimit * half; {
+						case t < 0:
+						case lm <= limit:
 							add(polygon{v, a, m, b})
+						case s.Join == JoinMiterClip && lm > 0:
+							// the miter cut at the limit along the bisector
+							pa := ((a.X-v.X)*(m.X-v.X) + (a.Y-v.Y)*(m.Y-v.Y)) / lm
+							if limit > pa && lm > pa {
+								f := (limit - pa) / (lm - pa)
+								add(polygon{v, a, {a.X + f*(m.X-a.X), a.Y + f*(m.Y-a.Y)}, {b.X + f*(m.X-b.X), b.Y + f*(m.Y-b.Y)}, b})
+							}
 						}
 					}
 				}

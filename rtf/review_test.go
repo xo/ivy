@@ -429,3 +429,22 @@ func TestHeaderTextBox(t *testing.T) {
 		t.Errorf("expected the text box out of the flow of the header:\n%s", html)
 	}
 }
+
+// TestParagraphShapeSpaceBefore checks that a shape at a place from its
+// paragraph is placed from the top of the paragraph, above its spacing
+// before, as Word places it.
+func TestParagraphShapeSpaceBefore(t *testing.T) {
+	for _, tt := range []struct {
+		wr, want string
+	}{
+		{`\shpwr3`, "margin-top: -24pt"},
+		{`\shpwr2`, "-ivy-float-position: block -24pt"},
+	} {
+		src := `{\rtf1\ansi\pard\sb480 {\shp{\*\shpinst\shpleft0\shptop0\shpright2000\shpbottom720\shpbxcolumn\shpbypara` + tt.wr +
+			`{\sp{\sn shapeType}{\sv 1}}{\sp{\sn fillColor}{\sv 255}}{\sp{\sn fFilled}{\sv 1}}}}\par\pard Body\par}`
+		html, _ := convertHTML(t, []byte(src))
+		if !strings.Contains(html, tt.want) {
+			t.Errorf("%s: expected %q in the xhtml:\n%s", tt.wr, tt.want, html)
+		}
+	}
+}

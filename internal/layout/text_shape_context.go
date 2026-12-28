@@ -5,8 +5,10 @@
 // Port: Pango shapes the text of each text box by itself, so a letter of
 // Arabic at the end of a span does not join the letter at the start of the
 // next span. Chromium and Word join the letters of two runs that change
-// the style and not the font. The layout gives the shaper the characters
-// of the boxes of the same font before and after a box as its context.
+// the style and not the font. Chromium also joins the letters of two runs
+// of different fonts, and Word does not. The layout gives the shaper the
+// characters of the boxes before and after a box as its context: of the
+// boxes of the same font, or of any box with -ivy-letter-join: any.
 // HarfBuzz reads the context only for the joining of the letters, so the
 // glyphs change only at the start and at the end of the box.
 
@@ -153,8 +155,7 @@ func collectTextFlows(box *Box, flow *[]*Box) {
 
 // linkTextFlow sets the context of each text box of a flow, when the
 // letters on each side of the edge between two boxes join and the two
-// boxes have the same font. Word does not join the letters of two runs
-// of different fonts (poi/docx/stress004.docx).
+// boxes can join (canJoin).
 func linkTextFlow(flow []*Box) {
 	if len(flow) < 2 {
 		return
@@ -162,7 +163,7 @@ func linkTextFlow(flow []*Box) {
 	// before holds the last runes of the boxes before the box.
 	before := ""
 	for i, b := range flow {
-		if before != "" && edgeJoins(before, true) && edgeJoins(b.Text, false) && sameFont(flow[i-1], b) {
+		if before != "" && edgeJoins(before, true) && edgeJoins(b.Text, false) && canJoin(flow[i-1], b) {
 			b.ownExtra().shapeBefore = before
 		}
 		if utf8.RuneCountInString(b.Text) >= contextRunes {
@@ -175,7 +176,7 @@ func linkTextFlow(flow []*Box) {
 	after := ""
 	for i := len(flow) - 1; i >= 0; i-- {
 		b := flow[i]
-		if after != "" && edgeJoins(after, false) && edgeJoins(b.Text, true) && sameFont(b, flow[i+1]) {
+		if after != "" && edgeJoins(after, false) && edgeJoins(b.Text, true) && canJoin(b, flow[i+1]) {
 			b.ownExtra().shapeAfter = after
 		}
 		if utf8.RuneCountInString(b.Text) >= contextRunes {
@@ -184,6 +185,20 @@ func linkTextFlow(flow []*Box) {
 			after = headRunes(b.Text+after, contextRunes)
 		}
 	}
+}
+
+// canJoin reports whether the letters of two text boxes next to each other
+// can join: when the boxes draw with the same font, at any size, or when
+// both have -ivy-letter-join: any. Word does not join the letters of two
+// runs of different fonts (poi/docx/stress004.docx). Chromium of calibre
+// joins them, so the book style of an ebook sets any.
+func canJoin(a, b *Box) bool {
+	return anyJoin(a) && anyJoin(b) || sameFont(a, b)
+}
+
+// anyJoin reports whether a text box has -ivy-letter-join: any.
+func anyJoin(box *Box) bool {
+	return box.Style != nil && isStr(box.Style.Get("letter_join"), "any")
 }
 
 // sameFont reports whether two text boxes draw with the same font, at

@@ -150,9 +150,15 @@
 //     split box after its first part another size, as Word draws the
 //     separator of the continued notes across the column, see
 //     laterStyle.
+//   - -ivy-letter-join joins the letters of Arabic across text boxes of
+//     different fonts, as Chromium of calibre does, see
+//     validateLetterJoin.
 //   - -ivy-text-gradient fills the glyphs of a text with a gradient that
 //     stretches over the text of each line, as PowerPoint draws a gradient
 //     fill of text, see drawFirstLine.
+//   - -ivy-break-borders draws at a page break inside the body of a table
+//     whose borders collapse only the borders of the cells on each side of
+//     the break, as Excel prints a sheet, see breakEdges.
 //
 // It also adds the keyword -ivy-internal-center of text-align, which
 // centers a th as Chromium does, see computeTextAlign.
@@ -227,6 +233,8 @@ var ivyProperties = map[string]bool{
 
 	"later-background-size": true,
 	"text-gradient":         true,
+	"letter-join":           true,
+	"break-borders":         true,
 }
 
 // validateTextGradient validates -ivy-text-gradient: 'none', or a
@@ -458,6 +466,15 @@ var validateSegmentBreak = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "space"
 })
 
+// validateLetterJoin validates -ivy-letter-join: 'font' or 'any'. With
+// 'font', the letters of Arabic join across two text boxes only when the
+// boxes have the same font, as in Word. With 'any', they join across text
+// boxes of different fonts too, as in Chromium of calibre. The property is
+// inherited.
+var validateLetterJoin = singleKeyword(func(keyword string) bool {
+	return keyword == "font" || keyword == "any"
+})
+
 // validateFontFallback validates -ivy-font-fallback: 'auto' or 'browser'.
 // With 'browser', a character that no font of the text draws takes a font
 // of the generic family sans-serif, as Chromium of calibre takes it: a
@@ -666,6 +683,15 @@ func validateLaterBackgroundSize(tokens []tinycss2.Node, baseURL string) (Value,
 // height of the row. The property is not inherited.
 var validateRowSplit = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "height"
+})
+
+// validateBreakBorders validates -ivy-break-borders: 'collapse' or 'cell'.
+// With 'cell', a table whose borders collapse draws at a page break inside
+// its body only the bottom borders of the cells of the last row of a page,
+// and only the top borders of the cells of the first row of the next page,
+// as Excel prints a sheet. The property is not inherited.
+var validateBreakBorders = singleKeyword(func(keyword string) bool {
+	return keyword == "collapse" || keyword == "cell"
 })
 
 // validateColumnFootnotes validates -ivy-column-footnotes: 'page' or
@@ -880,8 +906,9 @@ var validateSpaceShrink = singleToken(func(token tinycss2.Node, _ string) (Value
 
 // validateLineRule validates -ivy-line-rule: 'auto' or 'exact'. With
 // 'exact', each line of a block has the line height of the block, whatever
-// the line heights and the vertical alignment of its inline boxes. The
-// property is inherited (D77).
+// the line heights and the vertical alignment of its inline boxes, and its
+// baseline is 80% of that height below its top, as in Word. The property
+// is inherited (D77).
 var validateLineRule = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "exact"
 })

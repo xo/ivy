@@ -163,8 +163,9 @@ func subCubic(p [4]Point, t0, t1 float64) [4]Point {
 	return p
 }
 
-// capTriangle is the triangle dash cap among the line caps of
-// strokeDashes.
+// capTriangle is the triangle cap among the line caps of strokeDashes: the
+// triangle dash cap, or the triangle line cap of a dashed pen (change 32).
+// It is never a cap of a stroke of the backend.
 const capTriangle = CapFlat + 1
 
 // lineCaps returns the line caps of the start and the end of the open
@@ -234,8 +235,15 @@ func (p *player) strokeDashes(r Record, path Path, s *Stroke, capped [2]bool, cl
 	}
 	if !ok || !(period > 0) || !finite(period) || !(s.Width > 0) || !finite(closedOffset) {
 		// a stroke of the backend draws a pen that has no dashes to
-		// place
-		return p.backend.StrokePath(path, *s, clip)
+		// place. It has no triangle cap
+		plain := *s
+		if plain.Cap == capTriangle {
+			plain.Cap = CapFlat
+		}
+		if plain.EndCap == capTriangle {
+			plain.EndCap = CapFlat
+		}
+		return p.backend.StrokePath(path, plain, clip)
 	}
 	half := s.Width / 2
 	limit := p.options.MaxPathPoints

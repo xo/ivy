@@ -68,7 +68,7 @@ func (p *player) plusCustomCaps(r Record, pen PlusPen, startCap, endCap LineCap)
 			}
 			_, okS := plusCaps[d.StrokeStartCap]
 			_, okE := plusCaps[d.StrokeEndCap]
-			if d.Flags&3 == 0 || (d.Flags&2 != 0 && (!okS || !okE || d.StrokeJoin > 2)) {
+			if d.Flags&3 == 0 || (d.Flags&2 != 0 && (!okS || !okE || d.StrokeJoin > 3)) {
 				return caps, base, p.unsupported(r, "EMF+ custom line cap without a drawable path")
 			}
 			if !finite(d.BaseInset) || !finite(d.WidthScale) || !finite(d.StrokeMiterLimit) {
@@ -79,9 +79,6 @@ func (p *player) plusCustomCaps(r Record, pen PlusPen, startCap, endCap LineCap)
 			a := c.custom.Arrow
 			if !finite(a.Width) || !finite(a.Height) || !finite(a.MiddleInset) || !finite(a.WidthScale) || !finite(a.LineMiterLimit) {
 				return caps, base, malformed(r.Offset, "non-finite EMF+ arrow cap")
-			}
-			if a.LineJoin > 2 {
-				return caps, base, p.unsupported(r, "EMF+ arrow cap with a clipped miter join")
 			}
 			base[i] = CapFlat
 		default:
@@ -401,7 +398,7 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 			sh.lineTo(Point{0, 0})
 			sh.lineTo(Point{-a.Width / 2, -a.Height})
 			outline := solid
-			outline.Cap, outline.EndCap, outline.Join, outline.MiterLimit = CapFlat, 0, [...]LineJoin{JoinMiter, JoinBevel, JoinRound}[a.LineJoin], a.LineMiterLimit
+			outline.Cap, outline.EndCap, outline.Join, outline.MiterLimit = CapFlat, 0, plusJoins[a.LineJoin], a.LineMiterLimit
 			// ivy: GDI+ strokes the chevron with the width of the pen
 			// times the width scale of the cap (change 29)
 			outline.Width *= a.WidthScale
@@ -417,7 +414,7 @@ func (p *player) plusDrawCaps(r Record, path Path, s *Stroke, caps [2]*PlusCusto
 				return err
 			}
 			pen := solid
-			pen.Cap, pen.EndCap, pen.Join, pen.MiterLimit = plusCaps[dc.StrokeStartCap], plusCaps[dc.StrokeEndCap], [...]LineJoin{JoinMiter, JoinBevel, JoinRound}[dc.StrokeJoin], dc.StrokeMiterLimit
+			pen.Cap, pen.EndCap, pen.Join, pen.MiterLimit = plusCaps[dc.StrokeStartCap], plusCaps[dc.StrokeEndCap], plusJoins[dc.StrokeJoin], dc.StrokeMiterLimit
 			if pen.EndCap == pen.Cap {
 				pen.EndCap = 0
 			}

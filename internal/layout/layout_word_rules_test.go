@@ -116,6 +116,25 @@ func TestLineRuleExact(t *testing.T) {
 	}
 }
 
+func TestLineRuleExactBaseline(t *testing.T) {
+	// The baseline of an exact line is 80% of its height below its top,
+	// as in Word, whatever the size of its font: 32px in a line of 40px,
+	// 8px in a line of 10px.
+	for _, tt := range []struct {
+		style    string
+		baseline float64
+	}{
+		{"line-height: 40px", 32},
+		{"line-height: 40px; font-size: 10px", 32},
+		{"line-height: 10px", 8},
+	} {
+		pages := renderPages(t, wordStyle+`<p style="-ivy-line-rule: exact; `+tt.style+`">a</p>`)
+		_, body := pageBody(t, pages[0])
+		line := only(t, body.Children[0])
+		assertNear(t, tt.style+": the baseline of the line", line.PositionY+line.Baseline, tt.baseline)
+	}
+}
+
 func TestLineBreakWord(t *testing.T) {
 	// A line breaks after "/" by UAX #14, but not with 'word97'. It does
 	// not break after "-" before a digit, but does with 'word' and

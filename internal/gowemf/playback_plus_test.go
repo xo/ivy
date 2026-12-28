@@ -387,7 +387,7 @@ func TestPlayEMFPlusPens(t *testing.T) {
 	red := solidBrush(0xffff0000)
 	scale := plusRec(PlusSetWorldTransformRecord, 0, fl(2, 0, 0, 3, 0, 0))
 	s, _ := stroke(t, plusPen(0, 0, 4, nil, red), scale)
-	if s.Width != 4 || s.Transform != (Matrix{M11: 2, M22: 3}) || s.Hairline || s.Cap != CapFlat || s.Join != JoinMiter || s.MiterLimit != 10 || s.Dash != DashSolid || s.Paint.Color != (color.NRGBA{255, 0, 0, 255}) {
+	if s.Width != 4 || s.Transform != (Matrix{M11: 2, M22: 3}) || s.Hairline || s.Cap != CapFlat || s.Join != JoinMiterClip || s.MiterLimit != 10 || s.Dash != DashSolid || s.Paint.Color != (color.NRGBA{255, 0, 0, 255}) {
 		t.Fatalf("world pen %+v", s)
 	}
 	// The pen transform applies in pen space before the world transform.
@@ -469,21 +469,37 @@ func TestPlayEMFPlusPens(t *testing.T) {
 		color.NRGBAModel.Convert(s.Paint.Pattern.At(0, 0)) != (color.NRGBA{0, 0, 0, 255}) || color.NRGBAModel.Convert(s.Paint.Pattern.At(1, 1)) != (color.NRGBA{255, 255, 255, 128}) {
 		t.Fatalf("hatch pen %+v", s.Paint)
 	}
+	// ivy: GDI+ cuts the miter of the join Miter (0) at the miter limit,
+	// bevels the miter of the join MiterClipped (3), and draws a miter
+	// limit below 1 as 1 (change 32).
+	for _, c := range []struct {
+		pen   []byte
+		join  LineJoin
+		miter float64
+	}{
+		{plusPen(8, 0, 2, dwords(0), red), JoinMiterClip, 10},
+		{plusPen(8, 0, 2, dwords(3), red), JoinMiter, 10},
+		{plusPen(8|16, 0, 2, cat(dwords(3), fl(0.5)), red), JoinMiter, 1},
+		{plusPen(16, 0, 2, fl(2), red), JoinMiterClip, 2},
+		{plusPen(8|1024, 0, 2, cat(dwords(3), dwords(2), fl(0, 1)), red), JoinMiter, 10},
+	} {
+		if s, skipped := stroke(t, c.pen); len(skipped) != 0 || s.Join != c.join || s.MiterLimit != c.miter {
+			t.Errorf("join %v, miter limit %v: %+v %v", c.join, c.miter, s, skipped)
+		}
+	}
 	for _, c := range []struct {
 		pen    []byte
 		reason string
 	}{
 		{plusPen(1024, 0, 2, cat(dwords(4), fl(0, .2, .5, 1)), red), "asymmetric compound"},
-		{plusPen(8|1024, 0, 2, cat(dwords(3), dwords(2), fl(0, 1)), red), "clipped miter"},
 		{plusPen(8|1024, 0, 2, cat(dwords(1), dwords(2), fl(0, 1)), red), "compound pen with bevel joins"},
 		{plusPen(32|1024, 0, 2, cat(dwords(1), dwords(2), fl(0, 1)), red), "dashed compound"},
 		{plusPen(1024, 0, 0, cat(dwords(2), fl(0, 1)), red), "zero-width compound"},
 		// ivy: GDI+ draws the triangle and the anchors, and not the mask
 		// of the anchors (change 23).
 		{plusPen(2|4, 0, 2, dwords(0xf0, 0), red), "anchor mask"},
-		{plusPen(2|32, 0, 0, dwords(3, 1), red), "custom line cap on a zero-width"},
+		{plusPen(2|32, 0, 0, dwords(0x14, 1), red), "custom line cap on a zero-width"},
 		{plusPen(2|4, 0, 2, dwords(0xff, 0), red), "custom line cap"},
-		{plusPen(8, 0, 2, dwords(3), red), "clipped miter"},
 		{plusPen(512, 0, 2, dwords(1), red), "alignment"},
 		{plusPen(32|64, 0, 2, dwords(1, 1), red), "dash caps other than round"},
 		{plusPen(32, 0, 0, dwords(1), red), "dashed zero-width"},

@@ -196,6 +196,30 @@ func TestWrapFlow(t *testing.T) {
 			`<p style="line-height: 40px">aaaa bbbb cccc</p>`,
 		"aaaa@50,50 bbbb@170,50 cccc@50,90",
 	}, {
+		// A line of -ivy-line-multiple 2 has its extra space below its
+		// text. A rectangle next to only that space leaves the line at
+		// its whole width, as Word does in the c183 probe of round 31.
+		// The float starts 10px above the end of the first line of 40px,
+		// and it cuts the text of the second line.
+		"rectangle beside the extra space below",
+		float("both", "margin-left: 80px; margin-top: 30px; height: 30px") +
+			`<p style="line-height: 40px; -ivy-line-multiple: 2">aaaa bbbb cccc dddd eeee</p>`,
+		"aaaa bbbb@50,50 cccc@50,90 dddd@170,90 eeee@50,130",
+	}, {
+		// The same float next to the text of the line cuts it.
+		"rectangle beside the text of a multiple",
+		float("both", "margin-left: 80px; margin-top: 10px; height: 30px") +
+			`<p style="line-height: 40px; -ivy-line-multiple: 2">aaaa bbbb cccc dddd eeee</p>`,
+		"aaaa@50,50 bbbb@170,50 cccc dddd@50,90 eeee@50,130",
+	}, {
+		// A rectangle next to the extra space above the text of a line
+		// of -ivy-line-multiple 1 cuts the line, as Word cuts a line of
+		// an exact height or of at least a height.
+		"rectangle beside the extra space above",
+		float("both", "margin-left: 80px; height: 10px") +
+			`<p style="line-height: 40px; -ivy-line-multiple: 1">aaaa bbbb cccc</p>`,
+		"aaaa@50,50 bbbb@170,50 cccc@50,90",
+	}, {
 		// The empty span makes the first line 40px high, and its text
 		// stays at the top of the line. The polygon is next to the bottom
 		// half of the line only, so the line takes the whole width, as
@@ -210,12 +234,13 @@ func TestWrapFlow(t *testing.T) {
 		// polygon. The line fits the whole width at the height of the
 		// strut, but not beside the polygon. Its first word fits in the
 		// room on the left, so the line breaks again in that room, and
-		// does not go below the polygon. The next line sees the polygon
-		// only at the height of its strut, so it goes below the row.
+		// does not go below the polygon. The next line of the row sees
+		// the polygon next to the text of the row, so its first word goes
+		// in the room on the right, on the baseline of the row.
 		"polygon beside the taller line",
 		float("both", "margin-left: 80px; margin-top: 20px; height: 20px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 20px, 0 20px)") +
 			`<p><span style="line-height: 40px; vertical-align: top"></span><span style="vertical-align: bottom">aaaa bbbb cccc</span></p>`,
-		"aaaa@50,70 bbbb cccc@50,90",
+		"aaaa@50,70 bbbb@170,70 cccc@50,90",
 	}, {
 		// The same diamond in percentages of the border box.
 		"polygon percentages",

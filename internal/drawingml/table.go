@@ -209,9 +209,13 @@ func cellStyleAt(parts map[string]*tablePart, f tableFlags, r, c, r2, c2, rows, 
 		"band2H":   f.bandRow && br >= 0 && br%2 == 1,
 		"band1V":   f.bandCol && bc >= 0 && bc%2 == 0,
 		"band2V":   f.bandCol && bc >= 0 && bc%2 == 1,
-		"lastCol":  f.lastCol && c == cols-1,
+		// a cell that spans into the last column or the last row takes
+		// the fill, the text and the borders of a:lastCol or a:lastRow, as
+		// PowerPoint 2024 draws a cell of gridSpan="2" that ends in the
+		// last column
+		"lastCol":  f.lastCol && c2 == cols-1,
 		"firstCol": f.firstCol && c == 0,
-		"lastRow":  f.lastRow && r == rows-1,
+		"lastRow":  f.lastRow && r2 == rows-1,
 		"firstRow": f.firstRow && r == 0,
 	}
 	for _, name := range tableParts {

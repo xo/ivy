@@ -371,7 +371,11 @@ func (w *writer) textBody(tb *textBox) {
 	w.sb.WriteString(`</dsp:txBody>`)
 }
 
-// paragraph writes the paragraph p with the alignment algn.
+// paragraph writes the paragraph p with the alignment algn. The alignment
+// and the direction that a:pPr of the data model gives win over those of
+// the layout, as PowerPoint 2024 justifies the texts of algn="just" of the
+// layout pyramid2 of pages 3 and 25 of poi/pptx/stress022.pptx, where the
+// layout centers them.
 func (w *writer) paragraph(p para, algn string) {
 	size := p.size
 	w.sb.WriteString(`<a:p><a:pPr`)
@@ -379,7 +383,21 @@ func (w *writer) paragraph(p para, algn string) {
 		ind := bulletIndentOf(size)
 		w.attrs("marL", emu(ind*float64(p.indent)), "indent", emu(-ind))
 	}
+	var rtl string
+	if pr, ok := child(p.src, "pPr"); ok {
+		switch a := attr(pr, "algn"); a {
+		case "l", "ctr", "r", "just", "justLow", "dist", "thaiDist":
+			algn = a
+		}
+		switch v := attr(pr, "rtl"); v {
+		case "1", "true", "0", "false":
+			rtl = v
+		}
+	}
 	w.attrs("lvl", strconv.Itoa(min(p.level, 8)), "algn", algn, "defTabSz", emu(3.5*size))
+	if rtl != "" {
+		w.attrs("rtl", rtl)
+	}
 	aft := spaceAfterParent
 	if p.level > 0 {
 		aft = spaceAfterChild

@@ -204,6 +204,9 @@ type floating struct {
 	// alignments alignH and alignV of propPosH and propPosV.
 	cell           bool
 	alignH, alignV int
+	// textbox is set for a text box, which goes before the paragraph of
+	// its anchor.
+	textbox bool
 }
 
 // anchors returns the shapes of the main document, or of the headers when
@@ -629,6 +632,7 @@ func (p *parser) writeTextbox(b *strings.Builder, d *drawn, f *floating) {
 	}
 	f.left, f.top = f.left-int(math.Round(pad*20)), f.top-int(math.Round(pad*20))
 	w, h := f.pic.width+2*pad, f.pic.height+2*pad
+	f.textbox = true
 	style := p.floatStyle(f, w, h)
 	if slices.ContainsFunc(style, func(v string) bool { return strings.HasPrefix(v, "-ivy-wrap-flow") }) {
 		if shape := wrapShape(d, pad); shape != "" {

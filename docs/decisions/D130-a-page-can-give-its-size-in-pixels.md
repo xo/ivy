@@ -36,3 +36,11 @@ The maintainers decided on 2026-12-27:
 3. Only `djvu` implements the interface, with the size that ddjvu gives a
    scaled page.
 4. `docs/API.md` holds the interface.
+
+## Notes
+
+On 2026-12-28 the maintainers added this note. `pdf` can implement
+`PixelSizer` too, for a page that renders a page box other than the
+CropBox, such as the MediaBox of D31. The size is the size that MuPDF
+gives: the page box rounded out on the pixel grid of the CropBox. Then the
+shift of case 2 of D129 can come back.
