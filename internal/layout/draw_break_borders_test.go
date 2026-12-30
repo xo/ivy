@@ -66,3 +66,35 @@ func TestDrawBreakBorders(t *testing.T) {
         ________
     `, doc("collapse"))
 }
+
+// TestDrawBreakBordersTable checks that a table of -ivy-break-borders
+// 'cell' draws its own border at the top and at the bottom of each page,
+// as Excel prints a frame around the cells of each page. The second page
+// starts with the row, so the outer half of the border at its top is above
+// the page.
+func TestDrawBreakBordersTable(t *testing.T) {
+	assertPixels(t, "break_borders_table", `
+        ________
+        _KKKKKK_
+        _KKKKKK_
+        _KK__KK_
+        _KKKKKK_
+        _KKKKKK_
+        _KKKKKK_
+        _KK__KK_
+        _KKKKKK_
+        _KKKKKK_
+        ________
+        ________
+    `, `
+      <style>
+        @page { size: 8px 6px }
+        body { margin: 0 }
+        table { border-collapse: collapse; margin: 1px; border: 2px solid black; -ivy-break-borders: cell }
+        td { padding: 0; width: 4px; height: 2px }
+      </style>
+      <table>
+        <tr><td></td></tr>
+        <tr style="break-before: page"><td></td></tr>
+      </table>`)
+}

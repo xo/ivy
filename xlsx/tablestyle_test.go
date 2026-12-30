@@ -90,7 +90,7 @@ func TestPresetTableStyle(t *testing.T) {
 	if head.Fill != accent1 || !head.Font.Bold || head.Font.Color != white {
 		t.Errorf("expected a bold white header on accent1, got: %+v", head)
 	}
-	if b := head.Borders[2]; b.Width != 2.25 || b.Color != white {
+	if b := head.Borders[2]; b.Width != 2.88 || b.Color != white {
 		t.Errorf("expected a thick white line under the header, got: %+v", b)
 	}
 	for r, tint := range map[int]float64{1: 0.6, 2: 0.8, 3: 0.6} {
@@ -108,7 +108,7 @@ func TestPresetTableStyle(t *testing.T) {
 	}
 	for c := range 3 {
 		st, ok := cellStyle(wb, 4, c)
-		if !ok || st.Fill != accent1 || st.Borders[0].Width != 2.25 {
+		if !ok || st.Fill != accent1 || st.Borders[0].Width != 2.88 {
 			t.Errorf("column %d: expected a total row on accent1 with a thick line, got: %v %+v", c, ok, st)
 		}
 	}

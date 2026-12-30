@@ -1276,9 +1276,27 @@ func physicalIndents(ppr props) (left, right float64) {
 	return left, right
 }
 
+// prevAfter returns the spacing after the paragraph before the paragraph
+// p in points, or 0 when the block before p is not a paragraph.
+func (c *converter) prevAfter(p roxmltree.Node) float64 {
+	prev, ok := c.prevBlock(p)
+	if !ok || prev.TagName().Name() != "p" {
+		return 0
+	}
+	pp := c.paraProps(prev)
+	if pp.on("contextualSpacing") && styleID(prev) == styleID(p) {
+		return 0
+	}
+	if pp.on("spacing.afterAutospacing") {
+		return 14
+	}
+	return pp.num("spacing.after", 0) / 20
+}
+
 // paragraphStyle returns the style attribute of a paragraph with the
 // properties ppr, whose runs have the properties rpr, and its spacing
-// before in points when the spacing is a margin, or 0.
+// before in points when the spacing is a margin, less the spacing after
+// the paragraph before it, or 0.
 func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, float64) {
 	var s css
 	for _, d := range c.inherited(rpr) {
@@ -1426,6 +1444,13 @@ func (c *converter) paragraphStyle(p roxmltree.Node, ppr, rpr props) (string, fl
 		s.set(pick(boxed || autoBefore || !c.addSpacing, "margin-top", "padding-top"), pt(before))
 		if boxed || autoBefore || !c.addSpacing {
 			margin = before
+		}
+		if !c.addSpacing {
+			// Word starts the paragraph below the spacing after of the
+			// paragraph before it, and the margins collapse, so the
+			// paragraph starts only the rest of its spacing before above
+			// its lines, as the c190 probes of round 32 show.
+			margin = max(margin-c.prevAfter(p), 0)
 		}
 	}
 	if after > 0 {

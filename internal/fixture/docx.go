@@ -33,10 +33,23 @@ type WordPart struct {
 	External bool
 }
 
+// NoStyles is a part that DOCX leaves out. With it, the file has no
+// styles.xml, and Word gives its text the defaults of Word 2024.
+var NoStyles = WordPart{Type: "styles"}
+
 // DOCX returns a Word file whose body holds the XML body, such as
 // `<w:p><w:r><w:t>Text</w:t></w:r></w:p>`, with the parts. The main part
-// declares the prefixes of WordNamespaces.
+// declares the prefixes of WordNamespaces. Without a part of the type
+// "styles", the file has an empty styles.xml, so that its text takes the
+// defaults of WordprocessingML. With NoStyles, it has no styles.xml.
 func DOCX(body string, parts ...WordPart) []byte {
+	styles := false
+	for _, p := range parts {
+		styles = styles || p.Type == "styles"
+	}
+	if !styles {
+		parts = append(parts, WordPart{ID: "rIdEmptyStyles", Type: "styles", Name: "word/styles.xml", Data: WordXML("w:styles", "")})
+	}
 	var rels strings.Builder
 	rels.WriteString(`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`)
 	entries := []Entry{
@@ -49,6 +62,9 @@ func DOCX(body string, parts ...WordPart) []byte {
 		{Name: "word/document.xml", Data: []byte(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ` + WordNamespaces + `><w:body>` + body + `</w:body></w:document>`)},
 	}
 	for _, p := range parts {
+		if p.Name == "" {
+			continue
+		}
 		target, mode := strings.TrimPrefix(p.Name, "word/"), ""
 		if p.External {
 			target, mode = p.Name, ` TargetMode="External"`

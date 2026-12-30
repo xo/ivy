@@ -161,6 +161,9 @@ func TestFindAlias(t *testing.T) {
 	if alias, ok := Alias("Arial Narrow"); !ok || alias != "Nimbus Sans Narrow" {
 		t.Errorf("expected Nimbus Sans Narrow, got: %q %t", alias, ok)
 	}
+	if alias, ok := Alias("Century Schoolbook"); !ok || alias != "C059" {
+		t.Errorf("expected C059, got: %q %t", alias, ok)
+	}
 	if alias, ok := Alias("Arial"); ok {
 		t.Errorf("expected no alias for Arial, got: %q", alias)
 	}

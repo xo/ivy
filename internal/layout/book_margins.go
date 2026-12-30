@@ -276,7 +276,9 @@ func bookFakeMargins(docs ...[]fakeMarginBlock) fakeMarginSides {
 // so a div of 11px and a div of 0.6875em at 16px keep their margins, and
 // they do not share a class. calibre gives a section a class without
 // display block, so a section keeps a margin of 2em when a div with a
-// margin of 2em loses it. Probes of calibre of 2026-12-27 show both.
+// margin of 2em loses it. Probes of calibre of 2026-12-27 show both. A
+// probe of 2026-12-28 shows the same for the other elements of
+// calibreNoDisplay, such as article and aside.
 func removeFakeMargins(root *Element, styleFor *StyleFor, sides fakeMarginSides) {
 	if len(sides.left) == 0 && len(sides.right) == 0 {
 		return
@@ -418,8 +420,8 @@ func fakeMarginStyleKey(e *Element, style, parent *Style) string {
 	var b strings.Builder
 	for _, name := range fakeMarginProperties {
 		switch {
-		case name == "display" && e.Tag == "section":
-			b.WriteString("section")
+		case name == "display" && calibreNoDisplay[e.Tag]:
+			b.WriteString("none of calibre")
 		case name == "margin_left" || name == "margin_right":
 			b.WriteString(writtenMargin(style, name))
 		case parent != nil && name != "font_size" && Inherited[name] && ValueString(style.Get(name)) == ValueString(parent.Get(name)):
@@ -429,6 +431,21 @@ func fakeMarginStyleKey(e *Element, style, parent *Style) string {
 		b.WriteByte(0)
 	}
 	return b.String()
+}
+
+// calibreNoDisplay are the elements whose class in calibre has no display,
+// as for an element that calibre does not know, so that the class of such
+// an element with a margin of 2em is not the class of a div with that
+// margin. A probe of calibre 9.19 of 2026-12-28 shows it for each of these
+// elements, which the default style sheet gives the display of a div. It
+// shows display: block in the class of a div, a p, a blockquote, an
+// address, a center, a form, a menu and a dir.
+var calibreNoDisplay = map[string]bool{
+	"article": true, "aside": true, "details": true, "dialog": true,
+	"fieldset": true, "figcaption": true, "figure": true, "footer": true,
+	"header": true, "hgroup": true, "legend": true, "listing": true,
+	"main": true, "nav": true, "plaintext": true, "search": true,
+	"section": true, "summary": true, "xmp": true,
 }
 
 // writtenMargin returns the margin key of a style as the book writes it,

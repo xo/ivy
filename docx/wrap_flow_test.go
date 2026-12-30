@@ -85,3 +85,40 @@ func TestWrapPolygonFile(t *testing.T) {
 		t.Errorf("expected %q in the xhtml:\n%s", want, html)
 	}
 }
+
+// TestWrapPolygonCompat checks that the wrap polygon of a drawing and the
+// wrapcoords of a VML shape get the keyword line in the mode of Word 2013
+// and later, and not in the mode of Word 2010. Word 2013 cuts a line next
+// to the space above its text (the probes sa-t of unit c183, round 31),
+// and Word 2010 keeps the line of libreoffice/docx/tdf97090.docx.
+func TestWrapPolygonCompat(t *testing.T) {
+	drawing := `<w:p><w:r><w:drawing><wp:anchor behindDoc="0" distL="0" distR="0" distT="0" distB="0">` +
+		`<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+		`<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+		`<wp:extent cx="635000" cy="635000"/><wp:wrapTight wrapText="bothSides"><wp:wrapPolygon edited="0">` +
+		`<wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/>` +
+		`</wp:wrapPolygon></wp:wrapTight><wp:docPr id="1" name="Picture 1"/>` +
+		`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic>` +
+		`</wp:anchor></w:drawing></w:r><w:r><w:t>Text</w:t></w:r></w:p>`
+	vml := `<w:p><w:r><w:pict><v:rect style="position:absolute;margin-left:0;margin-top:0;width:50pt;height:50pt" ` +
+		`wrapcoords="0 0 0 21600 21600 21600 21600 0" fillcolor="red"><w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="tight"/>` +
+		`</v:rect></w:pict></w:r><w:r><w:t>Text</w:t></w:r></w:p>`
+	settings := func(mode string) fixture.WordPart {
+		return fixture.WordPart{ID: "rIdG", Type: "settings", Name: "word/settings.xml", Data: fixture.WordXML("w:settings",
+			`<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="`+mode+`"/></w:compat>`)}
+	}
+	for _, body := range []string{drawing, vml} {
+		for _, tt := range []struct {
+			mode string
+			want bool
+		}{{"14", false}, {"15", true}} {
+			html, _ := convertHTML(t, fixture.DOCX(body, settings(tt.mode)))
+			if !strings.Contains(html, "-ivy-wrap-shape: polygon(") {
+				t.Fatalf("mode %s: expected a polygon in the xhtml:\n%s", tt.mode, html)
+			}
+			if got := strings.Contains(html, "0pt) line"); got != tt.want {
+				t.Errorf("mode %s: keyword line = %t, want %t:\n%s", tt.mode, got, tt.want, html)
+			}
+		}
+	}
+}

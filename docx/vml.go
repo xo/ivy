@@ -322,7 +322,7 @@ func (c *converter) vmlBox(shape roxmltree.Node) bool {
 		s.set("-ivy-wrap-flow", wrapFlow(side)+" 9pt")
 		if wrap != "square" {
 			if v := vmlWrapCoords(ooxml.Attr(shape, "wrapcoords"), w, h, fit); v != "" {
-				s.set("-ivy-wrap-shape", v)
+				s.set("-ivy-wrap-shape", v+c.wrapShapeLine())
 			}
 		}
 		// Word draws a shape over the shapes of the anchors before it.
@@ -641,6 +641,19 @@ func vmlInset(shape roxmltree.Node) [4]float64 {
 		}
 	}
 	return [4]float64{in[1], in[2], in[3], in[0]}
+}
+
+// wrapShapeLine returns the keyword line of -ivy-wrap-shape, after a
+// space, for a file in the mode of Word 2013 or later, and "" for another
+// file. Word 2013 cuts a line beside a wrap polygon also next to the space
+// above its text, and a line that the polygon touches at its bottom edge
+// (the probes sa-t and ra-t-00 of unit c183, round 31). Word 2010 keeps
+// such a line of libreoffice/docx/tdf97090.docx at full width.
+func (c *converter) wrapShapeLine() string {
+	if c.compatMode >= 15 {
+		return " line"
+	}
+	return ""
 }
 
 // vmlWrapCoords returns the value of -ivy-wrap-shape for the wrapcoords of

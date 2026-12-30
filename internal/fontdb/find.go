@@ -157,6 +157,9 @@ var aliases = map[string]string{
 	// Nimbus Sans Narrow, of the same fonts, has the widths of Helvetica
 	// Narrow, as Arial Narrow has, as in poi/doc/saved-by-table.doc.
 	"arial narrow": "Nimbus Sans Narrow",
+	// C059, of the same fonts, is a Century Schoolbook, as on page 10 of
+	// poi/pptx/stress022.pptx.
+	"century schoolbook": "C059",
 }
 
 // Alias returns the family of a font of the system that has the same

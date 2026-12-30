@@ -1390,6 +1390,18 @@ func rowSpan(rows []tableRow, k, x int) int {
 	return n
 }
 
+// topBorderAt reports whether the cell of the row whose left edge is x
+// has a top border.
+func topBorderAt(row tableRow, x int) bool {
+	edges := row.def.edges()
+	for i, d := range row.def.cells {
+		if abs(edges[i]-x) < 40 {
+			return d.top
+		}
+	}
+	return false
+}
+
 // writeRow writes the row k of the rows of a table. column returns the
 // column of the grid at an edge, when grid is set.
 func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column func(int) int, grid bool) {
@@ -1486,6 +1498,14 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 			if v := c.color(def.shading); v != "" {
 				cs.set("background-color", v)
 			}
+			// Word draws the bottom border of a cell in its bottom
+			// padding when the cell below has no top border, and the
+			// border adds to the height of the row only by the part that
+			// is wider than the padding, as the c190 probes of round 32
+			// and the rows of libreoffice/rtf/tdf121623.rtf show. The
+			// bottom border of the last row adds its whole width. The
+			// layout adds the whole border, so the padding gives it back.
+			inPadding := widths[2] > 0 && def.vmerge != 'f' && k+1 < len(rows) && !topBorderAt(rows[k+1], edges[i])
 			switch def.valign {
 			case 'c':
 				cs.set("vertical-align", "middle")
@@ -1505,6 +1525,9 @@ func (c *converter) writeRow(out *bytes.Buffer, rows []tableRow, k int, column f
 					v = max(v, top)
 				case k == 3 && def.vmerge != 'f':
 					v = max(v, bottom)
+					if inPadding {
+						v = max(v-widths[2], 0)
+					}
 				}
 				if k < 2 {
 					// Word draws a border on the line between two cells,

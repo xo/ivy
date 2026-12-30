@@ -142,13 +142,13 @@ func TestPictureBullet(t *testing.T) {
 	p.Style.Indent.Set(-18)
 	p.Style.Bullet.Set(Bullet{Kind: BulletPicture, Picture: []byte("pic")})
 	var sb strings.Builder
-	writeBullet(&sb, &p, &run, nil, 1, false)
+	writeBullet(&sb, &p, &run, nil, 1, false, nil)
 	if got := sb.String(); !strings.Contains(got, `<img src="data:application/octet-stream;base64,cGlj" style="height:16pt">`) {
 		t.Errorf("expected an image of 16 points, got %s", got)
 	}
 	p.Style.Bullet.Set(Bullet{Kind: BulletPicture})
 	sb.Reset()
-	writeBullet(&sb, &p, &run, nil, 1, false)
+	writeBullet(&sb, &p, &run, nil, 1, false, nil)
 	if got := sb.String(); !strings.Contains(got, "•</span>") {
 		t.Errorf("expected a round bullet, got %s", got)
 	}
@@ -529,8 +529,8 @@ func TestHyphenate(t *testing.T) {
 }
 
 // TestTextGradient checks the declaration of -ivy-text-gradient of a run
-// with a linear gradient or a gradient along the path "circle", and that a
-// gradient along the path "rect" has none.
+// with a linear gradient or a gradient along a path, and that a gradient
+// along the path "rect" with a stop that is not opaque has none.
 func TestTextGradient(t *testing.T) {
 	stops := []Stop{{Pos: 0, Color: RGBA{R: 1, A: 1}}, {Pos: 1, Color: RGBA{B: 1, A: 1}}}
 	for _, tt := range []struct {
@@ -542,7 +542,10 @@ func TestTextGradient(t *testing.T) {
 		{Gradient{Stops: stops, Angle: 45, Scaled: true}, "-ivy-text-gradient:linear-gradient(to bottom right,"},
 		{Gradient{Stops: stops, Path: "circle", Focus: Insets{R: 1, B: 1}}, "-ivy-text-gradient:radial-gradient(circle farthest-corner at 0% 0%,rgba(255,0,0,1.000) 0%,"},
 		{Gradient{Stops: stops, Path: "circle"}, "-ivy-text-gradient:radial-gradient(circle farthest-corner at 50% 50%,"},
-		{Gradient{Stops: stops, Path: "rect"}, ""},
+		{Gradient{Stops: stops, Path: "rect", Focus: Insets{L: 0.5, T: 0.5, R: 0.5, B: 0.5}}, "-ivy-text-gradient:-ivy-rect-gradient(50% 50% 50% 50%,rgba(255,0,0,1.000) 0%,"},
+		{Gradient{Stops: stops, Path: "shape", Focus: Insets{R: 1, B: 1}}, "-ivy-text-gradient:-ivy-rect-gradient(0% 0% 0% 0%,"},
+		{Gradient{Stops: stops, Path: "rect", Focus: Insets{L: 0.2, T: 0.5, R: 0.2, B: 0.5}}, "-ivy-text-gradient:-ivy-rect-gradient(20% 50% 80% 50%,"},
+		{Gradient{Stops: []Stop{stops[0], {Pos: 1, Color: RGBA{B: 1, A: 0.5}}}, Path: "rect"}, ""},
 	} {
 		got, ok := textGradient(Paint{Kind: PaintGradient, Gradient: tt.g})
 		if ok != (tt.want != "") || !strings.HasPrefix(got, tt.want) {

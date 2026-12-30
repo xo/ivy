@@ -82,6 +82,14 @@ func TestPageOverflow(t *testing.T) {
 		// so the lines of its cells keep the rule of upstream. The row
 		// breaks before the empty second line of the cell, and does not
 		// go to the next page as a whole.
+		// With 'baseline', a line with text stays on the page when its
+		// baseline, 16px below its top, is on the page.
+		{"baseline", "98px", "baseline", four + `<p>e</p>`, []int{5}},
+		{"baseline at the bottom", "96px", "baseline", four + `<p>e</p>`, []int{5}},
+		{"baseline below the page", "95px", "baseline", four + `<p>e</p>`, []int{4, 1}},
+		// The overflow of the line lets its parents pass the bottom of
+		// the page.
+		{"baseline nested", "98px", "baseline", `<div><div>` + four + `<p>e</p></div></div>`, []int{5}},
 		{"table", "98px", "descent", `<p>a</p><p>b</p><p>c</p><table style="border-spacing: 0"><tr><td style="padding: 0; orphans: 1; widows: 1">d<br><br></td></tr></table>`, []int{4, 1}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

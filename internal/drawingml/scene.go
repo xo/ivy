@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/xo/okage"
+	"github.com/xo/okage/svg"
 
 	"github.com/xo/ivy"
 	"github.com/xo/ivy/internal/display"
+	"github.com/xo/ivy/internal/fontdb"
 	"github.com/xo/ivy/internal/layout"
 )
 
@@ -38,6 +40,27 @@ type Scene struct {
 	// fontsOnce makes fonts on the first layout of a text body.
 	fontsOnce sync.Once
 	fonts     *layout.FontConfiguration
+	// dbOnce makes db, the font database of cfg, on its first use.
+	dbOnce sync.Once
+	db     *svg.FontDatabase
+}
+
+// fontDB returns the font database of the fonts of the scene.
+func (s *Scene) fontDB() *svg.FontDatabase {
+	s.dbOnce.Do(func() { s.db = fontdb.Of(s.cfg) })
+	return s.db
+}
+
+// withFonts returns a copy of tb with the font database of the scene,
+// which draws the bullets of the symbol fonts (TextBody.Fonts). A body
+// that has a database already is returned as it is.
+func (s *Scene) withFonts(tb *TextBody) *TextBody {
+	if tb == nil || tb.Fonts != nil {
+		return tb
+	}
+	cp := *tb
+	cp.Fonts = s.fontDB()
+	return &cp
 }
 
 // sceneOp is one drawing operation of a scene.

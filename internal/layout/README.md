@@ -794,7 +794,8 @@ style sheet names each one with the prefix `-ivy-`, such as
    follows, and before such a character after one. The space is added in
    one text box only. The property is inherited. It is the space of
    `w:autoSpaceDE` and `w:autoSpaceDN` of Word.
-5. `-ivy-page-overflow` is `none`, the initial value, or `descent`. With
+5. `-ivy-page-overflow` is `none`, the initial value, `descent` or
+   `baseline`. With
    `descent`, the last line of a page can pass the bottom of the page by
    up to its descent, and stays on the page, when the line has no text
    (D52). A line has no text when its text, and the text of its inline
@@ -811,6 +812,14 @@ style sheet names each one with the prefix `-ivy-`, such as
    block or a column keep the rule of upstream, because their parents
    check the bottom of the page without the descent. The property is
    inherited. `docx`, `msdoc`, `odf` and `rtf` turn it on.
+   With `baseline`, the last line of a page stays on the page when its
+   baseline is on the page, with or without text. The line then passes
+   the bottom of the page by up to the distance from its baseline to its
+   bottom. Publisher sets the last line of a frame in this way: the fifth
+   line of 12 points of each of the first two frames of the story
+   "Strictly Jazz" on page 1 of `poi/pub/sample-newsletter.pub` passes
+   the bottom of its frame by 0.9 points. The other rules of `descent`
+   hold. `pub` turns it on for the text that flows through its frames.
 6. `-ivy-line-numbers` is `none`, the initial value, or four values in
    this order: the distance, the step, the first number and the restart,
    such as `18pt 1 1 page` (D56). The distance is a length that is not
@@ -975,9 +984,14 @@ style sheet names each one with the prefix `-ivy-`, such as
     the border box, as Word wraps the text around the wrap polygon of a
     picture with tight wrap (D63). The polygon cuts a line of
     `-ivy-line-multiple: 1` only next to its text, and not next to the
-    extra space above the text, as Word keeps a line of at least a height
-    in `libreoffice/docx/tdf97090.docx`. `msdoc`, `docx` and `rtf` give it.
-    The property is not inherited.
+    extra space above the text, as Word 2010 keeps a line of at least a
+    height in `libreoffice/docx/tdf97090.docx`. The keyword `line` after
+    the polygon, such as `polygon(0 0, 10pt 0, 10pt 20pt) line`, makes the
+    polygon cut such a line next to its whole height, as a rectangle cuts
+    it. A polygon with `line` also cuts the line that starts at its
+    bottom. Word 2013 and later cuts the lines in this way. `msdoc`, `docx`
+    and `rtf` give the property, and `docx` gives `line` for a file in the
+    mode of Word 2013 or later. The property is not inherited.
 16. `-ivy-float-page` is `auto`, the initial value, or an integer of 1 or
     more, such as `3`. It applies to a float of `-ivy-float-position`. When
     the flow meets the float on a page before the page of that number, the
@@ -1174,7 +1188,8 @@ style sheet names each one with the prefix `-ivy-`, such as
     `internal/drawingml` gives it to such a paragraph. The property is
     inherited. See `keepFirstLineSpaces`.
 33. `-ivy-text-gradient` is `none`, the initial value, or a
-    `linear-gradient()` or a `radial-gradient()`. With a gradient, the
+    `linear-gradient()`, a `radial-gradient()` or an
+    `-ivy-rect-gradient()`. With a gradient, the
     layout fills the glyphs of the text with the gradient in place of
     `color`. The gradient covers the box of the texts of the line that have
     a gradient: from the start of the first such text to the end of the
@@ -1184,8 +1199,16 @@ style sheet names each one with the prefix `-ivy-`, such as
     keeps their text (D58). The glyphs clip any other gradient, and the
     writer of PDF then gets no text for them. Only `internal/drawingml`
     sets it, for a run with a linear gradient or a gradient along the path
-    "circle". The property is inherited. See `textGradientBox` and
-    `textGradientShader`.
+    "circle", "rect" or "shape". The property is inherited. See
+    `textGradientBox` and `textGradientShader`.
+    `-ivy-rect-gradient(<left> <top> <right> <bottom>, <color> <percentage>, ...)`
+    is the gradient along the path "rect" of DrawingML. The four
+    percentages are the edges of the focus, a rectangle, from the left and
+    the top of the box. The first stop is on the edge of the focus, and the
+    last stop on the edge of the box. Lines from the corners of the focus
+    to the corners of the box join the four sides, as PowerPoint draws a
+    gradient fill of text along the paths "rect" and "shape". Each stop
+    needs a position. See `RectGradient` and `RectMesh`.
 34. `-ivy-letter-join` is `font`, the initial value, or `any`. It chooses
     when the letters of a script that joins its letters, such as Arabic,
     join across two text boxes of an inline flow. With `font`, they join
@@ -1202,10 +1225,12 @@ style sheet names each one with the prefix `-ivy-`, such as
     the two rows at the bottom of the first page and again at the top of
     the next page. With `cell`, the last row of the page draws at its
     bottom only the bottom borders of its own cells, and the first row of
-    the next page draws at its top only the top borders of its own cells.
+    the next page draws at its top only the top borders of its own cells,
+    and each side also draws the border of the table, where it is wider.
     Excel 2024 prints a sheet in this way: each cell prints its own
-    borders on its own page. `internal/sheet` sets it for a workbook of
-    Excel. The property is not inherited. See `breakEdges`.
+    borders on its own page, and so does LibreOffice. `internal/sheet`
+    sets it for every sheet. The property is not inherited. See
+    `breakEdges`.
 
 ivy also adds the keyword `-ivy-internal-center` to `text-align`,
 `text-align-all` and `text-align-last`. It computes to `center` when the

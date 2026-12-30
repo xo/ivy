@@ -1013,3 +1013,28 @@ func TestBidiTable(t *testing.T) {
 		}
 	}
 }
+
+// TestExactRowAlign checks that the block of a cell of a row of an exact
+// height is only as tall as its text, at most the row, when the cell puts
+// its text at the middle or at the bottom, so that the cell can move the
+// text down, as Word puts the title at the bottom of its row on page 1 of
+// poi/doc/cap-stanford-edu-profiles-viewbiosketch-facultyid-4009-name-.doc.
+func TestExactRowAlign(t *testing.T) {
+	for _, tt := range []struct {
+		align byte
+		want  string
+	}{
+		{0, `<div style="display: flow-root; height: 17pt">`},
+		{1, `<div style="display: flow-root; max-height: 17pt">`},
+		{2, `<div style="display: flow-root; max-height: 17pt">`},
+	} {
+		exact := &tap{}
+		applyTap(exact, sprm{op: sprmTDyaRowHeight, operand: u16s(0xFEAC)}) // -340
+		exact.cells = []tableCell{{vertAlign: tt.align}}
+		var b strings.Builder
+		writeTable(&b, []tableRow{{cells: []string{"<p>A</p>"}, tap: exact}}, page{}, 0)
+		if !strings.Contains(b.String(), tt.want) {
+			t.Errorf("align %d: expected %q:\n%s", tt.align, tt.want, b.String())
+		}
+	}
+}

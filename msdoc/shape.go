@@ -39,6 +39,12 @@ const (
 	// the margin, the page, the column or the paragraph.
 	propPosRelH = 0x0390
 	propPosRelV = 0x0392
+	// propWrapLeft and propWrapRight are dxWrapDistLeft and
+	// dxWrapDistRight, the distances in EMUs between a shape and the text
+	// that wraps around it, 114300 (9 points) by default (MS-ODRAW
+	// 2.3.4.9 and 2.3.4.11).
+	propWrapLeft  = 0x0384
+	propWrapRight = 0x0386
 	// behindDocument is the bit fBehindDocument of the property
 	// groupBools, and useBehindDocument its bit of use (MS-ODRAW
 	// 2.3.4.44).
@@ -207,6 +213,20 @@ type floating struct {
 	// textbox is set for a text box, which goes before the paragraph of
 	// its anchor.
 	textbox bool
+	// distL and distR are the distances in points between the shape and
+	// the text that wraps around it, when hasDist is set. Without them,
+	// the distances are 9 points.
+	distL, distR float64
+	hasDist      bool
+}
+
+// wrapDist returns the distances in points between the shape and the text
+// at its left and at its right.
+func (f *floating) wrapDist() (left, right float64) {
+	if !f.hasDist {
+		return 9, 9
+	}
+	return f.distL, f.distR
 }
 
 // anchors returns the shapes of the main document, or of the headers when
@@ -310,6 +330,9 @@ func (p *parser) drawnAt(ctx context.Context, cp uint32, header bool) (*drawn, e
 		d.by, d.line = [...]int{0, 1, 2, 2}[v], v == 3
 	}
 	d.inCell = c.Flag(odraw.PropGroupBools, layoutInCell, useLayoutInCell, true)
+	d.distL = float64(int32(c.Value(propWrapLeft, 114300))) / 12700
+	d.distR = float64(int32(c.Value(propWrapRight, 114300))) / 12700
+	d.distL, d.distR, d.hasDist = max(d.distL, 0), max(d.distR, 0), true
 	wp, hp := float64(w)/20, float64(h)/20
 	if pic := p.plainPicture(ctx, s, p.drawing.pics, wp, hp); pic != nil {
 		// a picture, such as that of an OLE object, shows and not its text

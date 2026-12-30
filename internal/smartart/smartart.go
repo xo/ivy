@@ -276,10 +276,16 @@ func (d *diagram) compose(n *node, paras []para, typ string, sz float64) (*textB
 			children = true
 		}
 	}
-	tb.lMarg = max(d.s.valueOr(n, "lMarg", 0), 0)
-	tb.rMarg = max(d.s.valueOr(n, "rMarg", 0), 0)
-	tb.tMarg = max(d.s.valueOr(n, "tMarg", 0), 0)
-	tb.bMarg = max(d.s.valueOr(n, "bMarg", 0), 0)
+	// a margin that no constraint gives is defaultMargin of the size of
+	// the first paragraph
+	def := 0.0
+	if len(tb.paras) > 0 {
+		def = defaultMargin * tb.paras[0].size
+	}
+	tb.lMarg = max(d.s.valueOr(n, "lMarg", def), 0)
+	tb.rMarg = max(d.s.valueOr(n, "rMarg", def), 0)
+	tb.tMarg = max(d.s.valueOr(n, "tMarg", def), 0)
+	tb.bMarg = max(d.s.valueOr(n, "bMarg", def), 0)
 	if children {
 		tb.algn = alignOf(n.param("shpTxLTRAlignCh", "l"))
 		tb.anchor = anchorOf(n.param("txAnchorVertCh", "t"))

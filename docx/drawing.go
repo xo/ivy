@@ -851,7 +851,7 @@ func (c *converter) anchorDrawing(n roxmltree.Node) {
 		}
 		s.set("-ivy-wrap-flow", wrapFlow(wrapText)+" "+pt(max(distL, distR)))
 		if polygon != "" {
-			s.set("-ivy-wrap-shape", polygon)
+			s.set("-ivy-wrap-shape", polygon+c.wrapShapeLine())
 		}
 	case wrap == "wrapTopAndBottom":
 		// Word puts the picture at its place from the paragraph, and the

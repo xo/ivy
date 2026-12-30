@@ -849,7 +849,7 @@ func TestTightBullets(t *testing.T) {
 		{false, ">• </span>"},
 	} {
 		var sb strings.Builder
-		writeBullet(&sb, &p, &run, nil, 1, tc.tight)
+		writeBullet(&sb, &p, &run, nil, 1, tc.tight, nil)
 		if !strings.Contains(sb.String(), tc.want) {
 			t.Errorf("tight %v: expected %q, got %s", tc.tight, tc.want, sb.String())
 		}
@@ -881,7 +881,7 @@ func TestSymbolBulletAdvance(t *testing.T) {
 			p.Style.BulletFont.Set(tc.font)
 		}
 		var sb strings.Builder
-		writeBullet(&sb, &p, &run, nil, 1, true)
+		writeBullet(&sb, &p, &run, nil, 1, true, nil)
 		if !strings.Contains(sb.String(), tc.want) {
 			t.Errorf("%q of %q: expected %s, got %s", tc.bullet.Char, tc.font, tc.want, sb.String())
 		}
@@ -889,7 +889,7 @@ func TestSymbolBulletAdvance(t *testing.T) {
 	var sb strings.Builder
 	p := Paragraph{Runs: []Run{{Text: "Network", Style: run}}}
 	p.Style.Bullet.Set(Bullet{Kind: BulletChar, Char: "•"})
-	writeBullet(&sb, &p, &run, nil, 1, true)
+	writeBullet(&sb, &p, &run, nil, 1, true, nil)
 	if strings.Contains(sb.String(), "inline-block") {
 		t.Errorf("expected a bullet of a font of text without an advance, got %s", sb.String())
 	}

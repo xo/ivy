@@ -77,14 +77,19 @@ func layoutLine(lc *layoutContext, box *Box, positionY, bottomSpace float64, ski
 // out of the normal flow, and each float of the formatting context is
 // above positionY. A line of ::first-line next to a float stays at its
 // height, because getNextLinebox gives it another box when a float is in
-// the formatting context.
+// the formatting context. A polygon of the keyword line of -ivy-wrap-shape
+// that ends at positionY touches the line (wrapTouch).
 func (lc *layoutContext) lineAtZero(box *Box, positionY float64, firstLineStyle *Style) bool {
 	shapes := lc.excludedShapes()
 	if len(shapes) > 0 && firstLineStyle != nil {
 		return false
 	}
 	for _, shape := range shapes {
-		if shape.PositionY >= positionY || shape.PositionY+shape.MarginHeight() > positionY {
+		bottom := shape.PositionY + shape.MarginHeight()
+		if wrapShapeLine(shape) {
+			bottom += wrapTouch
+		}
+		if shape.PositionY >= positionY || bottom > positionY {
 			return false
 		}
 	}

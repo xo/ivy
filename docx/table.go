@@ -905,6 +905,25 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 			}
 		}
 	}
+	// Word draws the bottom border of a cell in its bottom margin when the
+	// cell below has no top border, and the border adds to the height of
+	// the row only by the part that is wider than the margin, as the c190
+	// probes of round 32 show. The layout adds the whole border, so the
+	// padding gives it back. The bottom border of the last row adds its
+	// whole width.
+	inMargin := 0.0
+	if w, _ := borderLine(sides["bottom"]); w > 0 && exact == 0 && cell.rowSpan == 1 && r+1 < len(rows) {
+		for _, below := range rows[r+1].cells {
+			if below.col != cell.col || below.rowSpan == 0 {
+				continue
+			}
+			_, btc := cellProps(st, tp, rows, r+1, cols, below)
+			if top, _ := borderLine(cellBorders(tp, btc, rows, r+1, cols, below)["top"]); top == 0 {
+				inMargin = w
+			}
+			break
+		}
+	}
 	pad := 0.0
 	for _, side := range [...]string{"top", "right", "bottom", "left"} {
 		def := 0.0
@@ -917,7 +936,7 @@ func (c *converter) cell(st *style, tp props, rows []*tableRow, r, cols int, cel
 		case side == "top":
 			m = max(m, top)
 		case side == "bottom" && cell.rowSpan == 1:
-			m = max(m, bottom)
+			m = max(max(m, bottom)-inMargin*20, 0)
 		}
 		if m > 0 {
 			s.set("padding-"+side, pt(m/20))

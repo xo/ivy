@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/xo/okage/roxmltree"
+	"github.com/xo/okage/svg"
 
 	"github.com/xo/ivy/internal/fontdb"
 )
@@ -149,6 +150,13 @@ type Bullet struct {
 	// The bullet draws Char with the font of the text, and takes this
 	// advance.
 	Advance float64
+	// SymbolFont and SymbolCode are the symbol font, such as Wingdings,
+	// and the code from 0x20 to 0xFF of the character of that font that
+	// Char stands for, when a format gives Char in Unicode. The bullet
+	// draws the glyph of the font when the font database has it. An empty
+	// SymbolFont takes the symbol font of ParaStyle.BulletFont.
+	SymbolFont string
+	SymbolCode rune
 	// Scheme is the scheme of the numbers of BulletNumber, such as
 	// "arabicPeriod" or "romanUcParenR".
 	Scheme string
@@ -395,6 +403,13 @@ type TextBody struct {
 	// Lang is the language of the text as a tag of BCP 47, such as
 	// en-US, for the hyphenation.
 	Lang string
+	// Fonts is the font database of the program, or nil. If it has the
+	// symbol font of a bullet, such as Wingdings, the bullet draws the
+	// glyph of that font, as PowerPoint draws the mailbox of Wingdings for
+	// U+272D (poi/pptx/pptx2svg.pptx). Otherwise the bullet draws a
+	// character of Unicode that looks like it, or the round bullet. A
+	// Scene sets it on a copy of the body when it draws the body.
+	Fonts *svg.FontDatabase
 }
 
 // Number counts the numbers of the paragraphs with automatic bullets, for

@@ -1805,7 +1805,8 @@ func joinsBorder(a, b run) bool {
 // paragraph in the column, or from the top of its line, as docx places
 // it. An object above and below text that floats has a margin to the
 // right side of its column, so that no line fits beside it. The text wraps
-// around an object on the sides of its wrk, 9 points from it, so that the
+// around an object on the sides of its wrk, at the distances of its
+// dxWrapDistLeft and dxWrapDistRight, 9 points by default, so that the
 // text is on both sides of an object in the middle of the column (D63).
 func (p *parser) floatStyle(f *floating, w, h float64) []string {
 	pg := p.page
@@ -1903,10 +1904,11 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 		if f.pic != nil {
 			bleed = f.pic.pad
 		}
+		distL, distR := f.wrapDist()
 		if x+w/2 > col/2 {
-			style = append(style, "float: right", "margin-right: "+num(max(col-x-w, -bleed))+"pt", "margin-left: 9pt")
+			style = append(style, "float: right", "margin-right: "+num(max(col-x-w, -bleed))+"pt", "margin-left: "+num(distL)+"pt")
 		} else {
-			style = append(style, "float: left", "margin-left: "+num(max(x, -bleed))+"pt", "margin-right: 9pt")
+			style = append(style, "float: left", "margin-left: "+num(max(x, -bleed))+"pt", "margin-right: "+num(distR)+"pt")
 		}
 		switch {
 		case position != "":
@@ -1918,7 +1920,7 @@ func (p *parser) floatStyle(f *floating, w, h float64) []string {
 			// from the top of the paragraph, as in docx.
 			style = append(style, "-ivy-float-position: block "+num(paraY)+"pt")
 		}
-		style = append(style, "-ivy-wrap-flow: "+wrapSide(f.wrk)+" 9pt")
+		style = append(style, "-ivy-wrap-flow: "+wrapSide(f.wrk)+" "+num(max(distL, distR))+"pt")
 	}
 	return append(style, "width: "+num(w)+"pt", "height: "+num(h)+"pt")
 }

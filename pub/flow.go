@@ -175,6 +175,7 @@ func (d *Document) flowOf(b *builder, cs *contents.Shape) *flow {
 		return nil
 	}
 	doc = spaceAfterMargins(doc)
+	doc = overflowBaselines(doc)
 	if len(floats) > 0 {
 		doc = strings.Replace(doc, bodyStart, bodyStart+floatsHTML(floats, boxes), 1)
 	}
@@ -471,6 +472,27 @@ func spaceAfterMargins(doc string) string {
 		return strings.Replace(s, ";padding-bottom:", ";margin-bottom:", 1)
 	})
 }
+
+// styleEnd is the end of the style sheet of the document of FlowHTML.
+const styleEnd = "</style>"
+
+// overflowBaselines returns the document doc of FlowHTML with the rule
+// baselineOverflow at the end of its style sheet.
+func overflowBaselines(doc string) string {
+	return strings.Replace(doc, styleEnd, baselineOverflow+styleEnd, 1)
+}
+
+// baselineOverflow is the rule of CSS that keeps the last line of a frame
+// in the frame when its baseline is in the frame, as Publisher keeps it.
+// On page 1 of poi/pub/sample-newsletter.pub, the fifth line of 12 points
+// of the first two frames of the story "Strictly Jazz" passes the bottom
+// of its frame by 0.9 points, and "ronment." passes the bottom of the
+// third frame of the story of the excursion by 0.8 points. A line whose
+// baseline is below the frame goes to the next frame: on page 2, "ents."
+// and "view, a letter from the presi-" start the second and the third
+// columns, and their baselines are 2.3 points below the bottom of the
+// column before.
+const baselineOverflow = "\nhtml { -ivy-page-overflow: baseline }\n"
 
 // bodyStart is the start of the body of the document of FlowHTML, after
 // which the floats of the flow go.

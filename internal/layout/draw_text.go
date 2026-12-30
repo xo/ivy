@@ -418,6 +418,8 @@ func textGradient(style *Style) (Image, bool) {
 		return img, true
 	case *RadialGradient:
 		return img, true
+	case *RectGradient:
+		return img, true
 	}
 	return nil, false
 }
@@ -497,6 +499,11 @@ func textGradientShader(img Image, box [4]float64, style *Style, alpha float64) 
 		layout, repeating = g.Layout(box[2], box[3], style), g.Repeating
 	case *RadialGradient:
 		layout, repeating = g.Layout(box[2], box[3], style), g.Repeating
+	case *RectGradient:
+		if !(alpha > 0) {
+			return nil, false
+		}
+		return g.shader(box, min(alpha, 1))
 	default:
 		return nil, false
 	}

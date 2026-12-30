@@ -108,6 +108,9 @@ func TestWrapShapeValidation(t *testing.T) {
 		{"polygon(0 0, 10px 0, 10px 20px 1px)", String("none")},
 		{"polygon(0 0, 10% 0, 10px 20px)", Tuple{Float(0), Float(0), Dimension{10, "%"}, Float(0), Float(10), Float(20)}},
 		{"polygon(0 0, 10% 0, 10px)", String("none")},
+		{"polygon(0 0, 10px 0, 10px 20px) line", Tuple{Float(0), Float(0), Float(10), Float(0), Float(10), Float(20), String("line")}},
+		{"polygon(0 0, 10px 0, 10px 20px) text", String("none")},
+		{"line", String("none")},
 		{"circle(10px)", String("none")},
 		{"polygon(0 0, 1px 0, 1px 1px) polygon(0 0, 1px 0, 1px 1px)", String("none")},
 	} {
@@ -188,6 +191,28 @@ func TestWrapFlow(t *testing.T) {
 		float("both", "margin-left: 80px; height: 10px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 10px, 0 10px)") +
 			`<p style="line-height: 40px; -ivy-line-multiple: 1">aaaa bbbb cccc</p>`,
 		"aaaa bbbb@50,50 cccc@50,90",
+	}, {
+		// A polygon of the keyword line cuts the same line next to the
+		// extra space above its text, as Word 2013 cuts a line of at
+		// least 36 points (the probes sa-t of unit c183, round 31).
+		"polygon line beside the extra space",
+		float("both", "margin-left: 80px; height: 10px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 10px, 0 10px) line") +
+			`<p style="line-height: 40px; -ivy-line-multiple: 1">aaaa bbbb cccc</p>`,
+		"aaaa@50,50 bbbb@170,50 cccc@50,90",
+	}, {
+		// A polygon of the keyword line cuts the line that starts at its
+		// bottom, as Word 2013 does (the probe ra-t-00). The polygon ends
+		// at y = 90, the top of the third line.
+		"polygon line touches the next line",
+		float("both", "margin-left: 80px; height: 40px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 40px, 0 40px) line") +
+			`<p>aaaa bbbb cccc dddd eeee ffff gggg hhhh</p>`,
+		"aaaa@50,50 bbbb@170,50 cccc@50,70 dddd@170,70 eeee@50,90 ffff@170,90 gggg hhhh@50,110",
+	}, {
+		// Without the keyword, the third line takes the whole width.
+		"polygon touches the next line",
+		float("both", "margin-left: 80px; height: 40px; -ivy-wrap-shape: polygon(0 0, 40px 0, 40px 40px, 0 40px)") +
+			`<p>aaaa bbbb cccc dddd eeee ffff gggg hhhh</p>`,
+		"aaaa@50,50 bbbb@170,50 cccc@50,70 dddd@170,70 eeee ffff@50,90 gggg hhhh@50,110",
 	}, {
 		// The same line without -ivy-line-multiple has its text in the
 		// middle, next to the polygon.

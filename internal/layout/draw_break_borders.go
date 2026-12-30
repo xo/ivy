@@ -7,7 +7,9 @@ package layout
 // row of the next page draws at its top the top borders of its own cells.
 // Excel prints a sheet so: a cell prints its own borders on its own page,
 // and the top border of the cell below does not print at the bottom of the
-// page above it.
+// page above it. The table draws its own border on each page too, as Excel
+// prints a frame around the cells of each page of a sheet that prints its
+// gridlines or its headings.
 
 // breakEdges returns the borders that a fragment of table draws at its top
 // and at its bottom where a page break cuts its body, from left to right,
@@ -34,9 +36,13 @@ func breakEdges(table *Box, gridWidth, headerRows, footerRows, bodyRowsOffset, o
 	// of the row at itself.
 	edge := func(side string, at, row0, row1 int, out []CollapsedBorder) []CollapsedBorder {
 		if out == nil {
+			own := collapsedBorder(table.Style, side)
+			if own.Width == 0 {
+				own = CollapsedBorder{score: [3]float64{0, 0, borderStyleScores["none"]}, Style: "none", Color: transparent}
+			}
 			out = make([]CollapsedBorder, gridWidth)
 			for i := range out {
-				out[i] = CollapsedBorder{score: [3]float64{0, 0, borderStyleScores["none"]}, Style: "none", Color: transparent}
+				out[i] = own
 			}
 		}
 		set := func(x int, b CollapsedBorder) {

@@ -503,29 +503,51 @@ The maintainers also decided on 2026-12-25:
   page on A4 worse, from 17.63 to 22.44, and page 1 better, from 8.35 to
   2.16.
 
+## Decided on 2026-12-30, after round 32
+
+The maintainers answered the questions of round 32 on 2026-12-30.
+
+1. A new decision amends D131 with the rule of Chromium: a book lays out
+   at the page area rounded up to a whole pixel (720 px on Letter), and a
+   line fits when it is at most 1/64 px wider. When content passes that
+   width, the book lays out again at ceil(area / scale) and draws at that
+   scale. A4 and A4 landscape keep their widths. A later round writes the
+   decision and builds it. (round 32, c194)
+2. The rounding of each piece of text to 1/64 px stays, although pages 49
+   to 58 of `idpf/epub/accessible-epub-3.epub` on Letter get a little
+   worse until item 1 is built. (round 32, c194)
+3. The sheets keep the border widths that Excel prints: 0.96, 1.92 and
+   2.88 points. (round 32, c191)
+4. A docx without `styles.xml` keeps the rule of Word 2024, Aptos 12 pt
+   with 8 pt after each paragraph. `poi/docx/deep-table-cell.docx` has a
+   reference fault for LibreOffice. (round 32, c190)
+5. okage gets an option that turns the cramped styles of TeX off, and
+   `internal/formula` uses it for the equations of Office, MathML and
+   OpenDocument. LaTeX keeps them. Then okage gets a tag, and ivy
+   requires it. A maintainer approves each push. (round 32, c195)
+6. A unit saves the probes of the wrap polygons in compatibility mode 14,
+   and as doc and rtf, in Word on the VM, and follows the result for
+   `docx`, `msdoc` and `rtf`. (round 32, c189)
+7. A unit measures the insets of the text of each SmartArt layout in
+   PowerPoint on the VM, such as venn2, and gives each layout its own
+   default. (round 32, c192)
+
 ## Decided on 2026-12-28, after round 31
 
-The maintainers answered the questions of round 31 on 2026-12-28.
+The maintainers answered the questions of round 31 on 2026-12-28. Round
+32 built items 4 and 5. These answers stay.
 
 1. The baseline of a line of exact height stays at 80% of the line
    height in `docx`, `msdoc` and `rtf`, as Word draws it. (round 31,
    c183)
 2. D131 holds for every paper: a book takes the whole pixels of its area
    and 1 px, also on A4, until a unit finds the justify width of calibre
-   on each paper. (round 31, c187)
+   on each paper. Round 32 measured it, see item 5 of "Left by round 32".
+   (round 31, c187)
 3. A `pdf` page keeps the scale of each size that `PixelSize` gave, so
    that `RenderImage` does not stretch it. D130 gets no second method.
    (round 31, c188)
-4. One round makes the texmath fixes of okage (item 1 of "Decided on
-   2026-12-27, after rounds 28 and 29", and the radical of item 6 of
-   "Left by round 31"), requires the new okage, and applies the LaTeX
-   patches of round 31. The review judges these changes only together.
-   (round 31, c188)
-5. If the font database has the symbol font of a bullet, such as
-   Wingdings, ivy draws the glyph of that font, as PowerPoint draws the
-   mailbox for U+272D. Otherwise ivy draws the round bullet. (round 31,
-   c185)
-6. `-ivy-break-borders` needs no decision of its own. It follows Excel
+4. `-ivy-break-borders` needs no decision of its own. It follows Excel
    inside D53, as item 35 of the README of `internal/layout`. (round 31,
    c184)
 
@@ -537,29 +559,6 @@ The maintainers answered the questions of round 30 on 2026-12-28. Round
 1. The shrink of the spaces of a justified line for `fDntBlnSbDbWid`
    stays, for Word 95 files only. Measure more Word 95 files when the
    corpus has them. (round 30, c176)
-
-## Decided on 2026-12-27, after rounds 28 and 29
-
-The maintainers answered the questions of rounds 28 and 29 on 2026-12-27.
-Round 30 built most of the answers, with D129 and D130. These are left.
-
-1. Change texmath of okage now: the matrix gap of amsmath (10 pt), the
-   binary spacing of a `\cdot` at the start of a cell, and the space under
-   the lower limit of a large operator. Then tag okage, and require the
-   tag in ivy. A maintainer approves each push. (round 29, c174)
-2. A maintainer installs Century Schoolbook on the Windows VM. Then a unit
-   exports `poi/pptx/stress022.pptx` from PowerPoint again. (round 28,
-   c164)
-3. The row spacing of align, gather and multline in LaTeX stays as before
-   round 29. Round 31 found that the engine starts a display where
-   pdfLaTeX does, within 0.1 pt. The offset after a display comes from
-   texmath, which sets `\sqrt{b^2-4ac}` 1.2 pt higher than pdfLaTeX, and
-   from the heights of letters, which the engine takes from the OpenType
-   outlines and not from the TFM. The patches of round 31,
-   `~/.cache/ivy-ci/r31-c188/tex-tfm.patch` and `displayskip.patch`, give
-   the TFM heights, the strut of amsmath and the full `\openup\jot`. Alone
-   they make `repo/tex/math.tex` and `article.tex` worse, so they wait
-   for the fixes of item 1. (rounds 29 and 31, c174 and c188)
 
 ## Decided on 2026-12-26, after round 27
 
@@ -575,7 +574,8 @@ The maintainers answered the questions of round 27 on 2026-12-26:
    reduction of ddjvu by a whole number with bilinear scaling. Round 28
    built both, but `ivy.RenderImage` still makes the page 1 or 2 pixels
    larger than ddjvu, so the scaling of ddjvu runs only when the sizes
-   match (see "Left by round 28 of the review"). Source: round 27, c160.
+   match. Round 30 gave djvu the size of ddjvu through D130. Source:
+   round 27, c160.
 4. Round 28 exported `poi/pptx/stress022.pptx` again from PowerPoint 2024
    and made it the reference of the review. It is built.
 5. PowerPoint stretches every gradient over the box of the filled paths.
@@ -594,98 +594,102 @@ frames of `odf`.
 The maintainers installed djvulibre and libgxps on arch-qdbp on
 2026-12-26, so the oracles of the test module run there.
 
-## Left by round 31 of the review
+## Left by round 32 of the review
 
-Round 31 of the review, on 2026-12-28, built the answers of round 30 in
-seven lanes. The items name the documents that show them.
+Round 32 of the review, on 2026-12-29, built the items of round 31 in
+seven lanes, and moved ivy to okage v0.28.2. The items name the documents
+that show them.
 
 1. The layout:
-   - Word cuts a line of at least 36 pt beside a polygon that covers 1 pt
-     of its leading (probes `sa-t-*` of `~/.cache/ivy-ci/r31-c183/vm/`).
-     But Word keeps the line under the picture of
-     `libreoffice/docx/tdf97090.docx` at full width, and that picture
-     covers 3.1 pt of the leading. (round 31, c183)
-   - Word cuts a line that a polygon only touches at its bottom edge
-     (probe `ra-t-00`). ivy does not cut it. (round 31, c183)
-   - Measure in Excel the border between the rows of the print titles and
-     the first row of a later page. `breakEdges` draws the wider of the
-     bottom border of the last title row and the top border of the first
-     row of the body. No probe covered print titles. (round 31, c184)
-   - Find how LibreOffice prints the borders of an ods sheet at a page
-     break. `internal/sheet` sets `-ivy-break-borders: cell` only for a
-     workbook of Excel. (round 31, c184)
+   - The rule of Word 2013 for wrap polygons (the keyword `line` of
+     `-ivy-wrap-shape`) depends on the compatibility mode. The only proof
+     is `libreoffice/docx/tdf97090.docx`, which is in mode 14. Save the
+     probes `sa-t-*` and `ra-t-00` of `~/.cache/ivy-ci/r31-c183/vm/` in
+     mode 14, and as doc and rtf, to confirm it. `msdoc` and `rtf` keep
+     the old rule. (round 32, c189)
+   - The rule of `-ivy-page-overflow: baseline` comes from the frames of
+     one file, `poi/pub/sample-newsletter.pub`. A frame with a line in a
+     large font would show whether Publisher measures the baseline or the
+     bottom of the text. (round 32, c193)
 2. Word and RTF:
-   - `msdoc`: a float always takes a wrap distance of 9 pt and does not
-     read `dxWrapDistLeft` or `dxWrapDistRight`. (round 31, c183)
-   - `msdoc`: the text in the rows of exact height on page 1 of
-     `poi/doc/cap-stanford-edu-profiles-viewbiosketch-facultyid-4009-name-.doc`
-     is 1 to 2 px higher than in Word. (round 31, c183)
-   - `docx`: Word 2024 draws a document without `styles.xml` in Aptos.
-     (round 31, c183)
-   - `docx`: `libreoffice/docx/textframe-gradient.docx` now sits 3.2 pt
-     too high, because of the heights of its paragraphs. (round 31, c183)
-   - `docx`: on page 2 of `form-footnotes.docx`, the split table is 2 to 3
-     pixels off. (round 30, c176)
-   - `rtf`: a picture with `\shpwr4` in a cell of a header stays in the
-     line of the cell, so the header of `libreoffice/rtf/tdf107413.rtf`
-     is about 12 points taller than in Word. Reading the `\shptxt` of the
-     text box as a story of its own made it worse. (round 31, c182 and
-     c183)
-   - `rtf`: `tdf121623.rtf` cannot be measured, because the VM does not
-     have Liberation Serif. (round 30, c176)
-3. PowerPoint and the drawings:
+   - `docx`: in `libreoffice/docx/textframe-gradient.docx`, the layout
+     draws the absolute text box "foo" over the float "bar", which has
+     `position: relative`. Word draws "bar" on top, because its VML
+     z-index is higher. (round 32, c190)
+   - `msdoc`: Word draws the bottom border of a cell in its bottom padding
+     when the cell below has no top border (probes `ob-*` of
+     `~/.cache/ivy-ci/r32-c190/vm/`). `docx` and `rtf` do this, and
+     `msdoc` does not. (round 32, c190)
+   - `rtf`: with `\htmautsp`, a place from the paragraph starts below the
+     spacing after of the paragraph before, as in `docx` (probes `pa-*`).
+     (round 32, c190)
+   - `docx`: on page 2 of `form-footnotes.docx`, the row that moves to the
+     new page has a top border of 2.25 pt in Word, the top border of its
+     `w:tblPrEx`. ivy draws the inside border of 0.75 pt. A fix needs a
+     choice of the layout at a page break. (rounds 30 and 32, c176 and
+     c190)
+3. The sheets:
+   - When the bottom border of the print titles and the top border of the
+     first row of a later page have the same width, Excel and LibreOffice
+     print the border of the row. ivy keeps the border of the titles
+     (sheet `tie` of `~/.cache/ivy-ci/r32-c191/vm/out2`). (round 32, c191)
+   - Excel and LibreOffice print both lines under the print titles, so a
+     thin top border of a row shows inside a thick border of the titles
+     (sheet `thick-thin`). ivy draws only the wider line. (round 32, c191)
+   - `odf`: LibreOffice prints the borders of `landscape-a4-table.ods` and
+     `landscape-letter-form.ods` at 75 to 82 % of their width, so 1.25 pt
+     prints as 0.94 pt. (round 32, c191)
+4. PowerPoint and the drawings:
    - `poi/pptx/stress022.pptx`: PowerPoint justifies Arabic with kashida
-     (page 25) and indents the second line of a SmartArt bullet (page 11).
-     ivy does neither. The rows of process4 on page 28 are too short.
-     PowerPoint does not move a child of a composite by
-     `custLinFactNeighborX` (pages 6 and 8). (round 31, c185)
-   - A text gradient along the path "rect" or "shape" still draws one
-     mean color. (round 31, c185)
+     (page 25). The rows of process4 on page 28 are too short. PowerPoint
+     does not move a child of a composite by `custLinFactNeighborX` (pages
+     6 and 8). (rounds 31 and 32, c185 and c192)
    - In ivy's PDF, the WordArt of page 1 of `tdf114848` is plain text
      without its gradient. (round 31, c185)
-   - If the run of a Wingdings bullet such as U+272D names a font such as
-     Verdana, PowerPoint draws the box of a missing glyph, and ivy draws a
-     bullet. The new export of `pptx2svg` of round 31 draws the mailbox
-     for three bullets and the box for the fourth. (rounds 29 to 31, c171,
-     c178 and c185)
-4. The metafiles: GDI+ draws a small miter or bevel piece, with a notch on
+   - PowerPoint draws an empty box for the Wingdings bullet U+272D of a
+     paragraph of Verdana runs, the fourth bullet of
+     `poi/pptx/pptx2svg.pptx`. ivy draws the mailbox. (rounds 29 to 32)
+   - `pub`: `FlowHTML` gives no font database to its text bodies, so a
+     symbol bullet of Publisher draws the round bullet. (round 32, c192)
+5. The corpus hash of round 32 found pages that got worse and that no
+   unit named: pages 2 and 3 of `libreoffice/docx/floattable-negative-height.docx`
+   (2.16 to 2.75 and 2.89 to 3.52), pages 2 and 3 of `poi/xls/56563b.xls`
+   (4.45 to 4.99), page 1 of
+   `libreoffice/docx/redline-image-anchored.docx` (8.79 to 9.14), page 4 of
+   `poi/xlsx/45540-classic-header.xlsx` (3.43 to 3.67) and page 1 of
+   `libreoffice/rtf/tdf116358.rtf` (0.06 to 0.29). Find which change of
+   round 32 causes each. The scores are in `~/.cache/ivy-ci/r32/rev-base`
+   and `rev-merged`. (round 32, the lead)
+6. The ebooks: calibre 9.19 lays out a book at the page area rounded up
+   (720 px on Letter, 698 px on A4, 1026 px on A4 landscape), and a line
+   fits when it is at most 1/64 px wider. When any content passes that
+   width, Chromium lays the book out again at ceil(area / scale), which is
+   721 px on Letter, and draws it smaller. With D131, ivy always takes 721
+   px on Letter, so `idpf/epub/accessible-epub-3.epub` on Letter differs
+   from calibre on 31 pages, against 11 pages at 720 px. Also,
+   `calibreMarginRight` rounds half a dot down, and calibre rounds it up.
+   The probes are in `~/.cache/ivy-ci/r32-c194/probe`. (round 32, c194)
+7. Chromium rounds up each justified piece of text, so a justified line
+   with spans ends past the width, up to 721.17 px on Letter. Rounding
+   `box.Width + extraSpace` up in `addWordSpacingFixed` made the probe
+   worse. (round 32, c194)
+8. The metafiles: GDI+ draws a small miter or bevel piece, with a notch on
    the inner side, where a flat dash ends on a corner. It depends on the
-   rounding of GDI+: the fifth dash of the style Dash takes it, and the
-   first dash of a custom pattern of the same length does not (row L-end
-   of `~/.cache/ivy-ci/r31-c186/vm/out1` and row L-end-user of `out2`). A
-   round join and the join MiterClipped take none. ivy draws no piece.
-   (rounds 30 and 31, c179 and c186)
-5. The ebooks:
-   - With D131, almost every justified page on A4 gets worse by 0.01 to
-     0.05, and p65 of `idpf/epub/accessible-epub-3.epub` on A4 moves "to"
-     up a line (4.80 to 5.72). A4 landscape gets better. Find the justify
-     width of calibre on each paper. (round 31, c187)
-   - calibre can also give other HTML5 elements, such as article or aside,
-     a class without display, but no probe tests them. ivy gives only a
-     section its own key. (round 31, c187)
-6. Work for okage: texmath sets a radical in display style 1.2 pt higher
-   than TeX. `\sqrt{b^2-4ac}` is 11.82 pt high and 0.98 pt deep, and
-   pdfLaTeX gives 10.62 pt and 1.78 pt. `\frac{1}{2}` is 13.43 pt high, and
-   pdfLaTeX gives 13.21 pt. (round 31, c188)
-7. LaTeX: in `repo/tex/boxes.tex`, `\underline{Under}` at the start of a
-   paragraph ends the line after "Under", and the line has no indent.
-   pdfLaTeX sets one line. (round 31, c188)
-
-## Left by round 28 of the review
-
-Round 28 of the review, on 2026-12-27, worked on the speed of the layout
-and on the worst documents of six lanes. Round 29 finished most of its
-items. These are left.
-
-1. Publisher sets 5 lines of 12 points in the frames of the story
-   "Strictly Jazz" on page 1 of `poi/pub/sample-newsletter.pub`, which are
-   62.3 points high. ivy sets 4. The last line of Publisher goes about 1
-   point below the frame. Measure the rule on more frames before ivy
-   follows it. (round 28, c165)
-2. LaTeX: `latex2e/tex/testmath.tex` gives 39 pages, where pdfLaTeX gives
-   41. Most of the drift is in the space under the lower limits of large
-   operators, which item 3 of "Decided on 2026-12-27, after rounds 28 and
-   29" asks okage for. (rounds 28 and 29, c167 and c174)
+   rounding of GDI+ (row L-end of `~/.cache/ivy-ci/r31-c186/vm/out1` and
+   row L-end-user of `out2`). ivy draws no piece. (rounds 30 and 31, c179
+   and c186)
+9. LaTeX and the formulas:
+   - On page 1 of `latex2e/tex/testmath.tex`, the lines above the display
+     `\prod^n_{j=1}` are 1 or 2 pixels higher than in pdfLaTeX, because a
+     part of the page is shorter. The document has 39 pages, and pdfLaTeX
+     has 41. (rounds 28 to 32, c195)
+   - With the cramped styles of okage D129, the superscript of a numerator
+     in Office Math, as in `aspose/docx/office-math.docx`, is lower than
+     in Word. (round 32, c195)
+   - texmath takes the heights of the MATH font, and pdfLaTeX the heights
+     of the TFM files: the minus of cmsy10 is 0.83 pt deep in its TFM, so
+     `\sqrt{b^2-4ac}` takes a larger radical in pdfLaTeX. (round 32, okage
+     D129)
 
 ## Left by round 27 of the review
 
@@ -701,7 +705,7 @@ items name the documents that show them.
      to left. (round 27, c154)
    - `gutenberg/epub/pg24264-images-3.epub` on Letter: pages 4 to 35 are
      one line off from calibre, because of the fallback font of the
-     header (see "Left by round 28 of the review"). Round 28 fixed the
+     header. Round 28 fixed the
      drift before page 352. (round 27, c159, and round 28, c166)
    - `idpf/epub/jlreq-in-japanese.epub` gives 463, 443 and 583 pages, where
      calibre gives 440, 418 and 536. (round 27, c159)
@@ -1947,9 +1951,8 @@ Each item is a request to okage (D8). Ask a maintainer, as `AGENTS.md` says.
 3. Draw a stroke that is thinner than a pixel with the coverage that
    MuPDF gives it, as D118 decides. A thin border of 0.72 points gets 1.1 to 1.5 pixels of
    ink at 96 dots for each inch, where MuPDF gives the 0.96 pixel of
-   Excel. Until then, `internal/sheet` cannot take the widths that Excel
-   prints, 8, 16 and 24 dots for thin, medium and thick, because they make
-   the sheets worse. okage D121 decided on 2026-12-23 that okage gives
+   Excel. Round 32 gave `internal/sheet` the widths that Excel prints,
+   0.96, 1.92 and 2.88 points for thin, medium and thick. okage D121 decided on 2026-12-23 that okage gives
    this rule as `CoverageExact` of `Paint.Coverage`, and okage v0.26.4
    holds its test of the ink of thin strokes. The rule itself waits in
    the backlog of okage. Source: round 20 of the review, 2026-12-23.

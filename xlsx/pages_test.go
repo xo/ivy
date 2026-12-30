@@ -178,7 +178,7 @@ func TestWorkbookHTML(t *testing.T) {
 		`<td class="c">formula text</td><td class="n c">2</td>`,
 		// the fill of accent1 with its tint, and the border of index 10
 		"background-color:#dae3f3;",
-		"border-bottom:1.5pt solid #ff0000;",
+		"border-bottom:1.92pt solid #ff0000;",
 		"td.s1{font-family:\"Calibri\", sans-serif;font-size:14pt;font-weight:bold;color:#4472c4;",
 	} {
 		if !strings.Contains(doc, want) {

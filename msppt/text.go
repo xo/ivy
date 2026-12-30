@@ -248,8 +248,8 @@ func (b *builder) paraStyle(p *pf, c *cf) drawingml.ParaStyle {
 	}
 	switch {
 	case p.hasBullet.ok && p.hasBullet.v:
-		ch, font, adv := b.bullet(p)
-		ps.Bullet.Set(drawingml.Bullet{Kind: drawingml.BulletChar, Char: ch, Advance: adv})
+		bu, font := b.bullet(p)
+		ps.Bullet.Set(bu)
 		ps.BulletFont.Set(font)
 		if p.bulletHasColor.v && p.bulletColor.ok {
 			if col, ok := b.textColor(p.bulletColor.v); ok {
@@ -285,11 +285,13 @@ var (
 	}
 )
 
-// bullet returns the character of the bullet of p, its font, and its
-// advance in ems in a symbol font, or 0. A character of a symbol font takes
-// its character of Unicode and the font of the text, with the advance of
-// the symbol font when drawingml.SymbolAdvance knows it.
-func (b *builder) bullet(p *pf) (string, string, float64) {
+// bullet returns the bullet of the character of p, and its font. A
+// character of a symbol font takes its character of Unicode and the font
+// of the text, with the advance of the symbol font when
+// drawingml.SymbolAdvance knows it. It keeps the symbol font and the code,
+// so that the bullet draws the glyph of the symbol font when the program
+// has the font.
+func (b *builder) bullet(p *pf) (drawingml.Bullet, string) {
 	ch := uint16(0x2022)
 	if p.bulletChar.ok && p.bulletChar.v != 0 {
 		ch = p.bulletChar.v
@@ -304,24 +306,27 @@ func (b *builder) bullet(p *pf) (string, string, float64) {
 		code -= 0xF000
 	}
 	adv, _ := drawingml.SymbolAdvance(font, rune(code))
+	symbol := func(s string, adv float64) drawingml.Bullet {
+		return drawingml.Bullet{Kind: drawingml.BulletChar, Char: s, Advance: adv, SymbolFont: font, SymbolCode: rune(code)}
+	}
 	switch {
 	case strings.HasPrefix(lower, "wingdings"):
 		if s, ok := wingdingsBullets[code]; ok {
-			return s, "", adv
+			return symbol(s, adv), ""
 		}
-		return "•", "", 0
+		return symbol("•", 0), ""
 	case lower == "symbol":
 		if r, ok := symbolChar(code); ok {
-			return string(r), "", adv
+			return symbol(string(r), adv), ""
 		}
-		return "•", "", 0
+		return symbol("•", 0), ""
 	case ch >= 0xF000 && ch <= 0xF0FF:
-		return "•", "", 0
+		return symbol("•", 0), ""
 	}
 	if ch < 0x20 || (ch >= 0xD800 && ch < 0xE000) {
-		return "•", font, 0
+		return drawingml.Bullet{Kind: drawingml.BulletChar, Char: "•"}, font
 	}
-	return string(rune(ch)), font, 0
+	return drawingml.Bullet{Kind: drawingml.BulletChar, Char: string(rune(ch))}, font
 }
 
 // textBody converts a text with its style, in a shape with the properties

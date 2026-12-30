@@ -65,12 +65,24 @@ func wrapMargin(box *Box) bool {
 	return ok && len(t) == 3 && isStr(t[2], "margin")
 }
 
+// wrapTouch is the distance in pixels by which a polygon of the keyword
+// line can pass above the top of a line and still cut it: a polygon whose
+// bottom is at the top of the line cuts the line. Word 2013 and later cuts
+// the line below a polygon that ends at its top, and not the line below a
+// polygon that ends 1 point above it (the probes ra-t-00, ra-t-36 and
+// sd-t-m1 of unit c183, round 31). The distance takes the small errors
+// of the sums of the heights of the lines and of the floats.
+const wrapTouch = 0.05
+
 // wrapShape returns the points of the polygon of -ivy-wrap-shape of a
 // float, x and y in pixels from the top left corner of its border box, or
 // nil for none. A percentage is of the width or of the height of the
 // border box.
 func wrapShape(box *Box) []float64 {
 	t, ok := box.Style.Get("wrap_shape").(Tuple)
+	if ok && len(t) > 0 && isStr(t[len(t)-1], "line") {
+		t = t[:len(t)-1]
+	}
 	if !ok || len(t) < 6 || len(t)%2 != 0 {
 		return nil
 	}
@@ -93,6 +105,13 @@ func wrapShape(box *Box) []float64 {
 		}
 	}
 	return points
+}
+
+// wrapShapeLine reports whether the polygon of -ivy-wrap-shape of a float
+// has the keyword line.
+func wrapShapeLine(box *Box) bool {
+	t, ok := box.Style.Get("wrap_shape").(Tuple)
+	return ok && len(t) > 0 && isStr(t[len(t)-1], "line")
 }
 
 // polygonSpan returns the part of the polygon of points, at x0 and y0, that
@@ -160,7 +179,9 @@ func collides(top, bottom, y, h float64) bool {
 // in avoidCollisions. A float with -ivy-wrap-flow cuts the line at its
 // border box and its distance, or at the part of the polygon of its
 // -ivy-wrap-shape next to the text of the line (textBand) and its
-// distance. A room narrower than minRoomWidth next to
+// distance. A polygon of the keyword line cuts the line next to the band
+// of multipleBand, as a rectangle does, and also when its bottom is at the
+// top of the line (wrapTouch). A room narrower than minRoomWidth next to
 // such a float holds no text. bounds is the room of the line without the
 // floats of -ivy-wrap-flow. laidOut reports that box is a line that the
 // layout laid out, whose text has its place in the line (lineTextBand).
@@ -198,7 +219,11 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laid
 		if points := wrapShape(shape); points != nil {
 			var ok bool
 			ty, th := textBand(box, y, h)
+			line := wrapShapeLine(shape)
 			switch {
+			case line:
+				ty, th = multipleBand(box, y, h)
+				ty, th = ty-wrapTouch, th+wrapTouch
 			case row != nil:
 				ty, th = row.bandY, row.bandH
 			case laidOut:
@@ -206,6 +231,12 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laid
 			}
 			if start, end, bottom, ok = polygonSpan(points, x, top, ty, th); !ok {
 				continue
+			}
+			if line {
+				// A line at the bottom of the polygon still touches it,
+				// so a line that goes below the polygon goes a little
+				// lower.
+				bottom += wrapTouch
 			}
 		} else if by, bh := multipleBand(box, y, h); !collides(top, bottom, by, bh) {
 			continue
@@ -278,7 +309,9 @@ func (lc *layoutContext) lineRooms(box, containingBlock *Box, y, h float64, laid
 // higher than its text, such as a line of at least a height of Word, has
 // all its extra space above the text (leadingShift). Word keeps such a
 // line at full width beside the polygon of a picture that only that space
-// overlaps (libreoffice/docx/tdf97090.docx). Another line returns
+// overlaps, in a file in the mode of Word 2010 or earlier
+// (libreoffice/docx/tdf97090.docx). In the mode of Word 2013, Word cuts
+// it, see the keyword line of -ivy-wrap-shape. Another line returns
 // multipleBand.
 func textBand(box *Box, y, h float64) (float64, float64) {
 	m, _, ok := lineMultipleOf(box.Style)

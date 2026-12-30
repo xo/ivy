@@ -3,6 +3,7 @@ package msdoc
 import (
 	"encoding/binary"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -431,8 +432,9 @@ func TestColumnFloatShape(t *testing.T) {
 }
 
 // TestWrapSide checks that the text wraps around an object on the sides of
-// the wrk of its FSPA, 9 points from it, and that the text above and below
-// an object and no wrap give no side (D63).
+// the wrk of its FSPA, 9 points from it or at the distances of the shape,
+// and that the text above and below an object and no wrap give no side
+// (D63).
 func TestWrapSide(t *testing.T) {
 	p := testParser(nil, nil)
 	p.page = letter
@@ -446,6 +448,8 @@ func TestWrapSide(t *testing.T) {
 		{floating{wr: 5, wrk: 3, left: 2880}, "-ivy-wrap-flow: maximum 9pt"},
 		{floating{wr: 1, by: 0, left: 2880}, ""},
 		{floating{wr: 3, left: 2880}, ""},
+		{floating{wr: 2, left: 2880, hasDist: true}, "-ivy-wrap-flow: both 0pt"},
+		{floating{wr: 2, left: 2880, distR: 5.65, hasDist: true}, "-ivy-wrap-flow: both 5.65pt"},
 	} {
 		style := p.floatStyle(&tt.f, 72, 20)
 		got := ""
@@ -457,6 +461,11 @@ func TestWrapSide(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("wr %d, wrk %d: got %q, want %q in %q", tt.f.wr, tt.f.wrk, got, tt.want, style)
 		}
+	}
+	// the margin at the side of the text is the distance of that side
+	f := floating{wr: 2, left: 0, distR: 4, hasDist: true}
+	if style := p.floatStyle(&f, 72, 20); !slices.Contains(style, "margin-right: 4pt") {
+		t.Errorf("distance at the right: got %q", style)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/xo/okage"
+	"github.com/xo/okage/svg"
 
 	"github.com/xo/ivy/internal/fontdb"
 )
@@ -436,7 +437,7 @@ func writeParagraph(sb *strings.Builder, p *Paragraph, theme *Theme, scale, redu
 		sb.WriteString("<br></p>")
 		return
 	}
-	writeBullet(sb, p, &run, theme, scale, tb.TightBullets)
+	writeBullet(sb, p, &run, theme, scale, tb.TightBullets, tb.Fonts)
 	// text reports whether the line of the run has text before it. A
 	// break makes its own line as high as its size only when the line has
 	// no text, as PowerPoint does.
@@ -672,8 +673,9 @@ func spacing(o Opt[Spacing], size float64) (float64, bool) {
 }
 
 // writeBullet writes the bullet of a paragraph, in a box as wide as the
-// hanging indent. tight is TextBody.TightBullets.
-func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Theme, scale float64, tight bool) {
+// hanging indent. tight is TextBody.TightBullets, and fonts is
+// TextBody.Fonts.
+func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Theme, scale float64, tight bool, fonts *svg.FontDatabase) {
 	s := &p.Style
 	if !s.Bullet.OK {
 		return
@@ -728,6 +730,12 @@ func writeBullet(sb *strings.Builder, p *Paragraph, first *RunStyle, theme *Them
 		// layout finds the type of the picture from its bytes.
 		fmt.Fprintf(sb, `<span class="b" style="min-width:%spt;font-size:%spt"><img src="data:application/octet-stream;base64,%s" style="height:%spt">%s</span>`,
 			num(width), num(size), base64.StdEncoding.EncodeToString(b.Picture), num(size*pictureBullet), space)
+		return
+	}
+	if family, r, ok := symbolGlyph(b, s.BulletFont.Or(""), fonts); ok {
+		// the glyph of the symbol font takes its own advance
+		fmt.Fprintf(sb, `<span class="b" style="min-width:%spt;font-size:%spt;font-family:%s;color:%s">%s%s</span>`,
+			num(width), num(size), cssString(family), color.CSS(), html.EscapeString(string(r)), space)
 		return
 	}
 	glyph := html.EscapeString(text)
@@ -794,6 +802,49 @@ func SymbolAdvance(font string, r rune) (float64, bool) {
 		return 0.53, r == 0x7d
 	}
 	return 0, false
+}
+
+// symbolGlyph returns the symbol font of the bullet b and the character of
+// the private area from U+F020 to U+F0FF that draws its glyph, and true,
+// when db has that font and the font draws the character. A symbol font
+// maps its codes to that area. font is ParaStyle.BulletFont. A character
+// of Unicode in a symbol font takes the code of symbolCode, as PowerPoint
+// draws the mailbox 0x2D of Wingdings for U+272D.
+func symbolGlyph(b Bullet, font string, db *svg.FontDatabase) (string, rune, bool) {
+	if b.Kind != BulletChar || db == nil {
+		return "", 0, false
+	}
+	code := b.SymbolCode
+	if b.SymbolFont != "" {
+		font = b.SymbolFont
+	} else {
+		r, _ := utf8.DecodeRuneInString(b.Char)
+		if r == utf8.RuneError || !symbolFont(font) && (r < 0xf000 || r > 0xf0ff) {
+			return "", 0, false
+		}
+		if r >= 0xf000 && r <= 0xf0ff {
+			r -= 0xf000
+		}
+		code = symbolCode(r)
+	}
+	if font == "" || code < 0x20 || code > 0xff {
+		return "", 0, false
+	}
+	id, ok := fontdb.Find(db, font, 400, false)
+	if !ok || !fontdb.Draws(db, id, 0xf000+code) {
+		return "", 0, false
+	}
+	return font, 0xf000 + code, true
+}
+
+// symbolFont reports whether font is a symbol font of Windows or of the
+// Mac whose characters bullets use.
+func symbolFont(font string) bool {
+	switch strings.ToLower(font) {
+	case "wingdings", "wingdings 2", "wingdings 3", "symbol", "webdings", "monotype sorts", "zapfdingbats":
+		return true
+	}
+	return false
 }
 
 // bulletAdvance returns the advance in ems of the bullet b in the symbol
@@ -892,15 +943,18 @@ func writeRunStyle(sb *strings.Builder, s *RunStyle, theme *Theme, scale float64
 }
 
 // textGradient returns the declaration of -ivy-text-gradient of a run whose
-// paint is a linear gradient or a gradient along the path "circle", and
-// true. PowerPoint 2024 stretches the gradient over the text of each line:
+// paint is a linear gradient or a gradient along a path, and true.
+// PowerPoint 2024 stretches the gradient over the text of each line:
 // across the advances of the text of the line, and over the height of the
 // line. A gradient of the path "circle" is a circle around its focus that
 // reaches the farthest corner of that box. Along the diagonal from the
 // focus, it gives the colors of the circles that PowerPoint draws from the
-// focus to the circle through the corners. It returns false for another
-// paint, which draws its mean color, such as a gradient along the path
-// "rect".
+// focus to the circle through the corners. A gradient of the path "rect"
+// or "shape" is the mesh of the path "rect" over that box, the
+// -ivy-rect-gradient of the layout: PowerPoint draws both paths so for
+// text (the decks gtr-*.pptx of round 32 of the review). It returns false
+// for another paint, which draws its mean color, and for a gradient of
+// those paths with a stop that is not opaque.
 func textGradient(pt Paint) (string, bool) {
 	g := pt.Gradient
 	if pt.Kind != PaintGradient || len(g.Stops) < 2 {
@@ -914,6 +968,18 @@ func textGradient(pt Paint) (string, bool) {
 	case "circle":
 		fx, fy := focusPoint(g.Focus.L, g.Focus.R), focusPoint(g.Focus.T, g.Focus.B)
 		fmt.Fprintf(&sb, "-ivy-text-gradient:radial-gradient(circle farthest-corner at %s%% %s%%", num(100*unit(fx)), num(100*unit(fy)))
+	case "rect", "shape":
+		for _, s := range g.Stops {
+			if s.Color.A < 1 {
+				return "", false
+			}
+		}
+		// a rectangle whose sides cross, such as l 5% r 120%, is the
+		// point at its left or top inset, as Gradient.shader draws it
+		f := g.Focus
+		l, t := unit(f.L), unit(f.T)
+		r, b := max(l, 1-unit(f.R)), max(t, 1-unit(f.B))
+		fmt.Fprintf(&sb, "-ivy-text-gradient:-ivy-rect-gradient(%s%% %s%% %s%% %s%%", num(100*l), num(100*t), num(100*r), num(100*b))
 	default:
 		return "", false
 	}
@@ -1141,11 +1207,7 @@ func bulletChar(char, font string) (string, bool) {
 	if r == utf8.RuneError {
 		return "•", true
 	}
-	symbol := false
-	switch strings.ToLower(font) {
-	case "wingdings", "wingdings 2", "wingdings 3", "symbol", "webdings", "monotype sorts", "zapfdingbats":
-		symbol = true
-	}
+	symbol := symbolFont(font)
 	if r >= 0xf000 && r <= 0xf0ff {
 		r -= 0xf000
 		symbol = true

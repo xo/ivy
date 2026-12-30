@@ -13,6 +13,7 @@ import (
 	"github.com/xo/okage/roxmltree"
 
 	"github.com/xo/ivy/internal/display"
+	"github.com/xo/ivy/internal/layout"
 	"github.com/xo/ivy/internal/raster"
 )
 
@@ -626,11 +627,6 @@ func linearEnds(angle, w, h float64) (okage.Point, okage.Point) {
 		okage.PointFromXY(float32(cx+cos*half), float32(cy+sin*half))
 }
 
-// rectMargin is the size of the band around the box of a gradient of the
-// path "rect", in units of the box, that takes the color of the last stop.
-// A stroke or a path that goes out of the box draws there.
-const rectMargin = 1000
-
 // odfShader returns the shader of a path gradient of OpenDocument over the
 // box at x, y of the size w by h, as LibreOffice draws it. The path is
 // centered on the center of the focus, and the angle turns it. A radial
@@ -666,77 +662,17 @@ func (g *Gradient) odfShader(x, y, w, h float64, stops []okage.GradientStop) (ok
 }
 
 // rectMesh returns the shader of a gradient of the path "rect" over the
-// unit square, which ts maps onto the box. The focus is the rectangle from
-// l, t to r, b in the unit square. The first stop is on the edge of the
-// focus, and the last one on the edge of the box. A stop between them is on
-// the rectangle that is that fraction of the way from the focus to the box.
-// Lines from the corners of the focus to the corners of the box join the
-// four sides, as PowerPoint draws them. A gradient of the path "shape"
-// whose outline gives no mesh (shapeShader) is drawn as the path "rect".
-//
-// In each of the four parts between the focus and the box, the fraction is
-// linear in the distance from the side of the focus. A mesh of triangles
-// with a color at each corner then draws each band between two stops
-// exactly.
+// unit square, which ts maps onto the box, with the focus from l, t to r, b
+// in the unit square, as layout.RectMesh draws it. A gradient of the path
+// "shape" whose outline gives no mesh (shapeShader) is drawn as the path
+// "rect".
 func rectMesh(stops []Stop, l, t, r, b float64, ts okage.Transform) (okage.Shader, bool) {
-	if stops[0].Pos > 0 {
-		stops = append([]Stop{{Pos: 0, Color: stops[0].Color}}, stops...)
+	pos := make([]float64, len(stops))
+	colors := make([]okage.Color, len(stops))
+	for i, st := range stops {
+		pos[i], colors[i] = st.Pos, st.Color.Okage()
 	}
-	if last := stops[len(stops)-1]; last.Pos < 1 {
-		stops = append(stops[:len(stops):len(stops)], Stop{Pos: 1, Color: last.Color})
-	}
-	if l > r {
-		l, r = (l+r)/2, (l+r)/2
-	}
-	if t > b {
-		t, b = (t+b)/2, (t+b)/2
-	}
-	type pt struct{ x, y float64 }
-	at := func(p pt) okage.Point {
-		return okage.PointFromXY(float32(p.x), float32(p.y))
-	}
-	lerp := func(p, q pt, s float64) okage.Point {
-		return at(pt{p.x + (q.x-p.x)*s, p.y + (q.y-p.y)*s})
-	}
-	vertex := func(p okage.Point, c RGBA) okage.MeshVertex {
-		return okage.MeshVertex{Point: p, Color: c.Okage()}
-	}
-	// each side goes from the edge p to the edge q of the focus, and
-	// from the corner P to the corner Q of the box
-	sides := [4][4]pt{
-		{{l, t}, {r, t}, {0, 0}, {1, 0}},
-		{{r, t}, {r, b}, {1, 0}, {1, 1}},
-		{{r, b}, {l, b}, {1, 1}, {0, 1}},
-		{{l, b}, {l, t}, {0, 1}, {0, 0}},
-	}
-	tris := make([]okage.MeshTriangle, 0, 8*len(stops)+10)
-	first, last := stops[0].Color, stops[len(stops)-1].Color
-	// the focus takes the color of the first stop
-	tris = append(tris,
-		okage.MeshTriangle{vertex(at(pt{l, t}), first), vertex(at(pt{r, t}), first), vertex(at(pt{r, b}), first)},
-		okage.MeshTriangle{vertex(at(pt{l, t}), first), vertex(at(pt{r, b}), first), vertex(at(pt{l, b}), first)},
-	)
-	for _, sd := range sides {
-		p, q, cp, cq := sd[0], sd[1], sd[2], sd[3]
-		for i := range len(stops) - 1 {
-			s0, s1 := stops[i], stops[i+1]
-			a0, b0 := lerp(p, cp, s0.Pos), lerp(q, cq, s0.Pos)
-			a1, b1 := lerp(p, cp, s1.Pos), lerp(q, cq, s1.Pos)
-			tris = append(tris,
-				okage.MeshTriangle{vertex(a0, s0.Color), vertex(b0, s0.Color), vertex(b1, s1.Color)},
-				okage.MeshTriangle{vertex(a0, s0.Color), vertex(b1, s1.Color), vertex(a1, s1.Color)},
-			)
-		}
-		// the band out of the box takes the color of the last stop
-		const m = rectMargin
-		op := pt{cp.x + (cp.x-0.5)*2*m, cp.y + (cp.y-0.5)*2*m}
-		oq := pt{cq.x + (cq.x-0.5)*2*m, cq.y + (cq.y-0.5)*2*m}
-		tris = append(tris,
-			okage.MeshTriangle{vertex(at(cp), last), vertex(at(cq), last), vertex(at(oq), last)},
-			okage.MeshTriangle{vertex(at(cp), last), vertex(at(oq), last), vertex(at(op), last)},
-		)
-	}
-	return okage.NewMeshGradient(tris, ts)
+	return layout.RectMesh(pos, colors, l, t, r, b, ts)
 }
 
 // sigmaSteps is the number of the stops that ShadeStops puts between two

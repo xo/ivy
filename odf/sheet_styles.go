@@ -258,10 +258,12 @@ func odsBorder(s string) sheet.Border {
 	if b.Line == "" {
 		b.Line = "solid"
 	}
-	if b.Width > 0 && b.Width < 0.5 {
+	if b.Width > 0 && b.Width < 0.1 {
 		// LibreOffice writes a hairline of 0.06 points, which it prints
-		// as a thin line
-		b.Width = 0.5
+		// 0.1 points wide in the PDF files of
+		// libreoffice/ods/landscape-a4-table.ods and
+		// libreoffice/ods/landscape-letter-form.ods of the review
+		b.Width = 0.1
 	}
 	b.Width = math.Min(b.Width, 12)
 	return b

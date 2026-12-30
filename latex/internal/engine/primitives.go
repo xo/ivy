@@ -2028,9 +2028,13 @@ func (e *Engine) loadMore() {
 	e.prim("gotex@tightframe", func(e *Engine) { e.place(e.doTightFrame()) })
 	e.prim("framebox", func(e *Engine) { e.placeTabular(e.doFramebox()) }) // ivy: see ivy_tabular.go
 	// Text decorations: a rule under (\underline), through (\sout) or over the text.
-	e.prim("underline", func(e *Engine) { e.place(e.makeDeco('u')) })
-	e.prim("sout", func(e *Engine) { e.place(e.makeDeco('s')) })
-	e.prim("textoverline", func(e *Engine) { e.place(e.makeDeco('o')) })
+	//
+	// ivy: each one starts a paragraph in vertical mode, as \underline of
+	// LaTeX does with its $ and \sout of ulem with \leavevmode. Without it,
+	// \underline{Under} at the start of a paragraph was a line of its own.
+	e.prim("underline", func(e *Engine) { e.placeTabular(e.makeDeco('u')) })
+	e.prim("sout", func(e *Engine) { e.placeTabular(e.makeDeco('s')) })
+	e.prim("textoverline", func(e *Engine) { e.placeTabular(e.makeDeco('o')) })
 	// Phantom and smash boxes: reserve or suppress a box's dimensions.
 	e.prim("phantom", func(e *Engine) { e.place(e.makePhantom(phantomFull)) })
 	e.prim("hphantom", func(e *Engine) { e.place(e.makePhantom(phantomH)) })

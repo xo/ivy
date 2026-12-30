@@ -292,10 +292,10 @@ func (c *converter) shapeEMU(name string, def int, most float64) float64 {
 
 // floatsShape reports whether a shape in the group s floats on the page: a
 // shape in the text of the body, not in a footnote, a text box or a group
-// of shapes. A shape of a header or a footer without wrap, from its
-// paragraph, floats too, and takes no room in the text, as the text box of
-// the header of libreoffice/rtf/tdf107413.rtf in Word. Another shape stays
-// in its line.
+// of shapes. A shape of a header or a footer without wrap or behind the
+// text, from its paragraph, floats too, and takes no room in the text, as
+// the text box and the picture of the header of
+// libreoffice/rtf/tdf107413.rtf in Word. Another shape stays in its line.
 func (c *converter) floatsShape(s *state) bool {
 	if s.dest != destText || s.shapeGroup || c.inNote() {
 		return false
@@ -303,8 +303,15 @@ func (c *converter) floatsShape(s *state) bool {
 	if s.target == c.body {
 		return true
 	}
+	return c.marginBehind(s)
+}
+
+// marginBehind reports whether a shape in the group s is a shape of a
+// header or a footer from its paragraph, without wrap or behind the text.
+// Such a shape takes no room in the text, whatever its wrap.
+func (c *converter) marginBehind(s *state) bool {
 	_, by := c.origins()
-	return s.target.margin && c.shape.wr == 3 && by == originColumn
+	return s.target.margin && (c.shape.wr == 3 || c.shape.behind) && by == originColumn
 }
 
 // shapeParent returns the group around the current shape: the group of
@@ -349,6 +356,9 @@ func (c *converter) floatShape(parent *state) {
 	place := c.inline
 	switch {
 	case box && c.floatsShape(parent) && c.shapeInt("fPseudoInline", 0) == 0:
+		if parent.target != c.body && c.marginBehind(parent) {
+			sh.wr = 3
+		}
 		c.floatCSS(&s, float64(w)/20, float64(h)/20, sh.pic != "", float64(max(parent.par.before, 0))/20)
 		place = c.paraStart
 	case sh.pic != "":

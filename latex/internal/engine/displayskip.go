@@ -69,7 +69,21 @@ func (e *Engine) setNamedSkip(name string, g glueSpec) {
 // of a gather or an align as it sets an equation. top is the glue above the
 // first row: \baselineskip for a display that started in vertical mode, and
 // zero after text. A multline of pdfLaTeX has \jot more.
+//
+// ivy: amsmath sets \strut@ in each row (amsmath.sty, \align@preamble
+// and \gather@), so a row is at least .7\baselineskip high and
+// .3\baselineskip deep. Without it, two rows of a gather of 20pt rules
+// were 3.6pt closer than in pdfLaTeX.
 func (e *Engine) placeAlignmentDisplay(boxes []*boxNode, top int) {
+	if e.baselineskip > 0 {
+		h, d := int(0.7*float64(e.baselineskip)+0.5), int(0.3*float64(e.baselineskip)+0.5)
+		for _, b := range boxes {
+			if b == nil {
+				continue
+			}
+			b.height, b.depth = max(b.height, h), max(b.depth, d)
+		}
+	}
 	e.alignDisplay = true
 	e.ivy.alignTop = top
 	defer func() { e.alignDisplay = false }()
@@ -135,14 +149,20 @@ func (e *Engine) placeDisplay(boxes []*boxNode) {
 	// and contributes that box with the OUTER \baselineskip (tex.web:22602); \jot
 	// is what \displ@y's \openup adds inside it. So the glue above the first row
 	// is the ordinary one.
-	savedSkip := e.baselineskip
+	//
+	// ivy: \openup\jot adds \jot to \lineskip and \lineskiplimit too
+	// (plain.tex, \openup). So two rows taller than \baselineskip are
+	// \lineskip plus \jot apart, 4pt by default, as in pdfLaTeX.
+	savedSkip, savedLine, savedLimit := e.baselineskip, e.lineskip, e.lineskiplimit
 	first := true
 	for _, b := range boxes {
 		if b == nil {
 			continue
 		}
 		if !first {
-			e.baselineskip = savedSkip + e.jotSkip()
+			jot := e.jotSkip()
+			e.baselineskip = savedSkip + jot
+			e.lineskip, e.lineskiplimit = savedLine+jot, savedLimit+jot
 			// ivy: the rows of a display break as \interdisplaylinepenalty says,
 			// 10000 with amsmath.
 			if p := e.namedInt("interdisplaylinepenalty"); p != 0 {
@@ -152,7 +172,7 @@ func (e *Engine) placeDisplay(boxes []*boxNode) {
 		e.appendToPage(b)
 		first = false
 	}
-	e.baselineskip = savedSkip
+	e.baselineskip, e.lineskip, e.lineskiplimit = savedSkip, savedLine, savedLimit
 	// ivy: and \postdisplaypenalty below the display (tex.web §1205).
 	if p := e.namedInt("postdisplaypenalty"); p != 0 {
 		e.mvl = append(e.mvl, penaltyNode{penalty: p})

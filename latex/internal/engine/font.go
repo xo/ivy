@@ -392,6 +392,13 @@ func ptToSP(pt float64) int { return int(pt*float64(unity) + 0.5) }
 
 func (o *OpenTypeFont) charDimsSP(r rune) (int, int, int) {
 	w, h, d := o.CharDims(r)
+	// ivy: the TFM gives the height and the depth that pdfLaTeX reads, where
+	// it can (tfm_face.go). The outline of the OpenType file reaches higher:
+	// "A system" is 7.16pt high in it and 6.83pt high in the TFM, so the
+	// line after a tall display was a third of a point too low.
+	if th, td, ok := o.tfmHeightDepth(r); ok {
+		return ptToSP(w), th, td
+	}
 	return ptToSP(w), ptToSP(h), ptToSP(d)
 }
 

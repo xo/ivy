@@ -542,9 +542,18 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 		// its descent, as the line of an empty paragraph of Word does
 		// (D52). A line that passes the bottom records its descent, and
 		// the parents subtract it in their own checks, see
-		// blockInFlowLayout.
-		descentOverflow := pageOverflow && isStr(box.Style.Get("page_overflow"), "descent")
+		// blockInFlowLayout. With 'baseline', any line fits when its
+		// baseline is on the page, see lineBelowBaseline.
+		overflowMode := box.Style.Get("page_overflow")
+		baselineOverflow := pageOverflow && isStr(overflowMode, "baseline")
+		descentOverflow := baselineOverflow || pageOverflow && isStr(overflowMode, "descent")
 		descent := -1.0
+		lineOverflow := func() float64 {
+			if baselineOverflow {
+				return lineBelowBaseline(line)
+			}
+			return lineDescent(box, line)
+		}
 		// Port: upstream has no -ivy-line-multiple. With 'last', a line
 		// fits when it passes the bottom of the page by up to the extra
 		// space below its text, and then loses that space, as the last
@@ -561,7 +570,7 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 				return true
 			}
 			if descent < 0 {
-				descent = lineDescent(box, line)
+				descent = lineOverflow()
 			}
 			return lc.overflowsPage(bottomSpace, positionY-descent)
 		}
@@ -742,7 +751,7 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 		}
 		if descentOverflow && lc.overflowsPage(bottomSpace, newPositionY+offsetY) {
 			if descent < 0 {
-				descent = lineDescent(box, line)
+				descent = lineOverflow()
 			}
 			line.ownExtra().pageOverflow = descent
 		}
@@ -763,6 +772,16 @@ func lineboxLayout(lc *layoutContext, box *Box, index int, child *Box, newChildr
 // a block, and box has -ivy-orphans-widows: browser. See getNextLinebox.
 func phantomLine(box, line *Box) bool {
 	return widowsBrowser(box.Style) && line.Height == 0 && isPhantomLinebox(line)
+}
+
+// lineBelowBaseline returns the distance from the baseline of line to the
+// bottom of the line, for -ivy-page-overflow: baseline. Publisher sets a
+// line in a frame when its baseline is in the frame: the fifth line of 12
+// points of the frames of the story "Strictly Jazz" on page 1 of
+// poi/pub/sample-newsletter.pub passes the bottom of its frame by 0.9
+// points.
+func lineBelowBaseline(line *Box) float64 {
+	return max(0, line.Height-line.Baseline)
 }
 
 // lineDescent returns the descent of a line box of box for

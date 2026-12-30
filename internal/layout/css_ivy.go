@@ -18,7 +18,8 @@
 //     letters or digits, see text_autospace.go.
 //   - -ivy-page-overflow lets the last line of a page, when it has no
 //     text, pass the bottom of the page by up to its descent, see
-//     lineboxLayout (D52).
+//     lineboxLayout (D52). With 'baseline', any last line can pass the
+//     bottom of the page when its baseline is on the page.
 //   - -ivy-line-numbers draws the numbers of the lines of a section in
 //     the margin, see numberLines (D56).
 //   - -ivy-line-multiple puts the line gap of a single line above the
@@ -238,7 +239,8 @@ var ivyProperties = map[string]bool{
 }
 
 // validateTextGradient validates -ivy-text-gradient: 'none', or a
-// linear-gradient() or a radial-gradient(). The layout fills the glyphs of
+// linear-gradient(), a radial-gradient() or an -ivy-rect-gradient() (see
+// RectGradient). The layout fills the glyphs of
 // a text with the gradient, stretched over the box of the text of each line
 // that has the gradient: from the start of its first such text to the end
 // of its last, and over the height of the line box. The property is
@@ -246,6 +248,9 @@ var ivyProperties = map[string]bool{
 var validateTextGradient = singleToken(func(token tinycss2.Node, baseURL string) (Value, error) {
 	if getKeyword(token) == "none" {
 		return Tuple{String("none"), nil}, nil
+	}
+	if g, ok := parseRectGradient(token); ok {
+		return Tuple{String("-ivy-rect-gradient"), g}, nil
 	}
 	image, err := getImage(token, baseURL)
 	if err != nil {
@@ -277,13 +282,16 @@ var validateStaticTop = singleKeyword(func(keyword string) bool {
 	return keyword == "auto" || keyword == "block"
 })
 
-// validatePageOverflow validates -ivy-page-overflow: 'none' or 'descent'.
-// With 'descent', the last line of a page can pass the bottom of the page
-// by up to its descent when it has no text, as the line of an empty
-// paragraph or of a paragraph of spaces, see lineDescent. Word keeps such
-// a line on the page (D52). The property is inherited.
+// validatePageOverflow validates -ivy-page-overflow: 'none', 'descent' or
+// 'baseline'. With 'descent', the last line of a page can pass the bottom
+// of the page by up to its descent when it has no text, as the line of an
+// empty paragraph or of a paragraph of spaces, see lineDescent. Word keeps
+// such a line on the page (D52). With 'baseline', the last line of a page
+// stays on the page when its baseline is on the page, as Publisher sets
+// the last line of a frame, see lineBelowBaseline. The property is
+// inherited.
 var validatePageOverflow = singleKeyword(func(keyword string) bool {
-	return keyword == "none" || keyword == "descent"
+	return keyword == "none" || keyword == "descent" || keyword == "baseline"
 })
 
 // validateLineNumbers validates -ivy-line-numbers: 'none', or the distance
@@ -782,16 +790,21 @@ func computeWrapFlow(style *Style, name string, value Value) Value {
 const maxWrapShapePoints = 1024
 
 // validateWrapShape validates -ivy-wrap-shape: 'none', or a polygon of at
-// least 3 points, such as 'polygon(0 0, 10px 0, 10px 20px)'. Each point is
-// a length from the left and a length from the top of the border box of
-// the float, and a length can be negative. A percentage is of the width of
-// the border box for the first length of a point, and of its height for
-// the second. The value is a tuple of the lengths, two for each point. The
-// property applies to a float with -ivy-wrap-flow, and is not inherited
-// (D63).
+// least 3 points, such as 'polygon(0 0, 10px 0, 10px 20px)', and the
+// optional keyword 'line' after it. Each point is a length from the left
+// and a length from the top of the border box of the float, and a length
+// can be negative. A percentage is of the width of the border box for the
+// first length of a point, and of its height for the second. The value is
+// a tuple of the lengths, two for each point, and then 'line' when the
+// value has it. The property applies to a float with -ivy-wrap-flow, and
+// is not inherited (D63).
 func validateWrapShape(tokens []tinycss2.Node, _ string) (Value, error) {
 	if getSingleKeyword(tokens) == "none" {
 		return String("none"), nil
+	}
+	line := false
+	if len(tokens) == 2 && getKeyword(tokens[1]) == "line" {
+		tokens, line = tokens[:1], true
 	}
 	if len(tokens) != 1 {
 		return nil, nil
@@ -818,6 +831,9 @@ func validateWrapShape(tokens []tinycss2.Node, _ string) (Value, error) {
 			out = append(out, length)
 		}
 	}
+	if line {
+		out = append(out, String("line"))
+	}
 	return out, nil
 }
 
@@ -830,6 +846,10 @@ func computeWrapShape(style *Style, name string, value Value) Value {
 	}
 	out := make(Tuple, len(t))
 	for i, v := range t {
+		if i == len(t)-1 && isStr(v, "line") {
+			out[i] = v
+			continue
+		}
 		d, ok := v.(Dimension)
 		if !ok {
 			return String("none")

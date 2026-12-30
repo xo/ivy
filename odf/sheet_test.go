@@ -119,7 +119,7 @@ func TestSheetHTML(t *testing.T) {
 		`<td class="c">Item</td><td class="n c">1,250.50</td><td></td></tr><tr><td class="c">Item</td><td class="n c">1,250.50</td>`,
 		`<td class="s2 c">a <span style="font-family:&#34;Liberation Sans&#34;, sans-serif;font-size:10pt;font-style:italic;color:#ff0000;">red</span> word</td>`,
 		`<td class="n c">TRUE</td><td class="n c">0.5</td>`,
-		"td.s1{font-family:\"Liberation Sans\", sans-serif;font-size:14pt;font-weight:bold;background-color:#ffcc00;border-top:0.5pt solid #000000;",
+		"td.s1{font-family:\"Liberation Sans\", sans-serif;font-size:14pt;font-weight:bold;background-color:#ffcc00;border-top:0.1pt solid #000000;",
 		"border:0.5pt solid #cccccc;-ivy-stroke-adjust:pixels;",
 	} {
 		if !strings.Contains(doc, want) {

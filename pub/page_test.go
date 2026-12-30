@@ -639,3 +639,15 @@ func TestSpaceAfterMargins(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// TestOverflowBaselines checks that the last line of a frame of a flow
+// stays in the frame when its baseline is in the frame.
+func TestOverflowBaselines(t *testing.T) {
+	doc := `<html><head><style>p { margin: 0 }</style></head><body><p>a</p></body></html>`
+	want := `<html><head><style>p { margin: 0 }
+html { -ivy-page-overflow: baseline }
+</style></head><body><p>a</p></body></html>`
+	if got := overflowBaselines(doc); got != want {
+		t.Errorf("got %s", got)
+	}
+}

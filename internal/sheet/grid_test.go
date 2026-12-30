@@ -160,9 +160,8 @@ func TestEdges(t *testing.T) {
 	}
 }
 
-// TestHairBorder checks that a hair border of Excel keeps its width of one
-// dot, and that the border of another program is at least half a point
-// wide.
+// TestHairBorder checks that a hair border keeps its width: Excel prints
+// it one dot wide, and LibreOffice prints its hairline 0.1 points wide.
 func TestHairBorder(t *testing.T) {
 	hair := Border{Width: 0.12, Line: "solid"}
 	for _, excel := range []bool{true, false} {
@@ -173,10 +172,7 @@ func TestHairBorder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "border-top:0.5pt solid"
-		if excel {
-			want = "border-top:0.12pt solid"
-		}
+		want := "border-top:0.12pt solid"
 		if doc := document(t, src, 0); !strings.Contains(doc, want) {
 			t.Errorf("excel %v: expected %q in:\n%s", excel, want, doc)
 		}

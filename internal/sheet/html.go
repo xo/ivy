@@ -229,6 +229,10 @@ type writer struct {
 	shifts []string
 	// running is the range of the rows that the writer writes (edges).
 	running Range
+	// below is the first row that shows after the print titles while the
+	// writer writes the titles in the head of a table of Excel, or -1
+	// (titleStyle).
+	below int
 	// rowFonts holds the fonts of the lines of normal height of the cells
 	// of the row that the writer writes, and rowWraps the texts of its
 	// cells that wrap. lineSets holds the sets of these fonts of the rows,
@@ -263,6 +267,9 @@ type derivedKey struct {
 	// edges are the styles of the cells at the right and at the bottom
 	// of a merged cell, plus 1, or 0 (mergeStyle)
 	edges [2]int
+	// bottom is the border that the bottom of a cell of the print titles
+	// takes from the row below them (titleStyle)
+	bottom Border
 }
 
 // newWriter returns the writer of sh.
@@ -277,6 +284,7 @@ func newWriter(ctx context.Context, wb *Workbook, sh *Sheet, lim ivy.Limits) *wr
 		rowBreaks: make(map[int]bool),
 		colBreaks: make(map[int]bool),
 		dataEnd:   -1,
+		below:     -1,
 	}
 	if sh.RightToLeft && len(wb.Styles) > 0 {
 		// Excel draws the left border of a cell at its right in a sheet
@@ -1251,10 +1259,15 @@ func (w *writer) css(b *strings.Builder) {
 	b.WriteString("html,body{margin:0;padding:0}\n")
 	b.WriteString("table.sh{table-layout:fixed;border-collapse:collapse;border-spacing:0;")
 	fontCSS(b, def.Font, def.Font, s)
-	if w.wb.Excel {
-		// Excel prints at a page break only the borders that the cells on
-		// each side of the break hold
-		b.WriteString("-ivy-break-borders:cell;")
+	// Excel and LibreOffice print at a page break only the borders that
+	// the cells on each side of the break hold. The probe brk.xlsx of
+	// round 31 of the review prints so in Excel 2024, and in LibreOffice
+	// once it is saved as ods.
+	b.WriteString("-ivy-break-borders:cell;")
+	if f := w.frame(); f > 0 {
+		// the layout draws the border of the table on each page
+		// (breakEdges)
+		b.WriteString("border:" + pt(f) + " solid #000000;")
 	}
 	if w.sh.Page.CenterH {
 		b.WriteString("margin-left:auto;margin-right:auto;")
@@ -1624,15 +1637,11 @@ func wraps(st *Style) bool {
 
 // borderWidth returns the width in points of the border bd at the scale
 // s: at least half a point, so that a border shows at a small scale. A
-// border of Excel thinner than half a point keeps its width: Excel prints
-// the hair borders of poi/xls/landscape-a4-drawing.xls one dot wide, 0.12
-// points.
+// border thinner than half a point keeps its width: Excel prints the hair
+// borders of poi/xls/landscape-a4-drawing.xls one dot wide, 0.12 points,
+// and LibreOffice prints its hairlines 0.1 points wide (odf).
 func (w *writer) borderWidth(bd Border, s float64) float64 {
-	low := 0.5
-	if w.wb.Excel {
-		low = min(low, bd.Width)
-	}
-	width := max(bd.Width*s, low)
+	width := max(bd.Width*s, min(0.5, bd.Width))
 	if bd.Line == "double" {
 		width = max(width, 2.25*s)
 	}
@@ -1831,8 +1840,11 @@ func (w *writer) tableOf(r Range, band []int, titles bool) error {
 		if hasTitles {
 			var rec tableSpan
 			w.rec = &rec
+			if w.wb.Excel {
+				w.below = w.nextShown(head.Row1 + 1)
+			}
 			err := w.rows(head, band, false)
-			w.rec = nil
+			w.rec, w.below = nil, -1
 			if err != nil {
 				return err
 			}
@@ -1901,6 +1913,9 @@ func (w *writer) gridShift(name string, span *tableSpan) {
 			top = span.rows[0].top
 		}
 	}
+	if f := w.frame(); f > 0 {
+		top, left = max(top, f), max(left, f)
+	}
 	if w.sh.Page.CenterV {
 		top = 0
 	}
@@ -1918,8 +1933,22 @@ func (w *writer) gridShift(name string, span *tableSpan) {
 }
 
 // headingBorder is the width in points of the lines around the headings of
-// the rows and the columns.
-const headingBorder = 0.75
+// the rows and the columns, and of the frame of a page (frame): 8 dots of
+// 600 dots per inch, as Excel 2024 prints the probe c191-hd.xlsx of round
+// 32 of the review.
+const headingBorder = 0.96
+
+// frame returns the width in points of the frame that Excel prints around
+// the cells of each page of a sheet that prints its gridlines or its
+// headings, or 0. The frame has the width of the lines of the headings,
+// and its middle is on the outer gridlines, as the sheets of
+// c191-hd.xlsx print with headings, with gridlines and with both.
+func (w *writer) frame() float64 {
+	if !w.wb.Excel || (!w.sh.Gridlines && !w.sh.Headings) {
+		return 0
+	}
+	return max(0.5, headingBorder*w.scale)
+}
 
 // columnHeadings writes the row of the headings of the columns of band,
 // after the corner above the headings of the rows.
@@ -2258,6 +2287,14 @@ func (w *writer) cells(i int, row *Row, band []int, cover []*mergeState, text []
 		res := w.cond[[2]int{srcRow, srcCol}]
 		if res != nil {
 			style = w.derive(style, res)
+		}
+		if last := i; w.below >= 0 {
+			if m != nil {
+				last = min(m.m.Row1, MaxRows-1)
+			}
+			if last == w.sh.TitleRows.Last {
+				style = w.titleStyle(style, srcCol)
+			}
 		}
 		imgs := w.imagesAt(i, k, band, m)
 		hasText := cell != nil && (cell.Text != "" || len(cell.Runs) > 0)
@@ -2679,6 +2716,51 @@ func (w *writer) mergeStyle(style, right, bottom int) int {
 func iconSize(h float64) float64 { return max(1, min(h-2, 12)) }
 
 func iconRoom(h float64) float64 { return iconSize(h) + 1.5 }
+
+// titleStyle returns the style of a cell of the last row of the print
+// titles in the column c, in the head of a table: Excel prints at the
+// bottom of the titles on each page the line that they share with the row
+// below them in the sheet, the wider of the bottom border of the cell and
+// the top border of the cell below (w.below). Then it prints the top
+// border of the first row of the page over that line. The probes
+// c191-pt.xlsx and c191-pt2.xlsx of round 32 of the review print so in
+// Excel 2024. LibreOffice prints only the bottom border of the titles.
+func (w *writer) titleStyle(style, c int) int {
+	st := w.style(style)
+	row := w.sh.row(w.below)
+	top := w.style(w.cellStyle(row, row.cell(c), c)).Borders[0]
+	own := st.Borders[2]
+	if top.Width <= 0 || (own.Width > 0 && w.borderWidth(top, 1) <= w.borderWidth(own, 1)) {
+		return style
+	}
+	k := derivedKey{style: style, bottom: top}
+	if i, ok := w.derived[k]; ok {
+		return i
+	}
+	if len(w.extra) >= maxDerived {
+		return style
+	}
+	if w.derived == nil {
+		w.derived = map[derivedKey]int{}
+	}
+	joined := *st
+	joined.Borders[2] = top
+	w.extra = append(w.extra, joined)
+	i := max(1, len(w.wb.Styles)) + len(w.extra) - 1
+	w.derived[k] = i
+	return i
+}
+
+// nextShown returns the first row from i on that shows, among the next 64
+// rows, or -1.
+func (w *writer) nextShown(i int) int {
+	for n := 0; n < 64 && i < MaxRows; n, i = n+1, i+1 {
+		if w.rowHeight(w.sh.row(i)) > 0 {
+			return i
+		}
+	}
+	return -1
+}
 
 // maxDerived is the number of the styles that the conditional formats of
 // a sheet make.

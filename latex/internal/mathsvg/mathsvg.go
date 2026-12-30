@@ -126,7 +126,7 @@ func parse(data []byte) (prog *program, err error) {
 	}
 	var opts []texmath.Option
 	if f.Describe().Family == "Latin Modern Math" {
-		opts = subscriptsOfTeX
+		opts = metricsOfTeX
 	}
 	// The driver draws with a face of its own. Without it, it draws the
 	// outlines that the box gives.
@@ -146,19 +146,36 @@ const (
 	// texSubDrop is sub_drop, \fontdimen19 of cmsy7, at the size of the
 	// script: 0.5pt at 7pt.
 	texSubDrop = 71
+	// texOpHeight is the height plus the depth of the box of \sum in
+	// cmex10.
+	texOpHeight = 1600
+	// texUpperGap is big_op_spacing1, \fontdimen9 of cmex10: the least gap
+	// between a large operator and its upper limit.
+	texUpperGap = 111
+	// texUpperRise is big_op_spacing3, \fontdimen11 of cmex10: the least
+	// rise of the baseline of an upper limit over a large operator.
+	texUpperRise = 200
 )
 
-// subscriptsOfTeX gives Latin Modern Math the shifts of a subscript of
-// pdfTeX. Latin Modern Math gives SubscriptShiftDown the value of sub2 of
+// metricsOfTeX gives Latin Modern Math the shifts of a subscript and the
+// boxes of the large operators of pdfTeX. Latin Modern Math gives SubscriptShiftDown the value of sub2 of
 // cmsy10, 0.247em, which TeX takes only when a superscript is also there.
 // TeX takes sub1, 0.15em, for a subscript alone, so K_n of pdfLaTeX has its
 // n 1pt higher. Latin Modern Math also gives SubscriptBaselineDropMin
 // 0.2em, where TeX drops a subscript 0.5pt below the depth of a nucleus
 // that is not one character (okage D103).
-var subscriptsOfTeX = []texmath.Option{
+//
+// pdfTeX takes the box of a large operator in display style from cmex10,
+// 1.6em high for \sum, and the gaps of its limits from \fontdimen9 and
+// \fontdimen11 of cmex10. Latin Modern Math has a smaller box and gives the
+// two gaps in the other order (okage D116 and D128).
+var metricsOfTeX = []texmath.Option{
 	texmath.WithMathConstant(gofont.SubscriptShiftDown, texSub1),
 	texmath.WithSubSupShiftDown(texSub2),
 	texmath.WithMathConstant(gofont.SubscriptBaselineDropMin, texSubDrop),
+	texmath.WithDisplayOperatorHeight(texOpHeight),
+	texmath.WithMathConstant(gofont.UpperLimitGapMin, texUpperGap),
+	texmath.WithMathConstant(gofont.UpperLimitBaselineRiseMin, texUpperRise),
 }
 
 // WithScriptSpace returns a renderer that puts space points after each

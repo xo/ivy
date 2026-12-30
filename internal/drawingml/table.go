@@ -7,6 +7,7 @@ import (
 
 	"github.com/xo/okage"
 	"github.com/xo/okage/roxmltree"
+	"github.com/xo/okage/svg"
 )
 
 // The limits of a table.
@@ -458,6 +459,10 @@ type Table struct {
 	Fill Paint
 	// RTL puts the first column on the right, as a:tblPr rtl does.
 	RTL bool
+
+	// fonts is TextBody.Fonts of the text of the cells, which a Scene
+	// sets on a copy of the table.
+	fonts *svg.FontDatabase
 }
 
 // TableRow is a row of a table.
@@ -536,7 +541,9 @@ func (s *Scene) AddTable(tab *Table, w, h float64, m okage.Transform, theme *The
 		}
 		tab = &cp
 	}
-	doc, pageW, page := tab.html(w, h, theme)
+	withFonts := *tab
+	withFonts.fonts = s.fontDB()
+	doc, pageW, page := withFonts.html(w, h, theme)
 	s.AddHTML(doc, pageW, page, m)
 }
 
@@ -688,6 +695,12 @@ span.b { display: inline-block; text-indent: 0; white-space: pre; line-height: 0
 			least := 0.0
 			if cellHeight && rows == 1 {
 				least = max(r.Height-c.Insets[1]-c.Insets[3], 0)
+			}
+			if tab.fonts != nil && c.Text != nil && c.Text.Fonts == nil {
+				cell, body := *c, *c.Text
+				body.Fonts = tab.fonts
+				cell.Text = &body
+				c = &cell
 			}
 			writeCell(&sb, c, cw, ch, least, edges[ri][i], theme)
 		}

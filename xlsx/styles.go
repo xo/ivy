@@ -359,21 +359,23 @@ func (s *styles) fill(n roxmltree.Node) color.NRGBA {
 // borderStyles maps the styles of the borders of SpreadsheetML to a width
 // in points and a line of CSS. Excel 2024 prints a hair border one dot of
 // 600 dots per inch wide and solid, as the sheet "hair" of c105-grid.xlsx
-// of the review shows.
+// of the review shows, and a thin, a medium and a thick border 8, 16 and
+// 24 dots wide, as the probes c191-pt.xlsx and c191-hd.xlsx of round 32
+// show (D118).
 var borderStyles = map[string]sheet.Border{
 	"hair":             {Width: 0.12, Line: "solid"},
-	"thin":             {Width: 0.75, Line: "solid"},
-	"medium":           {Width: 1.5, Line: "solid"},
-	"thick":            {Width: 2.25, Line: "solid"},
-	"dashed":           {Width: 0.75, Line: "dashed"},
-	"dotted":           {Width: 0.75, Line: "dotted"},
+	"thin":             {Width: 0.96, Line: "solid"},
+	"medium":           {Width: 1.92, Line: "solid"},
+	"thick":            {Width: 2.88, Line: "solid"},
+	"dashed":           {Width: 0.96, Line: "dashed"},
+	"dotted":           {Width: 0.96, Line: "dotted"},
 	"double":           {Width: 2.25, Line: "double"},
-	"mediumDashed":     {Width: 1.5, Line: "dashed"},
-	"dashDot":          {Width: 0.75, Line: "dashed"},
-	"mediumDashDot":    {Width: 1.5, Line: "dashed"},
-	"dashDotDot":       {Width: 0.75, Line: "dashed"},
-	"mediumDashDotDot": {Width: 1.5, Line: "dashed"},
-	"slantDashDot":     {Width: 1.5, Line: "dashed"},
+	"mediumDashed":     {Width: 1.92, Line: "dashed"},
+	"dashDot":          {Width: 0.96, Line: "dashed"},
+	"mediumDashDot":    {Width: 1.92, Line: "dashed"},
+	"dashDotDot":       {Width: 0.96, Line: "dashed"},
+	"mediumDashDotDot": {Width: 1.92, Line: "dashed"},
+	"slantDashDot":     {Width: 1.92, Line: "dashed"},
 }
 
 // border reads a border element.

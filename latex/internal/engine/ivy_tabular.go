@@ -8,11 +8,14 @@
 //
 // \fbox and \framebox open with \leavevmode too (latex.ltx), so a frame
 // after a blank line is indented. The engine put it at the left margin.
+//
+// \underline of LaTeX opens with $, and \sout of ulem with \leavevmode, so
+// they start a paragraph too. The engine also places \textoverline here.
 
 package engine
 
-// placeTabular places the box of a tabular, tabular* or tabularx, and the
-// frame of \fbox or \framebox.
+// placeTabular places the box of a tabular, tabular* or tabularx, the frame
+// of \fbox or \framebox, and the box of a decoration such as \underline.
 func (e *Engine) placeTabular(n node) {
 	if e.inBody && !e.inPar && !e.restrictedH {
 		e.leaveVMode()

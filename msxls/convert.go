@@ -118,22 +118,24 @@ var (
 // borderStyles are the widths in points and the lines of the styles of a
 // border (MS-XLS 2.5.11). Excel 2024 prints a hair border one dot of 600
 // dots per inch wide, as the borders of poi/xls/landscape-a4-drawing.xls
-// show.
+// show, and a thin, a medium and a thick border 8, 16 and 24 dots wide, as
+// the probes c191-pt.xlsx and c191-hd.xlsx of round 32 of the review show
+// (D118).
 var borderStyles = [14]sheet.Border{
 	{},
-	{Width: 0.75, Line: "solid"},
-	{Width: 1.5, Line: "solid"},
-	{Width: 0.75, Line: "dashed"},
-	{Width: 0.75, Line: "dotted"},
-	{Width: 2.25, Line: "solid"},
+	{Width: 0.96, Line: "solid"},
+	{Width: 1.92, Line: "solid"},
+	{Width: 0.96, Line: "dashed"},
+	{Width: 0.96, Line: "dotted"},
+	{Width: 2.88, Line: "solid"},
 	{Width: 2.25, Line: "double"},
 	{Width: 0.12, Line: "solid"},
-	{Width: 1.5, Line: "dashed"},
-	{Width: 0.75, Line: "dashed"},
-	{Width: 1.5, Line: "dashed"},
-	{Width: 0.75, Line: "dotted"},
-	{Width: 1.5, Line: "dotted"},
-	{Width: 1.5, Line: "dashed"},
+	{Width: 1.92, Line: "dashed"},
+	{Width: 0.96, Line: "dashed"},
+	{Width: 1.92, Line: "dashed"},
+	{Width: 0.96, Line: "dotted"},
+	{Width: 1.92, Line: "dotted"},
+	{Width: 1.92, Line: "dashed"},
 }
 
 // border returns the border of the style dg and the color icv.

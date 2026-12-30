@@ -135,6 +135,9 @@ type shapedRun struct {
 	// ascent and descent are the metrics of the face, in em, and gap is
 	// its line gap, for -ivy-line-normal.
 	ascent, descent, gap float64
+	// upem is the number of units in the em of the face, or 0 for no face,
+	// for freetypeScale.
+	upem float64
 }
 
 // shapedGlyph is a glyph of a run, in the order of the run, which is the
@@ -400,7 +403,7 @@ func (fc *FontConfiguration) shapeTextIn(text, before, after string, style *Styl
 			// scale is the scale of the width of the face, which the
 			// advances and the offsets take (D110).
 			scale := m.widthScale(id)
-			run := shapedRun{id: id, hasID: true, widthScale: scale, ascent: ascent, descent: descent, gap: gap}
+			run := shapedRun{id: id, hasID: true, widthScale: scale, ascent: ascent, descent: descent, gap: gap, upem: upem}
 			if cap(glyphs)-len(glyphs) < len(out.Glyphs) {
 				glyphs = make([]shapedGlyph, 0, max(len(out.Glyphs), len(runes)+off-input.RunStart))
 			}
@@ -468,7 +471,7 @@ func (fc *FontConfiguration) shapeTextIn(text, before, after string, style *Styl
 		}
 		if !covered {
 			if len(s.runs) == 0 {
-				s.runs = append(s.runs, shapedRun{id: primaryID, hasID: true, ascent: s.ascent, descent: s.descent, gap: s.gap})
+				s.runs = append(s.runs, shapedRun{id: primaryID, hasID: true, ascent: s.ascent, descent: s.descent, gap: s.gap, upem: float64(primary.Upem())})
 			}
 			byRune[i] = textCluster{start: runeToByte[i], end: runeToByte[i+1], runeStart: int32(i), r: r}
 			found[i] = true
@@ -688,6 +691,9 @@ type TextLayout struct {
 
 	fc       *FontConfiguration
 	fontSize float64
+	// browser is true with -ivy-line-normal: browser. The advances then
+	// take the scale of FreeType (pixels).
+	browser bool
 	// grid is the length of -ivy-advance-grid, in pixels, or 0 for none.
 	grid float64
 	// width is the width of pango_layout_set_width, in units of Pango, or
@@ -721,6 +727,7 @@ func (l *TextLayout) setup(style *Style) {
 	l.FirstLineDirection = 0
 	l.fc = fontConfigOf(style)
 	l.fontSize = num(style.Get("font_size"))
+	l.browser = isStr(style.Get("line_normal"), "browser")
 	l.grid = 0
 	// Port: upstream has no -ivy-advance-grid.
 	if g := style.Get("advance_grid"); !isStr(g, "none") {
@@ -928,7 +935,37 @@ func (l *TextLayout) advance(i int, x float64, sp textSpacing) float64 {
 		next := (math.Floor(x/l.tabWidth+1e-9) + 1) * l.tabWidth
 		return next - x
 	}
-	return l.gridAdvance(c.advance*l.fontSize) + l.clusterSpacing(i, sp)
+	return l.pixels(c.advance, c.run) + l.clusterSpacing(i, sp)
+}
+
+// pixels returns the advance a in em of a glyph or a cluster of the run
+// with the index run, in pixels, as gridAdvance rounds it. With
+// -ivy-line-normal: browser, the advance takes the scale of FreeType
+// (freetypeScale).
+func (l *TextLayout) pixels(a float64, run int32) float64 {
+	px := a * l.fontSize
+	if l.browser && int(run) < len(l.shaped.runs) && run >= 0 {
+		px *= freetypeScale(l.fontSize, l.shaped.runs[run].upem)
+	}
+	return l.gridAdvance(px)
+}
+
+// freetypeScale returns the ratio of the advances of FreeType to the exact
+// advances, for a face with upem units in its em at the size of size
+// pixels. Chromium on Linux takes the advances of the glyphs from
+// FreeType, which scales the units of the face with a number of 16.16 bits
+// (x_scale of FT_Size_Metrics), rounded. A face of 2048 units at 15px has
+// an exact scale, and a face of 1000 units, such as FreeSerif, has a scale
+// 7 millionths too large. Chromium rounds up the width of each piece of a
+// line to 1/64 pixel (browserWidth), so this error moves a piece whose
+// exact width is a whole unit to the next unit. The PDF files of calibre
+// show it on page 65 of idpf/epub/accessible-epub-3.epub.
+func freetypeScale(size, upem float64) float64 {
+	s := math.Round(size * 64)
+	if upem <= 0 || s <= 0 {
+		return 1
+	}
+	return math.Round(s*65536/upem) * upem / (s * 65536)
 }
 
 // gridAdvance returns an advance in pixels rounded to the nearest multiple
@@ -1007,8 +1044,9 @@ loop:
 		}
 		// Port: Pango sums advances in whole units of Pango, and truncates
 		// the width. The port sums exact advances, and truncates the sum
-		// too, so that a line as wide as the width fits.
-		if limit >= 0 && !overflow && !isWhite(c.r) && int64(math.Floor(x*pangoScale)) > limit {
+		// too, so that a line as wide as the width fits. A browser rounds
+		// the text up to its layout unit (browserWidth).
+		if limit >= 0 && !overflow && !isWhite(c.r) && pastLimit(x, limit, browser) {
 			switch {
 			case l.wrapChar && i > 0:
 				end, next, hasNext = i, s.start(c), true
@@ -1242,7 +1280,7 @@ func (line *TextLine) GlyphRuns() []GlyphRun {
 			if gc != lastCluster && lastCluster >= 0 {
 				x += l.clusterSpacing(lastCluster, sp)
 			}
-			advance := l.gridAdvance(g.advance * l.fontSize)
+			advance := l.pixels(g.advance, int32(i))
 			if c.r == '\t' {
 				advance = l.advance(gc, x, sp)
 			}
@@ -1398,7 +1436,47 @@ func lineSize(line *TextLine, style *Style) (width, height float64) {
 	if letterSpacing := style.Get("letter_spacing"); !isStr(letterSpacing, "normal") {
 		width += num(letterSpacing)
 	}
+	if style != nil && isStr(style.Get("line_normal"), "browser") {
+		width = browserWidth(width)
+	}
 	return width, height
+}
+
+// browserWidth returns the width w of a text in pixels as Chromium gives
+// it to the line, with -ivy-line-normal: browser: rounded up to its layout
+// unit, 1/64 pixel. Chromium rounds up the width of each piece of text of
+// a line, the text of one element on one line, and the next piece starts
+// there. The PDF files of calibre show it on page 65 of
+// idpf/epub/accessible-epub-3.epub on A4: the space before a word of code
+// and the last letter of the code are each 1/64 pixel wider than the sum
+// of their advances, so the line is 698.03px wide and "to" goes to the
+// next line. A sum less than 1/1000 of the unit past a whole unit, which
+// the float arithmetic gives, stays at that unit.
+func browserWidth(w float64) float64 {
+	return math.Ceil(w/layoutUnit-1e-3) * layoutUnit
+}
+
+// browserLimit returns the width that a line of text can take in a
+// browser, with -ivy-line-normal: browser, where width pixels are left:
+// width rounded down to the layout unit of Chromium, 1/64 pixel. A width
+// less than 1/1024 pixel below a unit, which the float arithmetic of the
+// margins gives, such as 697.9999px on A4, keeps that unit.
+func browserLimit(width float64) float64 {
+	if math.IsInf(width, 0) || math.IsNaN(width) {
+		return width
+	}
+	return math.Floor(width/layoutUnit+1.0/16) * layoutUnit
+}
+
+// pastLimit reports whether a line of the width x in pixels is wider than
+// limit, the width of the layout in units of Pango. With browser, the
+// width of the text rounds up to the layout unit of Chromium
+// (browserWidth), and the limit rounds down to it (browserLimit).
+func pastLimit(x float64, limit int64, browser bool) bool {
+	if browser {
+		return int64(math.Ceil(x/layoutUnit-1e-3)) > limit/(pangoScale*layoutUnit)
+	}
+	return int64(math.Floor(x*pangoScale)) > limit
 }
 
 // FirstLineMetrics is the result of split_first_line in
@@ -1528,6 +1606,10 @@ func splitFirstLine(text string, style *Style, maxWidth *float64, justificationS
 	textWrap := isStrIn(whiteSpace, "normal", "pre-wrap", "pre-line")
 	spaceCollapse := isStrIn(whiteSpace, "normal", "nowrap", "pre-line")
 
+	if maxWidth != nil && isStr(style.Get("line_normal"), "browser") {
+		width := browserLimit(*maxWidth)
+		maxWidth = &width
+	}
 	originalMaxWidth := maxWidth
 	if !textWrap {
 		maxWidth = nil

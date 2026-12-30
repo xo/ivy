@@ -224,7 +224,8 @@ type converter struct {
 	// paraLeft is the left indent of the current paragraph in points.
 	paraLeft float64
 	// paraBefore is the spacing before the current paragraph in points,
-	// when the spacing is a margin.
+	// when the spacing is a margin, less the spacing after the paragraph
+	// before it.
 	paraBefore float64
 	// breakAt is the place in w where the first page break of the current
 	// paragraph ends its first part, or -1. Word anchors a floating drawing

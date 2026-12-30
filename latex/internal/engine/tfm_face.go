@@ -105,3 +105,21 @@ func (o *OpenTypeFont) tfmItalic(r rune) (int, bool) {
 	_, _, _, ic, ok := s.Char(int(r))
 	return int(ic), ok
 }
+
+// tfmHeightDepth returns the height and the depth of r in the TFM of this
+// face, in scaled points, for the ASCII letters and digits, as tfmItalic
+// does. ok is false when the face has no TFM, or the TFM has no r.
+//
+// ivy: upstream reads only the italic correction and \fontdimen from the
+// TFM so far. Its plan names the heights and the depths next.
+func (o *OpenTypeFont) tfmHeightDepth(r rune) (height, depth int, ok bool) {
+	if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+		return 0, 0, false
+	}
+	s := o.tfmSized()
+	if s == nil {
+		return 0, 0, false
+	}
+	_, h, d, _, ok := s.Char(int(r))
+	return int(h), int(d), ok
+}

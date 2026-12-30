@@ -298,6 +298,68 @@ Zed.
 	}
 }
 
+// TestIvyDisplayRows makes sure that two rows of a gather that are taller
+// than \baselineskip are as far apart as in pdfLaTeX: each row has the
+// strut of amsmath, 3.6pt deep, and \openup\jot makes \lineskip 4pt. So
+// a second row of 20pt moves the text below it by 27.6pt.
+func TestIvyDisplayRows(t *testing.T) {
+	t.Parallel()
+	// place returns the y of the line after a gather* of the rows.
+	place := func(rows string) float32 {
+		doc := ivyCompile(t, `\documentclass{article}\usepackage{amsmath}\begin{document}
+Alpha.
+\begin{gather*}`+rows+`\end{gather*}
+Zed.
+\end{document}`, latinModern(t))
+		return findGlyph(t, drawGlyphs(t, doc, 0), "Z").y
+	}
+	const row = `\rule{1pt}{20pt}`
+	if d := place(row+`\\`+row) - place(row); !near(d, 27.6, 0.3) {
+		t.Errorf("expected the second row to take 27.6pt, got %.2f", d)
+	}
+}
+
+// TestIvyTFMHeight makes sure that a letter of Latin Modern takes its
+// height from the TFM, 6.83pt for an A at 10pt in OT1 and 6.89pt in T1, and
+// not from its outline, which reaches 7.16pt.
+func TestIvyTFMHeight(t *testing.T) {
+	t.Parallel()
+	doc := ivyCompile(t, `\documentclass{article}\begin{document}
+\setbox0\hbox{A}\ifdim\ht0<6.9pt Yes\else No\fi
+\end{document}`, latinModern(t))
+	if _, ok := find(drawGlyphs(t, doc, 0), 0, "Y"); !ok {
+		t.Error("expected an A lower than 6.9pt")
+	}
+}
+
+// TestIvyUnderlineStartsParagraph makes sure that \underline after a blank
+// line starts an indented paragraph, as the $ of \underline does in LaTeX,
+// so that the text after it stays on the same line, and \sout too.
+func TestIvyUnderlineStartsParagraph(t *testing.T) {
+	t.Parallel()
+	doc := ivyCompile(t, `\documentclass{article}\begin{document}
+\noindent Alpha.
+
+\underline{Under} text.
+
+\sout{Strike} more.
+
+Bravo.
+\end{document}`, latinModern(t))
+	gs := drawGlyphs(t, doc, 0)
+	u, x, b := findGlyph(t, gs, "U"), findGlyph(t, gs, "x"), findGlyph(t, gs, "B")
+	if !near(u.y, x.y, 0.1) {
+		t.Errorf("expected the text after the underline on its line at %.2f, got %.2f", u.y, x.y)
+	}
+	if !near(u.x, b.x, 0.1) {
+		t.Errorf("expected the underline indented as a paragraph at %.2f, got %.2f", b.x, u.x)
+	}
+	s, m := findGlyph(t, gs, "S"), findGlyph(t, gs, "m")
+	if !near(s.y, m.y, 0.1) {
+		t.Errorf("expected the text after \\sout on its line at %.2f, got %.2f", s.y, m.y)
+	}
+}
+
 // TestIvyMultlineGaps makes sure that a multline indents its first line by
 // \multlinegap and puts its number \multlinetaggap after its last line, as
 // amsmath does, and that the rows of a display that are taller than

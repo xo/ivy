@@ -66,6 +66,10 @@ func TestTextGradientValues(t *testing.T) {
 		{"none", false},
 		{"linear-gradient(red, blue)", true},
 		{"radial-gradient(red, blue)", true},
+		{"-ivy-rect-gradient(50% 50% 50% 50%, red 0%, blue 100%)", true},
+		{"-ivy-rect-gradient(50% 50% 50%, red 0%, blue 100%)", false},
+		{"-ivy-rect-gradient(50% 50% 50% 50%, red 0%)", false},
+		{"-ivy-rect-gradient(50% 50% 50% 50%, red, blue)", false},
 		{"url(x.png)", false},
 		{"red", false},
 	} {
@@ -90,6 +94,7 @@ func TestDrawTextGradientRuns(t *testing.T) {
 	}{
 		{"linear-gradient(to right, red, blue)", true},
 		{"radial-gradient(circle farthest-corner at 0 0, red, blue)", true},
+		{"-ivy-rect-gradient(50% 50% 50% 50%, red 0%, blue 100%)", true},
 		{"linear-gradient(to right, red, transparent)", false},
 	} {
 		t.Run(tt.gradient, func(t *testing.T) {
@@ -111,5 +116,41 @@ func TestDrawTextGradientRuns(t *testing.T) {
 				t.Errorf("got the runs %q, want runs %t", text, tt.shader)
 			}
 		})
+	}
+}
+
+// TestDrawTextRectGradient checks that -ivy-rect-gradient fills the glyphs
+// of a line with the gradient along the path "rect": the first stop at the
+// focus in the middle of the line, and the last stop at its ends.
+func TestDrawTextRectGradient(t *testing.T) {
+	width, _, pixels := htmlToPixels(t, `
+      <style>
+        @page { size: 80px 8px }
+        body {
+          margin: 0; color: lime; font-family: weasyprint; font-size: 8px;
+          line-height: 1;
+          -ivy-text-gradient: -ivy-rect-gradient(50% 50% 50% 50%, red 0%, blue 100%)
+        }
+      </style>
+      <body>XXXXXXXXXX`)
+	y := 4
+	var ink []rgb
+	for x := range width {
+		if p := pixels[y*width+x]; p != (rgb{255, 255, 255}) {
+			ink = append(ink, p)
+		}
+	}
+	if len(ink) < 10 {
+		t.Fatalf("got %d pixels of glyphs", len(ink))
+	}
+	first, mid, last := ink[0], ink[len(ink)/2], ink[len(ink)-1]
+	if first[1] > 0 || mid[1] > 0 {
+		t.Errorf("got the color of the text, want the gradient: %v %v", first, mid)
+	}
+	if first[2] <= 180 || last[2] <= 180 {
+		t.Errorf("got %v and %v at the ends of the line, want blue", first, last)
+	}
+	if mid[0] <= 180 || mid[2] >= 80 {
+		t.Errorf("got %v in the middle of the line, want red", mid)
 	}
 }

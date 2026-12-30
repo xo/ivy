@@ -920,3 +920,25 @@ func TestParagraphAlign(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultMargins checks that a side of a text that no constraint gives
+// a margin takes 0.56 of the size of its first paragraph, and that a
+// constraint keeps its margin.
+func TestDefaultMargins(t *testing.T) {
+	body := `<dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="400"/><dgm:constr type="h" for="ch" forName="node" val="200"/>` +
+		`<dgm:constr type="primFontSz" for="ch" forName="node" op="equ" val="20"/><dgm:constr type="tMarg" for="ch" forName="node" val="3"/></dgm:constrLst>` +
+		`<dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="desOrSelf" ptType="node"/>` +
+		`<dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach>`
+	d := layOut(t, body, 400, 200, dataItem{"a", -1})
+	tb := d.text[d.named("node")[0]]
+	if tb == nil || len(tb.paras) == 0 {
+		t.Fatal("no text")
+	}
+	want := defaultMargin * tb.paras[0].size
+	if !near(tb.lMarg, want) || !near(tb.rMarg, want) || !near(tb.bMarg, want) {
+		t.Errorf("expected the margins %v, got: %v %v %v", want, tb.lMarg, tb.rMarg, tb.bMarg)
+	}
+	if !near(tb.tMarg, 3) {
+		t.Errorf("expected the top margin 3, got: %v", tb.tMarg)
+	}
+}

@@ -57,6 +57,9 @@ func TestRemoveFakeMargins(t *testing.T) {
 		// The class of a section in calibre has no display, so a section
 		// does not share the class of a div.
 		{"section style", `<div class="m">` + ps(5, "p") + `</div><section id="a" class="m">x</section><section id="b" class="m">` + ps(6, "p") + `</section>`, map[string]float64{"a": 48, "b": 48}},
+		// So do article, aside and the other elements that calibre gives
+		// no display.
+		{"article style", `<div class="m">` + ps(5, "p") + `</div><article id="a" class="m">x</article><aside id="b" class="m">x</aside><nav id="c" class="m">x</nav><header id="d" class="m">x</header><footer id="e" class="m">x</footer><main id="f" class="m">x</main><figcaption id="g" class="m">x</figcaption><div id="h" class="m">x</div>`, map[string]float64{"a": 48, "b": 48, "c": 48, "d": 48, "e": 48, "f": 48, "g": 48, "h": 0}},
 		{"own color", `<div class="m">` + ps(5, "p") + `</div><div id="a" class="m" style="color: red">x</div><div id="b" class="m" style="line-height: 2">x</div><div id="c" class="m" style="border: 1px solid">x</div>`, map[string]float64{"a": 48, "b": 48, "c": 48}},
 	}
 	for _, test := range tests {

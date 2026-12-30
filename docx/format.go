@@ -42,7 +42,9 @@ var highlights = map[string]string{
 // height for the spacing of the lines, and CSS multiplies the font size.
 // Arial and Times New Roman have 1.15, not the 1.1499 of their metrics:
 // Word sets 40 lines of Times New Roman at 12 points 13.8021 points apart
-// (the c134 probes of round 24).
+// (the c134 probes of round 24). Word sets the lines of Aptos at 12 points
+// and 278/240 lines 24.96 points apart with 8 points after them, so a
+// single line of Aptos is 1.2203 (the c190 probe of round 32).
 var lineRatios = map[string]float64{
 	"calibri": 1.2207, "carlito": 1.2207, "calibri light": 1.2207,
 	"cambria": 1.1719, "caladea": 1.1719,
@@ -50,7 +52,7 @@ var lineRatios = map[string]float64{
 	"arial narrow": 1.15, "nimbus sans narrow": 1.15,
 	"times new roman": 1.15, "liberation serif": 1.15, "times": 1.15,
 	"courier new": 1.1328, "liberation mono": 1.1328, "courier": 1.1328,
-	"aptos": 1.2, "verdana": 1.2153, "tahoma": 1.207,
+	"aptos": 1.2203, "verdana": 1.2153, "tahoma": 1.207,
 	"century gothic": 1.2261, "urw gothic": 1.2261,
 	// Word gives a line of Symbol the ascent and the descent of Symbol,
 	// 1.005 em and 0.22 em, whichever font draws its characters.

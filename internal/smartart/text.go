@@ -22,6 +22,15 @@ const (
 	// childRatio is the size of the text of a lower level, for a size of
 	// 1 of the first level, when the layout gives no secondary size.
 	childRatio = 0.78
+	// defaultMargin is a margin of the text that no constraint gives,
+	// for a size of 1. The drawings of PowerPoint inset the text of the
+	// layout process4 by 0.56 of its size on each side that the layout does
+	// not constrain: 8.4 points for a text of 15 points
+	// (libreoffice/pptx/tdf150789.pptx), and 9 points at the left of the
+	// text of 16 points on page 11 of poi/pptx/stress022.pptx. The tiles of
+	// matrix1 in its part drawing13.xml take 0.56 of 26 points, and the
+	// center tile takes the constraint 0.3.
+	defaultMargin = 0.56
 	// bulletIndent is the indent of a level of bullets, for a size of 1,
 	// before bulletStep rounds it. PowerPoint indents a bullet of 24 points
 	// by 18 points, and one of 12 points by 9 points

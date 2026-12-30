@@ -988,9 +988,18 @@ func writeTable(b *strings.Builder, rows []tableRow, pg page, marginTop int) {
 				// so that the shapes that the cell anchors show. The block
 				// keeps the space before its first paragraph inside, so
 				// that the space does not make the row taller. It fills the
-				// row inside the padding and the borders of the cell
+				// row inside the padding and the borders of the cell. In a
+				// cell that puts its text at the middle or at the bottom,
+				// the block is only as tall as its text, at most the row, so
+				// that the cell can move the text down, as Word puts the
+				// title at the bottom of its row on page 1 of
+				// poi/doc/cap-stanford-edu-profiles-viewbiosketch-facultyid-4009-name-.doc.
 				h := exact - paddingOf(t, c, 0) - paddingOf(t, c, 2) - above - below
-				b.WriteString(`<div style="display: flow-root; height: ` + num(max(h, 0.05)) + `pt">` + html + "</div>")
+				size := "height: "
+				if c.vertAlign == 1 || c.vertAlign == 2 {
+					size = "max-height: "
+				}
+				b.WriteString(`<div style="display: flow-root; ` + size + num(max(h, 0.05)) + `pt">` + html + "</div>")
 			} else {
 				b.WriteString(html)
 			}

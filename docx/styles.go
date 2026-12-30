@@ -565,7 +565,10 @@ var defaultNames = map[string]string{
 	"paragraph": "Normal", "table": "Normal Table", "character": "Default Paragraph Font", "numbering": "No List",
 }
 
-// parseStyles reads styles.xml. A nil document gives no style.
+// parseStyles reads styles.xml. A nil document gives no style, and the
+// defaults of a document without styles.xml in Word 2024: Aptos at 12
+// points, 8 points after a paragraph and lines of 1.16 (278/240), as the
+// c190 probe of round 32 shows.
 func parseStyles(doc *roxmltree.Document, maxDepth int) *styles {
 	s := &styles{
 		byID:     map[string]*style{},
@@ -576,6 +579,8 @@ func parseStyles(doc *roxmltree.Document, maxDepth int) *styles {
 		maxDepth: maxDepth,
 	}
 	if doc == nil {
+		s.rDefault = props{"font": "Aptos", "sz": "24", "szCs": "24"}
+		s.pDefault = props{"spacing.after": "160", "spacing.line": "278", "spacing.lineRule": "auto"}
 		return s
 	}
 	// builtin holds the ids of the styles of the names of defaultNames.
